@@ -18,6 +18,31 @@ ID: "iss-00682"
 
 ## Outcome
 
+構造の図に「整えて収める」を加えた（`git diff 836d52501 7b098ccb0`）。横断の構造は変えていない。
+
+- S-01（実装担当 Codex GPT-6.2 Sol / medium、dispatch ctx_656d3483f5ab、80f4f2986）：`views/graph/arrange.js`（`ARRANGE`、`wrapsKey`、`scaleOf`、`chooseWidth`、`keepCurrent`）。DOM と layout.js に依存しない。node のテスト `tests/js/dashboard_graph_arrange.mjs`・`tests/unit/presentation/test_dashboard_graph_arrange.py`。独立した 120 Scope・1200 × 600 で倍率 0.256 → 0.508。
+- S-02（タスク担当、同じセッションの例外、55001e2e3）：`graph.js` に `V.plan`・`V.counts`・`arrange()`・`fitCamera()`・`specdockArrangeAudit`。道具の列は「整えて収める」と「配置を変えずに収める」（`fit`、`0` キー）。`V.cmd.right`（band の行だけの右端）を記録。ページのテスト `tests/js/dashboard_graph_arrange_screen.mjs`・`test_dashboard_graph_arrange_screen.py`。既存のテストの直し：道具の列、golden の写しの `tools`（ほかの値が変わらないことを確かめて作り直した）、ソースの文字列の確かめ2件（幅の signature、aria-label）。
+- S-03（タスク担当、7b098ccb0）：並べ直しの 200ms の動き（箱・枠・畳んだまとまりの translate、基準の Scope をつなぐカメラ、`is-arranging` の間は線と command の層を隠す）、reduced motion と resize は即時、動いている間は checkRows と ResizeObserver を止める、キーボードのフォーカスを戻す。`graph.css` に3行と reduced motion の1行。import の確かめを直した。
+- S-04（タスク担当）：実ブラウザーの確かめ（下）。
+
+### 実ブラウザーの確かめ（S-04、HEAD 7b098ccb0）
+
+- 立て方：7b098ccb0 から `uv build --wheel` した wheel を一時の venv（`/private/tmp/sd682-venv`）に入れ、状態の置き場の写し（`/private/tmp/sd682-state`）とポート 47821 で `spec-dock dashboard serve`。ヘッドレスの Chrome（`--disable-features=MacAppCodeSignClone`、CDP `Browser.close` で閉じた）で `/r/github.com/chemitaro/spec-dock/` を開いた。常駐のダッシュボード（47800）と道具の環境は変えていない。orca-web の中継はしていないので指揮の線はなく、band は `Unscoped` の行だけ。
+- スクリプトと結果：worktree の `.workbench/browser/check.mjs`、`.workbench/browser/shots/result.json`、写し16枚 `.workbench/browser/shots/*.png`（Git の外）。
+
+| 場面 | 範囲 | 配置を変えずに収める | 整えて収める（予測） | 選んだ W | 評価 | routing | 探索の ms | 全体が収まる | 横スクロール |
+|---|---|---|---|---|---|---|---|---|---|
+| 1440 × 900 明・暗 | いま | 45.3% | 63.0%（63.0%） | 2207 | 24 | +1 | 13〜17 | はい | なし |
+| 1440 × 900 明・暗 | 全体 | 6.8% | 11.2%（13.2%） | 3650 | 24 | +1 | 744〜773 | はい | なし |
+| 390 × 844 明・暗 | いま | 12.8% | 32.4%（32.4%） | 1077 | 24 | +1 | 14〜15 | はい | なし |
+| 390 × 844 明・暗 | 全体 | 2.9% | 5.8%（7.1%） | 1275 | 24 | +1 | 643〜659 | はい | なし |
+
+- specdockEdgeAudit（boxHits、ownHits、overlaps、diagonal、portShare、failed、missing、drift、markOverflow）は、どの場面も押す前と後で 0。edges は『いま』3、『全体』231。specdockCmdAudit は links・arcs・boxOverlaps・edgeOverlaps が前後とも 0（線の組なし）。
+- 押した後に 拡大・拡大・100%・縮小・配置を変えずに収める をしても、箱の style、routing の数、探索の数、wraps が変わらなかった（全場面）。
+- ブラウザーのエラーは 0。
+- 『全体』では、線を引いた後の幅の広がりで、予測の倍率（13.2%）より実際（11.2%）が小さい。押す前（6.8%）より大きいので安全策には入らない。設計の risks に書いた「線なしで比べる」ことの差。
+
+
 ## Verification
 
 ## Residual Risks / Follow-ups
