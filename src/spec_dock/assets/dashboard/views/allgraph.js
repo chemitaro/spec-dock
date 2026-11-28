@@ -7,12 +7,14 @@
 // and orca-web's marks stay inside one repository; the command lines of orca-web's agents run across the frames
 // (iss-00617, allgraph/command.js and graph/command_view.js). This screen never records "seen".
 import * as api from "../core/api.js";
-import { index, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
+import { index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
 import { audit, svg as edgeSvg } from "./graph/router.js";
 import * as M from "./graph/marks.js";
 import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
+import { planArrange } from "./allgraph/arrange.js";
+import { ARRANGE, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.js";
 import { commandPairs } from "./graph/command.js";
 import * as CV from "./graph/command_view.js";
@@ -75,10 +77,15 @@ const A = {
   timer: 0,
   queued: false, // a lay-out step waits for its setTimeout
   fromRows: false,
+  // iss-00683 D-03: the widths "整えて収める" chose, {outer, graph, limits, breaks, ctx, moved, view: {w, h}}, or null
+  plan: null,
+  lastArrange: null, // the last press: {measures, composes, ms, same, kept, predicted, scale}
+  resizePending: false, // a new size came while the repositories were loading or laid out: choose again after them
+  anim: null, // D-06: the moving of a new arrangement, {finish, cancel}
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html}
 const R = new Map();
-const stats = { layouts: 0, loads: 0, composes: 0, repos: {} };
+const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} };
 
 function loadPrefs() {
   try {
@@ -244,7 +251,7 @@ function cmdRepos() {
   });
 }
 
-const visibleWith = (keep) => new Set(compose(items(), A.sizes || {}, { range: A.range, width: A.width, keep }).order);
+const visibleWith = (keep) => new Set(compose(items(), A.sizes || {}, { range: A.range, width: A.width, keep, plan: A.plan }).order);
 
 // After the marks: the lines and the bands from the current summary. A new shape of the bands composes the frames again
 // (at most twice for the same places' inputs, F-05); the same inputs draw nothing again.
@@ -492,7 +499,7 @@ function mount(root) {
   loadPrefs();
   root.innerHTML =
     `<section class="gx" data-screen="allgraph" aria-label="横断の構造">` +
-    `<div class="gx-view" tabindex="0" aria-label="横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
+    `<div class="gx-view" tabindex="0" aria-label="横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
     `<div class="gx-bar"><div class="gx-left"><div class="gx-next" role="group" aria-label="状態で目立たせる"></div><ul class="ax-sum" aria-label="リポジトリの知らせ" hidden></ul></div><div class="gx-tools"></div></div>` +
     `<div class="legend"></div>` +
     `<aside class="panel" aria-hidden="true" aria-label="Scope の欄"></aside>` +
@@ -548,6 +555,12 @@ function dispose() {
   A.rowsRaf = 0;
   if (window.specdockEdgeAudit === edgeAudit) delete window.specdockEdgeAudit;
   if (window.specdockCmdAudit === cmdAudit) delete window.specdockCmdAudit;
+  if (window.specdockArrangeAudit === arrangeAudit) delete window.specdockArrangeAudit;
+  A.anim?.cancel();
+  A.anim = null;
+  A.plan = null;
+  A.lastArrange = null;
+  A.resizePending = false;
   A.motion?.stop();
   A.motion = null;
   A.token++;
@@ -574,7 +587,7 @@ function dispose() {
   A.shapeRedo = 0;
   A.shapeInput = null;
   R.clear();
-  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, repos: {} }); // the counts are of one visit of the screen
+  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
   orcaWatch.stop();
   A.pn?.destroy();
@@ -639,6 +652,11 @@ function stepLayout() {
   if (key) layoutRepo(key);
   draw();
   if (items().some((it) => needsLayout(it.repository))) queue();
+  else if (A.resizePending) {
+    // D-03: the size settled while the repositories were laid out; choose again now that none waits
+    A.resizePending = false;
+    if (A.plan) arrange({ resize: true });
+  }
 }
 
 function liveIds(r) {
@@ -647,14 +665,17 @@ function liveIds(r) {
 }
 function sigOf(key) {
   const r = R.get(key);
-  return `${r.revision}|${A.range}|${bodyWidth(A.width, depthOf(key))}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+  return `${r.revision}|${A.range}|${graphWidthOf(key)}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
 }
 function needsLayout(key) {
   const r = R.get(key);
   return !!r && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);
 }
 
-// One repository's layout: the structure graph's nest placement in the width its depth leaves.
+// The width a repository's graph folds at: the one "整えて収める" chose, else the one its depth leaves (D-03).
+const graphWidthOf = (key) => A.plan?.graph?.[key] ?? bodyWidth(A.width, depthOf(key));
+
+// One repository's layout: the structure graph's nest placement in the width its depth leaves (or the chosen one).
 function layoutRepo(key) {
   const r = R.get(key);
   if (!r || r.status !== "ok" || !r.structure.scopes.length) {
@@ -664,7 +685,7 @@ function layoutRepo(key) {
   const sig = sigOf(key);
   if (sig === r.sig && r.eg) return;
   const t0 = performance.now();
-  const res = routeLayout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: bodyWidth(A.width, depthOf(key)), height: A.height, marks: r.marks, heads: r.heads });
+  const res = routeLayout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: graphWidthOf(key), height: A.height, marks: r.marks, heads: r.heads });
   r.eg = { ...res, ms: Math.round(performance.now() - t0) };
   r.sig = sig;
   r.html = null;
@@ -704,11 +725,17 @@ function onVisible() {
 function render(root, ctx) {
   if (A.root !== root || !root.querySelector(".gx")) mount(root);
   A.ctx = ctx;
+  // iss-00683 R-06: the chosen widths belong to their range and repositories; another drops them
+  if (A.plan && A.plan.ctx !== planCtx()) {
+    A.plan = null;
+    A.resizePending = false;
+  }
   if (!A.fromRows) for (const r of R.values()) r.rowsRedo = 0;
   orcaWatch.follow(ctx.orca);
   window.specdockEdgeAudit = edgeAudit;
   window.specdockCmdAudit = cmdAudit;
   window.specdockAllGraphStats = stats;
+  window.specdockArrangeAudit = arrangeAudit;
   if (!items().length) {
     showEmpty(EMPTY);
     return;
@@ -850,9 +877,9 @@ function draw() {
   const prev = A.comp;
   const prevShape = A.compShape;
   A.sizes = sz;
-  A.plain = compose(items(), sz, { range: A.range, width: A.width });
+  A.plain = compose(items(), sz, { range: A.range, width: A.width, plan: A.plan });
   const S = A.shape;
-  A.comp = S ? compose(items(), sz, { range: A.range, width: A.width, bands: S.bands, keep: S.keep, other: S.other }) : A.plain;
+  A.comp = S ? compose(items(), sz, { range: A.range, width: A.width, bands: S.bands, keep: S.keep, other: S.other, plan: A.plan }) : A.plain;
   A.compShape = S?.key ?? null;
   stats.composes++;
   // iss-00617 R-05: a new shape of the bands moves the frames; after the reader moved the graph, the top-most frame
@@ -1012,7 +1039,14 @@ function renderBar() {
   }
   A.el.next.innerHTML = D.chipsHtml(n, (key) => !A.sel && A.hl === key);
   const tool = (act, label, icon, name = label) => `<button type="button" class="tool" data-act="${act}" aria-label="${name}" title="${name}">${ic(icon)}<span class="lab">${label}</span></button>`;
-  A.el.tools.innerHTML = D.zoomHtml(A.s) + tool("fit", "収める", "fit", "画面に収める") + D.rangesHtml(A.range);
+  // iss-00683 D-07: arranging and fitting, and fitting as it is composed (the 0 key), as the structure graph's
+  A.el.tools.innerHTML =
+    D.zoomHtml(A.s) +
+    `<span class="tool-group">` +
+    `<button type="button" class="tool" data-act="arrange" aria-label="配置を整えて画面に収める" title="配置を整えて画面に収める"${busy() ? " disabled" : ""}>${ic("sparkle")}<span class="lab">整えて収める</span></button>` +
+    `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
+    `</span>` +
+    D.rangesHtml(A.range);
 }
 
 // The page's summary of the notices (iss-00632 D-03): one row per kind under the state chips, the repositories it
@@ -1105,6 +1139,7 @@ function onClick(event) {
     else if (a === "zout") zoomCenter(0.8);
     else if (a === "z100") zoomCenter(1 / A.s);
     else if (a === "fit") fit();
+    else if (a === "arrange") arrange();
     else if (a === "legend") {
       A.legend = !A.legend;
       renderLegend();
@@ -1194,9 +1229,17 @@ function onResize() {
   resizeTimer = setTimeout(relayout, RESIZE_SETTLE);
 }
 
-// Only a new width composes the frames again (each repository's width depends on it); the zoom and position stay.
+// Without a plan, only a new width composes the frames again (each repository's width depends on it); the zoom and
+// position stay. With a plan (iss-00683 R-06), a new width or height chooses the widths again.
+const seenSize = () => ({ w: seenWidth(), h: seenHeight() });
 function relayout() {
-  if (!A.el || A.el.view.hidden || !A.ctx || seenWidth() === A.width) return;
+  if (!A.el || A.el.view.hidden || !A.ctx) return;
+  if (A.plan) {
+    const z = seenSize();
+    if (z.w !== A.plan.view.w || z.h !== A.plan.view.h) arrange({ resize: true });
+    return;
+  }
+  if (seenWidth() === A.width) return;
   render(A.root, A.ctx);
 }
 
@@ -1304,30 +1347,45 @@ function initialView() {
   A.ty = top;
 }
 
-const fitScale = () => {
+const fitScale = (max = 1) => {
   const v = A.el.view;
   const L = worldSize();
   const top = barBottom() + 8;
-  return Math.min(1, (v.clientWidth - 16) / L.width, (v.clientHeight - top - 16) / L.height);
+  return Math.min(max, (v.clientWidth - 16) / L.width, (v.clientHeight - top - 16) / L.height);
 };
 // The structure graph's least zoom (0.12, or what shows the whole graph) with a lower floor: every repository's
 // graph in one world can need less than graph.js's 0.02 to fit (R-07; e.g. 12812 × 38520 px at 1000 or 390 px).
 const minScale = () => Math.max(0.002, Math.min(0.12, fitScale()));
 
-function fit() {
+// The camera that shows the whole world at most at `max` (iss-00683 D-04): "fit" at 100%, "整えて収める" at 200%.
+function fitCamera(max) {
   const v = A.el.view;
   const L = worldSize();
   const top = barBottom() + 8;
-  A.moved = true;
-  A.s = Math.max(minScale(), fitScale());
-  A.tx = (v.clientWidth - L.width * A.s) / 2;
-  A.ty = top + Math.max(0, (v.clientHeight - top - 8 - L.height * A.s) / 2);
+  const s = Math.max(minScale(), fitScale(max));
+  return { s, tx: (v.clientWidth - L.width * s) / 2, ty: top + Math.max(0, (v.clientHeight - top - 8 - L.height * s) / 2) };
+}
+function setCamera(c) {
+  A.s = c.s;
+  A.tx = c.tx;
+  A.ty = c.ty;
   applyT();
+}
+// The reader moved the graph; after "整えて収める" a new size of the room keeps the zoom then (R-06).
+function markMoved() {
+  A.moved = true;
+  if (A.plan) A.plan.moved = true;
+}
+
+// "配置を変えずに収める" (the 0 key): the frames as they are, at most at 100%.
+function fit() {
+  markMoved();
+  setCamera(fitCamera(1));
 }
 
 function zoomAt(f, cx, cy) {
   const ns = Math.min(2, Math.max(minScale(), A.s * f));
-  A.moved = true;
+  markMoved();
   A.tx = cx - (cx - A.tx) * (ns / A.s);
   A.ty = cy - (cy - A.ty) * (ns / A.s);
   A.s = ns;
@@ -1349,7 +1407,7 @@ function keepAbovePanel(repo, id) {
   const top = vb.top + barBottom() + 8;
   const bottom = vb.bottom - A.el.panel.offsetHeight - 12;
   if (b.top >= top && b.bottom <= bottom) return;
-  A.moved = true;
+  markMoved();
   A.ty += top + Math.max(0, (bottom - top - b.height) / 2) - b.top;
   applyT();
 }
@@ -1360,7 +1418,7 @@ function centerOn(repo, id) {
   const vb = A.el.view.getBoundingClientRect();
   const b = el.getBoundingClientRect();
   const off = isPhone() ? 0 : A.el.panel.classList.contains("is-open") ? (A.el.panel.offsetWidth + 10) / 2 : 0;
-  A.moved = true;
+  markMoved();
   A.tx += vb.left + vb.width / 2 - off - (b.left + b.width / 2);
   A.ty += vb.top + (isPhone() ? vb.height * 0.3 : vb.height / 2) - (b.top + b.height / 2);
   applyT();
@@ -1403,14 +1461,14 @@ function bindView() {
         }
       }
       if (tap.moved) {
-        A.moved = true;
+        markMoved();
         A.tx += dx;
         A.ty += dy;
         applyT();
       }
     } else if (pts.size === 2 && pinch) {
       const n = two();
-      A.moved = true;
+      markMoved();
       A.tx += n.cx - pinch.cx;
       A.ty += n.cy - pinch.cy;
       if (pinch.d > 0) zoomAt(n.d / pinch.d, n.cx, n.cy);
@@ -1436,7 +1494,7 @@ function bindView() {
   A.input = bindViewInput(v, {
     active: () => !!A.el && !A.el.view.hidden,
     pan: (dx, dy) => {
-      A.moved = true;
+      markMoved();
       A.tx += dx;
       A.ty += dy;
       applyT();
@@ -1450,6 +1508,220 @@ function bindView() {
     const hit = hitOf(e.target);
     if (hit) goDetail(hit.repo, hit.id);
   });
+}
+
+// --- "整えて収める" (iss-00683 D-03 to D-05, D-07) ---------------------------------------------------------------
+
+// The context a plan belongs to: the range, and the listed repositories with their parents.
+const planCtx = () => `${A.range}|${items().map((r) => `${r.repository}>${r.parent ?? ""}`).join(",")}`;
+
+// A listed repository is not read yet, is loading, or waits for its layout: "整えて収める" waits (R-07).
+function busy() {
+  return items().some(({ repository: key }) => !R.has(key) || R.get(key).status === "loading" || needsLayout(key));
+}
+
+// The room the whole world is fitted in, as fitCamera measures it.
+function arrangeView() {
+  const v = A.el.view;
+  return { width: v.clientWidth - 16, height: v.clientHeight - (barBottom() + 8) - 16 };
+}
+
+// The routing's problems of every repository's graph.
+const problemsNow = () => [...R.values()].reduce((n, r) => n + (r.eg?.problems ?? 0), 0);
+
+// The world's centre of every Scope's box and frame, by its repository and id, in the composed order (D-05).
+function scopeCentres(comp, layoutOf) {
+  const out = new Map();
+  for (const key of comp?.order || []) {
+    const f = comp.frames.get(key);
+    const L = layoutOf(key);
+    if (!L || f?.body.kind !== "graph") continue;
+    for (const n of L.nodes) out.set(`${key}\n${n.id}`, { repo: key, id: n.id, x: f.body.x + (n.x1 + n.x2) / 2, y: f.body.y + (n.y1 + n.y2) / 2 });
+  }
+  return out;
+}
+
+// The Scope the eye follows across a new arrangement (D-05): the selected one when both show it, else the one of the
+// old arrangement nearest the middle of the graph area that the new one shows too. {repo, id, old, now} in world px.
+function anchorOf(oldC, newC) {
+  const k = A.sel ? `${A.sel.repo}\n${A.sel.id}` : null;
+  if (k && oldC.has(k) && newC.has(k)) return pairOf(oldC.get(k), newC.get(k));
+  const v = A.el.view;
+  const mid = { x: v.clientWidth / 2, y: v.clientHeight / 2 };
+  let best = null;
+  let bestD = Infinity;
+  for (const [key, c] of oldC) {
+    if (!newC.has(key)) continue;
+    const d = Math.hypot(A.tx + A.s * c.x - mid.x, A.ty + A.s * c.y - mid.y);
+    if (d < bestD) {
+      bestD = d;
+      best = pairOf(c, newC.get(key));
+    }
+  }
+  return best;
+}
+const pairOf = (o, n) => ({ repo: o.repo, id: o.id, old: { x: o.x, y: o.y }, now: { x: n.x, y: n.y } });
+
+// Where the camera goes after an arrangement (D-04 step 7): after a new size that followed the reader's own zooming or
+// panning, the zoom stays and the anchor keeps its place on the screen; otherwise the whole world at 200%.
+function cameraAfter(keep, anchor) {
+  if (!keep) return fitCamera(ARRANGE.maxScale);
+  if (!anchor) return { s: A.s, tx: A.tx, ty: A.ty };
+  const p = { x: A.tx + A.s * anchor.old.x, y: A.ty + A.s * anchor.old.y };
+  return { s: A.s, tx: p.x - A.s * anchor.now.x, ty: p.y - A.s * anchor.now.y };
+}
+
+// The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (D-04 step 5).
+function focusedBox() {
+  const el = globalThis.document?.activeElement;
+  if (!el || !A.el.world.contains(el) || !el.closest?.(".gx-box, .gx-fh")) return null;
+  const repo = el.closest("[data-repo]")?.dataset.repo;
+  return repo && el.dataset.id ? { repo, id: el.dataset.id } : null;
+}
+function refocus(f) {
+  if (f) A.el.world.querySelector(`[data-repo="${CSS.escape(f.repo)}"] [data-id="${CSS.escape(f.id)}"]:is(.gx-box, .gx-fh)`)?.focus({ preventScroll: true });
+}
+
+// Choose each graph's fold width, each frame's and the top's wrapping widths, route the chosen graphs once each and
+// fit the whole world at most at 200% (D-04). Everything runs in this call (F-01). resize: a new size of the room,
+// after which the reader's own camera is kept (R-06).
+function arrange({ resize = false } = {}) {
+  A.anim?.finish();
+  if (!A.el || !A.ctx) return;
+  if (resize) {
+    const width = seenWidth();
+    if (width !== A.width) {
+      A.width = width;
+      updateDepths();
+    }
+    A.height = seenHeight();
+  }
+  if (A.el.view.hidden || !items().length) return;
+  if (busy()) {
+    if (resize) {
+      // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
+      A.resizePending = true;
+      render(A.root, A.ctx);
+    }
+    return;
+  }
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-02
+  const t0 = performance.now();
+  const keep = resize && !!A.plan?.moved;
+  const graphs = {};
+  for (const { repository: key } of items()) {
+    const r = R.get(key);
+    const z = A.sizes?.[key];
+    if (!r?.eg || z?.status !== "ok" || !(z.shown > 0)) continue;
+    graphs[key] = {
+      current: graphWidthOf(key),
+      measure: (W) => {
+        stats.measures++;
+        const L = layout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads }, {});
+        return { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
+      },
+    };
+  }
+  const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
+  const m0 = stats.measures;
+  const S = A.shape;
+  const res = planArrange({
+    repos: items(),
+    sizes: A.sizes || {},
+    options: { range: A.range, width: A.width, bands: S?.bands, keep: S?.keep, other: S?.other },
+    graphs,
+    view,
+    prev: A.plan,
+  });
+  const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
+  A.lastArrange = { measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null };
+  const prev = A.plan;
+  const nextPlan = { outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
+  const done = (camera) => {
+    setCamera(camera);
+    A.lastArrange.scale = A.s;
+    A.lastArrange.ms = Math.round(performance.now() - t0);
+  };
+  if (same) {
+    A.plan = nextPlan;
+    for (const key of Object.keys(graphs)) R.get(key).sig = sigOf(key);
+    A.moved = true;
+    done(cameraAfter(keep, null));
+    return;
+  }
+  const saved = new Map([...R].map(([key, r]) => [key, { eg: r.eg, sig: r.sig, html: r.html }]));
+  const oldComp = A.comp;
+  const oldCentres = scopeCentres(oldComp, (key) => saved.get(key)?.eg?.layout);
+  const focused = focusedBox();
+  A.plan = nextPlan;
+  for (const key of Object.keys(graphs)) layoutRepo(key);
+  A.moved = true;
+  draw(); // R-07: the world is written once, after every repository's routing
+  refocus(focused);
+  const after = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
+  if (keepCurrent(before, after)) {
+    // R-09: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
+    A.plan = prev ? { ...prev, moved: keep, view: seenSize() } : null;
+    for (const [key, v] of saved) {
+      const r = R.get(key);
+      if (!r) continue;
+      Object.assign(r, v);
+      if (r.eg) r.sig = sigOf(key);
+    }
+    draw();
+    refocus(focused);
+    A.lastArrange.kept = true;
+    done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
+    return;
+  }
+  done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
+}
+
+// The number of rows, the top's included, where two frames or more stand side by side.
+function sideRows(rows) {
+  let n = 0;
+  for (const { ids, starts } of Object.values(rows || {})) {
+    const first = new Set(starts);
+    let frames = 0;
+    ids.forEach((id, i) => {
+      if (i > 0 && first.has(id)) {
+        if (frames >= 2) n++;
+        frames = 0;
+      }
+      if (id !== "@") frames++;
+    });
+    if (frames >= 2) n++;
+  }
+  return n;
+}
+
+/** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00683 D-07). */
+export function arrangeAudit() {
+  if (!A.el) return null;
+  const view = arrangeView();
+  const frames = {};
+  for (const [key, f] of A.comp?.frames || []) frames[key] = [f.x1, f.y1, f.x2, f.y2];
+  const wraps = {};
+  for (const [key, r] of R) if (r.eg) wraps[key] = wrapsKey(r.eg.layout.wraps);
+  const p = A.plan;
+  return {
+    plan: p ? { outer: p.outer, graph: p.graph, limits: p.limits, moved: p.moved } : null,
+    busy: busy(),
+    routes: stats.layouts,
+    measures: stats.measures,
+    composes: stats.composes,
+    last: A.lastArrange,
+    animating: !!A.anim,
+    s: A.s,
+    fitScale: A.comp ? scaleOf(worldSize(), view, ARRANGE.maxScale) : null,
+    world: worldSize(),
+    view,
+    rows: A.comp?.rows ?? null,
+    frames,
+    wraps,
+    side: sideRows(A.comp?.rows),
+  };
 }
 
 // --- The line check on the page, per repository (D-07) -------------------------------------------------------------

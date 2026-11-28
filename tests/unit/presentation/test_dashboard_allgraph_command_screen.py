@@ -523,7 +523,7 @@ def test_the_motion_stills_and_watches_on_the_cross_repository_structure(drawn: 
 
 # --- iss-00655 T-03 -----------------------------------------------------------------------------------------------------
 
-LABEL = "横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で全体"
+LABEL = "横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"
 
 
 def _under(t: dict[str, float], x: float, y: float) -> tuple[float, float]:
