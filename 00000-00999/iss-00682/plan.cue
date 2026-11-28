@@ -12,8 +12,8 @@ steps: {
 tests: {
 	"T-01": {title: "arrange.js：評価の回数が budget 以下、決定的、評価した中で倍率が最大、順位の同点の決め方、単調でない例、keepCurrent の判定（node、tests/js/dashboard_graph_arrange.mjs と tests/unit/presentation/test_dashboard_graph_arrange.py）", verifies: ["R-02", "R-05"]}
 	"T-02": {title: "実の layout で：独立した 120 Scope・表示 1200 × 600 の選んだ倍率が W=1200 の倍率より大きい。選んだ W の配置が layout(…, {width: W}) と同じ。依存のあるまとまりを含む文書でも評価は24回以下（node）", verifies: ["R-02", "R-05"]}
-	"T-03": {title: "ページ（fake DOM）：押すと measures ≤ 24・routes +1・plan が入る。その後のズーム・パン・100%・fit・0 キー・選択で routes・measures・座標・wraps が変わらない。新しい revision で layoutWidth が保たれ measures が増えない。高さだけの変化で選び直す。範囲・木・focus の変更で plan が消える。木では measures・routes が増えず上限 200%。図がないときは何もしない", verifies: ["R-02", "R-03", "R-04", "R-07"]}
-	"T-04": {title: "道具の列：arrange と fit のボタンの順・名前・title・ラベル、onClick と 0 キーのつながり（今の toolbar のテストを直す）", verifies: ["R-01"]}
+	"T-03": {title: "ページ（fake DOM）：押すと measures ≤ 24・routes +1・plan が入る。その後のズーム・パン・100%・fit・0 キー・選択で routes・measures・座標・wraps が変わらない。新しい revision で layoutWidth が保たれ measures が増えない。高さだけの変化で選び直す。範囲・木・focus の変更で plan が消える。木では measures・routes が増えず上限 200%。図がないときは何もしない。command band があるとき、広い W を選んだ後に領域を狭めると、今の配置の幅より狭い W を選べる。押す→動かす→大きさを2回変えても倍率と基準の位置を保つ（安全策に入ったときも）。同じ折返しの resize の後に元の大きさへ戻すと、もう一度選び直す", verifies: ["R-02", "R-03", "R-04", "R-07"]}
+	"T-04": {title: "道具の列：arrange と fit のボタンの順・名前・title・ラベル、onClick と 0 キーのつながり（今の toolbar のテストを直す）。golden の写し tests/fixtures/issue614/graph_dom_golden.json の各ショットの tools を、新しい道具の列に作り直す（tools 以外の値は変えない）", verifies: ["R-01"]}
 	"T-05": {title: "動き（fake DOM と fake の時計）：動いている間の transform と is-arranging、200ms の後に消える、reduced motion で即時、動いている間は checkRows の再配置がない、終わってから1回測る、途中の操作で終わりの状態になる、フォーカスが同じ Scope に戻る", verifies: ["R-06"]}
 	"T-06": {title: "実ブラウザー：押す前後の倍率（配置を変えずに収めると比べる）、全体が領域に収まる、specdockEdgeAudit と specdockCmdAudit が悪くならない、lastArrange の ms、ズーム後に配置が変わらない、ブラウザーのエラー 0、横のスクロールなし、写し", verifies: ["R-02", "R-03", "R-05"]}
 }
@@ -56,7 +56,7 @@ execution: {
 		owner: {task: "実装（S-02、S-03）と実ブラウザーの確かめ（S-04）", model: "opus", effort: "medium", rationale: "画面の JS・CSS は方針の表「フロントエンド」× standard で Opus 5.5 / medium。実装担当がタスク担当と同じモデルになるので、coding-task の規則で同じセッションの例外にする（別のセッションの利点がない）。S-04 は確かめと記録"}
 	}
 	reviews: {
-		spec: {role: "仕様のレビュー（実装の前）", after: "S-01", model: "opus", effort: "high"}
+		spec: {role: "仕様のレビュー（S-01 を始める前に合格させる。after は型の都合で最初の手順を指す）", after: "S-01", model: "opus", effort: "high"}
 		code: {role: "区切りのレビュー CP-1", after: "S-01", model: "opus", effort: "medium"}
 		gate: {role: "最終品質ゲート", after: "S-04", model: "opus", effort: "medium"}
 	}

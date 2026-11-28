@@ -17,7 +17,7 @@ design: {
 		text: """
 			DOM と layout.js に依存しない。export：
 
-			- `ARRANGE = {budget: 24, first: 12, near: 3, maxScale: 2}`。
+			- `ARRANGE = {budget: 24, first: 14, near: 3, maxScale: 2}`。
 			- `wrapsKey(wraps)`：`layout()` の `wraps`（Map：容器の key → places）を、key の昇順に並べた JSON の文字列にする。同じ文字列なら同じ配置。
 			- `scaleOf(size, view, maxScale = 2)`：`min(maxScale, view.width / size.width, view.height / size.height)`。寸法が正の有限値でなければ 0。
 			- `chooseWidth({measure, view, current, area, maxScale = 2, budget = 24})`：`measure(W)` は `{width, height, key}` を返す（呼ぶ側が band を足した表示の範囲の寸法と wraps の key）。返り値 `{width, size: {width, height}, key, scale, evals: [{W, width, height, key, scale}], count}`。
@@ -26,7 +26,7 @@ design: {
 			`chooseWidth` の手順（W はすべて整数に丸め、評価済みの W は評価しない。`measure` の呼び出しの合計は `budget` 以下）：
 
 			1. 端：`narrow = measure(1)`（折返しが最多）、`wide = measure(1000000)`（折返しなし）。範囲 `lo = max(1, narrow.width)`、`hi = max(lo, wide.width)`。
-			2. 最初の候補（合計が `first` になるまで、この順）：`current`（正のとき）、見積り `round(sqrt(area × view.width / view.height))` を `[lo, hi]` に収めたもの（`area` が正のとき）、`lo × (hi/lo)^(k/9)`（k = 0…9）。
+			2. 最初の候補（この順に全部。評価済みの W は飛ばす。1 の2回を含めて最大 `first` = 14 回）：`current`（正のとき）、見積り `round(sqrt(area × view.width / view.height))` を `[lo, hi]` に収めたもの（`area` が正のとき）、`lo × (hi/lo)^(k/9)`（k = 0…9）。
 			3. 近傍：順位の上から、key の違う評価を `near`（3）個まで選び、それぞれ、W の昇順で隣り合う評価のうち key の違うもの（下と上）との幾何平均の W を評価する（最大6回）。
 			4. 境目：残りの回数で、その時点の1位の評価の key の連続（W の昇順で同じ key の続く範囲）の下の端と上の端の外側の、key の違う評価との間の幾何平均を、下・上の順に交互に評価する。どちらの側にも新しい整数の W がなければ終える。
 			5. 順位：`scaleOf` が大きい（差が 1e-9 を超えるとき）、`|log((w/h) / (view.width/view.height))|` が小さい、key が `current` の評価の key と同じ、`|log(W / current)|` が小さい、W が小さいの順。1位を返す。
@@ -56,11 +56,13 @@ design: {
 
 			1. 動いていれば終わりの状態にする（F-03）。`V.EG` がない、図の領域が隠れている、表示の領域の幅か高さが 0 以下なら何もしない（F-02）。
 			2. 木：探索も再配置もせず、`fitCamera(2)` を適用して終わる（R-07）。
-			3. `view = {width: clientWidth − 16, height: clientHeight − (barBottom() + 8) − 16}`。`measure(W)`：`V.counts.measure++`、`layout(scopes, cleanup, {...V.opts, focus, width: W, height, marks: V.marks, heads: V.heads}, {})`、返り値 `{width: max(L.width, V.cmd.width), height: L.height − V.cmd.top, key: wrapsKey(L.wraps)}`。`area` は今の `shown()` の幅 × 高さ、`current = layoutWidth()`。`chooseWidth` を同期で呼ぶ（F-01）。`V.lastArrange = {count, width, scale, kept: false, same, ms}` を記録する。
-			4. 選んだ key が今の `wrapsKey(V.EG.layout.wraps)` と同じ：`V.plan = {width, ctx, moved: false}`、`V.sig = sigNow()`。再配置も routing もせず、カメラだけ（5 の決め方）。
-			5. 違う：今の `V.EG` と前の `V.plan` をとっておき、前の箱・枠・畳んだまとまりの world の矩形（`layout.nodes` の `n:<id>`、`layout.groups` の `c:<key>`）、基準の Scope（D-05）、今のカメラを記録する。`V.plan` を新しくし、`buildWorld(focus)`（routing 1回）、`paint()`、`paintCommand()`、`paintOrca()`。箱にキーボードのフォーカスがあったら、同じ `data-id` の新しい要素に `focus({preventScroll: true})` を戻す。
-			6. 安全策（R-05）：`before = {scale: 押す前の shown() の scaleOf(…, 2), problems: 前の V.EG.problems}`、`after` は描いた後の同じ値。`keepCurrent(before, after)` なら、`V.plan` を前に戻し、`buildWorld(focus, とっておいた V.EG)`（routing しない）、`paint()`・`paintCommand()`・`paintOrca()`、`V.sig = sigNow()`、`V.lastArrange.kept = true`、カメラは `fitCamera(2)` を即時に適用して終わる。
-			7. カメラの行き先：`resize` で `V.plan.moved`（前の plan の値）のときは、倍率を保ち、基準の Scope の画面の位置を保つ位置。それ以外は `fitCamera(2)`。`resize` か reduced motion（`matchMedia(\"(prefers-reduced-motion: reduce)\")`）か前の矩形がないときは即時に適用し、それ以外は D-04 で動かす。
+			3. `view = {width: clientWidth − 16, height: clientHeight − (barBottom() + 8) − 16}`。`measure(W)`：`V.counts.measure++`、`layout(scopes, cleanup, {...V.opts, focus, width: W, height, marks: V.marks, heads: V.heads}, {})`、返り値 `{width: max(L.width, V.cmd.right), height: L.height − V.cmd.top, key: wrapsKey(L.wraps)}`。`V.cmd.right` は band の行だけの右端（`commandModel` の返り値の `band.right + SIZE.margin`、band がなければ 0）で、`drawCommand` が `V.cmd = {top, width, right}` として記録し、`clearCommand` と `dispose` は `right: 0` にする。`V.cmd.width` は今の配置の幅を含む（`command.js` の `width: max(layout.width, right)`）ので、探索には使わない。`area` は今の `shown()` の幅 × 高さ、`current = layoutWidth()`。`chooseWidth` を同期で呼ぶ（F-01）。`V.lastArrange = {count, width, scale, kept: false, same, ms}` を記録する。
+			4. 選んだ key が今の `wrapsKey(V.EG.layout.wraps)` と同じ：`V.plan = {width, ctx, moved}`、`V.width = seenWidth()`、`V.height = seenHeight()`、`V.sig = sigNow()`。再配置も routing もせず、カメラだけ（7 の決め方）。
+
+			`moved` は、`resize` のときは前の plan の `moved`（前の plan がなければ false）を引き継ぎ、再押下のときは false。
+			5. 違う：今の `V.EG` と前の `V.plan` をとっておき、前の箱・枠・畳んだまとまりの world の矩形（`layout.nodes` の `n:<id>`、`layout.groups` の `c:<key>`）、基準の Scope（D-05）、今のカメラを記録する。`V.plan = {width, ctx, moved}`（moved は 4 と同じ規則）にし、`V.sig = sigNow()`、`buildWorld(focus)`（routing 1回。`V.width`・`V.height` もここで今の値になる）、`paint()`、`paintCommand()`、`paintOrca()`。箱にキーボードのフォーカスがあったら、同じ `data-id` の新しい要素に `focus({preventScroll: true})` を戻す。
+			6. 安全策（R-05）：`before = {scale: 押す前の shown() の scaleOf(…, 2), problems: 前の V.EG.problems}`、`after` は描いた後の同じ値。`keepCurrent(before, after)` なら、`V.plan` を前に戻し、`buildWorld(focus, とっておいた V.EG)`（routing しない）、`paint()`・`paintCommand()`・`paintOrca()`、`V.sig = sigNow()`、`V.lastArrange.kept = true`。カメラは 7 の決め方で即時に適用して終わる（動かした後の resize なら倍率と基準の位置を保つ）。前の plan に戻すときも、`V.width`・`V.height` は今の値にする（`buildWorld` が行う）。
+			7. カメラの行き先：`resize` で `moved`（4 の規則で引き継いだ値）が true のときは、倍率を保ち、基準の Scope の画面の位置を保つ位置。それ以外は `fitCamera(2)`。`resize` か reduced motion（`matchMedia(\"(prefers-reduced-motion: reduce)\")`）か前の矩形がないときは即時に適用し、それ以外は D-04 で動かす。
 
 			`fitCamera(max)`：今の `fit()` の計算を、上限を引数にしたもの（`s = max(minScale(), min(max, Vw/S.width, Vh/S.height))`、横は中央、縦は道具の列の下から中央）。`fit()` は `fitCamera(1)` を適用する（今と同じ動き）。
 
@@ -77,7 +79,7 @@ design: {
 			- 新しい `.gx-box`・`.gx-frame`（`data-id`）、`.gx-clean`（`data-clean`）ごとに、前の矩形があれば `d = 前の左上 − 新しい左上` を求め、毎フレーム `transform: translate(d.x(1−e)px, d.y(1−e)px)`。前の矩形がない要素は `opacity` を 0 から 1 にする。
 			- カメラ：`s(t) = s0 + (s1 − s0)e`。基準の Scope の中心の world の位置 `a(t) = aNew + (aOld − aNew)(1 − e)`（その要素の見える位置）、画面の位置 `p(t) = p0 + (p1 − p0)e`（`p0 = s0·aOld + t0`、`p1 = s1·aNew + t1`）、`t(t) = p(t) − s(t)·a(t)`。基準がなければ `tx`・`ty` を線形に補間する。毎フレーム `applyT()`。
 			- 終わり（e = 1、または `finish()`）：transform と opacity を消し、`is-arranging` を外し、`V.anim = null`、`checkRows()` を1回、`paintCommand()`。
-			- `checkRows()` と `onMarksResize()` は `V.anim` の間は何もしない（R-06）。`render()`、`arrange()`、`zoomAt`、パン、`select()`、`onResize()` は、始めに `V.anim?.finish()` を呼ぶ（F-01、F-03）。`dispose()` は動きを止める（transform は world ごと捨てられる）。
+			- `checkRows()` と `onMarksResize()` は `V.anim` の間は何もしない（R-06）。`render()`、`arrange()`、`fit()`、`zoomAt`、パン、`centerOn`、`select()`、`onResize()` は、始めに `V.anim?.finish()` を呼ぶ（F-01、F-03）。`dispose()` は動きを止める（transform は world ごと捨てられる）。
 			"""
 		satisfies: ["R-06"]
 	}

@@ -117,7 +117,7 @@ failures: {
 }
 
 constraints: [
-	"書いてよいのは `src/spec_dock/assets/dashboard/views/graph.js`、`views/graph/**`、`views/graph.css`、関係するテスト（`tests/js/`、`tests/unit/presentation/`）、この Scope の仕様と report だけ",
+	"書いてよいのは `src/spec_dock/assets/dashboard/views/graph.js`、`views/graph/**`、`views/graph.css`、関係するテスト（`tests/js/`、`tests/unit/presentation/`、道具の列の写し `tests/fixtures/issue614/graph_dom_golden.json` の `tools`）、この Scope の仕様と report だけ",
 	"`views/allgraph.js`、`views/allgraph/**`、`core/ui.js` などほかの画面と共通の部品は変えない（アイコンは今ある `sparkle` と `fit` を使う）",
 	"配置の規則の関数の意味は変えない。`layout()` の引数の契約（`options.width` は折返しの幅）は変えない",
 ]
@@ -126,7 +126,7 @@ decisions: [
 	"採用した方針（本人 2026-11-28 採用、統括の依頼書「採用した方針」1〜7）：常設は「整えて収める」、今の fit は「配置を変えずに収める」で `0` キー。押したときだけ線なしの layout で最大24回評価し、倍率が最大の W を選ぶ（二分探索は使わない）。選んだ W で routeLayout を1回、実寸で fit、悪化したら今の配置。W はズーム・パン・データの更新で保ち、再押下と表示の領域の変化でだけ選び直す。配置の規則と木は変えない。0.2 秒の動き、reduced motion は即時、動いている間は marks を測らない。倍率の上限は 200%。allgraph は iss-00683",
 	"探索の部品は `views/graph/arrange.js` に、DOM のない純粋な関数（評価の関数を受け取る）として置く。iss-00683 は自分の評価の関数で同じ部品を使える（タスク担当、2026-11-28）",
 	"同じ折返し（wraps）の W は同じ配置になる（W は `packPlaces` の幅の比較にだけ効く）ので、候補の違いは wraps の符号で見分ける（タスク担当、`graph/layout.js` の読み）",
-	"command band の寸法は、探索の間は今の band（`V.cmd`）の top と width を使う（band の行は指揮の要約から決まり、W にほとんどよらない）。最終の収めは、描いた後の実寸で行う（タスク担当）",
+	"command band の寸法は、探索の間は今の band の top（`V.cmd.top`）と、band の行だけの右端（`V.cmd.right`、今の配置の幅を含まない）を使う（band の行は指揮の要約から決まり、W によらない。top は線の山の高さで少し変わり得る）。最終の収めは、描いた後の実寸で行う（タスク担当）",
 	"見せる範囲・入れ子と木・focus の変更では選んだ幅を捨てる（ChatGPT の分析の「新しい context」の扱いを採用、タスク担当）。自動で探索し直すことはしない（押したときだけ並べ直す方針）",
 	"表示の領域の変化の後は、押した後に動かしていなければ収め直し、動かしていれば倍率と基準の Scope の画面の位置を保つ。表示の領域の変化では動き（アニメーション）を付けない（タスク担当）",
 	"押したときに選んだ W の折返しが今と同じなら、再配置も routing もせず、上限 200% で収めるだけにする（タスク担当）",
