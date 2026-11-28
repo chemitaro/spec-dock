@@ -142,7 +142,8 @@ def test_graph_boxes_and_frames_put_the_agents_on_a_row_of_their_own() -> None: 
 
 def test_the_graph_measures_the_marks_and_lays_out_again_only_when_the_rows_change() -> None:  # iss-00620 T-06
     graph = (VIEWS / "graph.js").read_text()
-    assert 'import { DEFAULTS, index, nodeMarkRows, routeLayout } from "./graph/layout.js";' in graph
+    # iss-00682 adds SIZE (the band's margin) and layout (the search's measure)
+    assert 'import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./graph/layout.js";' in graph
     paint = _function(graph, "paintOrca")
     assert paint.index("paintOrcaMarks(V.el.world, V.ctx, V.data)") < paint.index("checkRows()")
     build = _function(graph, "buildWorld")

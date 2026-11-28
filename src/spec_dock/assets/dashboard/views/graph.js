@@ -156,7 +156,7 @@ function measureMarks(world) {
 // iss-00627: the compact frames' contents are measured with them (a title of two lines), and a height that differs lays
 // out again on the same count.
 function checkRows() {
-  if (!V.el || !V.EG || !V.data || !V.ctx) return;
+  if (!V.el || !V.EG || !V.data || !V.ctx || V.anim) return; // iss-00682 R-06: not while the boxes move
   const M = measureMarks(V.el.world);
   const H = compactNeeds(V.el.world, V.s);
   if (!M && !H) return;
@@ -177,7 +177,7 @@ function checkRows() {
 
 // The component's CSS or font can apply after the marks are drawn: a slot that changes size checks the rows once a frame.
 function onMarksResize() {
-  if (V.rowsRaf) return;
+  if (V.rowsRaf || V.anim) return;
   V.rowsRaf = requestAnimationFrame(() => {
     V.rowsRaf = 0;
     checkRows();
@@ -465,6 +465,8 @@ function mount(root) {
 }
 
 function dispose() {
+  V.anim?.cancel(); // the world and its moving boxes go with the screen
+  V.anim = null;
   V.input?.dispose();
   V.input = null;
   document.removeEventListener("keydown", onKey);
@@ -482,8 +484,6 @@ function dispose() {
   V.cmdModel = null;
   V.cmd = { top: 0, width: 0, right: 0 };
   V.cmdSel = null;
-  V.anim?.finish();
-  V.anim = null;
   V.plan = null;
   V.lastArrange = null;
   if (window.specdockArrangeAudit === arrangeAudit) delete window.specdockArrangeAudit;
@@ -1159,11 +1159,14 @@ function arrange({ resize = false } = {}) {
     V.lastArrange.ms = Math.round(performance.now() - t0);
     return;
   }
+  const from = { s: V.s, tx: V.tx, ty: V.ty };
+  const focusedId = focusedBox();
   V.sig = sigNow(focus);
   buildWorld(focus);
   paint();
   paintCommand();
   paintOrca();
+  refocus(focusedId);
   const after = { scale: scaleOf(shown(), view, ARRANGE.maxScale), problems: V.EG.problems ?? 0 };
   if (keepCurrent(before, after)) {
     // R-05: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
@@ -1172,14 +1175,106 @@ function arrange({ resize = false } = {}) {
     paint();
     paintCommand();
     paintOrca();
+    refocus(focusedId);
     V.sig = sigNow(focus);
     V.lastArrange.kept = true;
     setCamera(cameraAfter(keep, null));
     V.lastArrange.ms = Math.round(performance.now() - t0);
     return;
   }
-  setCamera(cameraAfter(keep, anchorOf(old.layout, V.EG.layout)));
+  const anchor = anchorOf(old.layout, V.EG.layout);
+  const to = cameraAfter(keep, anchor);
   V.lastArrange.ms = Math.round(performance.now() - t0);
+  if (resize || reducedMotion()) setCamera(to);
+  else animate(rectsOf(old.layout), anchor, from, to);
+}
+
+// --- The moving of a new arrangement (iss-00682 D-04) ----------------------------------------------------------
+
+const MOVE_MS = 200;
+const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+// The top left corner of every box, frame and folded group of a layout, by the key its element carries.
+function rectsOf(L) {
+  const out = new Map();
+  for (const n of L.nodes) out.set(`n:${n.id}`, { x: n.x1, y: n.y1 });
+  for (const g of L.groups) out.set(`c:${g.key}`, { x: g.x1, y: g.y1 });
+  return out;
+}
+const keyOf = (el) => (el.dataset.clean != null ? `c:${el.dataset.clean}` : `n:${el.dataset.id}`);
+// The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (R-06).
+function focusedBox() {
+  const el = globalThis.document?.activeElement;
+  return el && V.el.world.contains(el) && el.closest?.(".gx-box, .gx-fh") ? el.dataset.id ?? null : null;
+}
+function refocus(id) {
+  if (!id) return;
+  V.el.world.querySelector(`[data-id="${CSS.escape(id)}"]:is(.gx-box, .gx-fh)`)?.focus({ preventScroll: true });
+}
+
+// The boxes go from where they were to their new places in MOVE_MS while the camera carries the anchor from its old
+// place on the screen to its new one; the lines, the tree's lines and the command layers come back at the end.
+function animate(oldRects, anchor, from, to) {
+  const w = V.el.world;
+  const now = rectsOf(V.EG.layout);
+  const items = [];
+  for (const el of w.querySelectorAll(".gx-box, .gx-frame, .gx-clean")) {
+    const key = keyOf(el);
+    const o = oldRects.get(key);
+    const n = now.get(key);
+    items.push(o && n ? { el, dx: o.x - n.x, dy: o.y - n.y } : { el, fade: true });
+  }
+  const step = (e) => {
+    for (const it of items) {
+      if (it.fade) it.el.style.opacity = String(e);
+      else it.el.style.transform = `translate(${it.dx * (1 - e)}px, ${it.dy * (1 - e)}px)`;
+    }
+    V.s = from.s + (to.s - from.s) * e;
+    if (anchor) {
+      const ax = anchor.now.x + (anchor.old.x - anchor.now.x) * (1 - e);
+      const ay = anchor.now.y + (anchor.old.y - anchor.now.y) * (1 - e);
+      const p0 = { x: from.tx + from.s * anchor.old.x, y: from.ty + from.s * anchor.old.y };
+      const p1 = { x: to.tx + to.s * anchor.now.x, y: to.ty + to.s * anchor.now.y };
+      V.tx = p0.x + (p1.x - p0.x) * e - V.s * ax;
+      V.ty = p0.y + (p1.y - p0.y) * e - V.s * ay;
+    } else {
+      V.tx = from.tx + (to.tx - from.tx) * e;
+      V.ty = from.ty + (to.ty - from.ty) * e;
+    }
+    applyT();
+  };
+  let raf = 0;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (raf) cancelAnimationFrame(raf);
+    for (const it of items) {
+      it.el.style.transform = "";
+      it.el.style.opacity = "";
+    }
+    w.classList.remove("is-arranging");
+    V.anim = null;
+    setCamera(to);
+    checkRows(); // the measuring held back while the boxes moved
+    paintCommand();
+  };
+  const start = performance.now();
+  const tick = (t) => {
+    raf = 0;
+    const k = Math.min(1, (t - start) / MOVE_MS);
+    if (k >= 1) return finish();
+    step(1 - (1 - k) ** 3);
+    raf = requestAnimationFrame(tick);
+  };
+  const cancel = () => {
+    done = true;
+    if (raf) cancelAnimationFrame(raf);
+    V.anim = null;
+  };
+  w.classList.add("is-arranging");
+  V.anim = { finish, cancel };
+  step(0);
+  raf = requestAnimationFrame(tick);
 }
 
 /** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00682 D-06). */

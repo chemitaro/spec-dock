@@ -4,8 +4,8 @@
 //           orca?: {summary}, steps}]}
 // step: {act: "arrange" | "fit" | "zin" | "zout" | "z100" | "mode"}, {range: "all" | "now" | "next"}, {key: "0"},
 //       {wheel: {dy}}, {drag: true}, {revision: "r2"}, {view: {width, height}} (the room changes size; the page's resize
-//       settles), {focus: id | null}, {tap: Scope id}, {frames: n} (run the animation frames asked for), {advance: ms}
-//       (the page's clock), {observe: true} (the marks' ResizeObserver fires), {hiddenView: bool}.
+//       settles), {focus: id | null}, {tap: Scope id}, {advance: ms, frames?: n} (the page's clock moves, then the animation frames
+//       asked for run), {observe: true} (the marks' ResizeObserver fires), {hiddenView: bool}.
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -111,8 +111,10 @@ async function step(root, s, ctx) {
     for (const fn of view.listeners.pointerup || []) fn({ ...ev, type: "pointerup" });
   } else if (s.focusBox) {
     globalThis.document.activeElement = target(root, `.gx-box[data-id="${s.focusBox}"]`);
-  } else if (s.advance) skew += s.advance;
-  else if (s.frames) page.flushFrames(s.frames);
+  } else if (s.advance || s.frames) {
+    skew += s.advance ?? 0;
+    if (s.frames) page.flushFrames(s.frames);
+  }
   else if (s.observe) for (const o of observers) o.fn([]);
   else if (s.hiddenView !== undefined) target(root, ".gx-view").hidden = s.hiddenView;
   await settle();
