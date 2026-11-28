@@ -51,6 +51,7 @@ ID: "iss-00682"
   - `make lint` exit 0、`uv run pytest` exit 0（4490 passed、7 skipped）。
   - attempt 1 のテストは worktree の `.venv` が Python 3.14.10 で、`tests/cli_runtime/test_os_support_retirement.py` の9件が失敗した（開始のコミット 836d52501 でも同じく失敗する既存の環境の問題。`fcntl` の import）。`.venv` を Python 3.12.11 で作り直し、同じコミットで流し直して合格。
   - closure：worktree の `.workbench/final-quality-gate/iss-00682-fqg-1/closure.md`（Git の外）。
+- PR #684（https://github.com/chemitaro/spec-dock/pull/684）：head は 7b098ccb0（合格のコミット）。記録のコミットはない。CI は合格（SpecDock check、Provider CI、Commit identity）。observer の結果は exit 0、observable_ci PASS、merge_readiness READY（2026-11-28T15:57Z UTC）。マージは統括。
 
 ## 逸脱と判断
 
