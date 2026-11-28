@@ -51,12 +51,13 @@ design: {
 	"D-03": {
 		title: "ページの計画の状態と、配置の入口（`views/allgraph.js`）"
 		text: """
-			- `A.plan = null | {outer, graph, limits, breaks, ctx, moved, view: {w, h}}`。localStorage には保存しない。`stats.measures`（探索の `layout()` の数）を足す（`stats.layouts` は今のまま `routeLayout()` の数）。`dispose` で `A.plan = null`、`A.lastArrange = null`、`window.specdockArrangeAudit` を消す（自分のものなら）。
+			- `A.plan = null | {outer, graph, limits, breaks, ctx, moved, view: {w, h}}`。localStorage には保存しない。`stats.measures`（探索の `layout()` の数）を足す（`stats.layouts` は今のまま `routeLayout()` の数）。`dispose` で `A.anim?.cancel()`、`A.anim = null`、`A.plan = null`、`A.lastArrange = null`、`A.resizePending = false`、`window.specdockArrangeAudit` を消す（自分のものなら）。
 			- `graphWidthOf(key) = A.plan?.graph?.[key] ?? bodyWidth(A.width, depthOf(key))`。`sigOf(key)` の幅の部分と `layoutRepo(key)` の `width` はこれを使う。
 			- `compose()` を呼ぶ所（`draw()` の `A.plain` と `A.comp`、`visibleWith`）は `plan: A.plan` を渡す（`plan` の `outer`・`limits`・`breaks` だけが効く）。`updateDepths()` は計画なし（深さは幅によらない）。
 			- `planCtx() = ${A.range}|${items().map((r) => `${r.repository}>${r.parent ?? \"\"}`).join(\",\")}`。`render()` の始めで、`A.plan` の `ctx` が今と違えば `A.plan = null`（R-06）。
 			- `busy()`：`items()` のどれかが、`R` にない、`status === \"loading\"`、または `needsLayout(key)`。`renderBar()` は `busy()` のとき arrange のボタンに `disabled` を付ける。
 			- 大きさの変化：`relayout()` は、`A.plan` があり、`seenSize()`（`{w: seenWidth(), h: seenHeight()}`）が `A.plan.view` と違えば `arrange({resize: true})`。`A.plan` がなければ今のとおり（幅が変わったときだけ `render()`）。
+			- `arrange({resize: true})` が `busy()` で何もできないときは、`A.resizePending = true` にして `render()`（今の計画で組み立て、`A.width`・`A.height` を今の値にする）。`stepLayout()` は、配置の待ちがなくなった（どの key も `needsLayout` でない）とき `A.resizePending` なら、それを false にして `arrange({resize: true})` を呼ぶ（R-06：落ち着いた後の選び直しを失わない）。
 			- カメラを動かす操作（ドラッグ、ピンチ、矢印キーのパン、`zoomAt`、`fit()`、`centerOn`、`keepAbovePanel`）は、`A.moved = true` に加えて、`A.plan` があれば `A.plan.moved = true` にする。
 			"""
 		satisfies: ["R-02", "R-05", "R-06", "R-07"]
@@ -64,11 +65,11 @@ design: {
 	"D-04": {
 		title: "「整えて収める」の処理 `arrange({resize = false})`"
 		text: """
-			1. 動いていれば終わりの状態にする（F-01）。`A.el` がない、図の領域が隠れている、`items()` が空、`busy()`、表示の領域 `view = {width: clientWidth − 16, height: clientHeight − (barBottom() + 8) − 16}` の幅か高さが 0 以下なら何もしない（F-02、R-07）。
+			1. 動いていれば終わりの状態にする（F-01）。`resize` のときは、まず `A.width = seenWidth()`（変われば `updateDepths()`）、`A.height = seenHeight()` にする（計画にない図・枠の既定の幅と、current の既定が今の画面の幅になる）。`A.el` がない、図の領域が隠れている、`items()` が空、`busy()`、表示の領域 `view = {width: clientWidth − 16, height: clientHeight − (barBottom() + 8) − 16}` の幅か高さが 0 以下なら何もしない（F-02、R-07）。
 			2. `graphs`：図を見せている各リポジトリの `measure(W)`：`stats.measures++`、`layout(scopes, cleanup, {mode: \"nest\", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads}, {})`、返り値 `{width: L.width, height: L.height, key: wrapsKey(L.wraps)}`。`current = graphWidthOf(key)`。
 			3. `before = {scale: scaleOf(worldSize(), view, 2), problems: 図の eg.problems の合計}`。`res = planArrange({repos: items(), sizes: A.sizes, options: {range, width: A.width, bands/keep/other: A.shape の値}, graphs, view, prev: A.plan})`。`keep = resize && !!A.plan?.moved`。`A.lastArrange = {measures, composes, ms, same, kept: false, predicted: res.predicted.scale, scale: null}`。
 			4. 同じ：各図の `res.wraps[key]` が `wrapsKey(r.eg.layout.wraps)` と同じで、`res.breaks` が今の `A.comp.rows` と同じ（JSON の比較）なら、`A.plan = {…res, ctx, moved: keep, view: seenSize()}`、各図の `r.sig = sigOf(key)`、`A.moved = true`。routing も描き直しもせず、カメラだけ（7）。
-			5. 違う：各リポジトリの `{eg, sig, html}`、前の `A.plan`、前の `A.comp`（枠と各図の配置）、今のカメラ、基準の Scope の候補（D-05）、キーボードのフォーカスのある箱（repo と id）をとっておく。`A.plan = {…}`（4 と同じ）にし、図のある各リポジトリを `layoutRepo(key)`（それぞれ routing 1回）してから、`A.moved = true`、`draw()` を1回（R-07：途中で world を書き換えない）。フォーカスを同じ (repo, id) の新しい要素に戻す。
+			5. 違う：各リポジトリの `{eg, sig, html}`、前の `A.plan`、前の `A.comp`（枠と各図の配置）、今のカメラ、基準の Scope の候補（D-05）、キーボードのフォーカスのある箱（repo と id）をとっておく。`A.plan = {…}`（4 と同じ）にし、図のある各リポジトリを `layoutRepo(key)`（それぞれ routing は多くても1回。幅も入力も変わらず sig が同じ図は今の結果を使い、routing しない）してから、`A.moved = true`、`draw()` を1回（R-07：途中で world を書き換えない）。フォーカスを同じ (repo, id) の新しい要素に戻す。
 			6. 安全策（R-09）：`after = {scale: scaleOf(worldSize(), view, 2), problems: 合計}`。`keepCurrent(before, after)` なら、とっておいた `{eg, sig, html}` と前の計画（なければ null。`view` は `seenSize()` にする）に戻して `draw()`、`A.lastArrange.kept = true`、カメラを 7 の決め方で即時に適用して終わる。
 			7. カメラ：`keep` のときは倍率を保ち、基準の Scope の画面の位置を保つ位置（基準がなければ今のカメラ）。それ以外は `fitCamera(2)`：`s = max(minScale(), min(2, view.width / W, view.height / H))`、`tx = (clientWidth − W·s)/2`、`ty = top + max(0, (clientHeight − top − 8 − H·s)/2)`（W・H は `worldSize()`、top は `barBottom() + 8`。今の `fit()` の上限を引数にしたもの。`fit()` は今の上限 1 のまま）。`resize`、reduced motion（`matchMedia(\"(prefers-reduced-motion: reduce)\")`）、前の配置がないときは即時、それ以外は D-06 で動かす。`A.lastArrange.scale` と `ms` を記録する。
 			"""
@@ -86,7 +87,7 @@ design: {
 
 			`allgraph.js`：
 			- 要素：`section.ax-repo`（`data-repo`）、その中の `.gx-box`・`.gx-frame`（`data-id`）・`.gx-clean`（`data-clean`）。前と新しい world の左上の差を求める。枠は `d = 前の枠の左上 − 新しい枠の左上`。枠の中の要素は、自分の枠の中で translate されるので、`d = (前の world の左上 − 新しい world の左上) − その枠の d`。前にない要素は `fade`。
-			- `A.anim = {finish, cancel}`。終わり（`onEnd`）：`A.anim = null`、`checkRows()`、`paintCommand()`。
+			- `A.anim = {finish, cancel}`。終わり（`onEnd`）：`A.anim = null`、`checkRows()`、`paintCommand()`。`cancel` の後も `A.anim = null` にする（呼ぶ側が行う。graph.js の今の cancel と同じく、止めた動きは残さない）。
 			- `allgraph.css`：`.gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }` と `.gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }`（command の層は graph.css の今の規則で隠れる）、reduced motion では transition なし。
 			- `checkRows()` と `onMarksResize()` は `A.anim` の間は何もしない。`render()`、`draw()`、`arrange()`、`fit()`、`zoomAt()`、パン、`centerOn()`、`select()`、`onResize()` は、始めに `A.anim?.finish()` を呼ぶ（F-01）。`dispose()` は `A.anim?.cancel()`。
 			"""
