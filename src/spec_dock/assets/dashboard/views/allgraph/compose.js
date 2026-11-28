@@ -66,15 +66,23 @@ function bodyOf(size, range) {
 }
 
 // Pack frames of the given sizes left to right in rows no wider than `limit` (a frame wider than it has a row of
-// its own): their offsets and the shelf's size.
-function pack(items, limit) {
+// its own), or replay the saved rows if the items still match. Return the offsets and shelf size.
+function pack(items, limit, ids, rec) {
+  const savedStarts = rec && rec.ids.length === ids.length && ids.every((id, i) => id === rec.ids[i])
+    ? new Set(rec.starts)
+    : null;
   const at = [];
+  const starts = [];
   let x = 0;
   let y = 0;
   let rowH = 0;
   let w = 0;
-  for (const it of items) {
-    if (x > 0 && x + REPO.gap + it.w > limit) {
+  for (const [i, it] of items.entries()) {
+    const newRow = savedStarts
+      ? i > 0 && savedStarts.has(ids[i])
+      : x > 0 && x + REPO.gap + it.w > limit;
+    if (i === 0 || newRow) starts.push(ids[i]);
+    if (newRow) {
       y += rowH + REPO.gap;
       x = 0;
       rowH = 0;
@@ -85,7 +93,7 @@ function pack(items, limit) {
     rowH = Math.max(rowH, it.h);
     w = Math.max(w, x);
   }
-  return { at, w, h: items.length ? y + rowH : 0 };
+  return { at, w, h: items.length ? y + rowH : 0, starts };
 }
 
 /**
@@ -95,9 +103,11 @@ function pack(items, limit) {
  *                a missing key is loading)
  * @param options {range, width: the graph area's width at 100%, bands: key → the band's height (px, missing is 0) or
  *                {h, w} (iss-00617: w widens the frame to it), keep: the keys shown whatever the range (a frame kept for
- *                its band, iss-00617 R-03), other: {h, w} of the band above every frame, or null}
+ *                its band, iss-00617 R-03), other: {h, w} of the band above every frame, or null,
+ *                plan: {outer, limits: key → width, breaks: container → {ids, starts}} (all optional)}
  * @returns {frames: Map(key → frame), order: [the keys shown, depth first, a parent before its children], width, height,
- *          other: the band above every frame {x1, y1, x2, y2} or null}
+ *          other: the band above every frame {x1, y1, x2, y2} or null,
+ *          rows: container → {ids, starts} for each nonempty container (empty key for the outer shelf)}
  */
 export function compose(repos, sizes = {}, options = {}) {
   const range = options.range || "next";
@@ -105,6 +115,14 @@ export function compose(repos, sizes = {}, options = {}) {
   const bands = options.bands || {};
   const keep = new Set(options.keep || []);
   const other = options.other && Number(options.other.h) > 0 ? options.other : null;
+  const plan = options.plan;
+  const rows = {};
+  const packContainer = (key, items, limit) => {
+    const ids = items.map((item) => item.key);
+    const flow = pack(items, limit, ids, plan?.breaks?.[key]);
+    if (ids.length) rows[key] = { ids, starts: flow.starts };
+    return flow;
+  };
   const parentOf = parents(repos);
   const kids = new Map([[null, []]]);
   for (const r of repos) kids.set(r.repository, []);
@@ -119,24 +137,24 @@ export function compose(repos, sizes = {}, options = {}) {
     const visible =
       range !== "next" || size.status !== "ok" || (size.shown || 0) > 0 || alerts > 0 || shown.length > 0 || keep.has(key);
     if (!visible) return null;
-    const body = bodyOf(size, range);
+    const body = { key: "@", ...bodyOf(size, range) };
     const warnH = (size.warns || 0) * REPO.warn;
     const band = bands[key];
     const bandH = Math.max(0, Number(band !== null && typeof band === "object" ? band.h : band) || 0);
     const bandW = band !== null && typeof band === "object" ? Number(band.w) || 0 : 0;
     const bodyY = REPO.head + warnH + bandH;
-    const limit = bodyWidth(width, depth);
+    const limit = plan?.limits?.[key] ?? bodyWidth(width, depth);
     let at;
     let h;
     let w;
     if (body.kind === "graph") {
       // the graph and the children in one flow: the graph is its first item, at (0, 0)
-      const flow = pack([body, ...shown], limit);
+      const flow = packContainer(key, [body, ...shown], limit);
       at = flow.at.slice(1).map((o) => ({ x: o.x, y: bodyY + o.y }));
       h = bodyY + flow.h + REPO.pad;
       w = Math.max(REPO.headW, flow.w) + 2 * REPO.pad;
     } else {
-      const shelf = pack(shown, limit);
+      const shelf = packContainer(key, shown, limit);
       const shelfY = bodyY + body.h + (body.h > 0 ? REPO.pad : 0);
       at = shelf.at.map((o) => ({ x: o.x, y: shelfY + o.y }));
       h = (shown.length ? shelfY + shelf.h : bodyY + body.h) + REPO.pad;
@@ -148,7 +166,7 @@ export function compose(repos, sizes = {}, options = {}) {
     return b;
   };
   const tops = kids.get(null).map((k) => measure(k, 0)).filter(Boolean);
-  const top = pack(tops, width - 2 * REPO.margin);
+  const top = packContainer("", tops, plan?.outer ?? width - 2 * REPO.margin);
 
   const frames = new Map();
   const order = [];
@@ -167,13 +185,14 @@ export function compose(repos, sizes = {}, options = {}) {
   tops.forEach((b, i) => place(b, REPO.margin + top.at[i].x, REPO.margin + otherH + top.at[i].y));
   const worldW = top.w + 2 * REPO.margin;
   const height = top.h + 2 * REPO.margin + otherH;
-  if (!other) return { frames, order, width: worldW, height, other: null };
+  if (!other) return { frames, order, width: worldW, height, other: null, rows };
   const w = Math.max(Number(other.w) || 0, top.w);
   return {
     frames,
     order,
     width: Math.max(worldW, w + 2 * REPO.margin),
     height,
+    rows,
     other: { x1: REPO.margin, y1: REPO.margin, x2: REPO.margin + w, y2: REPO.margin + otherH },
   };
 }

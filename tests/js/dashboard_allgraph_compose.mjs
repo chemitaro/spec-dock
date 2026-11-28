@@ -3,7 +3,7 @@
 // usage: node dashboard_allgraph_compose.mjs <dashboard assets dir> <request.json>
 // request: {cases: {name: {repos, sizes, options}}, bodyWidth: [[width, depth], …],
 //           anchor: [[prev case name, next case name, view], …]}
-// Prints {REPO, cases: {name: {frames: {key: frame}, order, width, height, other}}, bodyWidth: [value, …],
+// Prints {REPO, cases: {name: {frames: {key: frame}, order, width, height, other, rows}}, bodyWidth: [value, …],
 //         anchor: [{dx, dy}, …]} (iss-00617 T-02: anchorShift of two cases' results).
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -20,7 +20,7 @@ for (const [name, c] of Object.entries(request.cases || {})) {
   if (c.options !== undefined) args.push(c.options);
   const r = compose(...args);
   results[name] = r;
-  const json = { frames: Object.fromEntries(r.frames), order: r.order, width: r.width, height: r.height };
+  const json = { frames: Object.fromEntries(r.frames), order: r.order, width: r.width, height: r.height, rows: r.rows };
   if ("other" in r) json.other = r.other;
   cases[name] = json;
 }
