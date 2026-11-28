@@ -52,6 +52,8 @@ ID: "iss-00685"
 - 最後（HEAD bb15230a3）：`make lint` 合格（ruff check、ruff format check、mypy）。`uv run pytest` 4552 passed、7 skipped（33分22秒。基準より 22 件多いのは足したテスト）。ログは worktree の `.workbench/implement/iss-00685/final-{lint,pytest}.log`。
 - `spec-dock scope check iss-685`：valid（plan.cue の S-01〜S-03 の status を done にした後）。
 
+- 最終品質ゲート iss-00685-fqg-1（bb15230a3、開始 0de029617）：**合格**。レビュー（quality-gate-reviewer opus / medium、second opinion なし）P0〜P3 0、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4552 passed、7 skipped、32分31秒）。closure：worktree の `.workbench/final-quality-gate/iss-00685-fqg-1/closure.md`（Git の外）。計画の観点 "accessibility" は契約にないため、e2e-user-flow と、アクセシビリティの review_questions で代えた（タスク担当）。
+
 ## 逸脱と判断
 
 1. フォーカスの戻し方（D-03 の「`returnFocus` の印」）：横断の構造は、範囲の変更の後に帯を非同期で2回描き直すため、印を1回の `restore()` で消す形では、2回目の描き直しでフォーカスが落ちた。部品は文書の `focusin`（capture）で「表示」ボタンが最後にフォーカスを持ったかを覚え、`restore()` で、フォーカスが body か外れた要素にある（描き直しで落ちた）ときだけ新しいボタンに戻す。ほかの場所へ移したフォーカスは取らない（テストで確かめた）。外の pointerdown でも覚えを消す。結果として、閉じたままの描き直しでも「表示」ボタンのフォーカスが保たれる（R-05 の範囲内の改善）。
