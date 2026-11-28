@@ -57,3 +57,9 @@
 .gx .ax-body > .gx-box { width: auto; overflow: visible; }
 .gx .ax-body > .gx-frame.gx-epic.is-compact { width: auto; }
 .gx .ax-line { display: flex; align-items: center; height: 28px; margin: 0; color: var(--ds-muted); font-size: 13px; }
+/* iss-00683 D-06: while a new arrangement moves the frames and boxes, each graph's lines and tree lines wait and come back
+   after it (the command layers wait by graph.css's rule) */
+.gx .gx-world .ax-body > :is(.gx-edges, .gx-tree) { transition: opacity .15s; }
+.gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }
+.gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gx .gx-world .ax-body > :is(.gx-edges, .gx-tree) { transition: none; } }

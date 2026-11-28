@@ -15,6 +15,7 @@ import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
 import { planArrange } from "./allgraph/arrange.js";
 import { ARRANGE, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
+import { moveItems, reducedMotion } from "./graph/move.js";
 import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.js";
 import { commandPairs } from "./graph/command.js";
 import * as CV from "./graph/command_view.js";
@@ -175,7 +176,7 @@ function measureMarks(root) {
 // After the marks are drawn: lay out again only the repositories whose rows of agents differ from their layout, at most
 // twice per news or render (F-03 of iss-00620), keeping the zoom and the position.
 function checkRows() {
-  if (!A.el) return;
+  if (!A.el || A.anim) return; // iss-00683 D-06: not while the frames move; the end measures once
   const redo = [];
   for (const [key, body] of bodies()) {
     const r = R.get(key);
@@ -203,7 +204,7 @@ function checkRows() {
 }
 
 function onMarksResize() {
-  if (A.rowsRaf) return;
+  if (A.rowsRaf || A.anim) return;
   A.rowsRaf = requestAnimationFrame(() => {
     A.rowsRaf = 0;
     checkRows();
@@ -723,6 +724,7 @@ function onVisible() {
 // --- Render ---------------------------------------------------------------------------------------------------
 
 function render(root, ctx) {
+  A.anim?.finish(); // iss-00683 F-01: a new drawing starts from the end of the moving
   if (A.root !== root || !root.querySelector(".gx")) mount(root);
   A.ctx = ctx;
   // iss-00683 R-06: the chosen widths belong to their range and repositories; another drops them
@@ -870,6 +872,7 @@ function bodies() {
 }
 
 function draw() {
+  A.anim?.finish();
   if (!A.el || !items().length) return;
   const byKey = new Map(items().map((it) => [it.repository, it]));
   const N = notices();
@@ -979,6 +982,7 @@ function paint() {
 }
 
 async function select(repo, id) {
+  A.anim?.finish();
   A.token++;
   A.sel = repo && id ? { repo, id } : null;
   A.cmdSel = null; // a mark pressed in the box sets it again after this (onTap)
@@ -1224,6 +1228,7 @@ function onKey(event) {
 let resizeTimer = 0;
 function onResize() {
   if (!A.el || A.el.view.hidden) return;
+  A.anim?.finish();
   applyT();
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(relayout, RESIZE_SETTLE);
@@ -1373,17 +1378,20 @@ function setCamera(c) {
 }
 // The reader moved the graph; after "整えて収める" a new size of the room keeps the zoom then (R-06).
 function markMoved() {
+  A.anim?.finish(); // F-01: a pan starts from the end of the moving
   A.moved = true;
   if (A.plan) A.plan.moved = true;
 }
 
 // "配置を変えずに収める" (the 0 key): the frames as they are, at most at 100%.
 function fit() {
+  A.anim?.finish();
   markMoved();
   setCamera(fitCamera(1));
 }
 
 function zoomAt(f, cx, cy) {
+  A.anim?.finish();
   const ns = Math.min(2, Math.max(minScale(), A.s * f));
   markMoved();
   A.tx = cx - (cx - A.tx) * (ns / A.s);
@@ -1413,6 +1421,7 @@ function keepAbovePanel(repo, id) {
 }
 
 function centerOn(repo, id) {
+  A.anim?.finish();
   const el = boxEl(repo, id);
   if (!el) return;
   const vb = A.el.view.getBoundingClientRect();
@@ -1654,6 +1663,7 @@ function arrange({ resize = false } = {}) {
   const oldComp = A.comp;
   const oldCentres = scopeCentres(oldComp, (key) => saved.get(key)?.eg?.layout);
   const focused = focusedBox();
+  const from = { s: A.s, tx: A.tx, ty: A.ty };
   A.plan = nextPlan;
   for (const key of Object.keys(graphs)) layoutRepo(key);
   A.moved = true;
@@ -1675,7 +1685,63 @@ function arrange({ resize = false } = {}) {
     done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
     return;
   }
-  done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
+  const anchor = anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout));
+  const to = cameraAfter(keep, anchor);
+  if (resize || reducedMotion() || !oldComp) {
+    done(to);
+    return;
+  }
+  A.lastArrange.scale = to.s;
+  A.lastArrange.ms = Math.round(performance.now() - t0);
+  animate(oldComp, saved, anchor, from, to);
+}
+
+// The moving of a new arrangement (D-06): every frame from its old place, every box, frame and folded group inside it
+// from its old place in the world (less its frame's move, which carries it); the new ones fade in.
+function animate(oldComp, saved, anchor, from, to) {
+  const comp = A.comp;
+  const items = [];
+  for (const section of A.el.world.querySelectorAll("section.ax-repo")) {
+    const key = section.dataset.repo;
+    const o = oldComp.frames.get(key);
+    const n = comp.frames.get(key);
+    if (!o || !n) {
+      items.push({ el: section, fade: true });
+      continue;
+    }
+    const fd = { x: o.x1 - n.x1, y: o.y1 - n.y1 };
+    items.push({ el: section, dx: fd.x, dy: fd.y });
+    const oldAt = cornersOf(o, saved.get(key)?.eg?.layout);
+    const newAt = cornersOf(n, R.get(key)?.eg?.layout);
+    for (const el of section.querySelectorAll(".gx-box, .gx-frame, .gx-clean")) {
+      const k = el.dataset.clean != null ? `c:${el.dataset.clean}` : `n:${el.dataset.id}`;
+      const a = oldAt.get(k);
+      const b = newAt.get(k);
+      items.push(a && b ? { el, dx: a.x - b.x - fd.x, dy: a.y - b.y - fd.y } : { el, fade: true });
+    }
+  }
+  A.anim = moveItems({
+    world: A.el.world,
+    items,
+    from,
+    to,
+    anchor,
+    apply: setCamera,
+    onEnd: () => {
+      A.anim = null;
+      checkRows(); // the measuring held back while the frames moved
+      paintCommand();
+    },
+  });
+}
+
+// The world's top left corner of every box, frame and folded group of a repository's graph, by its element's key.
+function cornersOf(frame, L) {
+  const out = new Map();
+  if (!L || frame.body.kind !== "graph") return out;
+  for (const n of L.nodes) out.set(`n:${n.id}`, { x: frame.body.x + n.x1, y: frame.body.y + n.y1 });
+  for (const g of L.groups) out.set(`c:${g.key}`, { x: frame.body.x + g.x1, y: frame.body.y + g.y1 });
+  return out;
 }
 
 // The number of rows, the top's included, where two frames or more stand side by side.

@@ -101,6 +101,20 @@ def _runs() -> list[dict[str, Any]]:
     ]
     for run in runs:  # T-03 looks at each step's end: the moving is shown at once (reduced motion)
         run["reduced"] = True
+    renew = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
+    runs += [  # T-05: the moving (not reduced)
+        {
+            "name": "motion",
+            **fam,
+            "steps": [ARRANGE, {"observe": True}, {"advance": 100, "frames": 1}, {"advance": 150, "frames": 1}],
+        },
+        {"name": "motion-reduced", **fam, "reduced": True, "steps": [ARRANGE]},
+        {"name": "interrupt-zoom", **fam, "steps": [ARRANGE, {"act": "zin"}]},
+        {"name": "interrupt-data", **fam, "steps": [ARRANGE, renew]},
+        {"name": "interrupt-again", **fam, "steps": [ARRANGE, ARRANGE]},
+        {"name": "interrupt-leave", **fam, "steps": [ARRANGE, {"remount": True}, {"advance": 300, "frames": 3}]},
+        {"name": "keyboard", **fam, "steps": [{"focusBox": [key("b"), "iss-00007"]}, ARRANGE]},
+    ]
     return runs
 
 
@@ -308,3 +322,73 @@ def test_no_graph_in_the_range_chooses_only_the_shelves(runs: dict[str, Any]) ->
     assert pressed["audit"]["measures"] == 0
     assert pressed["audit"]["routes"] == first["audit"]["routes"]
     assert pressed["audit"]["plan"] is None or pressed["audit"]["plan"]["graph"] == {}
+
+
+# --- T-05: the moving of a new arrangement (R-08, F-01) ---------------------------------------------------------------
+
+
+def _moved(shot: dict[str, Any]) -> int:
+    return sum(1 for t in shot["moves"].values() if t not in ("translate(0px, 0px)", "translate(-0px, -0px)"))
+
+
+def test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms(runs: dict[str, Any]) -> None:
+    """R-08: translated from the old places with the lines hidden, then nothing left after 200ms and the world fitted."""
+    first, pressed, observed, middle, end = runs["motion"]
+    assert pressed["audit"]["animating"] is True and pressed["arranging"] is True
+    assert _moved(pressed) > 0
+    assert any(k in pressed["moves"] for k in (key(c) for c in KIDS))  # the frames move too
+    assert pressed["transform"] == first["transform"]  # the camera starts where it was
+    assert middle["audit"]["animating"] is True and middle["moves"] != pressed["moves"]
+    assert end["audit"]["animating"] is False and end["arranging"] is False
+    assert end["moves"] == {} and end["opacity"] == {}
+    assert end["audit"]["s"] == pytest.approx(end["audit"]["fitScale"], rel=1e-9)
+    # the marks' measuring waits while the frames move (no layout from it)
+    assert observed["audit"]["routes"] == pressed["audit"]["routes"] == end["audit"]["routes"]
+    assert end["boxes"] == pressed["boxes"] and end["sections"] == pressed["sections"]
+
+
+def test_reduced_motion_shows_the_end_at_once(runs: dict[str, Any]) -> None:
+    """R-08: with prefers-reduced-motion the press ends in its final state."""
+    pressed = runs["motion-reduced"][1]
+    assert pressed["audit"]["animating"] is False and pressed["arranging"] is False and pressed["moves"] == {}
+    assert pressed["audit"]["s"] == pytest.approx(pressed["audit"]["fitScale"], rel=1e-9)
+
+
+@pytest.mark.parametrize("name", ["interrupt-zoom", "interrupt-data", "interrupt-again", "interrupt-leave"])
+def test_a_zoom_new_data_a_press_or_leaving_ends_the_moving_first(runs: dict[str, Any], name: str) -> None:
+    """F-01: the moving jumps to its end (or stops with the screen) before the zoom, the drawing or the press."""
+    pressed, after = runs[name][1:3]
+    assert pressed["audit"]["animating"] is True
+    assert after["audit"]["animating"] is False and after["arranging"] is False and after["moves"] == {}
+    if name == "interrupt-zoom":
+        assert after["audit"]["s"] == pytest.approx(min(2, pressed["audit"]["fitScale"] * 1.25), rel=1e-9)
+    if name == "interrupt-again":
+        assert after["audit"]["last"]["same"] is True
+    if name == "interrupt-leave":
+        assert after["audit"]["plan"] is None
+        later = runs[name][3]
+        assert later["moves"] == {} and later["audit"]["animating"] is False
+
+
+def test_the_keyboard_focus_stays_on_the_same_scope(runs: dict[str, Any]) -> None:
+    """D-04 step 5: the box drawn again for the focused Scope takes the focus."""
+    focused, pressed = runs["keyboard"][1:]
+    box = f"{key('b')}#iss-00007"
+    assert focused["focused"] == box and pressed["focused"] == box
+    assert pressed["audit"]["animating"] is True
+
+
+def test_the_moving_holds_back_the_marks_measuring_and_shares_the_structure_graphs_part() -> None:
+    """D-06, R-10: checkRows and the marks' observer wait; both screens move with graph/move.js; the CSS hides lines."""
+    source = (ASSETS / "views" / "allgraph.js").read_text(encoding="utf-8")
+    assert "if (!A.el || A.anim) return;" in source
+    assert "if (A.rowsRaf || A.anim) return;" in source
+    for name in ("allgraph.js", "graph.js"):
+        assert 'import { moveItems, reducedMotion } from "./graph/move.js";' in (ASSETS / "views" / name).read_text(
+            encoding="utf-8"
+        )
+    move = (ASSETS / "views" / "graph" / "move.js").read_text(encoding="utf-8")
+    assert "export const MOVE_MS = 200;" in move and "1 - (1 - k) ** 3" in move
+    css = (ASSETS / "views" / "allgraph.css").read_text(encoding="utf-8")
+    assert ".gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }" in css
+    assert ".gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }" in css
