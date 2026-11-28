@@ -52,6 +52,8 @@ ID: "iss-00683"
 
 - 最終品質ゲート iss-00683-fqg-1（fa7402b3c、開始 ae3b522f3）：**合格**。レビュー（quality-gate-reviewer opus / medium、second opinion なし）P0〜P2 0、P3 1（動きの終わりの checkRows の1回の測り直しが振る舞いとして検証されていない。情報のみ）、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4530 passed、7 skipped）。closure：worktree の `.workbench/final-quality-gate/iss-00683-fqg-1/closure.md`（Git の外）。
 
+- PR #686（https://github.com/chemitaro/spec-dock/pull/686）：head は fa7402b3c（合格のコミット）。記録のコミットはない。CI は合格（SpecDock check、Provider CI の provider-tests と distribution parity ubuntu/macos、Commit identity）。observer の結果は exit 0、observable_ci PASS、merge_readiness READY（2026-11-28T18:40Z UTC）。1回目の observer は pytest の長い段で idle 600 秒に達して exit 4、idle 3600 秒で再開して確認。マージは統括。
+
 ## 逸脱と判断
 
 - 仕様レビュー round-2 の P2（タスク担当の解釈）：計画を捨てるとき（render の文脈の変化）に `A.resizePending = false` にする。`stepLayout()` の待ちの後の選び直しは `A.plan` があるときだけ行う（押していないのに計画を作らない）。
