@@ -3,7 +3,7 @@ package spec
 goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、実ブラウザーの数と写し）。マージは統括。"
 
 steps: {
-	"S-01": {title: "compose の拡張（plan の outer・limits・breaks、返り値の rows）と、幅を選ぶ部品 views/allgraph/arrange.js の planArrange、node のテスト（D-01、D-02）", realizes: ["R-02", "R-03", "R-04", "R-09", "F-02"], status: "doing", session: "impl_calc"}
+	"S-01": {title: "compose の拡張（plan の outer・limits・breaks、返り値の rows）と、幅を選ぶ部品 views/allgraph/arrange.js の planArrange、node のテスト（D-01、D-02）", realizes: ["R-02", "R-03", "R-04", "R-09", "F-02"], status: "done", session: "impl_calc"}
 	"S-02": {title: "ページの計画の状態、arrange()（動きなし・即時）、fitCamera、基準の Scope、busy と無効、大きさ・データ・文脈の規則、道具の列、specdockArrangeAudit とページのテスト（D-03、D-04、D-05、D-07）", realizes: ["R-01", "R-02", "R-03", "R-05", "R-06", "R-07", "R-09", "F-01", "F-02"], status: "todo", after: ["S-01"], session: "impl_page"}
 	"S-03": {title: "動きの部品 views/graph/move.js の切り出し（graph.js の振る舞いは変えない）、横断の構造の並べ直しの動き、reduced motion、動いている間の測り直しの停止、allgraph.css とページのテスト（D-06）", realizes: ["R-08", "R-10", "F-01"], status: "todo", after: ["S-02"], session: "impl_page"}
 	"S-04": {title: "実ブラウザーの確かめ（本人の環境の横断の構造、1440 × 900 と 390 × 844、明・暗）と report の数", realizes: ["R-03", "R-05", "R-09"], status: "todo", after: ["S-03"], session: "impl_page"}
