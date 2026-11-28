@@ -45,4 +45,23 @@ ID: "iss-00682"
 
 ## Verification
 
+- 区切りのレビュー CP-1（code-reviewer opus / medium、836d52501..80f4f2986）：合格。P0〜P3 0。結果は worktree の `.workbench/code-review/iss-00682-cp1/round-1.json`。
+- 最終品質ゲート iss-00682-fqg-1（7b098ccb0）：**合格**。
+  - レビュー（quality-gate-reviewer opus / medium、second opinion なし）：P0/P1 0、P2 1（FQG-001：基準の位置と安全策の経路のページのテストがない）、P3 1（FQG-002：動きの途中のピンチの最初の1フレーム）。情報のみ。
+  - `make lint` exit 0、`uv run pytest` exit 0（4490 passed、7 skipped）。
+  - attempt 1 のテストは worktree の `.venv` が Python 3.14.10 で、`tests/cli_runtime/test_os_support_retirement.py` の9件が失敗した（開始のコミット 836d52501 でも同じく失敗する既存の環境の問題。`fcntl` の import）。`.venv` を Python 3.12.11 で作り直し、同じコミットで流し直して合格。
+  - closure：worktree の `.workbench/final-quality-gate/iss-00682-fqg-1/closure.md`（Git の外）。
+
+## 逸脱と判断
+
+- 計画の S-02・S-03 は、実装担当がタスク担当と同じモデル（Opus 5.5）になるため、計画どおり同じセッションの例外としてタスク担当が実装した。S-01 は Codex GPT-6.2 Sol / medium。
+- 最終品質ゲートの観点の `ui-behavior` は、契約の観点の名前に合わせて `e2e-user-flow` にした。
+- ページの signature に plan の幅を足したうえで、表示の領域の大きさの変化の判定には `V.plan.view`（選んだときの見える大きさ）を使った（データの更新が先に描き直しても選び直しが漏れないため。設計 D-02・D-03 の意味の内）。
+- 実ブラウザーの確かめは orca-web の中継をしていないので、指揮の線のある band での確かめはページのテスト（band の run）だけ。
+
 ## Residual Risks / Follow-ups
+
+- 『全体』のように線を引いた後に広がる構造では、探索の予測（線なし）と実際の倍率に差が出る（1440 × 900 で 13.2% と 11.2%）。候補を複数 routing して比べれば縮まるが、コストが増える。
+- FQG-001・FQG-002（上）。
+- Python 3.14 で `tests/cli_runtime/test_os_support_retirement.py` の9件が失敗する（main でも同じ、範囲外）。
+- iss-00683 への引き継ぎ：`views/graph/arrange.js` の `chooseWidth({measure, view, current, area, maxScale, budget})` は評価の関数を受け取る純粋な部品で、`measure(W)` が `{width, height, key}` を返せば使える。横断の構造では、リポジトリごとの内部の幅と外側の幅の分離が要る（ChatGPT の分析 §4）。`keepCurrent`、`scaleOf`、`wrapsKey` もそのまま使える。動きの部品（`animate`）は graph.js の中にあり、共有するなら `views/graph/` へ切り出す。
