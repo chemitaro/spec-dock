@@ -22,6 +22,27 @@ ID: "iss-00683"
 
 - S-02（実装担当 Claude Opus 5.5 / medium、dispatch ctx_c42d86c87327）：`views/allgraph.js` に計画の状態（`A.plan`、`graphWidthOf`、`planCtx`、`busy`）、`arrange()`（同じ予測は収めるだけ、違えば図ごとに多くても1回の routing と1回の描画、悪くなれば前の routing と計画へ戻す）、`fitCamera`、基準の Scope（repository, scopeId）、大きさの変化での選び直しと待ちの後の選び直し、道具の列の「整えて収める」と「配置を変えずに収める」、`specdockArrangeAudit`。ページのテスト `tests/js/dashboard_allgraph_arrange_screen.mjs` と `test_dashboard_allgraph_arrange_screen.py`（23件）。fake DOM の3兄弟（各20件の Issue、1440 × 900）で、収める倍率 0.485 → 0.673、横に並ぶ行 0 → 1 以上、routing +3、描画 +1。
 - S-03（同じセッション）：並べ直しの動きを `views/graph/move.js`（`MOVE_MS`、`reducedMotion`、`moveItems`）に切り出し、`graph.js` の `animate` をこれで書き直した（時間・緩急・カメラのつなぎ方・終わりの処理は同じ。構造の図の今のテストは無修正で通る）。横断の構造は、枠（`section.ax-repo`）を前の枠の位置から、枠の中の箱・枠・畳んだまとまりを world の差から枠の差を引いた分だけ動かし、新しい要素は fade。動いている間は `checkRows`・`onMarksResize` を止め、終わりに1回測る。render・draw・arrange・fit・zoomAt・パン・centerOn・select・onResize は始めに動きを終わりの状態にする。`allgraph.css` に動いている間の線・木の線の非表示。ページのテスト8件を追加（計31件）。
+- S-04（同じセッション）：実ブラウザーの確かめ（下）。
+
+### 実ブラウザーの確かめ（S-04、HEAD fa7402b3c）
+
+- 立て方：fa7402b3c から `uv build --wheel` した wheel（0.9.10）を一時の venv（`/private/tmp/sd683-venv`、Python 3.12）に入れ、状態の置き場の写し（`/private/tmp/sd683-state`。server.lock・server.json・ログを除く）とポート 47831 で `spec-dock dashboard serve`。ヘッドレスの Chrome（`--disable-features=MacAppCodeSignClone`、CDP `Browser.close` で閉じた）で `/graph` を開いた。常駐のダッシュボード（47800）と道具の環境は変えていない。終わった後に一時のサーバーを止めた。orca-web の中継はしていないので指揮の線はない。
+- 対象：本人の環境の横断の構造。登録のリポジトリ 10（親のあるもの 7、入れ子は最大2段）、図を見せるリポジトリ 10。
+- スクリプトと結果：worktree の `.workbench/browser/check.mjs`、`.workbench/browser/shots/result.json`、写し16枚 `.workbench/browser/shots/*.png`（Git の外）。
+
+| 場面 | 範囲 | 配置を変えずに収める | 整えて収める（予測） | side（前→後） | 探索の layout | compose | routing | ms | 全体が収まる | 横スクロール |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1440 × 900 明・暗 | これから | 11.7% | 24.1%（24.1%） | 0 → 2 | 152 | 91 | +6 | 43 | はい | なし |
+| 1440 × 900 明・暗 | 全体 | 1.9% | 3.8%（3.9%） | 0 → 3 | 197 | 98 | +6〜7 | 2864〜4388 | はい | なし |
+| 390 × 844 明・暗 | これから | 6.3% | 9.0%（9.6%） | 0 → 1 | 145 | 86 | +2 | 34〜37 | はい | なし |
+| 390 × 844 明・暗 | 全体 | 0.9% | 1.7%（1.9%） | 0 → 2 | 192 | 96 | +3 | 1112〜1161 | はい | なし |
+
+- どの場面も安全策には入らなかった（kept false、same false）。探索の layout は図ごとに24回以下（10図で 145〜197）。
+- specdockEdgeAudit の合計：押す前と後で、boxHits・ownHits・overlaps・diagonal・portShare・trunkOverlaps・frameExits・failed・missing・markOverflow がすべて 0（edges は「これから」40、「全体」897 で前後同じ）。specdockCmdAudit：links・arcs・boxOverlaps・edgeOverlaps・spotDrift・spotMissing が前後とも 0（線の組なし）。
+- 押した後に 拡大・拡大・100%・縮小・配置を変えずに収める をしても、frames・rows・wraps、routing の数、探索の数が変わらなかった（全場面）。
+- 高さだけを 200px 減らすと、計画を選び直した（探索 +143〜+197、計画あり）。
+- ブラウザーのエラーは 0。
+- 残る無駄（beam search の要否の材料）：world の面積に対する、一番外の枠の面積の割合は 押す前→後 で 1440「これから」0.91 → 0.80、「全体」0.82 → 0.75、390「これから」0.89 → 0.77、「全体」0.75 → 0.74。図の本体の面積の割合は 0.56 → 0.45、0.54 → 0.51、0.56 → 0.42、0.40 → 0.49。倍率は約2倍になったが、兄弟を横に並べた分、world の中の空き（右下など）が1〜2割増える。予測と実際の差は最大 0.6 ポイント（390「これから」9.6% → 9.0%）。
 
 ## Verification
 
@@ -37,3 +58,6 @@ ID: "iss-00683"
 - `git-autocommit` は Co-Authored-By の行を付けない（S-01 のコミットも同じ）。git-commit スキルが手書きのメッセージと書き換えを禁じるので、付け足していない。
 
 ## Residual Risks / Follow-ups
+
+- 範囲「全体」の押下は、1440 × 900 で 2.9〜4.4 秒、390 × 844 で 1.1〜1.2 秒、画面が止まる（同期の探索と routing）。設計の risks の基準（既定の範囲「これから」で1秒）は満たす（34〜43ms）が、「全体」で図ごとの回数の上限を下げるか、探索を分けるかは統括の判断の材料。
+- 兄弟を横に並べた後の world の空き（一番外の枠の割合 0.74〜0.80）は、子の寸法を1つに固定して親を選ぶ単純な方法の限り。beam search の要否の判断の材料（上の数）。
