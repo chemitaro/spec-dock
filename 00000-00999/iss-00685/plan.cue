@@ -3,9 +3,9 @@ package spec
 goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、実ブラウザーの前後の写しと数）。マージは統括。"
 
 steps: {
-	"S-01": {title: "アイコン（ahead、sliders）、draw.js の帯の部品（RANGES、MODES、rangesHtml、modesHtml、arrangeHtml、viewMenuHtml）、view_menu.js、graph.js の帯と形の処理、graph.css、構造の図の帯のテストと golden（D-01〜D-05、D-06 の帯のテスト）", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "F-01"], status: "todo", session: "impl"}
-	"S-02": {title: "allgraph.js の帯を同じ部品にし、メニューの mount と dispose、allgraph.css、横断の構造の帯のテスト（D-04、D-05、D-06）", realizes: ["R-01", "R-03", "R-04", "R-05", "R-06", "F-01"], status: "todo", after: ["S-01"], session: "impl"}
-	"S-03": {title: "実ブラウザーの前後の確かめ（両方の画面、1440 × 900 と 390 × 844、明・暗、メニュー、ホバーの名前、キーボード）と report の数", realizes: ["R-01", "R-04", "R-05"], status: "todo", after: ["S-02"], session: "impl"}
+	"S-01": {title: "アイコン（ahead、sliders）、draw.js の帯の部品（RANGES、MODES、rangesHtml、modesHtml、arrangeHtml、viewMenuHtml）、view_menu.js、graph.js の帯と形の処理、graph.css、構造の図の帯のテストと golden（D-01〜D-05、D-06 の帯のテスト）", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "F-01"], status: "done", session: "impl"}
+	"S-02": {title: "allgraph.js の帯を同じ部品にし、メニューの mount と dispose、allgraph.css、横断の構造の帯のテスト（D-04、D-05、D-06）", realizes: ["R-01", "R-03", "R-04", "R-05", "R-06", "F-01"], status: "done", after: ["S-01"], session: "impl"}
+	"S-03": {title: "実ブラウザーの前後の確かめ（両方の画面、1440 × 900 と 390 × 844、明・暗、メニュー、ホバーの名前、キーボード）と report の数", realizes: ["R-01", "R-04", "R-05"], status: "done", after: ["S-02"], session: "impl"}
 }
 
 tests: {
