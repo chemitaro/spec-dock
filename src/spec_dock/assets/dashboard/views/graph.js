@@ -8,6 +8,7 @@
 import * as api from "../core/api.js";
 import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./graph/layout.js";
 import { ARRANGE, chooseWidth, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
+import { moveItems, reducedMotion } from "./graph/move.js";
 import { markSpots } from "./graph/layout.js";
 import { BAND, bandRowHeight, commandKey, commandModel, commandPairs, ownWorktrees, placeAgents } from "./graph/command.js";
 import { UNSCOPED, unscopedItems } from "./graph/unscoped.js";
@@ -1191,8 +1192,6 @@ function arrange({ resize = false } = {}) {
 
 // --- The moving of a new arrangement (iss-00682 D-04) ----------------------------------------------------------
 
-const MOVE_MS = 200;
-const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 // The top left corner of every box, frame and folded group of a layout, by the key its element carries.
 function rectsOf(L) {
   const out = new Map();
@@ -1214,67 +1213,27 @@ function refocus(id) {
 // The boxes go from where they were to their new places in MOVE_MS while the camera carries the anchor from its old
 // place on the screen to its new one; the lines, the tree's lines and the command layers come back at the end.
 function animate(oldRects, anchor, from, to) {
-  const w = V.el.world;
   const now = rectsOf(V.EG.layout);
   const items = [];
-  for (const el of w.querySelectorAll(".gx-box, .gx-frame, .gx-clean")) {
+  for (const el of V.el.world.querySelectorAll(".gx-box, .gx-frame, .gx-clean")) {
     const key = keyOf(el);
     const o = oldRects.get(key);
     const n = now.get(key);
     items.push(o && n ? { el, dx: o.x - n.x, dy: o.y - n.y } : { el, fade: true });
   }
-  const step = (e) => {
-    for (const it of items) {
-      if (it.fade) it.el.style.opacity = String(e);
-      else it.el.style.transform = `translate(${it.dx * (1 - e)}px, ${it.dy * (1 - e)}px)`;
-    }
-    V.s = from.s + (to.s - from.s) * e;
-    if (anchor) {
-      const ax = anchor.now.x + (anchor.old.x - anchor.now.x) * (1 - e);
-      const ay = anchor.now.y + (anchor.old.y - anchor.now.y) * (1 - e);
-      const p0 = { x: from.tx + from.s * anchor.old.x, y: from.ty + from.s * anchor.old.y };
-      const p1 = { x: to.tx + to.s * anchor.now.x, y: to.ty + to.s * anchor.now.y };
-      V.tx = p0.x + (p1.x - p0.x) * e - V.s * ax;
-      V.ty = p0.y + (p1.y - p0.y) * e - V.s * ay;
-    } else {
-      V.tx = from.tx + (to.tx - from.tx) * e;
-      V.ty = from.ty + (to.ty - from.ty) * e;
-    }
-    applyT();
-  };
-  let raf = 0;
-  let done = false;
-  const finish = () => {
-    if (done) return;
-    done = true;
-    if (raf) cancelAnimationFrame(raf);
-    for (const it of items) {
-      it.el.style.transform = "";
-      it.el.style.opacity = "";
-    }
-    w.classList.remove("is-arranging");
-    V.anim = null;
-    setCamera(to);
-    checkRows(); // the measuring held back while the boxes moved
-    paintCommand();
-  };
-  const start = performance.now();
-  const tick = (t) => {
-    raf = 0;
-    const k = Math.min(1, (t - start) / MOVE_MS);
-    if (k >= 1) return finish();
-    step(1 - (1 - k) ** 3);
-    raf = requestAnimationFrame(tick);
-  };
-  const cancel = () => {
-    done = true;
-    if (raf) cancelAnimationFrame(raf);
-    V.anim = null;
-  };
-  w.classList.add("is-arranging");
-  V.anim = { finish, cancel };
-  step(0);
-  raf = requestAnimationFrame(tick);
+  V.anim = moveItems({
+    world: V.el.world,
+    items,
+    from,
+    to,
+    anchor,
+    apply: setCamera,
+    onEnd: () => {
+      V.anim = null;
+      checkRows(); // the measuring held back while the boxes moved
+      paintCommand();
+    },
+  });
 }
 
 /** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00682 D-06). */

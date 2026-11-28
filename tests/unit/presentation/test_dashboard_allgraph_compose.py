@@ -629,3 +629,133 @@ def test_anchor_shift_ignores_a_frame_missing_from_the_next_frames(tmp_path: Pat
     out = run(tmp_path, cases, anchor=[["prev", "next", _view(first["frames"][key("p")])]])
     assert key("p") not in out["cases"]["next"]["frames"]
     assert out["anchor"][0] == {"dx": 0, "dy": 0}
+
+
+def test_plan_outer_and_inner_limits_wrap_independently(tmp_path: Path) -> None:
+    shape = {"p": None, "a": "p", "b": "p", "z": None}
+    sizes = {key(n): ok(300, 100) for n in shape}
+    opts = {"range": "all", "width": 500}
+    base = {"repos": repos(shape), "sizes": sizes}
+    out = run(
+        tmp_path,
+        {
+            "default": base | {"options": opts},
+            "inner": base | {"options": opts | {"plan": {"limits": {key("p"): 1000}}}},
+            "outer": base | {"options": opts | {"plan": {"outer": 1400}}},
+        },
+    )["cases"]
+    default, inner, outer = (out[k]["frames"] for k in ("default", "inner", "outer"))
+    assert default[key("a")]["y1"] < default[key("b")]["y1"]
+    assert default[key("p")]["y1"] < default[key("z")]["y1"]
+    assert inner[key("a")]["y1"] == inner[key("b")]["y1"] == inner[key("p")]["body"]["y"]
+    assert inner[key("p")]["y1"] < inner[key("z")]["y1"]
+    assert outer[key("p")]["y1"] == outer[key("z")]["y1"]
+    assert outer[key("a")]["y1"] < outer[key("b")]["y1"]
+
+
+def test_compose_records_only_nonempty_containers_and_their_row_starts(tmp_path: Path) -> None:
+    shape = {"p": None, "a": "p", "b": "p", "c": "b", "z": None}
+    sizes = {key(n): ok(300, 100) for n in ("p", "a", "c")}
+    out = one(tmp_path, {"repos": repos(shape), "sizes": sizes, "options": {"width": 700}})
+    assert out["rows"] == {
+        "": {"ids": [key("p"), key("z")], "starts": [key("p"), key("z")]},
+        key("p"): {"ids": ["@", key("a"), key("b")], "starts": ["@", key("b")]},
+        key("b"): {"ids": [key("c")], "starts": [key("c")]},
+        key("a"): {"ids": ["@"], "starts": ["@"]},
+        key("c"): {"ids": ["@"], "starts": ["@"]},
+    }
+
+
+def test_compose_reuses_recorded_rows_after_items_grow(tmp_path: Path) -> None:
+    shape = {"p": None, "a": "p", "b": "p", "z": None}
+    sizes = {key(n): ok(300, 100) for n in shape}
+    base = {"repos": repos(shape), "options": {"width": 700, "plan": {"outer": 1400}}}
+    old = one(tmp_path, base | {"sizes": sizes})
+    assert old["rows"][key("p")]["starts"] == ["@", key("b")]
+    assert old["rows"][""]["starts"] == [key("p")]
+
+    grown = sizes | {key("p"): ok(900, 200)}
+    for limit in (500, 2000):
+        replay = one(
+            tmp_path,
+            base
+            | {
+                "sizes": grown,
+                "options": {"width": 500, "plan": {"limits": {key("p"): limit}, "breaks": old["rows"]}},
+            },
+        )
+        assert replay["rows"] == old["rows"]
+        frames = replay["frames"]
+        p, a, b, z = (frames[key(n)] for n in ("p", "a", "b", "z"))
+        assert (a["x1"], a["y1"]) == (p["body"]["x"] + 900 + REPO["gap"], p["body"]["y"])
+        assert b["y1"] == a["y1"] + 200 + REPO["gap"]
+        assert z["y1"] == p["y1"]
+        check_no_overlap(replay, shape)
+
+
+def test_compose_falls_back_to_width_when_the_recorded_item_order_changes(tmp_path: Path) -> None:
+    shape = {"p": None, "a": "p", "b": "p", "x": None, "z": None}
+    sizes = {key(n): ok(300, 100) for n in shape}
+    listed = repos(shape)
+    base = {"repos": listed, "sizes": sizes}
+    width = {"outer": 1800, "limits": {key("p"): 1000}}
+    old = one(tmp_path, base | {"options": {"width": 500, "plan": width}})
+    assert old["rows"][key("p")]["starts"] == ["@"]
+    assert old["rows"][""]["starts"] == [key("p")]
+
+    result = one(
+        tmp_path,
+        base
+        | {
+            "repos": listed[::-1],
+            "options": {"width": 1800, "plan": {"outer": 484, "limits": {key("p"): 452}, "breaks": old["rows"]}},
+        },
+    )
+    assert result["rows"][key("p")] == {"ids": ["@", key("b"), key("a")], "starts": ["@", key("b"), key("a")]}
+    top = [key(n) for n in ("z", "x", "p")]
+    assert result["rows"][""] == {"ids": top, "starts": top}
+
+
+def test_compose_without_plan_matches_the_previous_geometry(tmp_path: Path) -> None:
+    p, a = key("p"), key("a")
+    result = one(
+        tmp_path,
+        {
+            "repos": repos({"p": None, "a": "p"}),
+            "sizes": {p: ok(300, 100, warns=1), a: ok(300, 100)},
+            "options": {"width": 700, "bands": {p: 48}, "other": {"w": 500, "h": 56}},
+        },
+    )
+    geometry = {name: value for name, value in result.items() if name != "rows"}
+    assert geometry == {
+        "frames": {
+            p: {
+                "key": p,
+                "depth": 0,
+                "x1": 8,
+                "y1": 64,
+                "x2": 688,
+                "y2": 348,
+                "head": {"x1": 8, "y1": 64, "x2": 688, "y2": 104},
+                "warn": {"x1": 8, "y1": 104, "x2": 688, "y2": 128},
+                "band": {"x1": 8, "y1": 128, "x2": 688, "y2": 176},
+                "body": {"kind": "graph", "x": 24, "y": 176, "w": 300, "h": 100},
+            },
+            a: {
+                "key": a,
+                "depth": 1,
+                "x1": 340,
+                "y1": 176,
+                "x2": 672,
+                "y2": 332,
+                "head": {"x1": 340, "y1": 176, "x2": 672, "y2": 216},
+                "warn": {"x1": 340, "y1": 216, "x2": 672, "y2": 216},
+                "band": {"x1": 340, "y1": 216, "x2": 672, "y2": 216},
+                "body": {"kind": "graph", "x": 356, "y": 216, "w": 300, "h": 100},
+            },
+        },
+        "order": [p, a],
+        "width": 696,
+        "height": 356,
+        "other": {"x1": 8, "y1": 8, "x2": 688, "y2": 64},
+    }
