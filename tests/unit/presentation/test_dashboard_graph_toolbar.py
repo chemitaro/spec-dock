@@ -156,7 +156,7 @@ def _element(world: str, scope_id: str) -> str:
 
 @pytest.mark.parametrize("name", ["nest", "tree"])
 def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, Any], name: str) -> None:
-    """R-01, R-08: no done or fold button; a group of all, now and next after the mode button; fit says 収める."""
+    """R-01, R-08: no done or fold button; a group of all, now and next after the mode button; 整えて収める and 配置を変えずに収める (iss-00682 R-01)."""
     tools = shots[name][0]["tools"]
     assert 'data-act="done"' not in tools and 'data-act="fold"' not in tools
     assert 'aria-label="終わったものも"' not in tools and "片付けの候補を畳む" not in tools
@@ -170,10 +170,20 @@ def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, A
     assert re.search(
         r'data-act="mode"[^>]*>.*?</button><span class="tool-group" role="group" aria-label="見せる範囲">', tools
     )
-    fit = re.search(r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button>', tools)
-    assert fit
-    assert 'title="画面に収める"' in fit.group(1) and 'aria-label="画面に収める"' in fit.group(1)
-    assert '<span class="lab">収める</span>' in fit.group(2)
+    # iss-00682 R-01: 整えて収める, then the icon that fits as it is laid out, in one group
+    pair = re.search(
+        r'<span class="tool-group">(<button [^>]*data-act="arrange"[^>]*>)(.*?)</button>'
+        r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button></span>',
+        tools,
+    )
+    assert pair
+    assert 'title="配置を整えて画面に収める"' in pair.group(
+        1
+    ) and 'aria-label="配置を整えて画面に収める"' in pair.group(1)
+    assert '<span class="lab">整えて収める</span>' in pair.group(2) and _icon("sparkle") in pair.group(2)
+    assert 'class="tool is-icon"' in pair.group(3)
+    assert 'title="配置を変えずに収める"' in pair.group(3) and 'aria-label="配置を変えずに収める"' in pair.group(3)
+    assert 'class="lab"' not in pair.group(4) and _icon("fit") in pair.group(4)
 
 
 def test_the_legend_explains_the_cleanup_mark_by_range(shots: dict[str, Any]) -> None:
@@ -260,13 +270,14 @@ def test_the_toolbar_has_no_line_choice_and_ends_with_the_range_group(shots: dic
             "zout",
             "z100",
             "zin",
+            "arrange",
             "fit",
             "mode",
             "range",
             "range",
             "range",
         ]
-        assert tools.count('class="tool-group"') == 2
+        assert tools.count('class="tool-group"') == 3
         legend = shot["legend"]
         for line in ("待っている依存", "終わった依存", "親子（木）", "直接の依存", "間接（2段目より先）", "関係ない"):
             assert f"{line}</li>" in legend, line

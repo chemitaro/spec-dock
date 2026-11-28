@@ -868,7 +868,7 @@ def test_the_watching_of_the_graph_area(drawn: dict[str, Any]) -> None:
 
 # --- iss-00655 T-03: the wheel, the trackpad and the keys on the page ---------------------------------------------------
 
-LABEL = "構造の図。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で全体"
+LABEL = "構造の図。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"  # iss-00682
 
 
 def _under(shot: dict[str, Any], x: float, y: float) -> tuple[float, float]:
