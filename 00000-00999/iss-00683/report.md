@@ -48,6 +48,8 @@ ID: "iss-00683"
 
 - 区切りのレビュー CP-1（code-reviewer opus / medium、ae3b522f3..f82044988）：合格。P0〜P3 0。結果は worktree の `.workbench/code-review/iss-00683-cp1/round-1.json`。
 
+- S-02〜S-04 の検証（fa7402b3c、Python 3.12.11）：各手順の後に `uv run pytest tests/unit/presentation/`（S-02 517 passed、S-03 525 passed）。新しいページのテストは実装前の allgraph.js で失敗することを確かめた（S-02 23 errors、S-03 7 failed）。最後に `make lint` 合格、`uv run pytest` 4530 passed・7 skipped（33分43秒）。ログは worktree の `.workbench/implement/iss-00683/final-{lint,pytest}.log`。
+
 ## 逸脱と判断
 
 - 仕様レビュー round-2 の P2（タスク担当の解釈）：計画を捨てるとき（render の文脈の変化）に `A.resizePending = false` にする。`stepLayout()` の待ちの後の選び直しは `A.plan` があるときだけ行う（押していないのに計画を作らない）。
