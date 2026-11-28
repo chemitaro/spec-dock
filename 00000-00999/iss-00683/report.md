@@ -21,6 +21,7 @@ ID: "iss-00683"
 - S-01（実装担当 Codex GPT-6.2 Sol / medium、dispatch ctx_3880ece91dde、f82044988）：`allgraph/compose.js` の `plan`（outer・limits・breaks）と返り値の `rows`、`views/allgraph/arrange.js` の `planArrange`。node のテスト。3兄弟の例で収める倍率 0.606 → 0.663。計画なしの compose は開始のコミットの実装と250ケースで一致。
 
 - S-02（実装担当 Claude Opus 5.5 / medium、dispatch ctx_c42d86c87327）：`views/allgraph.js` に計画の状態（`A.plan`、`graphWidthOf`、`planCtx`、`busy`）、`arrange()`（同じ予測は収めるだけ、違えば図ごとに多くても1回の routing と1回の描画、悪くなれば前の routing と計画へ戻す）、`fitCamera`、基準の Scope（repository, scopeId）、大きさの変化での選び直しと待ちの後の選び直し、道具の列の「整えて収める」と「配置を変えずに収める」、`specdockArrangeAudit`。ページのテスト `tests/js/dashboard_allgraph_arrange_screen.mjs` と `test_dashboard_allgraph_arrange_screen.py`（23件）。fake DOM の3兄弟（各20件の Issue、1440 × 900）で、収める倍率 0.485 → 0.673、横に並ぶ行 0 → 1 以上、routing +3、描画 +1。
+- S-03（同じセッション）：並べ直しの動きを `views/graph/move.js`（`MOVE_MS`、`reducedMotion`、`moveItems`）に切り出し、`graph.js` の `animate` をこれで書き直した（時間・緩急・カメラのつなぎ方・終わりの処理は同じ。構造の図の今のテストは無修正で通る）。横断の構造は、枠（`section.ax-repo`）を前の枠の位置から、枠の中の箱・枠・畳んだまとまりを world の差から枠の差を引いた分だけ動かし、新しい要素は fade。動いている間は `checkRows`・`onMarksResize` を止め、終わりに1回測る。render・draw・arrange・fit・zoomAt・パン・centerOn・select・onResize は始めに動きを終わりの状態にする。`allgraph.css` に動いている間の線・木の線の非表示。ページのテスト8件を追加（計31件）。
 
 ## Verification
 
@@ -31,5 +32,8 @@ ID: "iss-00683"
 - 仕様レビュー round-2 の P2（タスク担当の解釈）：計画を捨てるとき（render の文脈の変化）に `A.resizePending = false` にする。`stepLayout()` の待ちの後の選び直しは `A.plan` があるときだけ行う（押していないのに計画を作らない）。
 - 道具の帯の既存のボタンの見た目は変えない（統括の補足 2026-11-29、別 Issue iss-00685）。新しいボタンは iss-00682 と同じ部品・アイコン（sparkle、fit、tool-group）で、名前は title と aria-label に持たせた（D-07 のとおり）。
 - `stats.composes` は今のまま描画の数だけを数え、探索の compose の数は `A.lastArrange.composes`（`planArrange` の `counts.composes`）に記録した（ページのテストが「描画は1回」を `composes` の増えで確かめるため）。
+
+- `move.js` の `tick` に「終わった後（finish・cancel の後）に残っていた frame は何もしない」の確かめを足した。実のブラウザーでは `cancelAnimationFrame` で起きないが、fake DOM の `cancelAnimationFrame` は何もしないため、途中の操作の後に古い frame が transform を書き戻さないようにした（構造の図の振る舞いは変わらない）。
+- `git-autocommit` は Co-Authored-By の行を付けない（S-01 のコミットも同じ）。git-commit スキルが手書きのメッセージと書き換えを禁じるので、付け足していない。
 
 ## Residual Risks / Follow-ups
