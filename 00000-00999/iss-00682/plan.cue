@@ -4,8 +4,8 @@ goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md�
 
 steps: {
 	"S-01": {title: "探索の部品 views/graph/arrange.js と node のテスト（D-01）", realizes: ["R-02", "R-05"], status: "done", session: "impl"}
-	"S-02": {title: "ページの幅の状態、arrange()（動きなし）、fitCamera、道具の列、大きさ・データ・文脈の規則、specdockArrangeAudit とページのテスト（D-02、D-03、D-05、D-06）", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-07"], status: "todo", after: ["S-01"], session: "owner"}
-	"S-03": {title: "並べ直しの動き、reduced motion、動いている間の測り直しの停止、フォーカスの戻し、graph.css とページのテスト（D-04）", realizes: ["R-06"], status: "todo", after: ["S-02"], session: "owner"}
+	"S-02": {title: "ページの幅の状態、arrange()（動きなし）、fitCamera、道具の列、大きさ・データ・文脈の規則、specdockArrangeAudit とページのテスト（D-02、D-03、D-05、D-06）", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-07"], status: "done", after: ["S-01"], session: "owner"}
+	"S-03": {title: "並べ直しの動き、reduced motion、動いている間の測り直しの停止、フォーカスの戻し、graph.css とページのテスト（D-04）", realizes: ["R-06"], status: "done", after: ["S-02"], session: "owner"}
 	"S-04": {title: "実ブラウザーの確かめ（この repo の構造の図、1440 × 900 と 390 × 844、明・暗）と report", realizes: ["R-02", "R-05"], status: "todo", after: ["S-03"], session: "owner"}
 }
 
