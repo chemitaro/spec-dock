@@ -17,7 +17,7 @@ import pytest
 from tests.support.dashboard import closed, node
 from tests.unit.presentation.test_dashboard_allgraph_screen import doc_of, key
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT, _node
-from tests.unit.presentation.test_dashboard_graph_toolbar import _icon
+from tests.unit.presentation.test_dashboard_graph_toolbar import ICONS, LABELS, TITLES, _icon, _range_buttons, _words
 
 HARNESS = ROOT / "tests" / "js" / "dashboard_allgraph_arrange_screen.mjs"
 CAMERA = ("zin", "zout", "z100", "wheel", "drag", "fit", "key0", "tap")
@@ -150,23 +150,34 @@ def _screen(shot: dict[str, Any], box: str) -> tuple[float, float]:
 
 
 def test_the_tools_have_arrange_and_fit_in_one_group_as_the_structure_graph(runs: dict[str, Any]) -> None:
-    """R-01: 整えて収める, then the icon that fits as it is composed, in one tool-group; the view's label names 0."""
+    """R-01: 整えて収める, then the icon that fits as it is composed, in one tool-group; the view's label names 0.
+    iss-00685 R-01, R-03 (T-06): both are icons without words, then the ranges as the structure graph's."""
     first = runs["press"][0]
     pair = re.search(
         r'</span><span class="tool-group">(<button [^>]*data-act="arrange"[^>]*>)(.*?)</button>'
-        r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button></span><span class="tool-group" role="group" aria-label="見せる範囲">',
+        r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button></span><span class="tool-group tools-pc" role="group" aria-label="見せる範囲">',
         first["tools"],
     )
     assert pair, first["tools"]
-    assert 'class="tool"' in pair.group(1) and "disabled" not in pair.group(1)
+    assert 'class="tool is-icon"' in pair.group(1) and "disabled" not in pair.group(1)
     assert 'title="配置を整えて画面に収める"' in pair.group(
         1
     ) and 'aria-label="配置を整えて画面に収める"' in pair.group(1)
-    assert '<span class="lab">整えて収める</span>' in pair.group(2) and _icon("sparkle") in pair.group(2)
+    assert _words(pair.group(2)) == "" and _icon("sparkle") in pair.group(2)
     assert 'class="tool is-icon"' in pair.group(3)
     assert 'title="配置を変えずに収める"' in pair.group(3) and 'aria-label="配置を変えずに収める"' in pair.group(3)
     assert 'class="lab"' not in pair.group(4) and _icon("fit") in pair.group(4)
     assert first["label"].endswith("0 で配置を変えずに全体")
+    buttons = _range_buttons(first["tools"])
+    assert list(buttons) == ["all", "now", "next"]
+    for k, attrs in buttons.items():
+        assert attrs["class"] == "tool is-icon"
+        assert attrs["aria-label"] == f"見せる範囲：{LABELS[k]}" and attrs["title"] == TITLES[k]
+        assert _words(attrs["body"]) == "" and _icon(ICONS[k]) in attrs["body"]
+    bar = re.sub(r'<div class="view-menu".*</div>', "", first["tools"])
+    icons = re.findall(r"<svg [^>]*>(.*?)</svg>", bar)
+    assert len(icons) == 8 and len(set(icons)) == 8  # minus, plus, sparkle, fit, layers, clock, ahead, sliders
+    assert 'data-act="mode"' not in first["tools"]
 
 
 # --- T-03: the press -----------------------------------------------------------------------------------------------

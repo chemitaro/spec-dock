@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from tests.unit.presentation.test_dashboard_allgraph_arrange_screen import _family
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT, _node
 from tests.unit.presentation.test_dashboard_graph_range import _next
 from tests.unit.presentation.test_dashboard_graph_toolbar import _icon
@@ -60,9 +61,32 @@ def graph(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, 
         {"name": "redraw", "steps": [OPEN, {"key": "ArrowDown"}, {"render": True}]},
         {"name": "pc", "steps": [OPEN, {"hideView": True}, {"render": True}]},
         {"name": "dispose", "steps": [OPEN, {"dispose": True}]},
+        {
+            "name": "elsewhere",
+            "steps": [OPEN, {"click": _item("range", "all")}, {"focus": ".gx-view"}, {"render": True}],
+        },
+        {"name": "button", "steps": [{"focus": VIEW}, {"render": True}, {"render": True}]},
         {"name": "tree", "saved": {"mode": "tree", "range": "next"}, "steps": [OPEN]},
     ]
     return _run(tmp_path_factory.mktemp("view-menu"), {"screen": "graph", "doc": _next(), "runs": runs})
+
+
+@pytest.fixture(scope="module")
+def allgraph(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, Any]]]:
+    repos, docs = _family(2)
+    runs = [
+        {
+            "name": "keys",
+            "steps": [OPEN, {"key": "ArrowDown"}, {"key": "End"}, {"key": "ArrowDown"}, {"key": "Escape"}],
+        },
+        {"name": "pick", "steps": [OPEN, {"click": _item("range", "all")}]},
+        {"name": "outside", "steps": [OPEN, {"pointerdown": ".gx-view"}]},
+        {"name": "redraw", "steps": [OPEN, {"key": "ArrowUp"}, {"render": True}]},
+        {"name": "pc", "steps": [OPEN, {"hideView": True}, {"render": True}]},
+        {"name": "dispose", "steps": [OPEN, {"dispose": True}]},
+    ]
+    request = {"screen": "allgraph", "repos": repos, "docs": docs, "runs": runs}
+    return _run(tmp_path_factory.mktemp("view-menu-all"), request)
 
 
 def _tag(html: str, pattern: str) -> dict[str, str]:
@@ -200,6 +224,14 @@ def test_a_press_outside_or_tab_closes(graph: dict[str, Any]) -> None:
     assert graph["tab"][-1]["expanded"] == "false"
 
 
+def test_a_redraw_gives_the_button_its_focus_back_but_takes_no_other(graph: dict[str, Any]) -> None:
+    """R-05: the bar drawn again keeps the focus on the "表示" button; a focus moved elsewhere stays there."""
+    assert [s["active"] for s in graph["button"][1:]] == ["tool:view", "tool:view", "tool:view"]
+    picked, moved, drawn = graph["elsewhere"][2:]
+    assert picked["active"] == "tool:view"
+    assert moved["active"] == drawn["active"] == "div"
+
+
 def test_a_redraw_keeps_the_open_menu_and_its_focus(graph: dict[str, Any]) -> None:
     """R-05: new data draws the bar again; the menu stays open with the same item focused."""
     _, _, moved, drawn = graph["redraw"]
@@ -218,6 +250,49 @@ def test_leaving_the_screen_leaves_no_listener(graph: dict[str, Any]) -> None:
     opened, gone = graph["dispose"][1:]
     assert opened["listeners"]["pointerdown"] >= 1
     assert gone["listeners"] == {"keydown": 0, "pointerdown": 0}
+
+
+# --- T-03, T-04: the cross-repository structure ---------------------------------------------------------------------
+
+
+def test_the_cross_repository_menu_holds_only_the_ranges(allgraph: dict[str, Any]) -> None:
+    """R-04: the same button and menu with its own id; one group of ranges, no shapes."""
+    first, opened = allgraph["keys"][:2]
+    view = _tag(first["tools"], 'data-act="view"')
+    assert view["aria-controls"] == "ax-view-menu" and view["aria-expanded"] == "false"
+    assert view["aria-label"] == view["title"] == "表示：これから"
+    menu = opened["tools"][opened["tools"].index('role="menu"') :]
+    assert _tag(opened["tools"], 'role="menu"')["id"] == "ax-view-menu"
+    assert re.findall(r'<div [^>]*role="group"[^>]*aria-label="([^"]+)"', menu) == ["見せる範囲"]
+    items = _items(menu)
+    assert [i["data-range"] for i in items] == ["all", "now", "next"]
+    assert [i["aria-checked"] for i in items] == ["false", "false", "true"]
+    assert 'data-act="mode"' not in menu
+
+
+def test_the_cross_repository_menu_keys_pick_and_close(allgraph: dict[str, Any]) -> None:
+    """R-04, R-05: the keys go round; Esc gives the focus back; a pick changes the range, saves it and closes."""
+    assert [s["active"] for s in allgraph["keys"][1:]] == [
+        "item:range:next",
+        "item:range:all",
+        "item:range:next",
+        "item:range:all",
+        "tool:view",
+    ]
+    picked = allgraph["pick"][-1]
+    assert picked["expanded"] == "false" and picked["active"] == "tool:view"
+    assert json.loads(picked["saved"]["specdock.allgraph.v1"]) == {"range": "all"}
+    assert re.findall(r'data-act="range" data-range="(\w+)" aria-pressed="true"', picked["tools"]) == ["all"]
+    assert allgraph["outside"][-1]["expanded"] == "false"
+
+
+def test_the_cross_repository_menu_lasts_through_a_redraw_and_goes_with_the_screen(allgraph: dict[str, Any]) -> None:
+    """R-05, F-01: a refresh keeps it open and focused; a button not drawn closes it; leaving removes the listeners."""
+    _, _, moved, drawn = allgraph["redraw"]
+    assert moved["active"] == drawn["active"] == "item:range:now"
+    assert drawn["expanded"] == "true"
+    assert allgraph["pc"][-1]["expanded"] == "false"
+    assert allgraph["dispose"][-1]["listeners"] == {"keydown": 0, "pointerdown": 0}
 
 
 # --- T-05: the CSS rules ---------------------------------------------------------------------------------------------

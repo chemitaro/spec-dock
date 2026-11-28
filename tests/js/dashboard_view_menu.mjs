@@ -54,11 +54,19 @@ function toDocument(type, ev) {
   return ev;
 }
 
-// focus() moves the page's focus; a hidden "表示" button has no box (getClientRects), as under the PC width's CSS
+// focus() moves the page's focus (and tells the document, focusin); an element the bar's drawing replaced is no longer
+// connected; a hidden "表示" button has no box (getClientRects), as under the PC width's CSS
 let viewHidden = false;
+let current = null; // the run's root
 Element.prototype.focus = function focus() {
   globalThis.document.activeElement = this;
+  toDocument("focusin", { target: this });
 };
+Object.defineProperty(Element.prototype, "isConnected", {
+  get() {
+    return inRoot(current, this);
+  },
+});
 Element.prototype.getClientRects = function getClientRects() {
   return viewHidden && this.getAttribute("data-act") === "view" ? [] : [this.getBoundingClientRect()];
 };
@@ -116,7 +124,7 @@ async function step(root, s, ctx) {
     const ev = { pointerId: 1, pointerType: "mouse", button: 0, clientX: 10, clientY: 10, target: el };
     for (const fn of view.listeners.pointerdown || []) fn(ev);
     for (const fn of view.listeners.pointerup || []) fn({ ...ev, type: "pointerup" });
-  } else if (s.focus) globalThis.document.activeElement = target(root, s.focus);
+  } else if (s.focus) target(root, s.focus).focus();
   else if (s.render) {
     if (screen === "graph") {
       ctx.data = { ...ctx.data, revision: `r${Math.random()}` };
@@ -138,6 +146,7 @@ for (const r of request.runs || []) {
   page.store.clear();
   globalThis.document.activeElement = null;
   const root = new Element("main");
+  current = root;
   let ctx;
   if (screen === "graph") {
     if (run.saved) page.store.set("specdock.graph.v3", JSON.stringify(run.saved));

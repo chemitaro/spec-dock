@@ -2,9 +2,9 @@
 // Shared by the structure graph (views/graph.js) and the cross-repository structure (views/allgraph.js).
 //
 // The screen draws the bar as HTML (draw.js viewMenuHtml, given isOpen()) and calls restore() after each drawing; this
-// part keeps what lasts across the drawings (open, the focused item, the focus to give back) and opens and closes the
-// drawn menu directly. Picking an item is the screen's own click on the same data-act as the PC's button; the menu only
-// closes and gives the focus back to its button after the screen draws the bar again.
+// part keeps what lasts across the drawings (open, the focused item, whether its button had the focus) and opens and
+// closes the drawn menu directly. Picking an item is the screen's own click on the same data-act as the PC's button; the
+// menu only closes and gives the focus back to its button, again after each drawing of the bar that replaced it.
 
 const ITEM = '[role="menuitemradio"]';
 
@@ -12,7 +12,7 @@ export function bindViewMenu(root) {
   let open = false;
   let focus = 0; // the focused item's number while open
   let chosen = ""; // the checked items when the menu opened: a change of them from elsewhere closes it (F-01)
-  let returnFocus = false;
+  let onButton = false; // the "表示" button had the focus last (a drawing that replaces it drops the page's focus)
 
   const box = () => root.querySelector(".tool-view");
   const button = () => root.querySelector('[data-act="view"]');
@@ -52,9 +52,10 @@ export function bindViewMenu(root) {
     if (t.closest?.(ITEM) && open) {
       // the screen's click on the same element follows and draws the bar again: restore() gives the focus back
       close({ back: true });
-      returnFocus = true;
-      queueMicrotask(() => (returnFocus = false));
     }
+  }
+  function onFocus(event) {
+    onButton = !!event.target?.closest?.('[data-act="view"]') && root.contains(event.target);
   }
   function onKey(event) {
     if (!open) return;
@@ -83,31 +84,33 @@ export function bindViewMenu(root) {
     } else if (event.key === "Tab") close();
   }
   function onPointer(event) {
+    if (!event.target?.closest?.('[data-act="view"]')) onButton = false; // the reader went elsewhere
     if (open && !box()?.contains(event.target)) close();
   }
 
   root.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("pointerdown", onPointer, true);
+  document.addEventListener("focusin", onFocus, true);
 
   return {
     isOpen: () => open,
-    // after the screen drew the bar: an open menu takes its focused item again; a picked item gives the focus back to
-    // the button. A button not drawn (the PC's width) or a choice changed from elsewhere closes the menu.
+    // after the screen drew the bar: an open menu takes its focused item again; the button that had the focus (after
+    // a pick, Esc, or before the drawing) takes it again when the drawing dropped it to the body. A button not drawn (the
+    // PC's width) or a choice changed from elsewhere closes the menu.
     restore() {
       if (open && (!button() || button().getClientRects().length === 0 || checked() !== chosen)) close();
-      else if (open) show(focus);
-      if (returnFocus) {
-        returnFocus = false;
-        button()?.focus();
-      }
+      else if (open) return show(focus);
+      const at = document.activeElement;
+      if (onButton && (!at || at === document.body || !at.isConnected)) button()?.focus();
     },
     dispose() {
       root.removeEventListener("click", onClick);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("pointerdown", onPointer, true);
+      document.removeEventListener("focusin", onFocus, true);
       open = false;
-      returnFocus = false;
+      onButton = false;
     },
   };
 }
