@@ -1,5 +1,5 @@
 // The structure graph's parts as HTML (iss-00614 D-02): boxes, frames, folded groups, the tree's lines, the class of a
-// dependency line, the state chips, the range buttons and the legend. Shared by the structure graph (views/graph.js)
+// dependency line, the state chips, the toolbar's buttons and the legend. Shared by the structure graph (views/graph.js)
 // and the cross-repository structure (views/allgraph.js), which draws one graph per repository frame.
 //
 // Pure: the functions read no module state. The drawing context `V` is {data (the structure JSON), ix (index of its
@@ -14,7 +14,13 @@ const { esc, ic, stateIcon, STATES } = M;
 export const RANGES = [
   ["all", "全体", "layers", "終わったものも、片付けの候補も出す"],
   ["now", "いま", "clock", "開いている親の中の終わったものを灰色で出し、片付けの候補は畳む"],
-  ["next", "これから", "sparkle", "着手できる・作業中・止められている・不明だけを出す"],
+  ["next", "これから", "ahead", "着手できる・作業中・止められている・不明だけを出す"],
+];
+
+// The shapes of the structure graph (iss-00685 D-02): value, label and icon.
+export const MODES = [
+  ["nest", "入れ子", "nest"],
+  ["tree", "木", "tree"],
 ];
 
 // The board's lane order (Epic R-13): blocked, ready, doing, awaiting merge (needs fix, mergeable), unknown.
@@ -167,13 +173,41 @@ export function chipsHtml(n, pressed) {
   );
 }
 
-// The toolbar's zoom group and its range group.
+// The toolbar's groups (iss-00685 D-02): zoom; arranging and fitting; the shape and the range as icons only, their names
+// in aria-label and title (`tools-pc`: a PC's bar); and the "表示" button with its menu holding the shape and the range
+// (`tool-view`: a phone's bar). graph.css shows one of the two by the app's width.
 export const zoomHtml = (s) =>
   `<span class="tool-group"><button type="button" class="tool is-icon" data-act="zout" aria-label="縮小">${ic("minus")}</button><button type="button" class="tool zoomval" data-act="z100" title="100% に戻す">${Math.round(s * 100)}%</button><button type="button" class="tool is-icon" data-act="zin" aria-label="拡大">${ic("plus")}</button></span>`;
-export const rangesHtml = (range) =>
-  `<span class="tool-group" role="group" aria-label="見せる範囲">` +
-  RANGES.map(([v, label, icon, title]) => `<button type="button" class="tool" data-act="range" data-range="${v}" aria-pressed="${range === v}" title="見せる範囲：${label}（${title}）">${ic(icon)}<span class="lab">${label}</span></button>`).join("") +
+export const arrangeHtml = ({ disabled = false } = {}) =>
+  `<span class="tool-group">` +
+  `<button type="button" class="tool is-icon" data-act="arrange" aria-label="配置を整えて画面に収める" title="配置を整えて画面に収める"${disabled ? " disabled" : ""}>${ic("sparkle")}</button>` +
+  `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
   `</span>`;
+export const rangesHtml = (range) =>
+  `<span class="tool-group tools-pc" role="group" aria-label="見せる範囲">` +
+  RANGES.map(([v, label, icon, title]) => `<button type="button" class="tool is-icon" data-act="range" data-range="${v}" aria-pressed="${range === v}" aria-label="見せる範囲：${label}" title="見せる範囲：${label}（${title}）">${ic(icon)}</button>`).join("") +
+  `</span>`;
+export const modesHtml = (mode) =>
+  `<span class="tool-group tools-pc" role="group" aria-label="表示の形">` +
+  MODES.map(([v, label, icon]) => `<button type="button" class="tool is-icon" data-act="mode" data-mode="${v}" aria-pressed="${mode === v}" aria-label="表示の形：${label}" title="表示の形：${label}">${ic(icon)}</button>`).join("") +
+  `</span>`;
+
+// mode null: a screen without shapes (the cross-repository structure). open: the menu as the screen's view_menu.js keeps it.
+export function viewMenuHtml({ mode = null, range, open = false, id }) {
+  const name = (list, v) => list.find(([value]) => value === v)?.[1] ?? v;
+  const label = `表示：${mode == null ? "" : `${name(MODES, mode)}・`}${name(RANGES, range)}`;
+  const item = (act, v, text, icon, on) =>
+    `<button type="button" role="menuitemradio" aria-checked="${on}" tabindex="-1" data-act="${act}" data-${act}="${v}">${ic(icon)}<span class="view-menu__name">${text}</span>${on ? ic("check", "view-menu__mark") : ""}</button>`;
+  const group = (head, body) => `<div class="view-menu__group" role="group" aria-label="${head}"><span class="view-menu__head" aria-hidden="true">${head}</span>${body}</div>`;
+  return (
+    `<span class="tool-group tool-view">` +
+    `<button type="button" class="tool is-icon" data-act="view" aria-haspopup="menu" aria-expanded="${open}" aria-controls="${id}" aria-label="${label}" title="${label}">${ic("sliders")}</button>` +
+    `<div class="view-menu" role="menu" id="${id}" aria-label="表示"${open ? "" : " hidden"}>` +
+    (mode == null ? "" : group("表示の形", MODES.map(([v, text, icon]) => item("mode", v, text, icon, mode === v)).join(""))) +
+    group("見せる範囲", RANGES.map(([v, text, icon]) => item("range", v, text, icon, range === v)).join("")) +
+    `</div></span>`
+  );
+}
 
 // iss-00616 D-05: cmd adds the command lines' rows to "そのほか" (the structure graph with Orca); off by default, so the
 // shared legend of the cross-repository structure stays as it is.

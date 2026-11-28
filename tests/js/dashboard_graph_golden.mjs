@@ -60,7 +60,8 @@ const target = (root, sel) => {
 
 async function step(root, s, orca) {
   if (s.act) {
-    const sel = s.range ? `[data-act="range"][data-range="${s.range}"]` : `[data-act="${s.act}"]`;
+    // iss-00685 D-02: the shape is two buttons; {act: "mode"} presses the one not chosen (the other shape)
+    const sel = s.range ? `[data-act="range"][data-range="${s.range}"]` : s.act === "mode" ? '[data-act="mode"][aria-pressed="false"]' : `[data-act="${s.act}"]`;
     target(root, sel).dispatch("click");
   } else if (s.click) target(root, s.click).dispatch("click");
   else if (s.hl) target(root, `[data-hl="${s.hl}"]`).dispatch("click");

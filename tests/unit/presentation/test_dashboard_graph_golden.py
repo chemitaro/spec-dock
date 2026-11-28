@@ -10,6 +10,8 @@ iss-00616 keeps the copy: the run with Orca draws the legend's two command rows 
 before comparing; the fake orca's summary is empty, so no command line or band is drawn. Its D-02 MARK_LEAD wrote the
 "marks" run again: a box with a row of agents is 10px taller (iss-00004, iss-00016, epic-00002), and only the positions
 below them (and the routing's gaps that follow those heights) moved; the legend in the copy is without the command rows.
+iss-00685 wrote the copy again for the toolbar of icons (D-02): the shape is two buttons, so the harness's {act: "mode"}
+presses the one not chosen; only each step's `tools` changed (the worlds, the legend and the rest are as before).
 
 To write the copy again from another tree of assets (only when the drawing is meant to change):
     uv run python -m tests.unit.presentation.test_dashboard_graph_golden <dashboard assets dir>

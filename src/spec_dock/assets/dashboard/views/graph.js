@@ -19,6 +19,7 @@ import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";
 import { createOrcaWatch, markAgentAt, markIds, paintOrcaMarks } from "./_shared/orca_marks.js";
 import * as CV from "./graph/command_view.js";
 import { bindViewInput } from "./graph/view_input.js";
+import { bindViewMenu } from "./graph/view_menu.js";
 import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 
@@ -55,6 +56,7 @@ const V = {
   counts: { route: 0, measure: 0 }, // routeLayout and the search's layout calls since the screen was mounted
   lastArrange: null, // the last press: {count, width, scale, kept, same, ms}
   anim: null, // iss-00682 D-04: the moving of the boxes after a new arrangement, {finish}
+  menu: null, // iss-00685 D-03: the bar's "表示" menu (view_menu.js)
   EG: null, // the last routing: {layout, G, routes, widen, iters, unmapped, ms}
   ctx: null,
   root: null,
@@ -459,6 +461,8 @@ function mount(root) {
   V.motion?.stop();
   V.motion = CV.createMotion(V.el.view);
   bindView();
+  V.menu?.dispose();
+  V.menu = bindViewMenu(V.el.tools);
   V.el.gx.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey);
   for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(type, stopGesture, { passive: false });
@@ -470,6 +474,8 @@ function dispose() {
   V.anim = null;
   V.input?.dispose();
   V.input = null;
+  V.menu?.dispose();
+  V.menu = null;
   document.removeEventListener("keydown", onKey);
   for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.removeEventListener(type, stopGesture, { passive: false });
   window.removeEventListener("resize", onResize);
@@ -734,17 +740,15 @@ async function loadSelected(id, { keep }) {
 function renderBar(focus) {
   V.el.next.innerHTML = D.chipsHtml(D.hlCounts(V.data.scopes), (key) => !V.sel && V.hl === key);
   const o = V.opts;
-  const tool = (act, label, icon, pressed, extra = "", name = label) =>
-    `<button type="button" class="tool" data-act="${act}"${pressed == null ? "" : ` aria-pressed="${pressed}"`} aria-label="${name}" title="${name}"${extra}>${ic(icon)}<span class="lab">${label}</span></button>`;
+  // iss-00682 D-06: arranging and fitting, and fitting as it is laid out (the 0 key); iss-00685 D-04: the shape and the
+  // range as icons on a PC, in the "表示" menu on a phone
   V.el.tools.innerHTML =
     D.zoomHtml(V.s) +
-    // iss-00682 D-06: arranging and fitting, and fitting as it is laid out (the 0 key)
-    `<span class="tool-group">` +
-    tool("arrange", "整えて収める", "sparkle", null, "", "配置を整えて画面に収める") +
-    `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
-    `</span>` +
-    tool("mode", o.mode === "tree" ? "木" : "入れ子", o.mode === "tree" ? "tree" : "nest", null, ` data-mode="${o.mode}"`) +
-    D.rangesHtml(o.range);
+    D.arrangeHtml() +
+    D.modesHtml(o.mode) +
+    D.rangesHtml(o.range) +
+    D.viewMenuHtml({ mode: o.mode, range: o.range, open: V.menu.isOpen(), id: "gx-view-menu" });
+  V.menu.restore();
   if (focus && byId(focus)) {
     const chain = V.ix.ancestors(focus).slice().reverse();
     V.el.crumbs.hidden = false;
@@ -839,7 +843,7 @@ function onClick(event) {
     } else if (a === "focus") setFocus(act.dataset.focus);
     else if (a === "unfocus") setFocus(null);
     else {
-      if (a === "mode") o.mode = o.mode === "tree" ? "nest" : "tree";
+      if (a === "mode" && (act.dataset.mode === "nest" || act.dataset.mode === "tree")) o.mode = act.dataset.mode;
       else if (a === "range") o.range = act.dataset.range;
       else return;
       savePrefs();
@@ -876,6 +880,7 @@ function onClick(event) {
 function onKey(event) {
   if (!V.el) return;
   if (event.key === "Escape") {
+    if (V.menu?.isOpen()) return; // the menu's own Esc (view_menu.js) closes it
     if (V.wtPanel) {
       closeWtPanel();
       return;

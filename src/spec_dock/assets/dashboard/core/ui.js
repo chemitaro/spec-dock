@@ -43,6 +43,9 @@ export const ICONS = {
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   tree: '<path d="M5 4v14a2 2 0 0 0 2 2h3M5 9h5M14 7h6M14 18h6"/><rect x="10" y="5" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/>',
   nest: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="6" y="9" width="5" height="4" rx="1"/><rect x="13" y="9" width="5" height="4" rx="1"/>',
+  // iss-00685 D-01: the range "next" (an arrow going on to a line) and the bar's "表示" menu (sliders with knobs)
+  ahead: '<path d="M3 12h12M10 7l5 5-5 5M20 5v14"/>',
+  sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   // a person (iss-00554): the human tasks' mark and tab
   person: '<circle cx="12" cy="8" r="3.6"/><path d="M4.8 20.2c.6-3.9 3.6-6.2 7.2-6.2s6.6 2.3 7.2 6.2"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',

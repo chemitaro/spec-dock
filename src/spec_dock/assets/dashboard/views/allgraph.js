@@ -20,6 +20,7 @@ import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.
 import { commandPairs } from "./graph/command.js";
 import * as CV from "./graph/command_view.js";
 import { bindViewInput } from "./graph/view_input.js";
+import { bindViewMenu } from "./graph/view_menu.js";
 import { splitNotices } from "./allgraph/notices.js";
 import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";
 import { createOrcaWatch, markAgentAt, markIds, paintOrcaMarks } from "./_shared/orca_marks.js";
@@ -83,6 +84,7 @@ const A = {
   lastArrange: null, // the last press: {measures, composes, ms, same, kept, predicted, scale}
   resizePending: false, // a new size came while the repositories were loading or laid out: choose again after them
   anim: null, // D-06: the moving of a new arrangement, {finish, cancel}
+  menu: null, // iss-00685 D-03: the bar's "表示" menu (graph/view_menu.js)
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html}
 const R = new Map();
@@ -534,6 +536,8 @@ function mount(root) {
   A.motion?.stop();
   A.motion = CV.createMotion(A.el.view);
   bindView();
+  A.menu?.dispose();
+  A.menu = bindViewMenu(A.el.tools);
   A.el.gx.addEventListener("click", onClick);
   document.addEventListener("keydown", onKey);
   document.addEventListener("visibilitychange", onVisible);
@@ -544,6 +548,8 @@ function mount(root) {
 function dispose() {
   A.input?.dispose();
   A.input = null;
+  A.menu?.dispose();
+  A.menu = null;
   document.removeEventListener("keydown", onKey);
   document.removeEventListener("visibilitychange", onVisible);
   for (const type of ["gesturestart", "gesturechange", "gestureend"]) document.removeEventListener(type, stopGesture, { passive: false });
@@ -1042,15 +1048,14 @@ function renderBar() {
     if (r?.structure) D.hlCounts(r.structure.scopes, n);
   }
   A.el.next.innerHTML = D.chipsHtml(n, (key) => !A.sel && A.hl === key);
-  const tool = (act, label, icon, name = label) => `<button type="button" class="tool" data-act="${act}" aria-label="${name}" title="${name}">${ic(icon)}<span class="lab">${label}</span></button>`;
-  // iss-00683 D-07: arranging and fitting, and fitting as it is composed (the 0 key), as the structure graph's
+  // iss-00683 D-07: arranging and fitting, and fitting as it is composed (the 0 key), as the structure graph's;
+  // iss-00685 D-04: the range as icons on a PC, in the "表示" menu on a phone (no shape here)
   A.el.tools.innerHTML =
     D.zoomHtml(A.s) +
-    `<span class="tool-group">` +
-    `<button type="button" class="tool" data-act="arrange" aria-label="配置を整えて画面に収める" title="配置を整えて画面に収める"${busy() ? " disabled" : ""}>${ic("sparkle")}<span class="lab">整えて収める</span></button>` +
-    `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
-    `</span>` +
-    D.rangesHtml(A.range);
+    D.arrangeHtml({ disabled: busy() }) +
+    D.rangesHtml(A.range) +
+    D.viewMenuHtml({ mode: null, range: A.range, open: A.menu.isOpen(), id: "ax-view-menu" });
+  A.menu.restore();
 }
 
 // The page's summary of the notices (iss-00632 D-03): one row per kind under the state chips, the repositories it
@@ -1181,6 +1186,7 @@ function onClick(event) {
 function onKey(event) {
   if (!A.el) return;
   if (event.key === "Escape") {
+    if (A.menu?.isOpen()) return; // the menu's own Esc (graph/view_menu.js) closes it
     if (A.wtPanel) {
       closeWtPanel();
       return;
