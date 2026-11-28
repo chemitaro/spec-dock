@@ -78,7 +78,8 @@ const target = (root, sel) => {
 };
 
 async function step(root, s, ctx) {
-  if (s.act) target(root, `[data-act="${s.act}"]`).dispatch("click");
+  // iss-00685 D-02: the shape is two buttons; {act: "mode"} presses the one not chosen (the other shape)
+  if (s.act) target(root, s.act === "mode" ? '[data-act="mode"][aria-pressed="false"]' : `[data-act="${s.act}"]`).dispatch("click");
   else if (s.range) target(root, `[data-act="range"][data-range="${s.range}"]`).dispatch("click");
   else if (s.key) {
     const ev = { key: s.key, shiftKey: false, target: target(root, ".gx-view"), defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };

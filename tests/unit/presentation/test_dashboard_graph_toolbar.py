@@ -31,7 +31,8 @@ TITLES = {
     "next": "見せる範囲：これから（着手できる・作業中・止められている・不明だけを出す）",
 }
 LABELS = {"all": "全体", "now": "いま", "next": "これから"}
-ICONS = {"all": "layers", "now": "clock", "next": "sparkle"}
+MODES = {"nest": "入れ子", "tree": "木"}
+ICONS = {"all": "layers", "now": "clock", "next": "ahead"}
 LEGEND = "片付けの候補（全体では箱と枠に印、いまでは畳んで1つに、これからでは出さない）"
 NOTICE = "これから進める Scope はありません。全体で、終わったものを見られます。"
 
@@ -100,6 +101,17 @@ def shots(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, 
                 "saved": {V3: json.dumps({"mode": "nest", "range": "next", "deps": "all", "legend": False})},
                 "clicks": [{"act": "range", "range": "all"}, {"act": "range", "range": "next"}],
             },
+            # iss-00685 T-02: the other mode, the same again, then back
+            {
+                "name": "modes",
+                "doc": doc,
+                "saved": None,
+                "clicks": [
+                    {"act": "mode", "mode": "tree"},
+                    {"act": "mode", "mode": "tree"},
+                    {"act": "mode", "mode": "nest"},
+                ],
+            },
             # iss-00611: the open parent holding only a candidate goes too, so next is empty
             {
                 "name": "parents",
@@ -120,7 +132,7 @@ def _icon(name: str) -> str:
 
 def _range_group(tools: str) -> str:
     found = re.search(
-        r'<span class="tool-group" role="group" aria-label="見せる範囲">(.*?)</span>(?=<span class="tool-group"|<button|$)',
+        r'<span class="tool-group tools-pc" role="group" aria-label="見せる範囲">(.*?)</span>(?=<span class="tool-group|<button|$)',
         tools,
     )
     assert found, tools
@@ -133,6 +145,11 @@ def _range_buttons(tools: str) -> dict[str, dict[str, str]]:
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
         out[attrs["data-range"]] = {**attrs, "body": body}
     return out
+
+
+def _words(html: str) -> str:
+    """The text of an HTML fragment without its tags (a button's words)."""
+    return re.sub(r"<[^>]+>", "", html).strip()
 
 
 def _ids(world: str) -> set[str]:
@@ -156,7 +173,8 @@ def _element(world: str, scope_id: str) -> str:
 
 @pytest.mark.parametrize("name", ["nest", "tree"])
 def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, Any], name: str) -> None:
-    """R-01, R-08: no done or fold button; a group of all, now and next after the mode button; 整えて収める and 配置を変えずに収める (iss-00682 R-01)."""
+    """R-01, R-08: no done or fold button; a group of all, now and next after the mode group; 整えて収める and 配置を変えずに収める (iss-00682 R-01).
+    iss-00685 R-01, R-03: each is an icon without words, its name in aria-label and title; next has its own icon."""
     tools = shots[name][0]["tools"]
     assert 'data-act="done"' not in tools and 'data-act="fold"' not in tools
     assert 'aria-label="終わったものも"' not in tools and "片付けの候補を畳む" not in tools
@@ -164,11 +182,14 @@ def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, A
     assert list(buttons) == ["all", "now", "next"]
     for key, attrs in buttons.items():
         assert attrs["title"] == TITLES[key]
-        assert f'<span class="lab">{LABELS[key]}</span>' in attrs["body"]
+        assert attrs["aria-label"] == f"見せる範囲：{LABELS[key]}"
+        assert attrs["class"] == "tool is-icon"
+        assert _words(attrs["body"]) == "" and 'class="lab"' not in attrs["body"]
         assert _icon(ICONS[key]) in attrs["body"]
-    # right after the mode button
+    # right after the mode group
     assert re.search(
-        r'data-act="mode"[^>]*>.*?</button><span class="tool-group" role="group" aria-label="見せる範囲">', tools
+        r'data-act="mode"[^>]*>(?:(?!</span>).)*?</button></span><span class="tool-group tools-pc" role="group" aria-label="見せる範囲">',
+        tools,
     )
     # iss-00682 R-01: 整えて収める, then the icon that fits as it is laid out, in one group
     pair = re.search(
@@ -180,10 +201,51 @@ def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, A
     assert 'title="配置を整えて画面に収める"' in pair.group(
         1
     ) and 'aria-label="配置を整えて画面に収める"' in pair.group(1)
-    assert '<span class="lab">整えて収める</span>' in pair.group(2) and _icon("sparkle") in pair.group(2)
+    assert 'class="tool is-icon"' in pair.group(1)
+    assert _words(pair.group(2)) == "" and _icon("sparkle") in pair.group(2)
     assert 'class="tool is-icon"' in pair.group(3)
     assert 'title="配置を変えずに収める"' in pair.group(3) and 'aria-label="配置を変えずに収める"' in pair.group(3)
     assert 'class="lab"' not in pair.group(4) and _icon("fit") in pair.group(4)
+
+
+@pytest.mark.parametrize("name", ["nest", "tree"])
+def test_the_mode_is_two_icon_buttons_pressed_as_the_mode(shots: dict[str, Any], name: str) -> None:
+    """iss-00685 R-01, R-02 (T-01): a group 表示の形 of nest and tree, each an icon with its name, the current one pressed."""
+    group = re.search(
+        r'<span class="tool-group tools-pc" role="group" aria-label="表示の形">(.*?)</span>', shots[name][0]["tools"]
+    )
+    assert group
+    buttons = re.findall(r"(<button [^>]*>)(.*?)</button>", group.group(1))
+    assert len(buttons) == 2
+    for (tag, body), (mode, label) in zip(buttons, MODES.items(), strict=True):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+        assert attrs["class"] == "tool is-icon"
+        assert attrs["data-act"] == "mode" and attrs["data-mode"] == mode
+        assert attrs["aria-label"] == attrs["title"] == f"表示の形：{label}"
+        assert attrs["aria-pressed"] == str(mode == name).lower()
+        assert _words(body) == "" and _icon(mode) in body
+
+
+@pytest.mark.parametrize("name", ["nest", "tree"])
+def test_the_bar_icons_are_all_different(shots: dict[str, Any], name: str) -> None:
+    """iss-00685 R-03 (T-01, P3): the buttons on the bar (not the menu's items) each draw another icon."""
+    bar = re.sub(r'<div class="view-menu".*</div>', "", shots[name][0]["tools"])
+    bodies = re.findall(r"<button [^>]*>(.*?)</button>", bar)
+    icons = [re.search(r"<svg [^>]*>(.*?)</svg>", b).group(1) for b in bodies if "<svg" in b]  # type: ignore[union-attr]
+    assert len(icons) == 10  # minus, plus, sparkle, fit, nest, tree, layers, clock, ahead, sliders
+    assert len(set(icons)) == len(icons)
+    assert _icon("ahead") != _icon("sparkle")
+
+
+def test_pressing_the_other_mode_changes_it_and_the_same_keeps_it(shots: dict[str, Any]) -> None:
+    """iss-00685 R-02 (T-02): pressing tree makes the graph a tree and saves it; pressing it again keeps it."""
+    first, tree, again, nest = shots["modes"]
+    assert first["mode"] == "nest"
+    for shot, mode in ((tree, "tree"), (again, "tree"), (nest, "nest")):
+        assert shot["mode"] == mode
+        assert json.loads(shot["saved"][V3])["mode"] == mode
+        pressed = re.findall(r'data-act="mode" data-mode="(\w+)" aria-pressed="true"', shot["tools"])
+        assert pressed == [mode]
 
 
 def test_the_legend_explains_the_cleanup_mark_by_range(shots: dict[str, Any]) -> None:
@@ -266,18 +328,22 @@ def test_the_toolbar_has_no_line_choice_and_ends_with_the_range_group(shots: dic
         assert 'data-act="deps"' not in tools and 'aria-label="依存の線"' not in tools
         for word in ("待っている線", "すべての線", "線なし"):
             assert word not in tools
-        assert re.findall(r'data-act="([^"]+)"', tools) == [
+        bar = re.sub(r'<div class="view-menu".*</div>', "", tools)
+        assert re.findall(r'data-act="([^"]+)"', bar) == [
             "zout",
             "z100",
             "zin",
             "arrange",
             "fit",
             "mode",
+            "mode",
             "range",
             "range",
             "range",
+            "view",
         ]
-        assert tools.count('class="tool-group"') == 3
+        assert tools.count('class="tool-group"') == 2
+        assert tools.count('class="tool-group tools-pc"') == 2
         legend = shot["legend"]
         for line in ("待っている依存", "終わった依存", "親子（木）", "直接の依存", "間接（2段目より先）", "関係ない"):
             assert f"{line}</li>" in legend, line

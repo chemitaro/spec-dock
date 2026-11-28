@@ -177,6 +177,10 @@
 .gx .tool-group .tool { border-radius: 0; margin-left: -1px; }
 .gx .tool-group .tool:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
 .gx .tool-group .tool:last-child { border-radius: 0 8px 8px 0; }
+/* iss-00685 D-05: a PC's bar shows the shape and the range as icons (.tools-pc); the "表示" button and its menu
+   (.tool-view) are a phone's (the container query below shows them and hides .tools-pc) */
+.gx .tool-view { display: none; }
+.gx .view-menu[hidden] { display: none; }
 .gx .zoomval { min-width: 46px; justify-content: center; font-variant-numeric: tabular-nums; }
 
 .gx .gx-next { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -239,6 +243,20 @@
   .gx .tool-group .tool { margin: -1px 0 0; border-radius: 0; }
   .gx .tool-group .tool:first-child { border-radius: 8px 8px 0 0; margin-top: 0; }
   .gx .tool-group .tool:last-child { border-radius: 0 0 8px 8px; }
+  /* iss-00685 D-05: the shape and the range are in the "表示" menu, which opens to the left of its button */
+  .gx .gx-tools .tools-pc { display: none; }
+  .gx .tool-view { display: inline-flex; position: relative; }
+  .gx .tool-view .tool[data-act="view"] { border-radius: 8px; }
+  .gx .view-menu { position: absolute; z-index: 11; right: calc(100% + 6px); bottom: 0; display: flex; flex-direction: column; gap: 4px; min-width: 168px; padding: 6px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-l); background: var(--ds-surface); box-shadow: var(--ds-shadow); }
+  .gx .view-menu__group { display: flex; flex-direction: column; }
+  .gx .view-menu__group + .view-menu__group { padding-top: 4px; border-top: 1px solid var(--ds-border); }
+  .gx .view-menu__head { padding: 4px 8px 2px; color: var(--ds-muted); font-size: 11px; font-weight: 600; }
+  .gx .view-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ds-text-2); font-size: 13px; font-weight: 600; text-align: left; cursor: pointer; }
+  .gx .view-menu [role="menuitemradio"]:hover { background: var(--ds-accent-soft); color: var(--ds-text); }
+  .gx .view-menu [role="menuitemradio"]:focus-visible { outline: 2px solid var(--ds-focus); outline-offset: -2px; }
+  .gx .view-menu [role="menuitemradio"][aria-checked="true"] { color: var(--ds-accent-strong); }
+  .gx .view-menu [role="menuitemradio"] .ds-icon { flex: none; font-size: 15px; }
+  .gx .view-menu__name { flex: 1; white-space: nowrap; }
   .gx .legend { left: 8px; bottom: 12px; max-width: calc(100% - 64px); flex-direction: column; }
   .gx .legend__body { flex-direction: column; gap: 8px; padding: 0 12px 10px; max-height: 46vh; overflow: auto; }
   .gx .lg-grp { flex-direction: column; align-items: flex-start; border-left: 0; padding: 0; }
