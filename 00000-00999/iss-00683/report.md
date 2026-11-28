@@ -20,8 +20,16 @@ ID: "iss-00683"
 
 - S-01（実装担当 Codex GPT-6.2 Sol / medium、dispatch ctx_3880ece91dde、f82044988）：`allgraph/compose.js` の `plan`（outer・limits・breaks）と返り値の `rows`、`views/allgraph/arrange.js` の `planArrange`。node のテスト。3兄弟の例で収める倍率 0.606 → 0.663。計画なしの compose は開始のコミットの実装と250ケースで一致。
 
+- S-02（実装担当 Claude Opus 5.5 / medium、dispatch ctx_c42d86c87327）：`views/allgraph.js` に計画の状態（`A.plan`、`graphWidthOf`、`planCtx`、`busy`）、`arrange()`（同じ予測は収めるだけ、違えば図ごとに多くても1回の routing と1回の描画、悪くなれば前の routing と計画へ戻す）、`fitCamera`、基準の Scope（repository, scopeId）、大きさの変化での選び直しと待ちの後の選び直し、道具の列の「整えて収める」と「配置を変えずに収める」、`specdockArrangeAudit`。ページのテスト `tests/js/dashboard_allgraph_arrange_screen.mjs` と `test_dashboard_allgraph_arrange_screen.py`（23件）。fake DOM の3兄弟（各20件の Issue、1440 × 900）で、収める倍率 0.485 → 0.673、横に並ぶ行 0 → 1 以上、routing +3、描画 +1。
+
 ## Verification
 
 - 区切りのレビュー CP-1（code-reviewer opus / medium、ae3b522f3..f82044988）：合格。P0〜P3 0。結果は worktree の `.workbench/code-review/iss-00683-cp1/round-1.json`。
+
+## 逸脱と判断
+
+- 仕様レビュー round-2 の P2（タスク担当の解釈）：計画を捨てるとき（render の文脈の変化）に `A.resizePending = false` にする。`stepLayout()` の待ちの後の選び直しは `A.plan` があるときだけ行う（押していないのに計画を作らない）。
+- 道具の帯の既存のボタンの見た目は変えない（統括の補足 2026-11-29、別 Issue iss-00685）。新しいボタンは iss-00682 と同じ部品・アイコン（sparkle、fit、tool-group）で、名前は title と aria-label に持たせた（D-07 のとおり）。
+- `stats.composes` は今のまま描画の数だけを数え、探索の compose の数は `A.lastArrange.composes`（`planArrange` の `counts.composes`）に記録した（ページのテストが「描画は1回」を `composes` の増えで確かめるため）。
 
 ## Residual Risks / Follow-ups
