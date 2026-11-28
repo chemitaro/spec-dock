@@ -724,8 +724,9 @@ function flatten(block, ox, oy, path, out) {
  * Lay the Scopes out.
  * @param scopes  structure API `scopes`
  * @param cleanup structure API `cleanup` ([{id, code, text}])
- * @param options {mode: "nest"|"tree", range: "all"|"now"|"next", focus, width, height, marks} — width: the graph's
- *                visible width at 100% (px), where the groups wrap (WRAP_WIDTH when absent); height is accepted
+ * @param options {mode: "nest"|"tree", range: "all"|"now"|"next", focus, width, height, marks} — width: the fold
+ *                width in world px, where the groups wrap (WRAP_WIDTH when absent): the page passes the visible width at
+ *                100% or the width "整えて収める" chose (iss-00682); height is accepted
  *                but unused by placement (the page keeps it as a resize signal, iss-00583); marks: {Scope id:
  *                {items, gap}} of the agents' marks the page measured (iss-00620, markRows); heads: {Scope id: px} of the
  *                compact frames' contents the page measured (iss-00627, compactHeight).

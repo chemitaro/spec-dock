@@ -6,7 +6,8 @@
 // The model decides every state, order, stage and path (#528, through the structure and scope APIs). This module
 // only places (graph/layout.js), routes (graph/router.js) and draws.
 import * as api from "../core/api.js";
-import { DEFAULTS, index, nodeMarkRows, routeLayout } from "./graph/layout.js";
+import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./graph/layout.js";
+import { ARRANGE, chooseWidth, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { markSpots } from "./graph/layout.js";
 import { BAND, bandRowHeight, commandKey, commandModel, commandPairs, ownWorktrees, placeAgents } from "./graph/command.js";
 import { UNSCOPED, unscopedItems } from "./graph/unscoped.js";
@@ -47,6 +48,12 @@ const V = {
   fitted: false,
   sig: null,
   width: 0, // the visible width at 100% the graph was last laid out for (iss-00560 R-03)
+  // iss-00682: the fold width "整えて収める" chose, {width, ctx, moved, view}, or null for seenWidth(). It stays through
+  // zooming, panning and new data; another range, mode or focus (ctx) drops it; a new size of the room chooses again.
+  plan: null,
+  counts: { route: 0, measure: 0 }, // routeLayout and the search's layout calls since the screen was mounted
+  lastArrange: null, // the last press: {count, width, scale, kept, same, ms}
+  anim: null, // iss-00682 D-04: the moving of the boxes after a new arrangement, {finish}
   EG: null, // the last routing: {layout, G, routes, widen, iters, unmapped, ms}
   ctx: null,
   root: null,
@@ -62,7 +69,8 @@ const V = {
   ro: null, // the ResizeObserver of the world's mark slots
   rowsRaf: 0,
   // iss-00616: the command lines and the band
-  cmd: { top: 0, width: 0 }, // the band's top and the world's width with it, for the first view and "fit" (D-04)
+  cmd: { top: 0, width: 0, right: 0 }, // the band's top and the world's width with it, for the first view and "fit" (D-04);
+  // right: the band row's own right edge, without the layout's width (iss-00682: the search's measure)
   cmdKey: null, // commandKey of the lines drawn; the same key draws nothing again (R-08)
   motion: null, // the lines' stopping while the graph moves, off the area and at the back (iss-00646 D-03)
   cmdModel: null, // the last commandModel drawn, or null without a pair
@@ -148,7 +156,7 @@ function measureMarks(world) {
 // iss-00627: the compact frames' contents are measured with them (a title of two lines), and a height that differs lays
 // out again on the same count.
 function checkRows() {
-  if (!V.el || !V.EG || !V.data || !V.ctx) return;
+  if (!V.el || !V.EG || !V.data || !V.ctx || V.anim) return; // iss-00682 R-06: not while the boxes move
   const M = measureMarks(V.el.world);
   const H = compactNeeds(V.el.world, V.s);
   if (!M && !H) return;
@@ -169,7 +177,7 @@ function checkRows() {
 
 // The component's CSS or font can apply after the marks are drawn: a slot that changes size checks the rows once a frame.
 function onMarksResize() {
-  if (V.rowsRaf) return;
+  if (V.rowsRaf || V.anim) return;
   V.rowsRaf = requestAnimationFrame(() => {
     V.rowsRaf = 0;
     checkRows();
@@ -233,14 +241,14 @@ function clearCommand() {
   if (V.el) CV.removeLayers(V.el.world);
   V.motion?.watch(null);
   V.cmdModel = null;
-  V.cmd = { top: 0, width: 0 };
+  V.cmd = { top: 0, width: 0, right: 0 };
 }
 
 function drawCommand(model) {
   const w = V.el.world;
   CV.removeLayers(w);
   V.cmdModel = model;
-  V.cmd = { top: model.top, width: model.width };
+  V.cmd = { top: model.top, width: model.width, right: model.band ? model.band.right + SIZE.margin : 0 };
   const html = CV.layersHtml(model);
   const cmd = CV.element(html.cmd);
   const top = CV.element(html.top);
@@ -415,9 +423,10 @@ export function cmdAudit() {
 
 function mount(root) {
   loadPrefs();
+  V.counts = { route: 0, measure: 0 };
   root.innerHTML =
     `<section class="gx" aria-label="構造の図">` +
-    `<div class="gx-view" tabindex="0" aria-label="構造の図。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
+    `<div class="gx-view" tabindex="0" aria-label="構造の図。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
     `<div class="gx-bar"><div class="gx-left"><div class="gx-crumbs" hidden></div><div class="gx-next" role="group" aria-label="状態で目立たせる"></div></div><div class="gx-tools"></div></div>` +
     `<div class="legend"></div>` +
     `<aside class="panel" aria-hidden="true" aria-label="Scope の欄"></aside>` +
@@ -456,6 +465,8 @@ function mount(root) {
 }
 
 function dispose() {
+  V.anim?.cancel(); // the world and its moving boxes go with the screen
+  V.anim = null;
   V.input?.dispose();
   V.input = null;
   document.removeEventListener("keydown", onKey);
@@ -471,8 +482,11 @@ function dispose() {
   V.motion = null;
   V.cmdKey = null;
   V.cmdModel = null;
-  V.cmd = { top: 0, width: 0 };
+  V.cmd = { top: 0, width: 0, right: 0 };
   V.cmdSel = null;
+  V.plan = null;
+  V.lastArrange = null;
+  if (window.specdockArrangeAudit === arrangeAudit) delete window.specdockArrangeAudit;
   V.agentPanel = null;
   V.wtPanel = null;
   V.token++; // an answer of the scope API that arrives after leaving the screen is dropped
@@ -497,12 +511,14 @@ function stopGesture(event) {
 // --- Render ------------------------------------------------------------------------------------------------
 
 function render(root, ctx) {
+  V.anim?.finish(); // iss-00682 F-01: a new drawing starts from the end of the moving
   if (V.root !== root || !root.querySelector(".gx")) mount(root);
   V.ctx = ctx;
   if (!V.fromRows) V.rowsRedo = 0;
   orcaWatch.follow(ctx.orca);
   window.specdockEdgeAudit = edgeAudit;
   window.specdockCmdAudit = cmdAudit;
+  window.specdockArrangeAudit = arrangeAudit;
   const data = ctx.data;
   const focus = ctx.route.params.get("focus") || null;
   if (!data || !Array.isArray(data.scopes) || !data.scopes.length) {
@@ -519,10 +535,9 @@ function render(root, ctx) {
   }
   if (V.sel && !byId(V.sel)) select(null);
   else if (V.sel && V.docRevision !== data.revision) loadSelected(V.sel, { keep: true });
-  // The Scopes moving now key the world too: past their 30 minutes the boxes are drawn again, still (iss-00574 D-04).
-  const now = Date.now();
-  const live = data.scopes.filter((s) => s.state === "doing" && M.isLive(M.movedAt(s, V.ix.byId), now)).map((s) => s.id);
-  const sig = `${data.revision}|${JSON.stringify(V.opts)}|${focus}|${live.join(",")}|${seenWidth()}|${seenHeight()}`;
+  // iss-00682 R-04: a fold width chosen for another range, mode or focus is not used here
+  if (V.plan && V.plan.ctx !== planCtx(focus)) V.plan = null;
+  const sig = sigNow(focus);
   renderBar(focus);
   renderLegend();
   if (sig !== V.sig) {
@@ -545,6 +560,19 @@ function render(root, ctx) {
 }
 
 // The screen's CSS loads once, after the first render: place the first view when it applies (or after 3s).
+// The world's key: the revision, the choices, the focus, the Scopes moving now (past their 30 minutes the boxes are drawn
+// again, still: iss-00574 D-04), the room's size and the chosen fold width (iss-00682 D-02).
+function sigNow(focus) {
+  const now = Date.now();
+  const live = V.data.scopes.filter((s) => s.state === "doing" && M.isLive(M.movedAt(s, V.ix.byId), now)).map((s) => s.id);
+  return `${V.data.revision}|${JSON.stringify(V.opts)}|${focus}|${live.join(",")}|${seenWidth()}|${seenHeight()}|${V.plan?.width ?? ""}`;
+}
+const focusNow = () => V.ctx?.route.params.get("focus") || null;
+const planCtx = (focus) => `${focus}|${V.opts.mode}|${V.opts.range}`;
+// The fold width of the layout: the chosen one, else the visible width at 100% (iss-00560 D-05).
+const layoutWidth = () => V.plan?.width ?? seenWidth();
+const seenSize = () => ({ w: seenWidth(), h: seenHeight() });
+
 function whenStyled(done, started = performance.now()) {
   if (!V.el) return;
   const ready = getComputedStyle(V.el.gx).position === "absolute" && V.el.view.clientHeight > 0;
@@ -562,12 +590,18 @@ function showEmpty(text) {
 
 // --- The world: frames, boxes, folded groups, tree lines and dependency lines ---------------------------------
 
-function buildWorld(focus) {
+// given: a routing kept from before (iss-00682 D-03 step 6), drawn again without routing.
+function buildWorld(focus, given = null) {
   const t0 = performance.now();
   V.width = seenWidth();
   V.height = seenHeight();
-  const r = routeLayout(V.data.scopes, V.data.cleanup, { ...V.opts, focus, width: V.width, height: V.height, marks: V.marks, heads: V.heads });
-  V.EG = { ...r, ms: Math.round(performance.now() - t0) };
+  if (given) V.EG = given;
+  else {
+    V.counts.route++;
+    const routed = routeLayout(V.data.scopes, V.data.cleanup, { ...V.opts, focus, width: layoutWidth(), height: V.height, marks: V.marks, heads: V.heads });
+    V.EG = { ...routed, ms: Math.round(performance.now() - t0) };
+  }
+  const r = V.EG;
   const L = r.layout;
   const range = L.opts.range;
   const ctx = dc(range);
@@ -642,6 +676,7 @@ function paint() {
 }
 
 async function select(id) {
+  V.anim?.finish();
   V.token++;
   V.sel = id;
   V.cmdSel = null; // a mark pressed in the box sets it again after this (onTap)
@@ -702,7 +737,11 @@ function renderBar(focus) {
     `<button type="button" class="tool" data-act="${act}"${pressed == null ? "" : ` aria-pressed="${pressed}"`} aria-label="${name}" title="${name}"${extra}>${ic(icon)}<span class="lab">${label}</span></button>`;
   V.el.tools.innerHTML =
     D.zoomHtml(V.s) +
-    tool("fit", "収める", "fit", null, "", "画面に収める") +
+    // iss-00682 D-06: arranging and fitting, and fitting as it is laid out (the 0 key)
+    `<span class="tool-group">` +
+    tool("arrange", "整えて収める", "sparkle", null, "", "配置を整えて画面に収める") +
+    `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
+    `</span>` +
     tool("mode", o.mode === "tree" ? "木" : "入れ子", o.mode === "tree" ? "tree" : "nest", null, ` data-mode="${o.mode}"`) +
     D.rangesHtml(o.range);
   if (focus && byId(focus)) {
@@ -789,6 +828,7 @@ function onClick(event) {
     else if (a === "zout") zoomCenter(0.8);
     else if (a === "z100") zoomCenter(1 / V.s);
     else if (a === "fit") fit();
+    else if (a === "arrange") arrange();
     else if (a === "legend") {
       V.legend = !V.legend;
       savePrefs();
@@ -884,13 +924,21 @@ function onKey(event) {
 let resizeTimer = 0;
 function onResize() {
   if (!V.el || V.el.view.hidden) return;
+  V.anim?.finish();
   applyT();
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(relayout, RESIZE_SETTLE);
 }
 
 function relayout() {
-  if (!V.el || V.el.view.hidden || !V.data || !V.ctx || (seenWidth() === V.width && seenHeight() === V.height)) return;
+  if (!V.el || V.el.view.hidden || !V.data || !V.ctx) return;
+  // iss-00682 R-04: with a chosen fold width, a new size of the room chooses it again
+  if (V.plan) {
+    const z = seenSize();
+    if (z.w !== V.plan.view.w || z.h !== V.plan.view.h) arrange({ resize: true });
+    return;
+  }
+  if (seenWidth() === V.width && seenHeight() === V.height) return;
   render(V.root, V.ctx);
 }
 
@@ -1000,25 +1048,257 @@ function initialView() {
 
 // The smallest zoom: 0.12, or less when that is what it takes to show the whole graph. With no wrapping
 // (iss-00556 R-07) a graph can be several thousand pixels wide, wider than 0.12 shows on a phone.
-const fitScale = () => {
+const fitScale = (max = 1) => {
   const v = V.el.view;
   const S = shown();
   const top = barBottom() + 8;
-  return Math.min(1, (v.clientWidth - 16) / S.width, (v.clientHeight - top - 16) / S.height);
+  return Math.min(max, (v.clientWidth - 16) / S.width, (v.clientHeight - top - 16) / S.height);
 };
 const minScale = () => Math.max(0.02, Math.min(0.12, fitScale()));
 
-function fit() {
+// The camera that shows the whole graph at most at `max` (iss-00682 D-03): "fit" at 100%, "整えて収める" at 200%.
+function fitCamera(max) {
   const v = V.el.view;
   const S = shown();
   const top = barBottom() + 8;
-  V.s = Math.max(minScale(), fitScale());
-  V.tx = (v.clientWidth - S.width * V.s) / 2;
-  V.ty = top + Math.max(0, (v.clientHeight - top - 8 - S.height * V.s) / 2) - S.top * V.s;
+  const s = Math.max(minScale(), fitScale(max));
+  return { s, tx: (v.clientWidth - S.width * s) / 2, ty: top + Math.max(0, (v.clientHeight - top - 8 - S.height * s) / 2) - S.top * s };
+}
+function setCamera(c) {
+  V.s = c.s;
+  V.tx = c.tx;
+  V.ty = c.ty;
   applyT();
+}
+// The reader moved the camera after "整えて収める": a new size of the room keeps the zoom then (R-04).
+function moved() {
+  if (V.plan) V.plan.moved = true;
+}
+
+// "配置を変えずに収める" (the 0 key): the layout as it is, at most at 100%.
+function fit() {
+  V.anim?.finish();
+  setCamera(fitCamera(1));
+  moved();
+}
+
+// --- "整えて収める" (iss-00682) ------------------------------------------------------------------------------
+
+// The room the whole graph is fitted in, as fitCamera measures it.
+function arrangeView() {
+  const v = V.el.view;
+  return { width: v.clientWidth - 16, height: v.clientHeight - (barBottom() + 8) - 16 };
+}
+
+// One candidate of the search: the layout without the routing's widening at fold width W, with the band above it.
+function measureAt(W, focus) {
+  V.counts.measure++;
+  const L = layout(V.data.scopes, V.data.cleanup, { ...V.opts, focus, width: W, height: V.height, marks: V.marks, heads: V.heads }, {});
+  return { width: Math.max(L.width, V.cmd.right), height: L.height - V.cmd.top, key: wrapsKey(L.wraps) };
+}
+
+// The Scope the eye follows across a new arrangement (D-05): the selected one when both layouts show it, else the one
+// of the old layout nearest the middle of the room that the new layout shows too. {id, old: {x, y}} in world px.
+const centerOf = (n) => ({ x: (n.x1 + n.x2) / 2, y: (n.y1 + n.y2) / 2 });
+function anchorOf(oldL, newL) {
+  const shownNew = new Map(newL.nodes.map((n) => [n.id, n]));
+  const shownOld = new Map(oldL.nodes.map((n) => [n.id, n]));
+  if (V.sel && shownOld.has(V.sel) && shownNew.has(V.sel)) return { id: V.sel, old: centerOf(shownOld.get(V.sel)), now: centerOf(shownNew.get(V.sel)) };
+  const v = V.el.view;
+  const mid = { x: v.clientWidth / 2, y: v.clientHeight / 2 };
+  let best = null;
+  let bestD = Infinity;
+  for (const n of oldL.nodes) {
+    if (!shownNew.has(n.id)) continue;
+    const c = centerOf(n);
+    const d = Math.hypot(V.tx + V.s * c.x - mid.x, V.ty + V.s * c.y - mid.y);
+    if (d < bestD) {
+      bestD = d;
+      best = { id: n.id, old: c, now: centerOf(shownNew.get(n.id)) };
+    }
+  }
+  return best;
+}
+
+// Where the camera goes after an arrangement (D-03 step 7): after a new size of the room that followed the reader's own
+// zooming or panning, the zoom stays and the anchor keeps its place on the screen; otherwise the whole graph at 200%.
+function cameraAfter(keep, anchor) {
+  if (!keep) return fitCamera(ARRANGE.maxScale);
+  if (!anchor) return { s: V.s, tx: V.tx, ty: V.ty };
+  const p = { x: V.tx + V.s * anchor.old.x, y: V.ty + V.s * anchor.old.y };
+  return { s: V.s, tx: p.x - V.s * anchor.now.x, ty: p.y - V.s * anchor.now.y };
+}
+
+// Choose the fold width that shows the whole graph largest, lay it out and route it once, and fit it (D-03). The search
+// runs in this call (F-01). resize: a new size of the room, after which the reader's own camera is kept (R-04).
+function arrange({ resize = false } = {}) {
+  V.anim?.finish();
+  if (!V.el || !V.EG || !V.data || !V.ctx || V.el.view.hidden) return;
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-02
+  const t0 = performance.now();
+  const keep = resize && !!V.plan?.moved;
+  if (V.opts.mode === "tree") {
+    setCamera(cameraAfter(keep, null)); // R-07: the tree does not use a width
+    return;
+  }
+  const focus = focusNow();
+  const old = V.EG;
+  const prev = V.plan;
+  const S0 = shown();
+  const before = { scale: scaleOf(S0, view, ARRANGE.maxScale), problems: old.problems ?? 0 };
+  const res = chooseWidth({ measure: (W) => measureAt(W, focus), view, current: layoutWidth(), area: S0.width * S0.height, maxScale: ARRANGE.maxScale });
+  const same = res.key === wrapsKey(old.layout.wraps);
+  V.lastArrange = { count: res.count, width: res.width, scale: res.scale, kept: false, same, ms: 0 };
+  V.plan = { width: res.width, ctx: planCtx(focus), moved: keep, view: seenSize() };
+  if (same) {
+    V.width = seenWidth();
+    V.height = seenHeight();
+    V.sig = sigNow(focus);
+    setCamera(cameraAfter(keep, null));
+    V.lastArrange.ms = Math.round(performance.now() - t0);
+    return;
+  }
+  const from = { s: V.s, tx: V.tx, ty: V.ty };
+  const focusedId = focusedBox();
+  V.sig = sigNow(focus);
+  buildWorld(focus);
+  paint();
+  paintCommand();
+  paintOrca();
+  refocus(focusedId);
+  const after = { scale: scaleOf(shown(), view, ARRANGE.maxScale), problems: V.EG.problems ?? 0 };
+  if (keepCurrent(before, after)) {
+    // R-05: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
+    V.plan = prev ? { ...prev, moved: keep, view: seenSize() } : null;
+    buildWorld(focus, old);
+    paint();
+    paintCommand();
+    paintOrca();
+    refocus(focusedId);
+    V.sig = sigNow(focus);
+    V.lastArrange.kept = true;
+    setCamera(cameraAfter(keep, null));
+    V.lastArrange.ms = Math.round(performance.now() - t0);
+    return;
+  }
+  const anchor = anchorOf(old.layout, V.EG.layout);
+  const to = cameraAfter(keep, anchor);
+  V.lastArrange.ms = Math.round(performance.now() - t0);
+  if (resize || reducedMotion()) setCamera(to);
+  else animate(rectsOf(old.layout), anchor, from, to);
+}
+
+// --- The moving of a new arrangement (iss-00682 D-04) ----------------------------------------------------------
+
+const MOVE_MS = 200;
+const reducedMotion = () => !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+// The top left corner of every box, frame and folded group of a layout, by the key its element carries.
+function rectsOf(L) {
+  const out = new Map();
+  for (const n of L.nodes) out.set(`n:${n.id}`, { x: n.x1, y: n.y1 });
+  for (const g of L.groups) out.set(`c:${g.key}`, { x: g.x1, y: g.y1 });
+  return out;
+}
+const keyOf = (el) => (el.dataset.clean != null ? `c:${el.dataset.clean}` : `n:${el.dataset.id}`);
+// The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (R-06).
+function focusedBox() {
+  const el = globalThis.document?.activeElement;
+  return el && V.el.world.contains(el) && el.closest?.(".gx-box, .gx-fh") ? el.dataset.id ?? null : null;
+}
+function refocus(id) {
+  if (!id) return;
+  V.el.world.querySelector(`[data-id="${CSS.escape(id)}"]:is(.gx-box, .gx-fh)`)?.focus({ preventScroll: true });
+}
+
+// The boxes go from where they were to their new places in MOVE_MS while the camera carries the anchor from its old
+// place on the screen to its new one; the lines, the tree's lines and the command layers come back at the end.
+function animate(oldRects, anchor, from, to) {
+  const w = V.el.world;
+  const now = rectsOf(V.EG.layout);
+  const items = [];
+  for (const el of w.querySelectorAll(".gx-box, .gx-frame, .gx-clean")) {
+    const key = keyOf(el);
+    const o = oldRects.get(key);
+    const n = now.get(key);
+    items.push(o && n ? { el, dx: o.x - n.x, dy: o.y - n.y } : { el, fade: true });
+  }
+  const step = (e) => {
+    for (const it of items) {
+      if (it.fade) it.el.style.opacity = String(e);
+      else it.el.style.transform = `translate(${it.dx * (1 - e)}px, ${it.dy * (1 - e)}px)`;
+    }
+    V.s = from.s + (to.s - from.s) * e;
+    if (anchor) {
+      const ax = anchor.now.x + (anchor.old.x - anchor.now.x) * (1 - e);
+      const ay = anchor.now.y + (anchor.old.y - anchor.now.y) * (1 - e);
+      const p0 = { x: from.tx + from.s * anchor.old.x, y: from.ty + from.s * anchor.old.y };
+      const p1 = { x: to.tx + to.s * anchor.now.x, y: to.ty + to.s * anchor.now.y };
+      V.tx = p0.x + (p1.x - p0.x) * e - V.s * ax;
+      V.ty = p0.y + (p1.y - p0.y) * e - V.s * ay;
+    } else {
+      V.tx = from.tx + (to.tx - from.tx) * e;
+      V.ty = from.ty + (to.ty - from.ty) * e;
+    }
+    applyT();
+  };
+  let raf = 0;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (raf) cancelAnimationFrame(raf);
+    for (const it of items) {
+      it.el.style.transform = "";
+      it.el.style.opacity = "";
+    }
+    w.classList.remove("is-arranging");
+    V.anim = null;
+    setCamera(to);
+    checkRows(); // the measuring held back while the boxes moved
+    paintCommand();
+  };
+  const start = performance.now();
+  const tick = (t) => {
+    raf = 0;
+    const k = Math.min(1, (t - start) / MOVE_MS);
+    if (k >= 1) return finish();
+    step(1 - (1 - k) ** 3);
+    raf = requestAnimationFrame(tick);
+  };
+  const cancel = () => {
+    done = true;
+    if (raf) cancelAnimationFrame(raf);
+    V.anim = null;
+  };
+  w.classList.add("is-arranging");
+  V.anim = { finish, cancel };
+  step(0);
+  raf = requestAnimationFrame(tick);
+}
+
+/** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00682 D-06). */
+export function arrangeAudit() {
+  if (!V.el) return null;
+  const view = arrangeView();
+  return {
+    plan: V.plan ? { width: V.plan.width, moved: V.plan.moved } : null,
+    layoutWidth: V.EG?.layout.opts.width ?? null,
+    routes: V.counts.route,
+    measures: V.counts.measure,
+    last: V.lastArrange,
+    animating: !!V.anim,
+    s: V.s,
+    fitScale: V.EG ? scaleOf(shown(), view, ARRANGE.maxScale) : null,
+    shown: V.EG ? shown() : null,
+    view,
+    wraps: V.EG ? wrapsKey(V.EG.layout.wraps) : null,
+  };
 }
 
 function zoomAt(f, cx, cy) {
+  V.anim?.finish();
+  moved();
   const ns = Math.min(2, Math.max(minScale(), V.s * f));
   V.tx = cx - (cx - V.tx) * (ns / V.s);
   V.ty = cy - (cy - V.ty) * (ns / V.s);
@@ -1041,17 +1321,20 @@ function keepAbovePanel(id) {
   const top = vb.top + barBottom() + 8;
   const bottom = vb.bottom - V.el.panel.offsetHeight - 12;
   if (b.top >= top && b.bottom <= bottom) return;
+  moved();
   V.ty += top + Math.max(0, (bottom - top - b.height) / 2) - b.top;
   applyT();
 }
 
 function centerOn(id) {
+  V.anim?.finish();
   const el = V.el.world.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!el) return;
   const vb = V.el.view.getBoundingClientRect();
   const b = el.getBoundingClientRect();
   // the middle of the room the panel leaves (iss-00587 D-06): half of its width and its 10px margin
   const off = isPhone() ? 0 : V.el.panel.classList.contains("is-open") ? (V.el.panel.offsetWidth + 10) / 2 : 0;
+  moved();
   V.tx += vb.left + vb.width / 2 - off - (b.left + b.width / 2);
   V.ty += vb.top + (isPhone() ? vb.height * 0.3 : vb.height / 2) - (b.top + b.height / 2);
   applyT();
@@ -1096,6 +1379,8 @@ function bindView() {
         }
       }
       if (tap.moved) {
+        V.anim?.finish();
+        moved();
         V.tx += dx;
         V.ty += dy;
         applyT();
@@ -1127,6 +1412,8 @@ function bindView() {
   V.input = bindViewInput(v, {
     active: () => !!V.el && !V.el.view.hidden,
     pan: (dx, dy) => {
+      V.anim?.finish();
+      moved();
       V.tx += dx;
       V.ty += dy;
       applyT();

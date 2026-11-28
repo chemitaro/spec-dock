@@ -306,6 +306,11 @@
 .gx .gx-none { position: absolute; top: 50%; left: 0; right: 0; max-width: 560px; margin: 0 auto; padding: 0 16px; transform: translateY(-50%); text-align: center; color: var(--ds-muted); pointer-events: none; }
 .gx .gx-none[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .gx .gx-box { transition: none; } .gx .ci[data-ci="running"] { animation: none; } }
+/* iss-00682 D-04: while a new arrangement moves the boxes, the lines and the command layers wait and come back after it */
+.gx .gx-world > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { transition: opacity .15s; }
+.gx .gx-world.is-arranging > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { opacity: 0; transition: none; }
+.gx .gx-world.is-arranging :is(.gx-box, .gx-frame, .gx-clean) { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gx .gx-world > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { transition: none; } }
 
 /* ============================================================
    8. 指揮の線と帯（iss-00616 D-04・D-05、iss-00648）。線の本体と下地の光は枠の上・箱の下の .gx-cmd、子の端の矢じり・受けた印の縁・

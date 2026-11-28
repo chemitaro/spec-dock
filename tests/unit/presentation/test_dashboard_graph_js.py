@@ -755,8 +755,11 @@ def test_the_rows_stay_when_the_routing_widens_the_gaps(context: dict[str, Any])
 
 def test_the_graph_lays_out_again_when_the_room_it_is_seen_in_changes() -> None:
     source = (ASSETS / "views" / "graph.js").read_text(encoding="utf-8")
-    assert "width: V.width, height: V.height" in source and "seenWidth()" in source and "seenHeight()" in source
-    assert "|${seenWidth()}|${seenHeight()}`" in source  # the width and the height tell a new layout
+    # iss-00682 D-02: the fold width is the chosen one, else the width seen at 100%
+    assert "width: layoutWidth(), height: V.height" in source and "seenWidth()" in source and "seenHeight()" in source
+    assert "const layoutWidth = () => V.plan?.width ?? seenWidth();" in source
+    # the width, the height and the chosen width tell a new layout
+    assert '|${seenWidth()}|${seenHeight()}|${V.plan?.width ?? ""}`' in source
     assert "seenWidth() === V.width && seenHeight() === V.height" in source  # a zoom keeps the layout
     assert "setTimeout(relayout, RESIZE_SETTLE)" in source  # once the resizing has stopped
 
