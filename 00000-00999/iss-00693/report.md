@@ -203,6 +203,7 @@ ID: "iss-00693"
 | 390「これから」 | 46・52 / 0・0 | 40・34・59 / 0 | 0.1010 / 0.964 → 0.1010 / 0.964 |
 
   悪くなっていない（倍率・占める割合は同じ、描画までは同じ範囲）。押した後のズーム・パンで frames・rows・wraps は変わらず、edge/command の audit の問題の和は 0、ページのエラー 0。
+- 全体の確かめ（`862d3b975`、実ブラウザーの後に流した）：`make lint` 合格（ruff check・format・mypy）。`uv run pytest` 4686 passed、7 skipped（38 分 8 秒、exit 0、ログ worktree の `.workbench/implement/iss-00693/s07-pytest.log`）。
 - 数とスクリーンショット：worktree の `.workbench/coding-task/iss-00693/shots/s07/`（`repro-base.*`、`repro-head.*`、`t14-{pc,phone,iphone}.*`、`s05tool.*`。本人のデータを含むので Git の外）。
 
 ## 逸脱と判断
