@@ -1606,6 +1606,16 @@ function cameraAfter(keep, anchor) {
   return { s: A.s, tx: p.x - A.s * anchor.now.x, ty: p.y - A.s * anchor.now.y };
 }
 
+// iss-00692 R-07 (D-07): after rewrap the zoom stays, the world fits the room's width (centred as fitCamera when it
+// fits, else its left edge at the left margin) and the anchor keeps its height on the screen.
+function widthCamera(anchor) {
+  const v = A.el.view;
+  const w = worldSize().width * A.s;
+  const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
+  const ty = anchor ? A.ty + A.s * anchor.old.y - A.s * anchor.now.y : A.ty;
+  return { s: A.s, tx, ty };
+}
+
 // The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (D-04 step 5).
 function focusedBox() {
   const el = globalThis.document?.activeElement;
@@ -1725,9 +1735,9 @@ function arrange({ resize = false } = {}) {
 
 // "今の幅と倍率に合わせて並べ直す" (iss-00692 D-04): the graph area's width is the one seen over the zoom of now,
 // W = seenWidth ÷ s, and the world is composed as without a plan at that width: the top wraps at W − 2·margin, a frame
-// of depth d and its graph at bodyWidth(W, d), siblings side by side as far as they fit. The zoom stays and the Scope
-// the eye follows keeps its place on the screen; the height is not fitted. A graph whose width stays is not laid out
-// again. resize: a new size of the room (D-05).
+// of depth d and its graph at bodyWidth(W, d), siblings side by side as far as they fit. The zoom stays, the world fits
+// the room's width and the Scope the eye follows keeps its height on the screen (widthCamera, R-07); the height is not
+// fitted. A graph whose width stays is not laid out again. resize: a new size of the room (D-05).
 function rewrap({ resize = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
@@ -1782,9 +1792,10 @@ function rewrap({ resize = false } = {}) {
     oldComp.frames.size === A.comp.frames.size &&
     [...A.comp.frames].every(([key, f]) => oldComp.frames.has(key) && rect(oldComp.frames.get(key)) === rect(f));
   A.lastArrange = { kind: "width", width: W, layouts, same, scale: A.s, ms: 0 };
-  if (!same) {
+  if (same) setCamera(widthCamera(null)); // R-07: the height stays
+  else {
     const anchor = anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout));
-    const to = cameraAfter(true, anchor); // the zoom stays, the anchor keeps its place on the screen
+    const to = widthCamera(anchor); // R-07: the zoom stays, the width fits, the anchor keeps its height
     if (resize || reducedMotion() || !oldComp) setCamera(to);
     else animate(oldComp, saved, anchor, from, to);
   }

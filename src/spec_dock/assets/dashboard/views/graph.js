@@ -1149,6 +1149,16 @@ function cameraAfter(keep, anchor) {
   return { s: V.s, tx: p.x - V.s * anchor.now.x, ty: p.y - V.s * anchor.now.y };
 }
 
+// iss-00692 R-07 (D-07): after rewrap the zoom stays, the graph fits the room's width (centred as fitCamera when it
+// fits, else its left edge at the left margin) and the anchor keeps its height on the screen.
+function widthCamera(anchor) {
+  const v = V.el.view;
+  const w = shown().width * V.s;
+  const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
+  const ty = anchor ? V.ty + V.s * anchor.old.y - V.s * anchor.now.y : V.ty;
+  return { s: V.s, tx, ty };
+}
+
 // Choose the fold width that shows the whole graph largest, lay it out and route it once, and fit it (D-03). The search
 // runs in this call (F-01). resize: a new size of the room, after which the reader's own camera is kept (R-04).
 function arrange({ resize = false } = {}) {
@@ -1211,8 +1221,9 @@ function arrange({ resize = false } = {}) {
 }
 
 // "今の幅と倍率に合わせて並べ直す" (iss-00692 D-03): fold at the width seen over the zoom of now, W = seenWidth ÷ s, so
-// that at this zoom the graph wraps at the room's width. The zoom stays and the Scope the eye follows keeps its place on
-// the screen; the height is not fitted. The same wraps draw nothing again. resize: a new size of the room (D-05).
+// that at this zoom the graph wraps at the room's width. The zoom stays, the graph fits the room's width and the Scope
+// the eye follows keeps its height on the screen (widthCamera, R-07); the height is not fitted. The same wraps draw
+// nothing again. resize: a new size of the room (D-05).
 function rewrap({ resize = false } = {}) {
   V.anim?.finish();
   if (!V.el || !V.EG || !V.data || !V.ctx || V.el.view.hidden) return; // F-02
@@ -1228,10 +1239,11 @@ function rewrap({ resize = false } = {}) {
   const same = measureAt(W, focus).key === wrapsKey(old.layout.wraps);
   V.lastArrange = { kind: "width", count: 1, width: W, scale: V.s, kept: false, same, ms: 0 };
   if (same) {
-    // the camera stays
+    // the layout stays; the camera takes the width camera (R-07: the height stays)
     V.width = seenWidth();
     V.height = seenHeight();
     V.sig = sigNow(focus);
+    setCamera(widthCamera(null));
   } else {
     const from = { s: V.s, tx: V.tx, ty: V.ty };
     const focusedId = focusedBox();
@@ -1242,7 +1254,7 @@ function rewrap({ resize = false } = {}) {
     paintOrca();
     refocus(focusedId);
     const anchor = anchorOf(old.layout, V.EG.layout);
-    const to = cameraAfter(true, anchor); // the zoom stays, the anchor keeps its place on the screen
+    const to = widthCamera(anchor); // R-07: the zoom stays, the width fits, the anchor keeps its height
     if (resize || reducedMotion()) setCamera(to);
     else animate(rectsOf(old.layout), anchor, from, to);
   }

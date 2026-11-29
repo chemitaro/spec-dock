@@ -40,6 +40,8 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, A
             {"name": "arranged-same", "steps": [ARRANGE, SELECT, REWRAP]},
             {"name": "zout", "steps": [ARRANGE, SELECT, {"act": "zout"}, REWRAP]},
             {"name": "zin", "steps": [{"act": "z100"}, {"act": "zin"}, REWRAP]},
+            # R-07: at 156% the graph is 892 × 1.5625 = 1394 wide, wider than the width seen (1184): left at 8
+            {"name": "wide", "steps": [{"act": "z100"}, {"act": "zin"}, {"act": "zin"}, SELECT, REWRAP]},
             {"name": "tree", "doc": _tiny(), "saved": {"mode": "tree", "range": "now"}, "steps": [REWRAP]},
             {"name": "tiny-room", "view": {"width": 1200, "height": 60}, "steps": [REWRAP]},
             {"name": "hidden", "steps": [ARRANGE, {"hiddenView": True}, REWRAP]},
@@ -92,9 +94,30 @@ def _width_at(s: float, seen: int = SEEN) -> int:
     return max(1, math.floor(seen / s + 0.5))
 
 
-def _same_screen(a: dict[str, Any], b: dict[str, Any]) -> None:
-    (ax, ay), (bx, by) = _screen(a), _screen(b)
-    assert abs(ax - bx) <= 1 and abs(ay - by) <= 1, ((ax, ay), (bx, by))
+def _across(shot: dict[str, Any], room: int = 1200) -> None:
+    """iss-00692 R-07 (T-10): the width camera across. The whole graph (shown(), its left edge at x 0) fits the room's
+    width centred as fitCamera does, or, wider than the width seen, starts at the left margin 8."""
+    tx, _, s = _camera_of(shot)
+    w = shot["audit"]["shown"]["width"] * s
+    if w <= room - 16:
+        assert tx >= 8 - 1 and tx + w <= room - 8 + 1, (tx, w, room)
+        assert tx == pytest.approx((room - w) / 2, abs=1e-6)
+    else:
+        assert tx == pytest.approx(8, abs=1), (tx, w, room)
+
+
+def _same_screen(a: dict[str, Any], b: dict[str, Any], room: int = 1200) -> None:
+    """R-07: after a rewrap the selected Scope keeps its height on the screen; across, the width camera."""
+    (_, ay), (_, by) = _screen(a), _screen(b)
+    assert abs(ay - by) <= 1, (ay, by)
+    _across(a, room)
+
+
+def _same_height(a: dict[str, Any], b: dict[str, Any], room: int = 1200) -> None:
+    """R-07: without an anchor (the same wraps) the height of the camera stays; across, the width camera."""
+    assert _camera_of(a)[1] == pytest.approx(_camera_of(b)[1], abs=1e-6)
+    assert _camera_of(a)[2] == _camera_of(b)[2]
+    _across(a, room)
 
 
 # --- T-02: the press (R-01, F-01, F-02) ------------------------------------------------------------------------------
@@ -110,7 +133,8 @@ def test_at_100_percent_without_a_plan_the_press_keeps_the_first_layout(runs: di
     assert a["layoutWidth"] == SEEN
     assert a["wraps"] == first["audit"]["wraps"]
     assert a["routes"] == at100["audit"]["routes"] and a["measures"] == at100["audit"]["measures"] + 1
-    assert pressed["boxes"] == at100["boxes"] and pressed["transform"] == at100["transform"]
+    assert pressed["boxes"] == at100["boxes"]
+    _same_height(pressed, at100)
 
 
 def test_after_arranging_the_press_wraps_at_the_seen_width_over_the_zoom(runs: dict[str, Any]) -> None:
@@ -136,7 +160,8 @@ def test_after_arranging_to_the_width_the_same_wraps_draw_nothing_again(runs: di
     assert a["plan"] == {"kind": "width", "width": _width_at(s), "moved": True}
     assert a["last"]["same"] is True
     assert a["wraps"] == selected["audit"]["wraps"] and a["routes"] == selected["audit"]["routes"]
-    assert pressed["boxes"] == selected["boxes"] and pressed["transform"] == selected["transform"]
+    assert pressed["boxes"] == selected["boxes"]
+    _same_height(pressed, selected)
 
 
 @pytest.mark.parametrize("name", ["zout", "zin"])
@@ -148,6 +173,17 @@ def test_after_a_zoom_the_press_uses_that_zoom(runs: dict[str, Any], name: str) 
     assert pressed["audit"]["plan"]["width"] == pressed["audit"]["layoutWidth"] == _width_at(s)
     if name == "zout":
         _same_screen(pressed, before)
+    else:  # no Scope selected: the one nearest the middle keeps its height; across, the width camera
+        _across(pressed)
+
+
+def test_a_graph_wider_than_the_room_starts_at_the_left_margin(runs: dict[str, Any]) -> None:
+    """R-07 (T-10): wider than the width seen, the left edge is at 8; the selected Scope keeps its height."""
+    before, pressed = runs["wide"][-2:]
+    a = pressed["audit"]
+    assert a["shown"]["width"] * a["s"] > SEEN
+    assert _camera_of(pressed)[0] == pytest.approx(8, abs=1)
+    _same_screen(pressed, before)
 
 
 def test_the_tree_has_the_button_disabled_and_a_press_changes_nothing(runs: dict[str, Any]) -> None:
@@ -230,7 +266,7 @@ def test_a_new_width_chooses_the_width_again_at_the_zoom(runs: dict[str, Any]) -
     assert a["s"] == s and a["layoutWidth"] == _width_at(s, 884)
     assert a["routes"] == pressed["audit"]["routes"] + 1
     assert narrower["moves"] == {}  # no moving after a new size
-    _same_screen(narrower, pressed)
+    _same_screen(narrower, pressed, room=900)
 
 
 def test_a_new_height_past_a_quarter_chooses_again_at_the_zoom(runs: dict[str, Any]) -> None:
@@ -259,7 +295,7 @@ def test_the_boxes_move_to_the_new_wraps_in_200ms(runs: dict[str, Any]) -> None:
     assert end["audit"]["animating"] is False and end["arranging"] is False
     assert end["moves"] == {} and end["opacity"] == {}
     assert end["audit"]["s"] == selected["audit"]["s"]
-    _same_screen(end, selected)
+    _same_screen(end, selected)  # the moving ends at the width camera
 
 
 def test_reduced_motion_shows_the_end_of_the_rewrap_at_once(runs: dict[str, Any]) -> None:

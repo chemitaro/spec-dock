@@ -62,6 +62,14 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "plain", **fam, "steps": [{"act": "z100"}, REWRAP]},
         {"name": "arranged", **fam, "steps": [ARRANGE, SELECT, REWRAP]},
         {"name": "all", **fam, "steps": [{"range": "all"}, ARRANGE, REWRAP]},
+        # R-07: in a room 400 wide the frames keep their least width (360); at 125% the world is wider than seen (384)
+        {
+            "name": "wide",
+            **fam,
+            "view": {"width": 400, "height": 900},
+            "steps": [{"act": "z100"}, {"act": "zin"}, SELECT, REWRAP],
+        },
+        {"name": "zin", **fam, "steps": [ARRANGE, SELECT, {"act": "zin"}, REWRAP]},
         {"name": "zout", **fam, "steps": [ARRANGE, SELECT, {"act": "zout"}, REWRAP]},
         {"name": "loading", **fam, "hold": True, "steps": [REWRAP, {"release": True}, REWRAP]},
         {"name": "tiny-room", **fam, "view": {"width": 20, "height": 40}, "steps": [REWRAP]},
@@ -126,8 +134,22 @@ def _plan_at(width: int) -> dict[str, Any]:
     }
 
 
-def _same_screen(a: dict[str, Any], b: dict[str, Any]) -> None:
-    assert _screen(a, BOX) == pytest.approx(_screen(b, BOX), abs=1)
+def _across(shot: dict[str, Any], room: int = 1440) -> None:
+    """iss-00692 R-07 (T-10): the width camera across. The world (its left edge at x 0) fits the room's width centred
+    as fitCamera does, or, wider than the width seen, starts at the left margin 8."""
+    tx, _, s = _camera_of(shot)
+    w = shot["audit"]["world"]["width"] * s
+    if w <= room - 16:
+        assert tx >= 8 - 1 and tx + w <= room - 8 + 1, (tx, w, room)
+        assert tx == pytest.approx((room - w) / 2, abs=1e-6)
+    else:
+        assert tx == pytest.approx(8, abs=1), (tx, w, room)
+
+
+def _same_screen(a: dict[str, Any], b: dict[str, Any], room: int = 1440) -> None:
+    """R-07: after a rewrap the selected Scope keeps its height on the screen; across, the width camera."""
+    assert _screen(a, BOX)[1] == pytest.approx(_screen(b, BOX)[1], abs=1)
+    _across(a, room)
 
 
 # --- T-06: the press (R-02, F-01, F-02) ------------------------------------------------------------------------------
@@ -142,7 +164,10 @@ def test_at_100_percent_without_a_plan_the_press_keeps_the_first_composition(run
     assert a["last"]["kind"] == "width" and a["last"]["same"] is True and a["last"]["layouts"] == 0
     assert a["frames"] == at100["audit"]["frames"]
     assert a["routes"] == at100["audit"]["routes"]
-    assert _layout(pressed) == _layout(at100) and pressed["transform"] == at100["transform"]
+    assert _layout(pressed) == _layout(at100)
+    # R-07: the same composition: the height and the zoom stay; across, the width camera
+    assert _camera_of(pressed)[1:] == pytest.approx(_camera_of(at100)[1:], abs=1e-6)
+    _across(pressed)
 
 
 def test_after_arranging_the_press_composes_at_the_seen_width_over_the_zoom(runs: dict[str, Any]) -> None:
@@ -174,6 +199,24 @@ def test_after_a_zoom_the_press_uses_that_zoom(runs: dict[str, Any]) -> None:
     assert pressed["audit"]["s"] == s
     assert pressed["audit"]["plan"] == _plan_at(_width_at(s))
     _same_screen(pressed, before)
+
+
+def test_after_zooming_in_the_press_fits_the_width(runs: dict[str, Any]) -> None:
+    """R-07 (T-10): zoomed in after arranging, the world fits the width; the selected Scope keeps its height."""
+    before, pressed = runs["zin"][-2:]
+    assert pressed["audit"]["s"] == before["audit"]["s"]
+    assert pressed["audit"]["plan"] == _plan_at(_width_at(before["audit"]["s"]))
+    _same_screen(pressed, before)
+
+
+def test_a_world_wider_than_the_room_starts_at_the_left_margin(runs: dict[str, Any]) -> None:
+    """R-07 (T-10): wider than the width seen (384), the world's left edge is at 8; the selected Scope keeps its height."""
+    before, pressed = runs["wide"][-2:]
+    a = pressed["audit"]
+    assert a["plan"]["kind"] == "width"
+    assert a["world"]["width"] * a["s"] > 384
+    assert _camera_of(pressed)[0] == pytest.approx(8, abs=1)
+    _same_screen(pressed, before, room=400)
 
 
 def test_loading_disables_the_button_and_a_press_does_nothing(runs: dict[str, Any]) -> None:
@@ -257,7 +300,7 @@ def test_a_new_width_chooses_the_width_again_at_the_zoom(runs: dict[str, Any]) -
     assert narrower["audit"]["plan"] == _plan_at(_width_at(s, 1184))
     assert narrower["audit"]["s"] == s
     assert narrower["moves"] == {}  # no moving after a new size
-    _same_screen(narrower, pressed)
+    _same_screen(narrower, pressed, room=1200)
 
 
 def test_a_new_width_while_a_layout_waits_chooses_the_width_after_it(runs: dict[str, Any]) -> None:
@@ -271,6 +314,7 @@ def test_a_new_width_while_a_layout_waits_chooses_the_width_after_it(runs: dict[
     assert resumed["audit"]["plan"] == _plan_at(_width_at(s, 1184))
     assert resumed["audit"]["s"] == s
     assert paused["audit"]["plan"] == pressed["audit"]["plan"]
+    _across(resumed, room=1200)  # R-07 (the new data was drawn in between: the height is not compared with the press)
 
 
 # --- T-07: the moving (R-06) ------------------------------------------------------------------------------------------
