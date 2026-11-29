@@ -23,6 +23,7 @@ ID: "iss-00696"
 - 仕様の変更 2（2026-11-30、統括の判断：S-04 の測定で範囲「全体」の最大 500MB。触れる端末だけ ROUTES_MAX を 2 にして試し、R-04 の合格の条件を「直す前の範囲『今』以下、520MB 以下、3回目÷1回目 1.15 以下」に変える。450MB は目標として残す）→ 仕様レビュー round-4（同じ spec-reviewer opus / high、0404084b6）：**合格**。P0〜P2 0、P3 2（round-3 と同じ2つ。同じ解釈で扱う）。
   - 合格の sha256：requirement.cue `bddbb5677ec5ed7c393d97070ce10b98f4d584ec8baedad8f44f2e254cc53840`、design.cue `998ae97ec34a3a813fdfb1edef97c5076cca430699d157d1d7b8bc6a14688ae0`、plan.cue `8a1a65dfec7974a0fab39d1ee28b595c92af2daf9babdad9fa9d8664f26ebd87`
   - 結果：worktree の `.workbench/spec-review/iss-00696/round-4.json`（と `.check.json`、`review-response.md` の「Spec change 2」）
+- 最終品質ゲート iss-00696-fqg-1（31823da53、開始 1e66fd7ab、仕様の変更 2 の後の新しいキャンペーン）：**合格**。レビュー（quality-gate-reviewer opus / medium、second opinion なし、観点 functional-correctness・requirements-closure・test-adequacy・compatibility-regression・performance-capacity・reliability-recovery）P0〜P2 0、P3 1（最後の HEAD の押してから描くまで・Worker の作り直しの時間が中央値で書かれていない。記録だけの直しで Verification に中央値を足した）、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4720 passed、7 skipped、35 分 51 秒）。closure：worktree の `.workbench/final-quality-gate/iss-00696-fqg-1/closure.md`（Git の外）。2026-11-30。
 
 ## Outcome
 
@@ -179,6 +180,16 @@ crash 0、`pageerror` 0（9 回）。R-04 の判定（最後の HEAD）：
 - 目標の 450MB には届かない（491MB）。内訳：ページを開いた時点で 約 267MB（WebKit と SpecDock の画面そのもの）、範囲「全体」の読み込みと配置で +91、「整えて収める」で +55（Worker のヒープと routing の結果）、「並べ直す」で +26（ページでの routing）、繰り返しで +26・+15。描く要素は範囲「全体」でも 約 1700〜2600 で、残りは配置の計算（layout・routing・compose と、その保持）のヒープ。ROUTES_MAX を 2 にした差は、範囲「全体」で 500 → 491MB と揺れの内。
 
 押してから描き終わるまで（最後の HEAD、`raw3/press-s04b-*.json`、Worker を使った回の wall、ms）：範囲「次」止まった後 668・525・526・543、止まる前 453・471・257。範囲「今」止まった後 1661・90・549・434、止まる前 503・391。範囲「全体」止まった後 6311・1159、止まる前 6076。Worker の作り直し 25〜1043ms。`pageerror` 0。
+
+各 5 回の中央値（最後の HEAD、タスク担当が同じ `raw3/press-s04b-*.json` から出した。最終品質ゲートの P3 による）：
+
+| 範囲 | 止まった後：5 回の wall／Worker を使った回の wall | 止まる前：5 回の wall／Worker を使った回の wall | Worker の作り直し（ms） |
+|---|---|---|---|
+| 次 | 526／534.5（4 回） | 257／453（3 回） | 35（5 回） |
+| 今 | 434／491.5（4 回） | 273／447（2 回） | 67（5 回） |
+| 全体 | 303／3735（2 回：6311・1159） | 77／6076（1 回） | 837.5（2 回：632・1043） |
+
+Worker を使わない回は、保った routing を使うか、配置が同じ（`last.same`）回。
 
 ### 最後の HEAD `31823da53` の全体の確かめ（impl-screen、2026-11-30）
 
