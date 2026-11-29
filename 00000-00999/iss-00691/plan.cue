@@ -3,9 +3,9 @@ package spec
 goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md あり）。パッケージの置き換え方に依らず、常駐のダッシュボードが決まった時間のうちに終了コード75で終わる。"
 
 steps: {
-	"S-01": {title: "serve の版の確認で、読めない版を確かめの後に変化として扱い、間隔の定数と前面の知らせを足す（D-01、D-02）。ランタイムのテスト T-01〜T-04 を先に書く", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "F-02"], status: "todo", session: "impl"}
-	"S-02": {title: "実際の importlib.metadata で別のプロセスの serve --service を動かす統合テスト T-05 を足し、終わり方の import の失敗があれば直す（D-03、D-04）", realizes: ["R-01", "R-03", "F-01"], status: "todo", after: ["S-01"], session: "impl"}
-	"S-03": {title: "reference_cli.md の『版の更新』（提供側と dogfood）と static-inventory.json の行を直す（D-05）。T-06", realizes: ["R-04"], status: "todo", after: ["S-02"], session: "impl"}
+	"S-01": {title: "serve の版の確認で、読めない版を確かめの後に変化として扱い、間隔の定数と前面の知らせを足す（D-01、D-02）。ランタイムのテスト T-01〜T-04 を先に書く", realizes: ["R-01", "R-02", "R-03", "R-04", "R-05", "F-02"], status: "done", session: "impl"}
+	"S-02": {title: "実際の importlib.metadata で別のプロセスの serve --service を動かす統合テスト T-05 を足し、終わり方の import の失敗があれば直す（D-03、D-04）", realizes: ["R-01", "R-03", "F-01"], status: "done", after: ["S-01"], session: "impl"}
+	"S-03": {title: "reference_cli.md の『版の更新』（提供側と dogfood）と static-inventory.json の行を直す（D-05）。T-06", realizes: ["R-04"], status: "done", after: ["S-02"], session: "impl"}
 }
 
 tests: {
