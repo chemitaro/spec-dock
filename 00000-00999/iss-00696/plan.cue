@@ -13,13 +13,13 @@ steps: {
 tests: {
 	"T-01": {title: "node（tests/js の新しい道具と py の包み）：`levelOf` の閾値と幅（0.3 / 0.34、前の段階を保つ）、`windowOf` の広げ方、`covers` の端、`nodeRect` と `meets`（端だけの接触は掛からない）、`pick` の順（枠、箱、片付けの印、各々 layout の順）と、詳しい段階では範囲に掛かる部品だけ・簡略な段階では全部が lite・残す部品はいつも lite でないこと", verifies: ["R-02", "R-03"]}
 	"T-02": {title: "node：`liteBoxHtml`・`liteFrameHtml`・`liteChipHtml` の属性（data-id、data-st、is-frame、gx-ini/gx-epic、pos、文字の esc）と中身のないこと。`svgMerged` の d が、同じ G・routes・classes の `svg()` の同じ class の各線の d と矢じりの d を同じ順につないだもので、`<g class=\"e …\">` の数が class の数と同じこと", verifies: ["R-03"]}
-	"T-03": {title: "ページ（fake DOM、`matchMedia` が合わない・例外）：world の HTML が全部の部品を今の HTML で描き、`drawn.light` が false、`window` が null、`nodes` が `total` と同じ。今の横断の構造のページのテストが変わらず通る", verifies: ["R-01", "R-07", "F-01"]}
+	"T-03": {title: "ページ（fake DOM、`matchMedia` が合わない・例外）：world の HTML が全部の部品を今の HTML で描き、`drawn.light` が false、`window` が null、`nodes` が `total` と同じ。今の横断の構造のページのテストが変わらず通る。触れる端末で、最初の描画の時に表示領域が 0（ビューが隠れている）なら全部の部品を描き、その後の applyT でも描く範囲を作り直さず、表示領域が見えるようになってから描く範囲になる", verifies: ["R-01", "R-07", "F-01"]}
 	"T-04": {title: "ページ（fake DOM、触れる端末、styled）：範囲「全体」の最初の表示で描いた部品が全部より少なく、描く範囲に掛かる部品と残す部品の和と同じ。パンで範囲からはみ出すと新しい部品が描かれ、遠い部品が外れ、残った部品の要素が同じで、本体の子の順が今の HTML の順", verifies: ["R-02", "R-07"]}
-	"T-05": {title: "ページ（触れる端末）：「収める」の後（倍率 0.1 未満）に部品が簡略な形で全部描かれ（残す部品は今の HTML）、線の要素がリポジトリごとに class の数の 3 倍以下。ズームで閾値の前後を行き来すると段階が切り替わり、幅の中では切り替わらない", verifies: ["R-03"]}
+	"T-05": {title: "ページ（触れる端末）：「収める」の後（倍率 0.1 未満）に部品が簡略な形で全部描かれ（残す部品は今の HTML）、線の SVG の子孫の要素がリポジトリごとに class の数の 3 倍 + 1 以下。ズームで閾値の前後を行き来すると段階が切り替わり、幅の中では切り替わらない", verifies: ["R-03"]}
 	"T-06": {title: "ページ（触れる端末と PC を同じデータ・同じ手順で）：開く、Orca の印の付け替え、ズーム、パン、「収める」、「整えて収める」、「幅に合わせて並べ直す」、表示領域の変化の各段で、`arrangeAudit()` の frames・wraps・rows・plan・world と、`specdockCmdAudit()` の線と帯が同じ。ズームとパンだけでは routes・measures・composes が増えない", verifies: ["R-05"]}
-	"T-07": {title: "ページ（触れる端末）：詳しい段階と簡略な段階で箱・枠の見出しを押すと選ばれパネルが開き、強調・道筋の class が付く。遠い部品をパネルの一覧から選ぶと、その部品が DOM にあり、カメラが寄る。選んだ部品と focus のある部品が、遠くへのパンの後も残る。`specdockEdgeAudit()` が PC と同じ結果（missing 0）で、呼んだ後の `drawn.nodes` が呼ぶ前と同じ。測定の中の例外の後も軽い描き方に戻る。「整えて収める」の動きの始めに、終わりの見えている範囲に掛かる部品が描かれている", verifies: ["R-06", "R-03", "F-02", "F-03"]}
+	"T-07": {title: "ページ（触れる端末）：詳しい段階と簡略な段階で箱・枠の見出しを押すと選ばれパネルが開き、強調・道筋の class が付く。遠い部品をパネルの一覧から選ぶと、その部品が DOM にあり、カメラが寄る。選んだ部品と focus のある部品（箱、枠の見出し、片付けの印）が、遠くへのパンの後も残る。描く範囲の外の部品に後から Orca の印が付く知らせで、その部品が描かれ marks と配置が PC と同じ。突き合わせの途中で layout が変わった・本体がない場面（F-02）で、例外がなく本体が描く範囲どおりに描き直される。`specdockEdgeAudit()` が PC と同じ結果（missing 0）で、呼んだ後の `drawn.nodes` が呼ぶ前と同じ。測定の中の例外の後も軽い描き方に戻る。「整えて収める」で詳しい段階から簡略な段階へ動くとき、`moveItems` の最初の同期の一歩の後にも、終わりの見えている範囲に掛かる部品が描かれていて、動きの終わりに描く範囲が終わりのカメラに合う", verifies: ["R-06", "R-03", "R-05", "F-02", "F-03"]}
 	"T-08": {title: "今のテストの全体：`make lint`、`uv run pytest`（横断の構造の arrange・rewrap・command・screen・notices、構造の図のテストを含む）", verifies: ["R-06"]}
-	"T-09": {title: "実ブラウザー（S-03、D-07）：WebKit の iPhone 13 の模擬で、直す前と後、範囲「次」「今」「全体」各 3 回の各段の値と最大の中央値、3 回目の繰り返しの後 ÷ 1 回目の後、crash と pageerror 0。PC の Chromium 1440 × 900 で前後の DOM の数とスクリーンショット", verifies: ["R-04", "R-01"]}
+	"T-09": {title: "実ブラウザー（S-03、D-07）：WebKit の iPhone 13 の模擬で、直す前と後、範囲「次」「今」「全体」各 3 回の各段の値と最大の中央値、3 回目の繰り返しの後 ÷ 1 回目の後、crash と pageerror 0。PC の Chromium 1440 × 900 で、範囲「次」「今」「全体」ごとに開く・ズーム・パン・「収める」・「整えて収める」・「幅に合わせて並べ直す」の各段の後の前後の DOM の数とスクリーンショット", verifies: ["R-04", "R-01"]}
 }
 
 verification: """

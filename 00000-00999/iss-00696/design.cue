@@ -31,7 +31,7 @@ design: {
 			- `covers(win, view)`：`view` が `win` の中にあるか（端を含む）。
 			- `nodeRect(base, n)`：本体の world の原点 `base = {x, y}`（compose の frame の `body.x`、`body.y`）と layout の node（または片付けの印の group）の矩形から、world の矩形。
 			- `meets(a, b)`：矩形が掛かるか（端だけの接触は掛からない）。
-			- `pick(L, base, { win, level, pinned })`：layout `L` の部品のうち描くものを、今の HTML の順（枠、箱、片付けの印、各々 `L.nodes`・`L.groups` の順）で返す：`[{kind: "frame"|"box"|"chip", key, n, lite}]`。`key` は部品の `n:<id>` か `c:<group key>`。`pinned` に入る部品（`n:<id>`）はいつも `lite: false` で返す。それ以外は、`level === "detail"` なら `meets(nodeRect, win)` のものを `lite: false` で、`level === "lite"` なら全部を `lite: true` で返す（本体が `win` に掛かるかは呼ぶ側が決める）。
+			- `pick(L, base, { win, level, pinned })`：layout `L` の部品のうち描くものを、今の HTML の順（枠、箱、片付けの印、各々 `L.nodes`・`L.groups` の順）で返す：`[{kind: "frame"|"box"|"chip", key, n, lite}]`。`key` は部品の `n:<id>` か `c:<group key>`。`pinned` に入る部品（`n:<id>` または `c:<group key>`）はいつも `lite: false` で返す。それ以外は、`level === "detail"` なら `meets(nodeRect, win)` のものを `lite: false` で、`level === "lite"` なら全部を `lite: true` で返す（本体が `win` に掛かるかは呼ぶ側が決める）。
 			"""
 		satisfies: ["R-02", "R-03"]
 	}
@@ -43,7 +43,7 @@ design: {
 			- `liteChipHtml(g)`：`<button type="button" class="gx-clean is-lite" data-clean data-ids style aria-label="片付けの候補 N件（押すと一覧）"></button>`。
 			- 文字は今の `esc` で包む。
 			- `svgMerged(G, routes, classes)`（`graph/router.js` に足す。今の `svg()` は変えない）：今の `svg()` と同じ rank の順に並べた線を、class ごとに1つの `<g class="e <class>"><path class="ln" d="<各線の pathD をつないだもの>"/><path class="ah" d="<各矢じりの d をつないだもの>"/></g>` にまとめ、`<g class="lines">…</g>` で返す（交差の切れ目と上の線は描かない）。class が現れる順は、rank の順で最初に現れた順。
-			- `views/allgraph.css`：`.gx .ax-body > .gx-box.is-lite, .gx .ax-body > .gx-frame.is-lite { box-shadow: none; }`、`.gx .gx-box.is-lite { padding: 0; }`、`.gx .gx-frame.is-lite > .gx-fh { min-height: 22px; }`。選んだ・強調の影（`is-sel`、`is-hl`）は今の規則のまま付く（`:not(.is-sel):not(.is-hl)` に限って影を消す）。色の値・token は足さない。
+			- `views/allgraph.css`：`.gx .ax-body > .gx-box.is-lite:not(.is-sel):not(.is-hl), .gx .ax-body > .gx-frame.is-lite:not(.is-sel) { box-shadow: none; }`、`.gx .gx-box.is-lite { padding: 0; }`、`.gx .gx-frame.is-lite > .gx-fh { min-height: 22px; }`。選んだ・強調の縁取りの影（`is-sel`、`is-hl`）は今の規則のまま付く（R-03）。色の値・token は足さない。
 			"""
 		satisfies: ["R-03"]
 	}
@@ -51,10 +51,10 @@ design: {
 		title: "本体の中身を描く範囲どおりにする（`allgraph.js` の `bodyItems`・`bodyHtml`・`syncBody`）"
 		text: """
 			状態：`A.win`（描く範囲の world の矩形、または null）、`A.level`（`"detail"`・`"lite"`）、`A.full`（`edgeAudit` の間 true）。リポジトリごとに `r.drawn = {key: string（描いた部品の key と lite の並び）, edges: "full"|"merged"|"none"}`。
-			- `pinnedOf(key)`：残す部品（R-05）の `n:<id>` の集合。layout の node の `compact`、`slotWorktree(A.ctx.orca, r.structure, id)` が null でない部品（`views/_shared/orca_logic.js` から import するだけ）、`A.sel` がこのリポジトリならその id、`focusedBox()` がこのリポジトリならその id。
+			- `pinnedOf(key)`：残す部品（R-05）の `n:<id>` の集合。layout の node の `compact`、`slotWorktree(A.ctx.orca, r.structure, id)` が null でない部品（`views/_shared/orca_logic.js` から import するだけ）、`A.sel` がこのリポジトリならその `n:<id>`、focus のある要素（`document.activeElement` の `closest(".gx-box, .gx-fh, .gx-clean")`）がこのリポジトリの本体にあればその key（`.gx-clean` は `c:<data-clean>`、ほかは `n:<data-id>`）。
 			- `bodyItems(key)`：`A.light` でない、または `A.full`、または `A.win` が null なら全部の部品（今の HTML）。そうでなければ、本体の world の矩形（compose の frame の `body`）が `A.win` に掛かれば `pick(L, base, {win: A.win, level: A.level, pinned})`、掛からなければ残す部品だけ。線は、全部を描くときと詳しい段階で本体が掛かるときは `"full"`、簡略な段階で本体が掛かるときは `"merged"`、掛からないときは `"none"`。
 			- `bodyHtml(key)`：`A.light` でなければ今の `graphHtml(key)`（`r.html` の覚えもそのまま）。`A.light` なら `bodyItems` の順に、木の線の SVG（今と同じ。`"none"` のときは描かない）、各部品（`lite` なら D-03、でなければ今の `D.frameHtml`・`D.boxHtml`・`D.chipHtml`）、空の線の SVG。各部品の最上位の要素に `data-k="<key>"` を付けない（今の HTML を変えないため。key は `data-id`・`data-clean` と class から読む：`keyOf(el)`）。
-			- `frameHtml()`（world の HTML）は `graphHtml(key)` の代わりに `bodyHtml(key)` を使う。`draw()` は描く前に `A.light` なら `A.win`・`A.level` を今のカメラで決める（D-05 の `refreshWindow({force: true})`）。最初の描画で表示領域が 0 以下・ビューが隠れているときは `A.win = null`（全部を描く。F-01）。
+			- `frameHtml()`（world の HTML）は `graphHtml(key)` の代わりに `bodyHtml(key)` を使う。`draw()` は描く前に `A.light` なら `A.win`・`A.level` を今のカメラで決めるだけで、古い本体の突き合わせはしない（D-05 の `refreshWindow({force: true, sync: false})`。直後の `innerHTML` で本体は新しく作られる）。最初の描画で表示領域が 0 以下・ビューが隠れているときは `A.win = null`（全部を描く。F-01）。
 			- `syncBody(key, body)`：今の `bodyItems(key)` と、本体の子（木の線と線の SVG を除く）を keyed で突き合わせる。要る key の並びを今の HTML の順に歩き、同じ key で同じ形（`is-lite` の有無）の要素があればそのまま使い（順が違えば `insertBefore` で動かす）、なければ HTML から作って次の要素の前に入れ、要らない要素は外す。最後に線の SVG を最後の子に保つ。木の線の SVG は `"none"` で外し、それ以外で無ければ先頭に入れる。新しく入れた部品があれば、そのリポジトリの本体に `paintOrcaMarks` と、ResizeObserver への `.sd-orca` の登録を行う。突き合わせの途中で layout が変わっていた（`r.drawnFor !== r.eg`）・本体が見つからないときは、その本体を `bodyHtml(key)` で書き直す（F-02）。
 			"""
 		satisfies: ["R-02", "R-03", "R-05", "F-02"]
@@ -62,10 +62,11 @@ design: {
 	"D-05": {
 		title: "描く範囲の更新の時機（`refreshWindow`）"
 		text: """
-			`refreshWindow({force = false, also = null})`（`A.light` のときだけ）：表示領域が 0 以下・ビューが隠れていれば何もしない（F-01）。`view = viewRect()`、`also` があればそのカメラでの見えている範囲との和。`level = levelOf(A.level, also ? also.s : A.s)`。`force` でなく、段階が同じで `A.win` が `view` を覆っていれば何もしない。そうでなければ `A.win = windowOf(view)`、`A.level = level` とし、描いた全部の本体に `syncBody` を行い、何か変わったら `paint()`（D-06）を行う。
+			`refreshWindow({force = false, also = null, sync = true})`（`A.light` のときだけ）：表示領域が 0 以下・ビューが隠れていれば何もしない（F-01）。`view = viewRect()`、`also` があればそのカメラでの見えている範囲との和。`level = levelOf(A.level, also ? also.s : A.s)`。`force` でなく、段階が同じで `A.win` が `view` を覆っていれば何もしない。そうでなければ `A.win = windowOf(view)`、`A.level = level` とし、`sync` なら描いた全部の本体に `syncBody` を行い、何か変わったら `paint()`（D-06）を行う。
 			呼ぶ所：
-			- `applyT()` の終わり。ただし `A.anim` がある（動きの間）ときは呼ばない。パン・ピンチ・ホイール・ボタンのズーム・「収める」・`centerOn`・`keepAbovePanel`・`setCamera` は全部 `applyT()` を通る。
-			- `animate()` の始め（`moveItems` の前）に `refreshWindow({force: true, also: to})`：動きの始めと終わりの両方の見えている範囲に掛かる部品を描く（`animate` は描いた部品から動かす要素を集める）。動きの終わり（`onEnd`）に `refreshWindow({force: true})`。
+			- `applyT()` の終わり。ただし動きの間（`A.moving` が true）は呼ばない。`A.moving` は `animate()` の始め（`refreshWindow({force: true, also: to})` の後、`moveItems` の前）に true にし、`moveItems` の最初の同期の一歩（`step(0)` → `setCamera` → `applyT`）でも描く範囲を作り直さない。動きの終わり（`onEnd`）と、動きを止める所（`A.anim` を null にする所、`cancel`、`dispose`）で false に戻す。パン・ピンチ・ホイール・ボタンのズーム・「収める」・`centerOn`・`keepAbovePanel`・`setCamera` は全部 `applyT()` を通る。
+			- `animate()` の始め（`moveItems` の前）に `refreshWindow({force: true, also: to})`：動きの始めと終わりの両方の見えている範囲に掛かる部品を描く（`animate` は描いた部品から動かす要素を集める）。動きの終わり（`onEnd`）に、`A.moving = false` の後で `refreshWindow({force: true})`。
+			- `paintOrca()` の始め：`A.light` なら、描いた全部の本体に `syncBody` を行う（Orca の知らせで `slotWorktree` が変わり残す部品が増えた・減った分を、印を描いて `checkRows` で測る前に描き足す。R-05）。新しく入れた部品は `paintOrcaMarks` の対象になる。
 			- `select()` で選んだ時（選んだ部品を残す部品に入れるため）、と、パネルの一覧から選んだ時の `centerOn` の前：`A.sel` を決めた直後に、そのリポジトリの本体に `syncBody` を行う。
 			- focus の移り（world の `focusin`）で、移った先の部品は既に描かれているので何もしない。外れた部品は、次の描く範囲の更新で外れてよい。
 			ズーム・パンでは、layout・compose・routing は呼ばない（`refreshWindow` は `syncBody` と `paint` だけ）。
@@ -86,7 +87,7 @@ design: {
 		text: """
 			- `arrangeAudit()` に `drawn: {light, level, window, nodes, total, pinned, repos}`（R-07）を足す。`nodes` は描いた部品の要素の数（本体の子のうち、`.gx-box`・`.gx-frame`・`.gx-clean`）、`total` は全部のリポジトリの layout の node と group の数、`pinned` は残す部品の数、`repos[key] = {nodes, lite, edges}`。
 			- 実ブラウザーの測定の手順（worktree の `.workbench/coding-task/iss-00696/` の道具を元に、実装担当が `mem2.mjs` として固める）：WebKit、iPhone 13 の模擬 390 × 664。開いて 8 秒、範囲を選んで 8 秒、パン（ホイールの縦の動き 600px を 5 回、2 秒）、ズーム（「拡大」2 回・「縮小」2 回、2 秒）、「収める」（3 秒）、「整えて収める」（5 秒）、「幅に合わせて並べ直す」（5 秒）、高さの変化 ×10（各 350ms、後に 3 秒）、の「繰り返し」を 3 回。各段の後の値（今）と各段の間の最大を 50ms ごとの `ps` で記録する。範囲「次」「今」「全体」、直す前（開始のコミットの wheel、別の venv とポート）と後（HEAD の wheel）、各々 3 回。`pageerror` と crash を数える。
-			- PC（Chromium、1440 × 900、マウス）で、範囲「次」「今」「全体」の開く・「収める」・「整えて収める」の後の DOM の数（箱・枠・線の子孫）とスクリーンショットを直す前と後で比べる（R-01）。
+			- PC（Chromium、1440 × 900、マウス）で、範囲「次」「今」「全体」ごとに、開く・ズーム（「拡大」「縮小」）・パン（ホイール）・「収める」・「整えて収める」・「幅に合わせて並べ直す」の各段の後の DOM の数（箱・枠・片付けの印・線の子孫）とスクリーンショットを、直す前と後で比べる（R-01）。
 			"""
 		satisfies: ["R-04", "R-07", "R-01"]
 	}
