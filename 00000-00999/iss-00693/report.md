@@ -14,6 +14,8 @@ ID: "iss-00693"
 
 ## Verification
 
+- 区切りのレビュー CP-1（code-reviewer opus / medium、axis both、a018faad1..3c383c9dc）：**合格**。P0〜P3 0。結果 worktree の `.workbench/code-review/iss-00693-cp1/round-1.json`（検査 `round-1.check.json`、valid）。タスク担当が `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange"` を流し 248 passed。
+
 ## Residual Risks / Follow-ups
 
 ## レビュー記録
