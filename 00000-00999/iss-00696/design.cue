@@ -82,6 +82,18 @@ design: {
 			"""
 		satisfies: ["R-03", "R-05", "R-06", "F-03"]
 	}
+	"D-08": {
+		title: "触れる端末の Worker：1つ、使わない間は止める、前もっての準備をしない（R-08）"
+		text: """
+			- `createRoutePool({size, idleMs})`：`idleMs`（正の数）を渡すと、slot の仕事が終わり（`settle` の後）、待ちの列が空で、その slot に仕事がないとき、`idleMs` の時計を置く。時計が切れた時にまだ仕事がなければ、その slot の Worker を `terminate` して `slot.worker = null` にする（`failed` を呼ばない。`failures` を変えない）。新しい仕事をその slot に渡すとき（`pump`）は時計を消し、Worker がなければ今の道（`attach(slot, spawn())`）で作り直す。作り直しの失敗は今の `failed` の道。`terminate()`（pool を閉じる）は時計も消す。最初の Worker（pool を作る時に作るもの）も、仕事のないまま `idleMs` が過ぎたら止める。`idleMs` を渡さないときは今と同じ（止めない）。
+			- pool に読み取りだけの `alive`（今 Worker がある slot の数）を足す。
+			- `mount()`：`A.light` なら `createRoutePool({ size: 1, idleMs: LIGHT_IDLE_MS })`（`LIGHT_IDLE_MS = 3000`）、そうでなければ今と同じ `createRoutePool()`。`A.light` は pool を作る前に決める。
+			- `schedulePrepare()`：`A.light` なら何もしない（前もっての準備をしない）。`prepare()` も `A.light` なら何もしない。
+			- `arrangeAudit()` に `workersAlive`（`livePool()?.alive ?? 0`）を足す。今の `workers`（pool の大きさ）はそのまま。
+			- 実ブラウザー（S-04）：D-07 の手順で、直す前（開始のコミット）と S-03 の HEAD と S-04 の HEAD の範囲「次」「今」「全体」の各 3 回。加えて、範囲ごとに「整えて収める」を、Worker が止まった後（4 秒以上待つ）と、止まる前（すぐ続けて）に押し、押してから描き終わるまで（`arrangeAudit().last.ms` と、click から次の描画までの実測）と、Worker の作り直しの時間（Worker の作り始めから最初の答えまで、または `performance` の印）を各 5 回測って中央値を report に書く。
+			"""
+		satisfies: ["R-08", "R-04"]
+	}
 	"D-07": {
 		title: "測る項目（`arrangeAudit().drawn`）と実ブラウザーの測定"
 		text: """
@@ -93,11 +105,12 @@ design: {
 	}
 }
 
-compatibility: "画面の道、JSON、保存のキーは変わらない。PC の DOM・見た目・操作は変わらない。触れる端末では、world の中の部品が見えている範囲の近くだけになり、小さい倍率では簡略な形になる（統括の方針で許す）。`graph/router.js` に新しい export `svgMerged` が増える（構造の図は使わない）。`arrangeAudit()` に `drawn` が増える（テストと確かめの道具だけが読む）。"
+compatibility: "画面の道、JSON、保存のキーは変わらない。PC の DOM・見た目・操作と、Worker の数・前もっての準備は変わらない。触れる端末では、world の中の部品が見えている範囲の近くだけになり、小さい倍率では簡略な形になる（統括の方針で許す）。`graph/router.js` に新しい export `svgMerged` が増える（構造の図は使わない）。`arrangeAudit()` に `drawn` が増える（テストと確かめの道具だけが読む）。"
 
 risks: [
 	"描いていない部品を DOM で探す既存の所（`boxEl`、`refocus`、パネル・キーボードの道）が見つけられない：選んだ・focus のある部品を残す部品にし、選んだ直後に `syncBody` する（D-05）。ほかに DOM で部品を探す所があれば、実装担当が一覧にして report に書く",
 	"`slotWorktree` が null でない部品が多いと残す部品が増える：測定で数を report に書く（今の実データでは Orca の印がある worktree の分だけ）",
 	"WebKit の RSS は揺れる（±50MB）：3 回の中央値で比べる",
+	"触れる端末で Worker を止めると、止まった後の最初の押下で Worker の作り直し（module の読み込み）の分だけ描くまでが遅くなる：時間を測って report に書く（R-08）",
 	"触れる端末で Tab の移動が描かれた部品だけを通る：触れる端末に限る違いとして受け入れる（R-06）",
 ]
