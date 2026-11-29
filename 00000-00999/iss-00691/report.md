@@ -10,8 +10,37 @@ ID: "iss-00691"
 
 詳細: [Report Guide](../../../docs/authoring/report.md)
 
+## レビュー記録
+
+## 原因
+
+常駐のサーバー（pid 6959、Python 3.12、版 0.9.10）が 0.9.11 への更新の後に終わらなかったのは、`uv tool install --force` が tool の venv を **別の Python（3.14）で作り直した** ためで、古いプロセスからはパッケージが見えなくなり、版の確認が `None` を返し続け、`serve` の輪が `None` を「分からない」として無視したから。
+
+根拠：
+
+1. 今の tool の venv：`~/.local/share/uv/tools/spec-dock/pyvenv.cfg` は `version_info = 3.14.10`、`uv = 0.13.7`。`lib/` には `python3.14` だけがあり、`lib/python3.12/site-packages` はない（2026-11-29 に `ls` で確かめた）。今の常駐（pid 26684）は `bin/python`（3.14）で動く。
+2. 古いプロセスは 3.12 だった：service.log の traceback の道は `.../uv/python/cpython-3.12-macos-aarch64-none/...` と `.../uv/tools/spec-dock/lib/python3.12/site-packages/spec_dock/...`。
+3. コード：`installed_version()`（`src/spec_dock/runtime/infra/dashboard_service.py`）は `importlib.metadata.version("spec-dock")` で、プロセスの `sys.path` だけを探す。`serve`（`src/spec_dock/runtime/application/dashboard_commands.py`）の輪は `if current is None or started_version is None: continue` で、`None` では何もしない。
+4. 隔離した再現（scratchpad、一時の `UV_TOOL_DIR`・`UV_TOOL_BIN_DIR`、偽のパッケージ `fakepkg`、0.5秒ごとに `importlib.metadata.version` を読む常駐のプロセス）：
+   - `uv tool install --force --python 3.12`（1.0.0 → 2.0.0、同じ Python）：読みは `1.0.0` → `2.0.0`。
+   - `uv tool install --force --python 3.14`（3.12 の 1.0.0 → 3.14 の 2.0.0）：読みは `1.0.0` → `None`、その後ずっと `None`。
+5. 同じ Python での更新では仕組みは働いていた：service.log に `dashboard: spec-dock was upgraded; exiting 75 to restart` と直後の起動が 8 回ある。今回の更新の前の最後の起動（log の 1256 行）から、`kickstart -k` の SIGTERM による正常な終わり（`"stopped": true`）まで、版の確認の終わりの記録はない。iss-00675 の report の「60秒ごとの版の確認で自動で起動し直す」は手順の説明で、そのときの確かめの記録ではない。
+
+500 について：古いプロセスの読み込み済みのモジュールは動くが、消えた `lib/python3.12/site-packages` の下のファイル（まだ読んでいないモジュールや配る資産）を読む要求が失敗し、500 になった。プロセスが終わらない限り続いた。
+
+ほかの仮説の否定：
+
+- スレッドの死・例外の握りつぶし：輪は主のスレッドで動き、`kickstart -k` の SIGTERM の合図を受けて正常に終わった（`"stopped": true` の JSON が log にある）ので、輪は動いていた。
+- 終了コード75と KeepAlive：plist の `KeepAlive` は true で、どの終わり方でも起動し直す。8 回の起動し直しが根拠。今回は終わっていないので関係しない。
+- BrokenPipeError の多さ：Tailscale の端末が読み終える前に切ったときの、要求のスレッドの traceback。`daemon_threads` の要求のスレッドの中で起き、輪には触れない。量は多い（log に 109 件）が、今回の原因ではない。
+
 ## Outcome
 
 ## Verification
 
+## 逸脱と判断
+
 ## Residual Risks / Follow-ups
+
+- uv が tool の venv の Python を変える条件（uv の既定の Python の選び方）は調べていない。版の確認はどちらの場合も働くようにした。
+- BrokenPipeError の traceback で service.log が大きくなる（いま約 200KB）。別の Issue にするかは統括役が決める。
