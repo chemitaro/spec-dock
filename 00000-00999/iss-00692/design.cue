@@ -49,6 +49,8 @@ design: {
 			  V.anim?.finish();
 			  if (!V.el || !V.EG || !V.data || !V.ctx || V.el.view.hidden) return; // F-02
 			  if (V.opts.mode === "tree") return; // R-01: the tree does not use a width
+			  const view = arrangeView();
+			  if (!(view.width > 0 && view.height > 0)) return; // F-01, as arrange()'s F-02
 			  if (!(Number.isFinite(V.s) && V.s > 0)) return; // F-01
 			  const t0 = performance.now();
 			  const W = Math.max(1, Math.round(seenWidth() / V.s));
@@ -87,7 +89,7 @@ design: {
 
 			1. `A.anim?.finish()`。`!A.el || !A.ctx` なら何もしない。`resize` なら `arrange()` と同じく `A.width`（変われば `updateDepths()`）と `A.height` を今の大きさにする。`A.el.view.hidden || !items().length` なら何もしない（F-02）。
 			2. `busy()` なら、`resize` のときだけ `A.resizePending = true; render(A.root, A.ctx)`（今の `arrange()` と同じ）、どちらも終わる。
-			3. `A.s` が有限で 0 より大きくなければ何もしない（F-01）。`W = Math.max(1, Math.round(seenWidth() / A.s))`。
+			3. `arrangeView()` の幅・高さが 0 以下（`arrange()` の F-02 と同じ判定）、または `A.s` が有限で 0 より大きくなければ何もしない（F-01）。`W = Math.max(1, Math.round(seenWidth() / A.s))`。
 			4. `graph[key] = limits[key] = bodyWidth(W, depthOf(key))`（`items()` のすべての key）。`nextPlan = {kind: "width", width: W, outer: W − 2·REPO.margin, graph, limits, breaks: null, ctx: planCtx(), moved: true, view: seenSize()}`。`breaks: null` なので、`compose` は計画のないときと同じく、折返しの幅に収まる限り兄弟を横に並べる（R-02）。倍率 100% では W = A.width なので、`outer`・`limits`・`graph` は計画のないときの値と同じで、配置も同じ。
 			5. `arrange()` と同じく、`saved`（各リポジトリの `eg`・`sig`・`html`）、`oldComp = A.comp`、`oldCentres`、`focused`、`from` を取り、`A.plan = nextPlan`、各 key に `layoutRepo(key)`（`sigOf` に図の幅が入っているので、幅が変わらないリポジトリは layout しない）、`A.moved = true`、`draw()`、`refocus(focused)`。
 			6. layout が1つも起きず、`oldComp` と `A.comp` の各枠の矩形（`x1, y1, x2, y2`）がすべて同じなら、カメラを動かさずに終わる（same）。
