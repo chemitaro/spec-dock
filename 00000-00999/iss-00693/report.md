@@ -18,6 +18,10 @@ ID: "iss-00693"
 
 ## レビュー記録
 
+- 仕様のレビュー round-1（spec-reviewer opus / high、standard、sha256 で固定、開始のコミット a018faad1）：合格。P0/P1 0、P2 6（待ちの後始末が gen で守られない、plan のない押下の待ちの間の大きさ・範囲の変化、準備の途中の押下で2回 routing、contentKey の高さ、今のテストの期待との食い違い、準備の key の planCtx）、P3 1（pool の作り方）。実装の不具合になるので、合格の後に直して再レビューにした（worktree の `.workbench/spec-review/iss-00693/review-response.md`）。結果 `round-1.json`、検査 `round-1.check.json`。
+- 仕様のレビュー round-2（同じレビュアー）：**合格**。P0〜P2 0、P3 2。結果 `round-2.json`、検査 `round-2.check.json`（valid、status pass）。P3 は意味を変えない解釈として実装担当に渡す：(1) 待ちの間の表示領域の変化で押下をやり直すとき、`resize` の値によらず、やり直す前に `A.width`・`A.height` を新しい大きさにする（幅が変われば `updateDepths()`）。(2) R-04 の本文の「今のテストの振る舞いは変わらない」は、受け入れ条件 3 と R-07 の最小の直しの範囲として読む。
+- 合格した文書の sha256：requirement.cue `37f2c3f6bd9eceb0c58067fc8cc906b918b5c8c85497a1e33961b966c730d112`、design.cue `3b11f2274eb9e1b33ff8f16a16975c119a82d763d124f630344c7206454a7fb2`、plan.cue `1cef19942e1f5f183717ec02482a7fb5d423e78bc761dbef4bab53a950c2afe8`（以後 plan.cue は手順の status だけを書き換える）。
+
 ## 開始の測定（タスク担当、2026-11-29）
 
 - 立て方：main a018faad1（開始のコミット）から `uv build --wheel` した wheel（0.9.11）を worktree の `.workbench/coding-task/iss-00693/venv`（Python 3.12）に入れ、常駐の状態の置き場の写し（同じ所の `state`。server.lock・server.json・ログを除く）とポート 47840 で `spec-dock dashboard serve --offline`。Playwright 1.49.1 の Chromium（iss-00690 の `repro/node_modules` への symlink）、ヘッドレス、deviceScaleFactor 1。常駐のダッシュボード（47800）と道具の環境は変えていない。
