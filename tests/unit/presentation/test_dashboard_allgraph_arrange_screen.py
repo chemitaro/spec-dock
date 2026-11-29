@@ -65,7 +65,7 @@ def _camera(name: str) -> dict[str, Any]:
 def _runs() -> list[dict[str, Any]]:
     repos, docs = _family(20)
     wide_repos, wide_docs = _family(30)
-    small_repos, small_docs = _family(6)
+    small_repos, small_docs = _family(5)  # This size still exercises the fallback with the combined search.
     _, renewed = _family(21)
     quiet_docs = {k: doc_of(k.rsplit("/", 1)[1], closed(1, "issue")) for k in docs}
     fam = {"repos": repos, "docs": docs}

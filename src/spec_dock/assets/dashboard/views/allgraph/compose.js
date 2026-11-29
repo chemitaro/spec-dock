@@ -67,7 +67,7 @@ function bodyOf(size, range) {
 
 // Pack frames of the given sizes left to right in rows no wider than `limit` (a frame wider than it has a row of
 // its own), or replay the saved rows if the items still match. Return the offsets and shelf size.
-function pack(items, limit, ids, rec) {
+export function pack(items, limit, ids, rec) {
   const savedStarts = rec && rec.ids.length === ids.length && ids.every((id, i) => id === rec.ids[i])
     ? new Set(rec.starts)
     : null;
@@ -96,6 +96,28 @@ function pack(items, limit, ids, rec) {
   return { at, w, h: items.length ? y + rowH : 0, starts };
 }
 
+/** Measure a frame and locate its shelf relative to the top of the frame. */
+export function frameBox(body, bodyY, band, shelf) {
+  const bandW = band !== null && typeof band === "object" ? Number(band.w) || 0 : 0;
+  const graph = body.kind === "graph";
+  const shelfY = graph ? bodyY : bodyY + body.h + (body.h > 0 ? REPO.pad : 0);
+  const contentsH = shelf ? shelfY + shelf.h : bodyY + body.h;
+  const contentsW = Math.max(REPO.headW, graph ? 0 : body.w, shelf?.w ?? 0);
+  return { w: Math.max(contentsW + 2 * REPO.pad, bandW), h: contentsH + REPO.pad, shelfY };
+}
+
+/** Measure the world around the outer shelf, including the band above it. */
+export function worldBox(top, other) {
+  const band = other && Number(other.h) > 0 ? other : null;
+  const otherH = band ? band.h : 0;
+  const w = band ? Math.max(Number(band.w) || 0, top.w) : top.w;
+  return {
+    width: w + 2 * REPO.margin,
+    height: top.h + 2 * REPO.margin + otherH,
+    other: band ? { x1: REPO.margin, y1: REPO.margin, x2: REPO.margin + w, y2: REPO.margin + otherH } : null,
+  };
+}
+
 /**
  * The repository frames.
  * @param repos   the list API's repositories in its order: [{repository, parent, …}]
@@ -114,7 +136,6 @@ export function compose(repos, sizes = {}, options = {}) {
   const width = options.width || 1240;
   const bands = options.bands || {};
   const keep = new Set(options.keep || []);
-  const other = options.other && Number(options.other.h) > 0 ? options.other : null;
   const plan = options.plan;
   const rows = {};
   const packContainer = (key, items, limit) => {
@@ -141,26 +162,13 @@ export function compose(repos, sizes = {}, options = {}) {
     const warnH = (size.warns || 0) * REPO.warn;
     const band = bands[key];
     const bandH = Math.max(0, Number(band !== null && typeof band === "object" ? band.h : band) || 0);
-    const bandW = band !== null && typeof band === "object" ? Number(band.w) || 0 : 0;
     const bodyY = REPO.head + warnH + bandH;
     const limit = plan?.limits?.[key] ?? bodyWidth(width, depth);
-    let at;
-    let h;
-    let w;
-    if (body.kind === "graph") {
-      // the graph and the children in one flow: the graph is its first item, at (0, 0)
-      const flow = packContainer(key, [body, ...shown], limit);
-      at = flow.at.slice(1).map((o) => ({ x: o.x, y: bodyY + o.y }));
-      h = bodyY + flow.h + REPO.pad;
-      w = Math.max(REPO.headW, flow.w) + 2 * REPO.pad;
-    } else {
-      const shelf = packContainer(key, shown, limit);
-      const shelfY = bodyY + body.h + (body.h > 0 ? REPO.pad : 0);
-      at = shelf.at.map((o) => ({ x: o.x, y: shelfY + o.y }));
-      h = (shown.length ? shelfY + shelf.h : bodyY + body.h) + REPO.pad;
-      w = Math.max(REPO.headW, body.w, shelf.w) + 2 * REPO.pad;
-    }
-    w = Math.max(w, bandW); // the band's row never leaves its frame
+    // The graph and the children share a shelf. The graph, if present, is its first item.
+    const graph = body.kind === "graph";
+    const shelf = packContainer(key, graph ? [body, ...shown] : shown, limit);
+    const { w, h, shelfY } = frameBox(body, bodyY, band, graph || shown.length ? shelf : null);
+    const at = (graph ? shelf.at.slice(1) : shelf.at).map((o) => ({ x: o.x, y: shelfY + o.y }));
     const b = { key, depth, w, h, warnH, bandH, bodyY, body, shown, at };
     box.set(key, b);
     return b;
@@ -181,20 +189,11 @@ export function compose(repos, sizes = {}, options = {}) {
     order.push(b.key);
     b.shown.forEach((k, i) => place(k, x1 + REPO.pad + b.at[i].x, y1 + b.at[i].y));
   };
-  const otherH = other ? other.h : 0;
+  const { width: worldW, height, other } = worldBox(top, options.other);
+  const otherH = other ? options.other.h : 0;
   tops.forEach((b, i) => place(b, REPO.margin + top.at[i].x, REPO.margin + otherH + top.at[i].y));
-  const worldW = top.w + 2 * REPO.margin;
-  const height = top.h + 2 * REPO.margin + otherH;
   if (!other) return { frames, order, width: worldW, height, other: null, rows };
-  const w = Math.max(Number(other.w) || 0, top.w);
-  return {
-    frames,
-    order,
-    width: Math.max(worldW, w + 2 * REPO.margin),
-    height,
-    rows,
-    other: { x1: REPO.margin, y1: REPO.margin, x2: REPO.margin + w, y2: REPO.margin + otherH },
-  };
+  return { frames, order, width: worldW, height, rows, other };
 }
 
 /**
