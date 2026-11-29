@@ -12,6 +12,9 @@
 //       panel's list), {edgeAudit: true} (the line check runs), {auditThrows: true} (it runs and the measuring throws),
 //       {revision: {key: doc}} (a new revision, then the refresh), {show: true}, {click: selector}, {flush: n},
 //       {keyFocused: key} (a key pressed on the focused element)
+// iss-00696 T-11: run.worker gives the page a fake module Worker and a fake requestIdleCallback; {idle: true} runs the
+//       idle callbacks asked for, {answer: true} answers every routing asked (the routing of graph/layout.js),
+//       {sleep: ms} waits on the real clock. A snapshot gives {posts, waiting, made, terminated, busyAttr}.
 //       (animation frames).
 // Each snapshot: arrangeAudit() (with drawn), a summary of cmdAudit(), the camera, the panel, the focus and, per
 // repository, its graph area's world rectangle and its drawn children in order: [{key, lite, uid, rect, cls}] (uid: the
@@ -90,6 +93,31 @@ hooks.rect = (el) => {
 };
 
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
+
+let posted = [];
+let posts = 0;
+let made = 0;
+let terminated = 0;
+class FakeWorker {
+  constructor() {
+    made++;
+  }
+  postMessage(data) {
+    posts++;
+    posted.push({ w: this, data });
+  }
+  terminate() {
+    terminated++;
+  }
+}
+let idles = [];
+function answer() {
+  for (const { w, data } of posted.splice(0)) {
+    const eg = structuredClone({ ...routeLayout(data.scopes, data.cleanup, data.options), ms: 0 });
+    w.onmessage?.({ data: { id: data.id, ok: true, eg } });
+  }
+}
 
 const uids = new WeakMap();
 let nextUid = 0;
@@ -134,6 +162,11 @@ function snap(root) {
     transform: world.style.transform,
     repos,
     panel: root.querySelector(".panel").classList.contains("is-open"),
+    posts,
+    waiting: posted.length,
+    made,
+    terminated,
+    busyAttr: root.querySelector('[data-act="arrange"]')?.getAttribute("aria-busy") ?? null,
     focused: fpart && world.contains(fpart) ? `${fpart.closest("[data-repo]")?.dataset.repo}#${keyOf(fpart.classList.contains("gx-fh") ? fpart.parent : fpart)}` : null,
     edge: null,
   };
@@ -203,7 +236,10 @@ async function step(root, s, orca, shot) {
   } else if (s.revision) {
     Object.assign(run.docs, s.revision);
     for (const fn of intervals) fn?.();
-  } else if (s.show) hidden = false;
+  } else if (s.idle) for (const fn of idles.splice(0)) fn?.({ didTimeout: false, timeRemaining: () => 50 });
+  else if (s.answer) answer();
+  else if (s.sleep) await new Promise((r) => setTimeout(r, s.sleep));
+  else if (s.show) hidden = false;
   else if (s.click) target(root, s.click).dispatch("click");
   else if (s.flush) page.flushFrames(s.flush);
   await settle();
@@ -244,6 +280,22 @@ for (const r of request.runs || []) {
   };
   ctx.current = () => ctx;
   hidden = !!run.hidden;
+  posted = [];
+  posts = 0;
+  made = 0;
+  terminated = 0;
+  idles = [];
+  if (run.worker) {
+    globalThis.Worker = FakeWorker;
+    globalThis.requestIdleCallback = (fn) => (idles.push(fn), idles.length);
+    globalThis.cancelIdleCallback = (id) => {
+      if (id) idles[id - 1] = null;
+    };
+  } else {
+    delete globalThis.Worker;
+    delete globalThis.requestIdleCallback;
+    delete globalThis.cancelIdleCallback;
+  }
   allgraph.render(root, ctx);
   await settle();
   page.flushFrames();

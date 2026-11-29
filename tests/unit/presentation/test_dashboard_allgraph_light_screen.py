@@ -127,11 +127,26 @@ SCENES: dict[str, list[dict[str, Any]]] = {
 }
 
 
+# iss-00696 T-11 (R-08): the routing workers, the press made ahead and a press
+WORKER: list[dict[str, Any]] = [
+    {"range": "all"},  # 1
+    {"idle": True},  # 2: an idle moment: a PC prepares the press ahead
+    {"act": "arrange"},  # 3: the press
+    {"answer": True},  # 4: the workers answer: the new arrangement is drawn
+    {"advance": 400, "frames": 3},  # 5: the moving ends
+    {"sleep": 3300},  # 6: no work for longer than the touch device's idle time
+    {"act": "rewrap"},  # 7
+    {"act": "arrange"},  # 8: again, with its worker stopped
+    {"answer": True},  # 9
+]
+
+
 @pytest.fixture(scope="module")
 def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, Any]]]:
     runs: list[dict[str, Any]] = []
     for name, steps in SCENES.items():
         runs += _pair(name, steps)
+    runs += _pair("worker", WORKER, worker=True)
     for touch in ("throw", "none"):
         runs.append({
             "name": f"camera:{touch}",
@@ -476,3 +491,38 @@ def test_a_moving_from_the_detail_level_draws_its_end_at_its_first_step(out: dic
         want = {k["key"] for k in parts(pc[3], repo) if meets(k["rect"], end_view)}
         assert want and want <= set(keys(start, repo)), repo
     assert end["audit"]["drawn"]["window"] == pytest.approx(window_of(end_view))
+
+
+# --- T-11 (R-08) ------------------------------------------------------------------------------------------------
+
+
+def test_a_touch_device_has_one_worker_prepares_nothing_and_still_arranges_on_it(out: dict[str, Any]) -> None:
+    shots = out["worker:touch"]
+    assert all(s["audit"]["workers"] == 1 for s in shots)
+    idle = shots[2]
+    assert idle["posts"] == 0 and idle["audit"]["prepared"] is False and idle["made"] == 1
+    pressed = shots[3]
+    assert pressed["audit"]["pending"] and pressed["waiting"] >= 1 and pressed["busyAttr"] == "true"
+    assert pressed["audit"]["workersAlive"] == 1
+    drawn = shots[4]
+    assert not drawn["audit"]["pending"] and drawn["busyAttr"] is None and drawn["waiting"] == 0
+    assert drawn["audit"]["plan"]["kind"] == "fit" and drawn["audit"]["frames"] != shots[2]["audit"]["frames"]
+    rested = shots[6]
+    assert rested["terminated"] >= 1 and rested["audit"]["workersAlive"] == 0
+    assert rested["posts"] == drawn["posts"]  # nothing asked ahead while it rested
+    again, answered = shots[8], shots[9]
+    assert again["made"] == rested["made"] + 1 and again["audit"]["pending"] and again["busyAttr"] == "true"
+    assert not answered["audit"]["pending"] and answered["busyAttr"] is None
+    # the placement is the PC's
+    pc = out["worker:pc"]
+    for i in (4, 5, 7, 9):
+        for name in ("frames", "wraps", "rows", "plan", "world"):
+            assert shots[i]["audit"][name] == pc[i]["audit"][name], (i, name)
+
+
+def test_a_pc_keeps_its_workers_and_prepares_ahead(out: dict[str, Any]) -> None:
+    shots = out["worker:pc"]
+    size = shots[0]["audit"]["workers"]
+    assert size >= 1 and all(s["audit"]["workers"] == size for s in shots)
+    assert shots[2]["posts"] > shots[1]["posts"]  # the press made ahead in the idle moment
+    assert shots[6]["terminated"] == 0 and shots[6]["audit"]["workersAlive"] == shots[6]["made"]  # never stopped

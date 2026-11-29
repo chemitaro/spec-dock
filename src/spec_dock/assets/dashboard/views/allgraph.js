@@ -33,6 +33,7 @@ const { esc, ic, stateIcon } = M;
 const PHONE = 640;
 const RESIZE_SETTLE = 200; // ms the window's size must hold before the frames are composed again (as graph.js)
 const ARRANGE_TRIES = 3; // iss-00693 D-08: a press goes on again at most this often; the last routes on the page (F-04)
+const LIGHT_IDLE_MS = 3000; // iss-00696 D-08: a touch device's one routing worker stops after this long with no work
 const REFRESH_MS = 5000; // the revisions are read this often while the page is seen (R-08)
 const PREFS_KEY = "specdock.allgraph.v1"; // {range}; the structure graph's specdock.graph.v3 is not read or written
 const RANGE_VALUES = D.RANGES.map(([v]) => v);
@@ -570,7 +571,7 @@ function mount(root) {
   A.motion?.stop();
   A.motion = CV.createMotion(A.el.view);
   A.pool?.terminate();
-  A.pool = createRoutePool();
+  A.pool = A.light ? createRoutePool({ size: 1, idleMs: LIGHT_IDLE_MS }) : createRoutePool(); // iss-00696 D-08
   bindView();
   A.menu?.dispose();
   A.menu = bindViewMenu(A.el.tools);
@@ -2154,7 +2155,7 @@ function prepareKey(view) {
 }
 
 function schedulePrepare() {
-  if (!livePool() || A.prepTimer) return;
+  if (A.light || !livePool() || A.prepTimer) return; // iss-00696 D-08: a touch device prepares nothing ahead
   if (typeof globalThis.requestIdleCallback === "function") A.prepTimer = { idle: true, id: requestIdleCallback(runPrepare, { timeout: 1000 }) };
   else A.prepTimer = { idle: false, id: setTimeout(runPrepare, 300) };
 }
@@ -2171,6 +2172,7 @@ function runPrepare() {
 }
 
 function prepare() {
+  if (A.light) return; // iss-00696 D-08
   if (!A.el || !A.ctx || !livePool() || A.el.view.hidden || globalThis.document?.hidden || !items().length) return; // F-03
   if (busy() || A.pending || A.anim) return;
   const view = arrangeView();
@@ -2478,6 +2480,7 @@ export function arrangeAudit() {
     pending: !!A.pending,
     prepared: preparedNow(view),
     workers: livePool()?.size ?? 0,
+    workersAlive: livePool()?.alive ?? 0, // iss-00696 D-08: the workers there now
     intent: A.intent ? { kind: A.intent.kind, tries: A.intent.tries } : null, // D-08
     reuses: stats.reuses,
     drawn: drawnAudit(), // iss-00696 R-07
