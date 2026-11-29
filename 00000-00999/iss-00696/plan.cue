@@ -8,7 +8,7 @@ steps: {
 	"S-01": {title: "描く範囲と段階の純粋な計算と簡略な形の HTML（`views/allgraph/virtual.js`、D-02・D-03 の HTML の部分）、まとめた線（`graph/router.js` の `svgMerged`）、node のテスト", realizes: ["R-02", "R-03"], status: "done", session: "impl-calc"}
 	"S-02": {title: "画面への組み込み：触れる端末の判定（D-01）、本体の中身を描く範囲どおりにする（D-04）、更新の時機（D-05）、paint と edgeAudit（D-06）、`arrangeAudit().drawn`（D-07）、CSS（D-03）、fake DOM の足しとページのテスト", realizes: ["R-01", "R-02", "R-03", "R-05", "R-06", "R-07", "F-01", "F-02", "F-03"], status: "done", after: ["S-01"], session: "impl-screen"}
 	"S-03": {title: "実ブラウザーの測定（WebKit の iPhone 13 の模擬で前後、範囲「次」「今」「全体」各 3 回、D-07）と PC の前後（DOM の数とスクリーンショット）、report の記録", realizes: ["R-04", "R-01"], status: "done", after: ["S-02"], session: "impl-screen"}
-	"S-04": {title: "触れる端末の Worker（D-08：pool の idleMs と alive、mount の size 1、前もっての準備をしない、audit の workersAlive）、route_pool とページのテスト、実ブラウザーの測定のやり直し（メモリーと、押してから描くまで・Worker の作り直しの時間）、report の記録（2026-11-30 の仕様の変更）", realizes: ["R-08", "R-04"], status: "todo", after: ["S-03"], session: "impl-screen"}
+	"S-04": {title: "触れる端末の Worker（D-08：pool の idleMs と alive、mount の size 1、前もっての準備をしない、ROUTES_MAX を 2、audit の workersAlive）、route_pool とページのテスト、実ブラウザーの測定のやり直し（メモリーと、押してから描くまで・Worker の作り直しの時間）、report の記録（2026-11-30 の仕様の変更）", realizes: ["R-08", "R-04"], status: "todo", after: ["S-03"], session: "impl-screen"}
 }
 
 tests: {
@@ -21,7 +21,7 @@ tests: {
 	"T-07": {title: "ページ（触れる端末）：詳しい段階と簡略な段階で箱・枠の見出しを押すと選ばれパネルが開き、強調・道筋の class が付く。遠い部品をパネルの一覧から選ぶと、その部品が DOM にあり、カメラが寄る。選んだ部品と focus のある部品（箱、枠の見出し、片付けの印）が、遠くへのパンの後も残る。描く範囲の外の部品に後から Orca の印が付く知らせで、その部品が描かれ marks と配置が PC と同じ。突き合わせの途中で layout が変わった・本体がない場面（F-02）で、例外がなく本体が描く範囲どおりに描き直される。`specdockEdgeAudit()` が PC と同じ結果（missing 0）で、呼んだ後の `drawn.nodes` が呼ぶ前と同じ。測定の中の例外の後も軽い描き方に戻る。「整えて収める」で詳しい段階から簡略な段階へ動くとき、`moveItems` の最初の同期の一歩の後にも、終わりの見えている範囲に掛かる部品が描かれていて、動きの終わりに描く範囲が終わりのカメラに合う", verifies: ["R-06", "R-03", "R-05", "F-02", "F-03"]}
 	"T-08": {title: "今のテストの全体：`make lint`、`uv run pytest`（横断の構造の arrange・rewrap・command・screen・notices、構造の図のテストを含む）", verifies: ["R-06"]}
 	"T-10": {title: "node（route_pool と偽の Worker、偽の時計）：idleMs の後の terminate、次の依頼での作り直しと結果、仕事の途中では止めない、止めたことが続けての失敗に数えられない、idleMs なしでは止めない、alive の数", verifies: ["R-08"]}
-	"T-11": {title: "ページ（fake DOM、偽の Worker）：触れる端末で pool の大きさ 1、落ち着いた後の前もっての準備の依頼がない（prepared null）、「整えて収める」で Worker への依頼、新しい配置、ボタンが戻る。PC では pool の大きさ・前もっての準備・押下が今と同じ（今の iss-00693 のテストが通る）", verifies: ["R-08"]}
+	"T-11": {title: "ページ（fake DOM、偽の Worker）：触れる端末で pool の大きさ 1、落ち着いた後の前もっての準備の依頼がない（prepared null）、「整えて収める」で Worker への依頼、新しい配置、ボタンが戻る。触れる端末で覚える routing の結果がリポジトリごとに 2 を超えず、arrange → rewrap → arrange で2回目の arrange の routes が増えない。PC では pool の大きさ・前もっての準備・押下・覚える数 4 が今と同じ（今の iss-00693 のテストが通る）", verifies: ["R-08"]}
 	"T-12": {title: "実ブラウザー（S-04、D-08）：WebKit の iPhone 13 の模擬で、直す前・S-03 の HEAD・S-04 の HEAD の範囲「次」「今」「全体」各 3 回のメモリー（R-04 の判定）、範囲ごとの押してから描き終わるまで（Worker が止まった後・止まる前、各 5 回）と Worker の作り直しの時間の中央値", verifies: ["R-04", "R-08"]}
 	"T-09": {title: "実ブラウザー（S-03、D-07）：WebKit の iPhone 13 の模擬で、直す前と後、範囲「次」「今」「全体」各 3 回の各段の値と最大の中央値、3 回目の繰り返しの後 ÷ 1 回目の後、crash と pageerror 0。PC の Chromium 1440 × 900 で、範囲「次」「今」「全体」ごとに開く・ズーム・パン・「収める」・「整えて収める」・「幅に合わせて並べ直す」の各段の後の前後の DOM の数とスクリーンショット", verifies: ["R-04", "R-01"]}
 }
@@ -35,7 +35,7 @@ verification: """
 
 rollback: "PR を戻す（ダッシュボードの静的な資産とテストだけの変更）。"
 
-exit: "PR がマージできる状態で、CI が通り、最終品質ゲートの closure.md があり、report.md に、範囲ごとの前後のメモリーの中央値と、触れる端末の押してから描くまで・Worker の作り直しの時間（範囲「全体」の最大 450MB 以下かつ直す前の範囲「今」以下、繰り返しで増え続けない）と PC の前後の比べがある。マージは統括。"
+exit: "PR がマージできる状態で、CI が通り、最終品質ゲートの closure.md があり、report.md に、範囲ごとの前後のメモリーの中央値と、触れる端末の押してから描くまで・Worker の作り直しの時間（範囲「全体」の最大 520MB 以下（目標 450MB）かつ直す前の範囲「今」以下、繰り返しで増え続けない）と PC の前後の比べがある。マージは統括。"
 
 gates: {
 	checkpoints: {

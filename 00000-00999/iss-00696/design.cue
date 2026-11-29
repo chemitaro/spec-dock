@@ -88,6 +88,7 @@ design: {
 			- `createRoutePool({size, idleMs})`：`idleMs`（正の数）を渡すと、slot の仕事が終わり（`settle` の後）、待ちの列が空で、その slot に仕事がないとき、`idleMs` の時計を置く。時計が切れた時にまだ仕事がなければ、その slot の Worker を `terminate` して `slot.worker = null` にする（`failed` を呼ばない。`failures` を変えない）。新しい仕事をその slot に渡すとき（`pump`）は時計を消し、Worker がなければ今の道（`attach(slot, spawn())`）で作り直す。作り直しの失敗は今の `failed` の道。`terminate()`（pool を閉じる）は時計も消す。最初の Worker（pool を作る時に作るもの）も、仕事のないまま `idleMs` が過ぎたら止める。`idleMs` を渡さないときは今と同じ（止めない）。
 			- pool に読み取りだけの `alive`（今 Worker がある slot の数）を足す。
 			- `mount()`：`A.light` なら `createRoutePool({ size: 1, idleMs: LIGHT_IDLE_MS })`（`LIGHT_IDLE_MS = 3000`）、そうでなければ今と同じ `createRoutePool()`。`A.light` は pool を作る前に決める。
+			- `keepRoute()`：覚える数の上限を `A.light ? ROUTES_MAX_LIGHT : ROUTES_MAX`（`ROUTES_MAX_LIGHT = 2`、PC は今の 4）にする。古いもの（最も前に使ったもの）から捨てる今の規則のまま。
 			- `schedulePrepare()`：`A.light` なら何もしない（前もっての準備をしない）。`prepare()` も `A.light` なら何もしない。
 			- `arrangeAudit()` に `workersAlive`（`livePool()?.alive ?? 0`）を足す。今の `workers`（pool の大きさ）はそのまま。
 			- 実ブラウザー（S-04）：D-07 の手順で、直す前（開始のコミット）と S-03 の HEAD と S-04 の HEAD の範囲「次」「今」「全体」の各 3 回。加えて、範囲ごとに「整えて収める」を、Worker が止まった後（4 秒以上待つ）と、止まる前（すぐ続けて）に押し、押してから描き終わるまで（`arrangeAudit().last.ms` と、click から次の描画までの実測）と、Worker の作り直しの時間（Worker の作り始めから最初の答えまで、または `performance` の印）を各 5 回測って中央値を report に書く。
