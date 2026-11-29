@@ -135,6 +135,8 @@ function snap(root) {
     at: worldAt(world),
     focused: focused?.dataset?.id ? `${focused.closest?.("[data-repo]")?.dataset.repo}#${focused.dataset.id}` : null,
     layouts: stats ? stats.layouts : null,
+    reuses: stats ? stats.reuses : null, // iss-00693 D-02: the routings used again
+    repoStats: stats ? JSON.parse(JSON.stringify(stats.repos)) : null,
   };
 }
 

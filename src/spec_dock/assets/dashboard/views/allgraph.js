@@ -86,9 +86,13 @@ const A = {
   anim: null, // D-06: the moving of a new arrangement, {finish, cancel}
   menu: null, // iss-00685 D-03: the bar's "表示" menu (graph/view_menu.js)
 };
-// repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html}
+// repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
+// measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
+// a routed result, inflight "contentKey|wraps" → the routing asked for and not back yet
 const R = new Map();
-const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} };
+const MEASURES_MAX = 128; // unrouted sizes kept per repository (the oldest go first)
+const ROUTES_MAX = 4; // routed results kept per repository (the least recently used go first)
+const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
 function loadPrefs() {
   try {
@@ -112,7 +116,7 @@ const seenWidth = () => Math.max(1, (A.el?.view.clientWidth || innerWidth) - 16)
 const seenHeight = () => Math.max(1, (A.el?.view.clientHeight || innerHeight) - 16);
 const items = () => A.ctx?.repositories || [];
 const count = (key, what) => {
-  const c = (stats.repos[key] ||= { layouts: 0, loads: 0 });
+  const c = (stats.repos[key] ||= { layouts: 0, loads: 0, reuses: 0 });
   c[what]++;
   stats[what]++;
 };
@@ -594,7 +598,7 @@ function dispose() {
   A.shapeRedo = 0;
   A.shapeInput = null;
   R.clear();
-  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} }); // the counts are of one visit of the screen
+  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
   orcaWatch.stop();
   A.pn?.destroy();
@@ -610,7 +614,7 @@ function stopGesture(event) {
 function stateOf(key) {
   let r = R.get(key);
   if (!r) {
-    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null };
+    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null, measures: new Map(), routes: new Map(), inflight: new Map() };
     R.set(key, r);
   }
   return r;
@@ -632,6 +636,7 @@ async function load(key) {
     r.desc = D.descendants(r.ix);
     r.warnings = overviewWarnings(structure, null);
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
+    forget(r); // D-02: a new structure uses none of the old sizes and routings
   } catch (error) {
     if (!A.el || R.get(key) !== r) return;
     r.failure = error.message;
@@ -670,9 +675,50 @@ function liveIds(r) {
   const now = Date.now();
   return r.structure.scopes.filter((s) => s.state === "doing" && M.isLive(M.movedAt(s, r.ix.byId), now)).map((s) => s.id);
 }
+// iss-00693 D-02: a graph's contents, its width left out: what its layout and routing depend on besides the width
+// (no height: layout() does not place by it).
+function contentKey(key) {
+  const r = R.get(key);
+  return `${r.revision}|${A.range}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+}
 function sigOf(key) {
   const r = R.get(key);
   return `${r.revision}|${A.range}|${graphWidthOf(key)}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+}
+function forget(r) {
+  r.measures = new Map();
+  r.routes = new Map();
+  r.inflight = new Map();
+}
+const routeOptions = (r, W) => ({ mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads });
+
+// The unrouted size of a graph at the fold width W, {width, height, key}: kept per contents and width (D-02). counted:
+// whether a layout run here counts as the search's measure.
+function measureOf(key, W, { counted = false, content = contentKey(key) } = {}) {
+  const r = R.get(key);
+  const k = `${content}|${W}`;
+  const kept = r.measures.get(k);
+  if (kept) return { ...kept };
+  if (counted) stats.measures++;
+  const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W), {});
+  const m = { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
+  r.measures.set(k, m);
+  if (r.measures.size > MEASURES_MAX) r.measures.delete(r.measures.keys().next().value);
+  return { ...m };
+}
+// A routed result by its contents and wraps, made the most recent; undefined when none is kept.
+function routeOf(r, k) {
+  const eg = r.routes.get(k);
+  if (eg) {
+    r.routes.delete(k);
+    r.routes.set(k, eg);
+  }
+  return eg;
+}
+function keepRoute(r, k, eg) {
+  r.routes.delete(k);
+  r.routes.set(k, eg);
+  if (r.routes.size > ROUTES_MAX) r.routes.delete(r.routes.keys().next().value);
 }
 function needsLayout(key) {
   const r = R.get(key);
@@ -691,11 +737,23 @@ function layoutRepo(key) {
   }
   const sig = sigOf(key);
   if (sig === r.sig && r.eg) return;
+  // D-02: the same contents folding the same way at this width routes as before, whatever the width
+  const W = graphWidthOf(key);
+  const k = `${contentKey(key)}|${measureOf(key, W).key}`;
+  const kept = routeOf(r, k);
+  if (kept) {
+    r.eg = kept;
+    r.sig = sig;
+    r.html = null;
+    count(key, "reuses");
+    return;
+  }
   const t0 = performance.now();
-  const res = routeLayout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: graphWidthOf(key), height: A.height, marks: r.marks, heads: r.heads });
+  const res = routeLayout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W));
   r.eg = { ...res, ms: Math.round(performance.now() - t0) };
   r.sig = sig;
   r.html = null;
+  keepRoute(r, k, r.eg);
   count(key, "layouts");
 }
 
@@ -1659,13 +1717,10 @@ function arrange({ resize = false } = {}) {
     const r = R.get(key);
     const z = A.sizes?.[key];
     if (!r?.eg || z?.status !== "ok" || !(z.shown > 0)) continue;
+    const content = contentKey(key);
     graphs[key] = {
       current: graphWidthOf(key),
-      measure: (W) => {
-        stats.measures++;
-        const L = layout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads }, {});
-        return { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
-      },
+      measure: (W) => measureOf(key, W, { counted: true, content }), // D-02: only the layouts run here are counted
     };
   }
   const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
@@ -1779,6 +1834,7 @@ function rewrap({ resize = false } = {}) {
   const focused = focusedBox();
   const from = { s: A.s, tx: A.tx, ty: A.ty };
   const l0 = stats.layouts;
+  const u0 = stats.reuses;
   A.plan = nextPlan;
   for (const { repository: key } of items()) layoutRepo(key);
   A.moved = true;
@@ -1788,6 +1844,7 @@ function rewrap({ resize = false } = {}) {
   const rect = (f) => [f.x1, f.y1, f.x2, f.y2].join(",");
   const same =
     layouts === 0 &&
+    stats.reuses === u0 && // iss-00693 D-02: a routing used again is a new drawing too
     !!oldComp &&
     oldComp.frames.size === A.comp.frames.size &&
     [...A.comp.frames].every(([key, f]) => oldComp.frames.has(key) && rect(oldComp.frames.get(key)) === rect(f));

@@ -117,6 +117,14 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "tiny-room", **fam, "view": {"width": 20, "height": 40}, "steps": [ARRANGE]},
         {"name": "nothing", "repos": repos, "docs": quiet_docs, "steps": [ARRANGE]},
     ]
+    # iss-00693 T-05: the routings kept by contents and wraps
+    same_a = {"revision": {key("a"): docs[key("a")] | {"revision": "r2"}}}
+    runs += [
+        {"name": "reuse", **fam, "steps": [ARRANGE, {"act": "rewrap"}, ARRANGE]},
+        {"name": "reuse-range", **fam, "steps": [ARRANGE, {"range": "all"}, {"range": "next"}, ARRANGE]},
+        {"name": "reuse-width", **fam, "steps": [{"view": {"width": 1430, "height": 900}}]},
+        {"name": "reuse-data", **fam, "steps": [ARRANGE, {"range": "all"}, {"range": "next"}, same_a, ARRANGE]},
+    ]
     for run in runs:  # T-03 looks at each step's end: the moving is shown at once (reduced motion)
         run["reduced"] = True
     renew = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
@@ -473,3 +481,56 @@ def test_the_moving_holds_back_the_marks_measuring_and_shares_the_structure_grap
     css = (ASSETS / "views" / "allgraph.css").read_text(encoding="utf-8")
     assert ".gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }" in css
     assert ".gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }" in css
+
+
+# --- iss-00693 T-05: the routings kept by contents and wraps (R-03), without a Worker -----------------------------------
+
+
+def test_arrange_after_a_rewrap_uses_the_kept_routings(runs: dict[str, Any]) -> None:
+    """R-03: arrange → rewrap → arrange: the second arrange draws a new arrangement and routes nothing."""
+    _, pressed, rewrapped, again = runs["reuse"]
+    assert rewrapped["audit"]["last"]["kind"] == "width" and rewrapped["audit"]["last"]["same"] is False
+    assert rewrapped["audit"]["wraps"] != pressed["audit"]["wraps"]
+    assert again["audit"]["last"]["kind"] == "fit" and again["audit"]["last"]["same"] is False
+    assert again["audit"]["routes"] == rewrapped["audit"]["routes"]
+    assert again["reuses"] - rewrapped["reuses"] == len(KIDS)
+
+
+def test_the_same_choice_after_a_round_trip_uses_the_first_arranges_routings(runs: dict[str, Any]) -> None:
+    """R-03: arrange, another range and back (the plan dropped), arrange: the same choice again routes nothing."""
+    _, pressed, other, back, again = runs["reuse-range"]
+    assert other["audit"]["routes"] > pressed["audit"]["routes"]  # the other range's graphs are routed
+    assert back["audit"]["plan"] is None and back["audit"]["routes"] == other["audit"]["routes"]
+    assert again["audit"]["routes"] == back["audit"]["routes"]
+    assert again["audit"]["wraps"] == pressed["audit"]["wraps"]
+    assert _layout(again) == _layout(pressed)
+
+
+def test_another_width_folding_the_same_way_is_not_routed_again(runs: dict[str, Any]) -> None:
+    """R-03: a new width without a plan lays every graph out at its new width; the same wraps route nothing."""
+    first, wider = runs["reuse-width"]
+    assert wider["audit"]["busy"] is False
+    assert wider["audit"]["view"]["width"] == 1430 - 16
+    assert wider["audit"]["routes"] == first["audit"]["routes"]
+    assert wider["reuses"] - first["reuses"] >= len(KIDS)
+    assert wider["audit"]["wraps"] == first["audit"]["wraps"]
+
+
+def test_new_data_routes_again_and_drops_the_kept_routings(runs: dict[str, Any]) -> None:
+    """R-03: after a new revision the repository routes again, also for wraps it had routed before."""
+    _, pressed, _, back, renewed, again = runs["reuse-data"]
+    a = key("a")
+    assert renewed["repoStats"][a]["layouts"] == back["repoStats"][a]["layouts"] + 1
+    assert again["audit"]["wraps"] == pressed["audit"]["wraps"]
+    assert again["repoStats"][a]["layouts"] == renewed["repoStats"][a]["layouts"] + 1
+    for c in ("b", "c"):
+        assert again["repoStats"][key(c)]["layouts"] == renewed["repoStats"][key(c)]["layouts"]
+        assert again["repoStats"][key(c)]["reuses"] == renewed["repoStats"][key(c)]["reuses"] + 1
+
+
+def test_the_search_counts_only_the_layouts_it_runs(runs: dict[str, Any]) -> None:
+    """D-02: a second press takes the widths measured before from the kept sizes: only the new ones are counted."""
+    _, pressed, again = runs["same"]
+    assert pressed["audit"]["last"]["measures"] > 0
+    assert again["audit"]["last"]["measures"] < pressed["audit"]["last"]["measures"]
+    assert again["audit"]["measures"] == pressed["audit"]["measures"] + again["audit"]["last"]["measures"]
