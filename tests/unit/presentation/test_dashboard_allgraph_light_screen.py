@@ -41,7 +41,7 @@ def _docs() -> dict[str, Any]:
 DOCS = _docs()
 REPOS = [_repo("big"), _repo("small")]
 # the generated structure's places at 390 px (seed 532): an Epic and an Issue of the first view, an Issue far below it
-EPIC, FIRST, LAST = "epic-00098", "iss-00100", "iss-00068"
+EPIC, FIRST, LAST, OTHER = "epic-00098", "iss-00100", "iss-00068", "iss-00101"
 
 
 def _run(runs: list[dict[str, Any]], tmp: Any) -> dict[str, list[dict[str, Any]]]:
@@ -100,6 +100,9 @@ SCENES: dict[str, list[dict[str, Any]]] = {
         {"click": '[data-hl="ready"]'},  # 10: the state chip
         {"edgeAudit": True},  # 11
         {"auditThrows": True},  # 12
+        {"focus": [BIG, OTHER]},  # 13: a plain box takes the focus
+        {"keyFocused": "Enter"},  # 14: and is chosen by the key
+        {"wheel": {"dy": 2}},  # 15: a small pan inside the window
     ],
     # T-07, F-02: a new revision draws while a moving runs
     "revision": [
@@ -107,6 +110,12 @@ SCENES: dict[str, list[dict[str, Any]]] = {
         {"act": "arrange"},  # 2
         {"revision": {BIG: DOCS[BIG] | {"revision": "r2"}}},  # 3
         {"advance": 400, "frames": 3},  # 4
+    ],
+    # T-07: "整えて収める" from the first view's detail to the whole world's plain parts
+    "move": [
+        {"range": "all"},  # 1: 74%, detail
+        {"act": "arrange"},  # 2: the moving's first step
+        {"advance": 400, "frames": 3},  # 3: its end
     ],
     # T-07: the cleanup button's focus
     "chip": [
@@ -435,3 +444,35 @@ def test_the_plain_parts_css_drops_their_shadow_and_adds_no_colour() -> None:
     assert shadow in css
     assert ".gx .gx-box.is-lite { padding: 0; }" in css
     assert ".gx .gx-frame.is-lite > .gx-fh { min-height: 22px; }" in css
+
+
+def test_a_focused_plain_box_chosen_by_its_key_is_drawn_as_now_and_keeps_the_focus(out: dict[str, Any]) -> None:
+    shots, pc = out["press:touch"], out["press:pc"]
+    focused, chosen, panned = shots[13], shots[14], shots[15]
+    assert focused["audit"]["drawn"]["level"] == "lite" and focused["focused"] == f"{BIG}#n:{OTHER}"
+    part = next(k for k in parts(chosen, BIG) if k["key"] == f"n:{OTHER}")
+    assert not part["lite"] and "is-sel" in part["cls"] and chosen["panel"]
+    assert (
+        part["html"] is None and part["cls"] == next(k for k in parts(pc[14], BIG) if k["key"] == f"n:{OTHER}")["cls"]
+    )
+    assert chosen["focused"] == f"{BIG}#n:{OTHER}"
+    assert next(k for k in parts(panned, BIG) if k["key"] == f"n:{OTHER}")["uid"] == part["uid"]
+    for shot in (chosen, panned):
+        d = shot["audit"]["drawn"]["repos"][BIG]
+        assert d["lite"] == sum(k["lite"] for k in parts(shot, BIG)) == d["nodes"] - len(compact(pc[14], BIG)) - 1
+
+
+def test_a_moving_from_the_detail_level_draws_its_end_at_its_first_step(out: dict[str, Any]) -> None:
+    shots, pc = out["move:touch"], out["move:pc"]
+    first, start, end = shots[1], shots[2], shots[3]
+    assert (
+        first["audit"]["drawn"]["level"] == "detail"
+        and first["audit"]["drawn"]["nodes"] < first["audit"]["drawn"]["total"]
+    )
+    assert start["audit"]["animating"] and not end["audit"]["animating"]
+    assert end["audit"]["s"] < 0.3 and end["audit"]["drawn"]["level"] == "lite"
+    end_view = view_of(end)
+    for repo in end["repos"]:
+        want = {k["key"] for k in parts(pc[3], repo) if meets(k["rect"], end_view)}
+        assert want and want <= set(keys(start, repo)), repo
+    assert end["audit"]["drawn"]["window"] == pytest.approx(window_of(end_view))

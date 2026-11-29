@@ -10,7 +10,8 @@
 //       {view: {width, height}} (the room changes size and settles), {advance: ms, frames?: n}, {focus: [repo, id]} /
 //       {focusChip: repo} (the part takes the keyboard focus), {blur: true}, {panelGoto: id} (a Scope chosen from the
 //       panel's list), {edgeAudit: true} (the line check runs), {auditThrows: true} (it runs and the measuring throws),
-//       {revision: {key: doc}} (a new revision, then the refresh), {show: true}, {click: selector}, {flush: n}
+//       {revision: {key: doc}} (a new revision, then the refresh), {show: true}, {click: selector}, {flush: n},
+//       {keyFocused: key} (a key pressed on the focused element)
 //       (animation frames).
 // Each snapshot: arrangeAudit() (with drawn), a summary of cmdAudit(), the camera, the panel, the focus and, per
 // repository, its graph area's world rectangle and its drawn children in order: [{key, lite, uid, rect, cls}] (uid: the
@@ -179,6 +180,10 @@ async function step(root, s, orca, shot) {
   } else if (s.focus) partOf(root, s.focus).focus();
   else if (s.focusChip) target(root, `[data-repo="${s.focusChip}"] .gx-clean`).focus();
   else if (s.blur) globalThis.document.activeElement = null;
+  else if (s.keyFocused) {
+    const ev = { key: s.keyFocused, target: globalThis.document.activeElement, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    for (const fn of page.docListeners.keydown || []) fn(ev);
+  }
   else if (s.panelGoto) {
     const panel = target(root, ".panel");
     const el = new Element("button", [["data-pn-goto", s.panelGoto]]);

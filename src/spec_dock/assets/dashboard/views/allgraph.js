@@ -1079,11 +1079,14 @@ function syncBody(key, body) {
   const focused = globalThis.document?.activeElement ?? null;
   const want = new Map(items.map((it) => [it.key, it]));
   const kept = new Map();
+  let refocusKey = null; // a focused part written again in its other shape takes the focus back
   for (const el of kids.filter(isPart)) {
     const it = want.get(keyOf(el));
-    // the part with the focus stays as it is (moving or writing it again would lose the focus)
-    if (it && !kept.has(it.key) && (el.classList.contains("is-lite") === it.lite || el.contains(focused))) kept.set(it.key, el);
-    else el.remove();
+    if (it && !kept.has(it.key) && el.classList.contains("is-lite") === it.lite) kept.set(it.key, el);
+    else {
+      if (it && focused && el.contains(focused)) refocusKey = it.key;
+      el.remove();
+    }
   }
   if (edges === "none") {
     tree?.remove();
@@ -1095,17 +1098,20 @@ function syncBody(key, body) {
   const ctx = dc(key);
   const slots = [];
   let prev = tree;
+  let refocused = null;
   for (const it of items) {
     let el = kept.get(it.key);
     if (!el) {
       el = elementOf(partHtml(r, ctx, it));
       slots.push(...el.querySelectorAll(".sd-orca"));
+      if (it.key === refocusKey) refocused = el;
     }
     const at = prev ? prev.nextElementSibling : body.firstElementChild;
     if (at !== el) body.insertBefore(el, at);
     prev = el;
   }
   if (svg && body.lastElementChild !== svg) body.appendChild(svg);
+  (refocused?.matches(".gx-frame") ? refocused.querySelector(".gx-fh") : refocused)?.focus({ preventScroll: true });
   r.drawn = { key: dk, edges };
   afterAdd(key, body, slots);
   return true;
