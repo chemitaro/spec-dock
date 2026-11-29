@@ -12,6 +12,9 @@ ID: "iss-00691"
 
 ## レビュー記録
 
+- 仕様のレビュー round-1（spec-reviewer opus / high、standard、HEAD 6630d8b84、clean）：**合格**。P0 0、P1 0、P2 1（F-02 の確かめが前面の T-03 にだけある）、P3 2（R-03 の「確かめを待たずに終わる」の受入がない、plan.cue の spec レビューの after が S-01）。結果 worktree の `.workbench/spec-review/iss-00691/round-1.json`、検査 `round-1.check.json`（valid、status pass）。P2・P3 は文書を変えず、実装担当への依頼書で、--service の F-02 と「None の直後に別の版で即 75」をテストに含めるよう頼んだ。
+- 合格した文書の sha256：requirement.cue `9b0ad92585368af32e323ee64f83ae6fc06fd3d774f1138a2b37a9d00ef6321e`、design.cue `8fdfb7b7d252c19acd514a2c4f7bbfca68a31f1b01d0121614eb52fa71420de5`、plan.cue `1e74dc23e3b76faf8d0aa2b0bf17ad18e2c88be834405a867e82b7bab4681480`（以後 plan.cue は手順の status だけを書き換える）。
+
 ## 原因
 
 常駐のサーバー（pid 6959、Python 3.12、版 0.9.10）が 0.9.11 への更新の後に終わらなかったのは、`uv tool install --force` が tool の venv を **別の Python（3.14）で作り直した** ためで、古いプロセスからはパッケージが見えなくなり、版の確認が `None` を返し続け、`serve` の輪が `None` を「分からない」として無視したから。
