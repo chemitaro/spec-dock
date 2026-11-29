@@ -91,6 +91,8 @@ const A = {
   pending: null, // {gen, plan, res, keep, resize, t0, ctx, view, width, content, last}
   gen: 0,
   again: null, // a press to run again once the repositories are laid out ({resize}), after a new size dropped its wait
+  prepared: null, // D-05: the search made ahead of a press, {key, res}
+  prepTimer: null, // the idle callback (or timeout) asked for prepare(), {idle, id}
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
 // measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
@@ -560,6 +562,8 @@ function mount(root) {
 function dispose() {
   dropPending({ bar: false }); // D-04 step 6: before the page is let go
   A.again = null;
+  cancelPrepare();
+  A.prepared = null;
   A.pool?.terminate();
   A.pool = null;
   A.input?.dispose();
@@ -676,8 +680,12 @@ function stepLayout() {
   const key = items().map((it) => it.repository).find((k) => needsLayout(k));
   if (key) layoutRepo(key);
   draw();
-  if (items().some((it) => needsLayout(it.repository))) queue();
-  else if (A.resizePending) {
+  if (items().some((it) => needsLayout(it.repository))) {
+    queue();
+    return;
+  }
+  schedulePrepare(); // iss-00693 D-05: every repository laid out
+  if (A.resizePending) {
     // D-03: the size settled while the repositories were laid out; choose again now that none waits
     A.resizePending = false;
     const again = A.again;
@@ -1316,7 +1324,10 @@ function onResize() {
   A.anim?.finish();
   applyT();
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(relayout, RESIZE_SETTLE);
+  resizeTimer = setTimeout(() => {
+    relayout();
+    schedulePrepare(); // iss-00693 D-05: the size settled
+  }, RESIZE_SETTLE);
 }
 
 // Without a plan, only a new width composes the frames again (each repository's width depends on it); the zoom and
@@ -1751,29 +1762,13 @@ function arrange({ resize = false, again = false } = {}) {
   if (!(view.width > 0 && view.height > 0)) return; // F-02
   const t0 = performance.now();
   const keep = resize && !!A.plan?.moved;
-  const graphs = {};
-  for (const { repository: key } of items()) {
-    const r = R.get(key);
-    const z = A.sizes?.[key];
-    if (!r?.eg || z?.status !== "ok" || !(z.shown > 0)) continue;
-    const content = contentKey(key);
-    graphs[key] = {
-      current: graphWidthOf(key),
-      measure: (W) => measureOf(key, W, { counted: true, content }), // D-02: only the layouts run here are counted
-    };
-  }
+  const graphs = searchGraphs();
   const m0 = stats.measures;
-  const S = A.shape;
-  const res = planArrange({
-    repos: items(),
-    sizes: A.sizes || {},
-    options: { range: A.range, width: A.width, bands: S?.bands, keep: S?.keep, other: S?.other },
-    graphs,
-    view,
-    prev: A.plan,
-  });
+  // D-05: the search made ahead for these very inputs is the press's (D-04 step 2)
+  const ahead = A.prepared && A.prepared.key === prepareKey(view) ? A.prepared.res : null;
+  const res = ahead ?? search(graphs, view);
   const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
-  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0 };
+  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0, prepared: !!ahead };
   A.lastArrange = last;
   const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
   if (same) {
@@ -1786,7 +1781,7 @@ function arrange({ resize = false, again = false } = {}) {
     return;
   }
   const keys = Object.keys(graphs);
-  const need = A.pool ? routingsToWait(keys, res) : [];
+  const need = A.pool ? routingsMissing(keys, res).map((m) => ({ ...m, job: routeOnWorker(m.key, m.k, m.W) })) : [];
   if (!need.length) {
     drawArranged({ plan: nextPlan, keys, view, keep, resize, t0, last });
     return;
@@ -1817,19 +1812,87 @@ function arrange({ resize = false, again = false } = {}) {
   });
 }
 
-// The graphs of a chosen arrangement whose routing is neither the drawn one nor kept (D-04 step 3), each with the job
-// that routes it on a worker (or the one already asked for: the same graph is not routed twice).
-function routingsToWait(keys, res) {
+// The graphs "整えて収める" searches: each shown graph's width now and its unrouted sizes (D-02: kept ones first; only
+// the layouts run are counted).
+function searchGraphs() {
+  const graphs = {};
+  for (const { repository: key } of items()) {
+    const r = R.get(key);
+    const z = A.sizes?.[key];
+    if (!r?.eg || z?.status !== "ok" || !(z.shown > 0)) continue;
+    const content = contentKey(key);
+    graphs[key] = { current: graphWidthOf(key), measure: (W) => measureOf(key, W, { counted: true, content }) };
+  }
+  return graphs;
+}
+function search(graphs, view) {
+  const S = A.shape;
+  return planArrange({
+    repos: items(),
+    sizes: A.sizes || {},
+    options: { range: A.range, width: A.width, bands: S?.bands, keep: S?.keep, other: S?.other },
+    graphs,
+    view,
+    prev: A.plan,
+  });
+}
+
+// The graphs of a chosen arrangement whose routing is neither the drawn one nor kept (D-04 step 3): {key, k, W}.
+function routingsMissing(keys, res) {
   const out = [];
   for (const key of keys) {
     const r = R.get(key);
     const W = res.graph[key];
     if (r.eg && r.sig === sigOf(key, W)) continue;
     const k = `${contentKey(key)}|${res.wraps[key]}`;
-    if (r.routes.has(k)) continue;
-    out.push({ key, job: routeOnWorker(key, k, W) });
+    if (!r.routes.has(k)) out.push({ key, k, W });
   }
   return out;
+}
+
+// --- iss-00693 D-05: the press made ahead -------------------------------------------------------------------------
+// While the graph is seen and settled, the search a press would make now is made in an idle moment and its graphs are
+// routed on the workers; nothing on the screen changes. A press with the same inputs uses both at once.
+
+// Everything the search reads: the range and the repositories, the room, the widths, the sizes, the bands, the plan
+// (its widths are the search's start) and each graph's contents and width.
+function prepareKey(view) {
+  const S = A.shape;
+  const p = A.plan;
+  const graphs = items().map(({ repository: key }) => {
+    const r = R.get(key);
+    return r?.status === "ok" && r.structure?.scopes.length ? `${key}=${contentKey(key)}@${graphWidthOf(key)}` : `${key}:${r?.status ?? "none"}`;
+  });
+  return JSON.stringify([planCtx(), view.width, view.height, A.width, A.sizes, S ? [S.bands, S.keep, S.other] : null, p ? [p.outer, p.graph, p.limits] : null, graphs]);
+}
+
+function schedulePrepare() {
+  if (!A.pool || A.prepTimer) return;
+  if (typeof globalThis.requestIdleCallback === "function") A.prepTimer = { idle: true, id: requestIdleCallback(runPrepare, { timeout: 1000 }) };
+  else A.prepTimer = { idle: false, id: setTimeout(runPrepare, 300) };
+}
+function cancelPrepare() {
+  const t = A.prepTimer;
+  A.prepTimer = null;
+  if (!t) return;
+  if (t.idle) globalThis.cancelIdleCallback?.(t.id);
+  else clearTimeout(t.id);
+}
+function runPrepare() {
+  A.prepTimer = null;
+  prepare();
+}
+
+function prepare() {
+  if (!A.el || !A.ctx || !A.pool || A.el.view.hidden || globalThis.document?.hidden || !items().length) return; // F-03
+  if (busy() || A.pending || A.anim) return;
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-03
+  const key = prepareKey(view);
+  if (A.prepared?.key !== key) A.prepared = { key, res: search(searchGraphs(), view) };
+  const { res } = A.prepared;
+  // F-02: a routing kept only for the contents it was asked for (routeOnWorker)
+  for (const m of routingsMissing(Object.keys(res.graph).filter((k) => R.get(k)?.eg), res)) routeOnWorker(m.key, m.k, m.W);
 }
 
 // One graph's routing on a worker, kept by its contents and wraps when it comes back for the same structure (D-02);
@@ -1900,12 +1963,14 @@ function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
     refocus(focused);
     last.kept = true;
     done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
+    schedulePrepare();
     return;
   }
   const anchor = anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout));
   const to = cameraAfter(keep, anchor);
   if (resize || reducedMotion() || !oldComp) {
     done(to);
+    schedulePrepare(); // D-05: after the drawing (a moving asks again at its end)
     return;
   }
   last.scale = to.s;
@@ -2021,6 +2086,7 @@ function animate(oldComp, saved, anchor, from, to) {
       A.anim = null;
       checkRows(); // the measuring held back while the frames moved
       paintCommand();
+      schedulePrepare();
     },
   });
 }
@@ -2052,6 +2118,12 @@ function sideRows(rows) {
   return n;
 }
 
+function preparedNow(view) {
+  if (!A.prepared || busy() || !(view.width > 0 && view.height > 0) || A.prepared.key !== prepareKey(view)) return false;
+  const { res } = A.prepared;
+  return routingsMissing(Object.keys(res.graph).filter((k) => R.get(k)?.eg), res).length === 0;
+}
+
 /** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00683 D-07). */
 export function arrangeAudit() {
   if (!A.el) return null;
@@ -2077,6 +2149,12 @@ export function arrangeAudit() {
     frames,
     wraps,
     side: sideRows(A.comp?.rows),
+    // iss-00693 D-06: a press waiting for its routings, the press made ahead for now with every routing it needs kept,
+    // the routing workers and the routings used again
+    pending: !!A.pending,
+    prepared: preparedNow(view),
+    workers: A.pool?.size ?? 0,
+    reuses: stats.reuses,
   };
 }
 

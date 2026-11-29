@@ -12,7 +12,9 @@
 // iss-00693: a run with {worker: true} gives the page a fake module Worker that records what it is asked to route;
 //       {answer: {count?, mode?}} answers the oldest `count` (default all) asked routings: mode "ok" (the routing of
 //       graph/layout.js, structured-cloned), "fail" (ok: false), "error" (the worker's error event) or "shape" (a result
-//       of the wrong shape). A snapshot gives {posts, waiting, workers, busyAttr}.
+//       of the wrong shape). A snapshot gives {posts, waiting, workers, busyAttr}. Such a run also gets a fake
+//       requestIdleCallback: {idle: true} runs the idle callbacks asked for. {reparent: [repo, parent | null]} gives
+//       a repository another parent in the list and draws the screen again (the shell's new list).
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -101,6 +103,10 @@ class FakeWorker {
   terminate() {
     this.dead = true;
   }
+}
+let idles = [];
+function runIdle() {
+  for (const fn of idles.splice(0)) fn?.({ didTimeout: false, timeRemaining: () => 50 });
 }
 function answer({ count, mode = "ok" } = {}) {
   for (const { w, data } of posted.splice(0, count ?? posted.length)) {
@@ -234,6 +240,12 @@ async function step(root, s, ctx) {
     for (const fn of fns) realSetTimeout(fn, 0);
   }
   else if (s.answer) answer(s.answer);
+  else if (s.idle) runIdle();
+  else if (s.reparent) {
+    const [repo, parent] = s.reparent;
+    ctx.repositories = ctx.repositories.map((it) => (it.repository === repo ? { ...it, parent } : it));
+    allgraph.render(root, ctx);
+  }
   else if (s.remount) {
     allgraph.dispose();
     root.replaceChildren();
@@ -255,8 +267,18 @@ for (const r of request.runs || []) {
   posted = [];
   postedTotal = 0;
   workers = [];
-  if (run.worker) globalThis.Worker = FakeWorker;
-  else delete globalThis.Worker;
+  idles = [];
+  if (run.worker) {
+    globalThis.Worker = FakeWorker;
+    globalThis.requestIdleCallback = (fn) => (idles.push(fn), idles.length);
+    globalThis.cancelIdleCallback = (id) => {
+      if (id) idles[id - 1] = null;
+    };
+  } else {
+    delete globalThis.Worker;
+    delete globalThis.requestIdleCallback;
+    delete globalThis.cancelIdleCallback;
+  }
   page.store.clear();
   globalThis.innerWidth = room.width;
   globalThis.document.activeElement = null;

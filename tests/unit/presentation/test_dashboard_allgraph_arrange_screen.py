@@ -165,6 +165,29 @@ def _runs() -> list[dict[str, Any]]:
             ],
         },
     ]
+    # iss-00693 T-08: the press made ahead
+    idle = {"idle": True}
+    runs += [
+        {"name": "p-ready", **wk, "steps": [idle, answer, ARRANGE]},
+        {"name": "p-data", **wk, "steps": [idle, answer, renew_a, ARRANGE]},
+        {"name": "p-range", **wk, "steps": [idle, answer, {"range": "all"}, ARRANGE]},
+        {"name": "p-parent", **wk, "steps": [idle, answer, {"reparent": [key("c"), None]}, ARRANGE]},
+        {
+            "name": "p-height",
+            **wk,
+            "steps": [
+                idle,
+                answer,
+                {"view": {"width": 1440, "height": 800}},
+                idle,
+                answer,
+                {"view": {"width": 1440, "height": 900}},
+                idle,
+                ARRANGE,
+            ],
+        },
+        {"name": "p-share", **wk, "steps": [idle, ARRANGE, answer]},
+    ]
     for run in runs:  # T-03 looks at each step's end: the moving is shown at once (reduced motion)
         run["reduced"] = True
     renew = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
@@ -718,3 +741,62 @@ def test_the_worker_routes_with_the_structure_graphs_routing_as_a_module() -> No
         "ms": "number",
         "error": "string",
     }
+
+
+# --- iss-00693 T-08: the press made ahead (R-05, R-06, D-06) ------------------------------------------------------------
+
+
+def test_the_settled_page_prepares_the_press_without_changing_the_screen(runs: dict[str, Any]) -> None:
+    """R-05: the idle moment searches and asks the workers; the plan, the frames and the camera stay; then a press draws
+    at once with no new routing asked."""
+    first, idled, answered, pressed = runs["p-ready"]
+    assert first["audit"]["workers"] == 3 and first["audit"]["prepared"] is False and first["posts"] == 0
+    assert idled["posts"] == len(KIDS) and idled["audit"]["pending"] is False and _idle(idled)
+    assert idled["audit"]["prepared"] is False  # the routings are not back yet
+    for shot in (idled, answered):
+        assert _layout(shot) == _layout(first) and shot["transform"] == first["transform"]
+        assert shot["audit"]["plan"] is None and shot["audit"]["composes"] == first["audit"]["composes"]
+    assert answered["audit"]["prepared"] is True
+    # the press: no new search, no new routing asked, drawn in the same call
+    assert pressed["posts"] == answered["posts"] and _idle(pressed) and pressed["audit"]["pending"] is False
+    last = pressed["audit"]["last"]
+    assert last["prepared"] is True and last["measures"] == 0 and last["worker"] == 0 and last["sync"] == 0
+    assert last["reused"] == len(KIDS) and pressed["audit"]["reuses"] >= len(KIDS)
+    assert pressed["audit"]["routes"] == first["audit"]["routes"]
+    assert _layout(pressed) == _layout(runs["w-press"][2])
+
+
+@pytest.mark.parametrize(("name", "at"), [("p-data", 3), ("p-range", 3), ("p-parent", 3)])
+def test_new_data_or_another_range_or_parent_does_not_use_the_old_preparation(
+    runs: dict[str, Any], name: str, at: int
+) -> None:
+    """R-05, F-02: the inputs changed after the preparation: it is not used."""
+    shots = runs[name]
+    assert shots[2]["audit"]["prepared"] is True
+    changed, pressed = shots[at], shots[at + 1]
+    assert changed["audit"]["prepared"] is False
+    assert pressed["audit"]["last"]["prepared"] is False
+
+
+def test_a_slight_new_height_still_uses_the_kept_routings(runs: dict[str, Any]) -> None:
+    """T-08: the routings are kept by contents and wraps, not by the room's height: after 900→800→900 the first
+    preparation's routings serve the press again, asked of no worker and drawn at once."""
+    _, _, answered, lower, _, lower_answered, back, idled, pressed = runs["p-height"]
+    assert answered["audit"]["prepared"] is True and lower["audit"]["prepared"] is False
+    assert lower_answered["audit"]["prepared"] is True
+    assert back["audit"]["prepared"] is False  # the room changed again
+    assert idled["posts"] == lower_answered["posts"] and idled["audit"]["prepared"] is True
+    assert pressed["posts"] == idled["posts"] and _idle(pressed)
+    assert pressed["audit"]["last"]["prepared"] is True and pressed["audit"]["last"]["worker"] == 0
+    assert pressed["audit"]["plan"] is not None
+    assert _layout(pressed) == _layout(runs["p-ready"][3])
+
+
+def test_a_press_during_the_preparation_shares_its_routings(runs: dict[str, Any]) -> None:
+    """T-07: pressed while the preparation's routings are out: the same graphs are not asked twice."""
+    _, idled, pressed, answered = runs["p-share"]
+    assert idled["posts"] == len(KIDS)
+    assert pressed["posts"] == len(KIDS) and _waiting(pressed) and pressed["audit"]["pending"] is True
+    assert pressed["audit"]["last"]["prepared"] is True and pressed["audit"]["last"]["worker"] == len(KIDS)
+    assert _idle(answered) and answered["audit"]["plan"] is not None and answered["audit"]["pending"] is False
+    assert _layout(answered) == _layout(runs["w-press"][2])
