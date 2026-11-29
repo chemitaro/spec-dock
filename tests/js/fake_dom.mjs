@@ -147,6 +147,13 @@ export class Element {
   get firstElementChild() {
     return this.children.find((c) => c instanceof Element) ?? null;
   }
+  get lastElementChild() {
+    return this.elements.at(-1) ?? null;
+  }
+  get nextElementSibling() {
+    const sibs = this.parent?.elements ?? [];
+    return sibs[sibs.indexOf(this) + 1] ?? null;
+  }
   get elements() {
     return this.children.filter((c) => c instanceof Element);
   }

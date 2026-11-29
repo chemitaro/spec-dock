@@ -63,3 +63,8 @@
 .gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }
 .gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }
 @media (prefers-reduced-motion: reduce) { .gx .gx-world .ax-body > :is(.gx-edges, .gx-tree) { transition: none; } }
+/* iss-00696 D-03: a touch device's plain parts at a small zoom (views/allgraph/virtual.js): no shadow of their own (the
+   selected and highlighted outlines keep theirs), no inner padding, and the frame's pressable heading kept */
+.gx .ax-body > .gx-box.is-lite:not(.is-sel):not(.is-hl), .gx .ax-body > .gx-frame.is-lite:not(.is-sel) { box-shadow: none; }
+.gx .gx-box.is-lite { padding: 0; }
+.gx .gx-frame.is-lite > .gx-fh { min-height: 22px; }

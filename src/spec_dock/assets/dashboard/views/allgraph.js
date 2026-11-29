@@ -8,7 +8,7 @@
 // (iss-00617, allgraph/command.js and graph/command_view.js). This screen never records "seen".
 import * as api from "../core/api.js";
 import { index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
-import { audit, svg as edgeSvg } from "./graph/router.js";
+import { audit, svg as edgeSvg, svgMerged } from "./graph/router.js";
 import * as M from "./graph/marks.js";
 import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
@@ -25,6 +25,8 @@ import { bindViewMenu } from "./graph/view_menu.js";
 import { splitNotices } from "./allgraph/notices.js";
 import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";
 import { createOrcaWatch, markAgentAt, markIds, paintOrcaMarks } from "./_shared/orca_marks.js";
+import { slotWorktree } from "./_shared/orca_logic.js";
+import { covers, levelOf, liteBoxHtml, liteChipHtml, liteFrameHtml, meets, pick, windowOf } from "./allgraph/virtual.js";
 import { overviewWarnings } from "./_shared/logic.js";
 
 const { esc, ic, stateIcon } = M;
@@ -100,6 +102,14 @@ const A = {
   settling: false, // the room's size changed and has not held for RESIZE_SETTLE yet
   prepared: null, // D-05: the search made ahead of a press, {key, res}
   prepTimer: null, // the idle callback (or timeout) asked for prepare(), {idle, id}
+  // iss-00696 D-01, D-04, D-05: a touch device draws each graph's parts near the seen part of the world only (light);
+  // win: the world's rectangle drawn (null: every part), level "detail" | "lite", full: edgeAudit draws every part,
+  // moving: a new arrangement moves (the window is not made again on its way)
+  light: false,
+  win: null,
+  level: null,
+  full: false,
+  moving: false,
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
 // measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
@@ -162,6 +172,8 @@ function dc(key) {
 
 function paintOrca() {
   if (!A.el || !A.ctx) return;
+  // iss-00696 R-05: a part that has come to take a mark is drawn before the marks are drawn and measured
+  if (A.light && syncBodies()) paint();
   for (const [key, body] of bodies()) {
     const r = R.get(key);
     if (r?.structure) paintOrcaMarks(body, A.ctx, r.structure);
@@ -529,6 +541,9 @@ function mount(root) {
     `</section>`;
   const q = (sel) => root.querySelector(sel);
   A.root = root;
+  A.light = touchLight(); // iss-00696 D-01: once per mount
+  A.win = null;
+  A.level = null;
   A.el = {
     gx: q(".gx"),
     view: q(".gx-view"),
@@ -593,6 +608,11 @@ function dispose() {
   if (window.specdockArrangeAudit === arrangeAudit) delete window.specdockArrangeAudit;
   A.anim?.cancel();
   A.anim = null;
+  A.moving = false;
+  A.light = false;
+  A.win = null;
+  A.level = null;
+  A.full = false;
   A.plan = null;
   A.lastArrange = null;
   A.resizePending = false;
@@ -938,14 +958,217 @@ function graphHtml(key) {
   const frames = L.nodes.filter((n) => n.type === "frame").map((n) => D.frameHtml(ctx, r.ix.byId.get(n.id), n));
   const boxes = L.nodes.filter((n) => n.type !== "frame").map((n) => D.boxHtml(ctx, r.ix.byId.get(n.id), n));
   const chips = L.groups.map((g) => D.chipHtml(ctx, g));
-  const trunks = D.treeSvgPaths(L.trunks);
-  r.html =
-    (trunks ? `<svg class="gx-tree" width="${L.width}" height="${L.height}" aria-hidden="true">${trunks}</svg>` : "") +
-    frames.join("") +
-    boxes.join("") +
-    chips.join("") +
-    `<svg class="gx-edges" width="${L.width}" height="${L.height}" aria-hidden="true"></svg>`;
+  r.html = treeHtml(L) + frames.join("") + boxes.join("") + chips.join("") + edgesHtml(L);
   return r.html;
+}
+const treeHtml = (L) => {
+  const trunks = D.treeSvgPaths(L.trunks);
+  return trunks ? `<svg class="gx-tree" width="${L.width}" height="${L.height}" aria-hidden="true">${trunks}</svg>` : "";
+};
+const edgesHtml = (L) => `<svg class="gx-edges" width="${L.width}" height="${L.height}" aria-hidden="true"></svg>`;
+
+// --- iss-00696: the light drawing of a touch device (D-01, D-04 to D-06) -----------------------------------------
+
+function touchLight() {
+  try {
+    return globalThis.matchMedia?.("(hover: none) and (pointer: coarse)")?.matches === true;
+  } catch {
+    return false; // F-01
+  }
+}
+
+const NOWHERE = { x1: 0, y1: 0, x2: 0, y2: 0 }; // meets nothing: pick() gives the kept parts only
+const PART = ".gx-box, .gx-frame, .gx-clean";
+const isPart = (el) => !!el?.matches?.(PART);
+// A drawn part's key: its folded group's (c:) or its Scope's (n:), as pick() gives it
+const keyOf = (el) => (el.classList.contains("gx-clean") ? `c:${el.dataset.clean}` : `n:${el.dataset.id}`);
+const partsOf = (body) => [...body.children].filter(isPart);
+
+// The key of the part that has the keyboard focus in this repository's graph area, or null.
+function focusKey(key) {
+  const el = globalThis.document?.activeElement;
+  const part = el && A.el?.world.contains(el) ? el.closest?.(".gx-box, .gx-fh, .gx-clean") : null;
+  if (!part || part.closest("[data-repo]")?.dataset.repo !== key) return null;
+  return part.classList.contains("gx-clean") ? `c:${part.dataset.clean}` : `n:${part.dataset.id}`;
+}
+
+// The parts always drawn as now (R-05): the compact frames, every part that can take orca-web's mark, the selection
+// and the part with the focus.
+function pinnedOf(key) {
+  const r = R.get(key);
+  const out = new Set();
+  for (const n of r.eg.layout.nodes) {
+    let slot = false;
+    try {
+      slot = !!slotWorktree(A.ctx?.orca, r.structure, n.id);
+    } catch {
+      slot = false; // paintOrcaMarks draws no mark for it either
+    }
+    if (n.compact || slot) out.add(`n:${n.id}`);
+  }
+  if (A.sel?.repo === key) out.add(`n:${A.sel.id}`);
+  const f = focusKey(key);
+  if (f) out.add(f);
+  return out;
+}
+
+// The parts of a repository's graph to draw now, in the HTML's order, and how its lines are drawn.
+function bodyItems(key) {
+  const r = R.get(key);
+  const L = r.eg.layout;
+  const b = A.comp?.frames.get(key)?.body;
+  if (!A.light || A.full || !A.win || !b) {
+    const all = [
+      ...L.nodes.filter((n) => n.type === "frame").map((n) => ({ kind: "frame", key: `n:${n.id}`, n, lite: false })),
+      ...L.nodes.filter((n) => n.type !== "frame").map((n) => ({ kind: "box", key: `n:${n.id}`, n, lite: false })),
+      ...L.groups.map((g) => ({ kind: "chip", key: `c:${g.key}`, n: g, lite: false })),
+    ];
+    return { items: all, edges: "full" };
+  }
+  const base = { x: b.x, y: b.y };
+  const pinned = pinnedOf(key);
+  if (meets({ x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h }, A.win)) {
+    return { items: pick(L, base, { win: A.win, level: A.level, pinned }), edges: A.level === "lite" ? "merged" : "full" };
+  }
+  return { items: pick(L, base, { win: NOWHERE, level: "detail", pinned }), edges: "none" };
+}
+const drawnKey = (items, edges) => `${edges}|${items.map((it) => (it.lite ? `${it.key}~` : it.key)).join(",")}`;
+
+function partHtml(r, ctx, it) {
+  const s = it.kind === "chip" ? null : r.ix.byId.get(it.n.id);
+  if (it.kind === "frame") return it.lite ? liteFrameHtml(s, it.n) : D.frameHtml(ctx, s, it.n);
+  if (it.kind === "box") return it.lite ? liteBoxHtml(s, it.n) : D.boxHtml(ctx, s, it.n);
+  return it.lite ? liteChipHtml(it.n) : D.chipHtml(ctx, it.n);
+}
+
+// One repository's graph area: the graph's HTML on a PC, else its parts to draw now (D-04).
+function bodyHtml(key) {
+  if (!A.light) return graphHtml(key);
+  const r = R.get(key);
+  const L = r.eg.layout;
+  const { items, edges } = bodyItems(key);
+  r.drawn = { key: drawnKey(items, edges), edges };
+  r.drawnFor = r.eg;
+  const ctx = dc(key);
+  return (edges === "none" ? "" : treeHtml(L)) + items.map((it) => partHtml(r, ctx, it)).join("") + edgesHtml(L);
+}
+
+const elementOf = (html) => {
+  const holder = document.createElement("div");
+  holder.innerHTML = html;
+  return holder.firstElementChild;
+};
+
+// Match a graph area's parts with the ones to draw now, by key (D-04): the parts kept stay the same elements, new
+// ones go in at their place in the HTML's order, the others go. true when anything changed.
+function syncBody(key, body) {
+  const r = R.get(key);
+  if (!r?.eg || !body) return false;
+  if (r.drawnFor !== r.eg) {
+    // F-02: the layout changed under the drawn parts: the graph area is written again as it is to be drawn now
+    body.innerHTML = bodyHtml(key);
+    afterAdd(key, body, [...body.querySelectorAll(".sd-orca")]);
+    return true;
+  }
+  const { items, edges } = bodyItems(key);
+  const dk = drawnKey(items, edges);
+  if (r.drawn?.key === dk) return false;
+  const kids = [...body.children];
+  let tree = kids.find((el) => el.classList?.contains("gx-tree")) ?? null;
+  const svg = kids.find((el) => el.classList?.contains("gx-edges")) ?? null;
+  const focused = globalThis.document?.activeElement ?? null;
+  const want = new Map(items.map((it) => [it.key, it]));
+  const kept = new Map();
+  for (const el of kids.filter(isPart)) {
+    const it = want.get(keyOf(el));
+    // the part with the focus stays as it is (moving or writing it again would lose the focus)
+    if (it && !kept.has(it.key) && (el.classList.contains("is-lite") === it.lite || el.contains(focused))) kept.set(it.key, el);
+    else el.remove();
+  }
+  if (edges === "none") {
+    tree?.remove();
+    tree = null;
+  } else if (!tree) {
+    const html = treeHtml(r.eg.layout);
+    if (html) tree = body.insertBefore(elementOf(html), body.firstElementChild);
+  }
+  const ctx = dc(key);
+  const slots = [];
+  let prev = tree;
+  for (const it of items) {
+    let el = kept.get(it.key);
+    if (!el) {
+      el = elementOf(partHtml(r, ctx, it));
+      slots.push(...el.querySelectorAll(".sd-orca"));
+    }
+    const at = prev ? prev.nextElementSibling : body.firstElementChild;
+    if (at !== el) body.insertBefore(el, at);
+    prev = el;
+  }
+  if (svg && body.lastElementChild !== svg) body.appendChild(svg);
+  r.drawn = { key: dk, edges };
+  afterAdd(key, body, slots);
+  return true;
+}
+
+// The marks of the parts put in, and their slots watched for a new width (as draw() does for the world).
+function afterAdd(key, body, slots) {
+  const r = R.get(key);
+  if (!slots.length || !A.ctx || !r?.structure) return;
+  paintOrcaMarks(body, A.ctx, r.structure);
+  if (A.ro) for (const slot of slots) A.ro.observe(slot);
+}
+
+function syncBodies() {
+  let changed = false;
+  for (const [key, body] of bodies()) changed = syncBody(key, body) || changed;
+  return changed;
+}
+function syncRepo(key) {
+  const body = bodies().find(([k]) => k === key)?.[1];
+  return body ? syncBody(key, body) : false;
+}
+
+// The drawn window follows the camera (D-05): made again once the seen part leaves it or the level changes; also: a
+// camera whose seen part is drawn too (the end of a moving). sync false only sets the window (draw() writes the world).
+function refreshWindow({ force = false, also = null, sync = true } = {}) {
+  if (!A.light || !A.el || A.full) return false;
+  const v = A.el.view;
+  if (v.hidden || !(v.clientWidth > 0) || !(v.clientHeight > 0)) return false; // F-01: the window stays
+  let view = viewRect();
+  if (also) {
+    const o = viewRectOf(also);
+    view = { x1: Math.min(view.x1, o.x1), y1: Math.min(view.y1, o.y1), x2: Math.max(view.x2, o.x2), y2: Math.max(view.y2, o.y2) };
+  }
+  const level = levelOf(A.level, also ? also.s : A.s);
+  if (!force && level === A.level && A.win && covers(A.win, view)) return false;
+  A.win = windowOf(view);
+  A.level = level;
+  if (!sync) return true;
+  const changed = syncBodies();
+  if (changed) paint();
+  return changed;
+}
+
+// The drawn parts (R-07): the light drawing's state, the parts in the graph areas, the kept ones, per repository.
+function drawnAudit() {
+  let nodes = 0;
+  let total = 0;
+  let pinned = 0;
+  const repos = {};
+  for (const [key, body] of bodies()) {
+    const r = R.get(key);
+    if (!r?.eg) continue;
+    const L = r.eg.layout;
+    const parts = partsOf(body);
+    const svg = [...body.children].find((el) => el.classList?.contains("gx-edges"));
+    const ids = new Set([...L.nodes.map((n) => `n:${n.id}`), ...L.groups.map((g) => `c:${g.key}`)]);
+    total += ids.size;
+    pinned += [...pinnedOf(key)].filter((k) => ids.has(k)).length;
+    nodes += parts.length;
+    repos[key] = { nodes: parts.length, lite: parts.filter((el) => el.classList.contains("is-lite")).length, edges: svg ? svg.querySelectorAll("*").length : 0 };
+  }
+  return { light: A.light, level: A.light ? (A.level ?? "detail") : "detail", window: A.light && A.win ? { ...A.win } : null, nodes, total, pinned, repos };
 }
 
 function frameHtml(it, f, own) {
@@ -954,7 +1177,7 @@ function frameHtml(it, f, own) {
   const b = f.body;
   const rel = (x, y, w, h) => `left:${x - f.x1}px;top:${y - f.y1}px;width:${w}px;height:${h}px`;
   let body = "";
-  if (b.kind === "graph") body = `<div class="ax-body" style="${rel(b.x, b.y, b.w, b.h)}">${graphHtml(key)}</div>`;
+  if (b.kind === "graph") body = `<div class="ax-body" style="${rel(b.x, b.y, b.w, b.h)}">${bodyHtml(key)}</div>`;
   else if (b.h > 0 && LINES[b.kind]) body = `<div class="ax-body" style="${rel(b.x, b.y, f.x2 - f.x1 - 2 * REPO.pad, b.h)}"><p class="ax-line">${LINES[b.kind]}</p></div>`;
   return (
     `<section class="ax-repo" data-repo="${esc(key)}" data-depth="${f.depth}" data-kind="${b.kind}" style="${D.pos(f)}"${r?.status === "loading" || !r ? ' aria-busy="true"' : ""}>` +
@@ -1008,6 +1231,7 @@ function draw() {
   const none = A.range === "next" && !C.order.length;
   A.el.none.hidden = !none;
   A.el.none.textContent = none ? NONE : "";
+  refreshWindow({ force: true, sync: false }); // iss-00696 D-04: the window of this camera; the world is written anew
   w.innerHTML = C.order.map((key) => frameHtml(byKey.get(key), C.frames.get(key), N.own)).join("");
   if (!A.ro && typeof ResizeObserver === "function") A.ro = new ResizeObserver(onMarksResize);
   if (A.ro) {
@@ -1047,6 +1271,8 @@ function inHl(s) {
   return s.lane === A.hl;
 }
 
+const edgeDrawn = new WeakMap(); // a graph area's lines' SVG -> the lines written in it (the light drawing)
+
 // The graph's paint rules, per repository: the selected repository by its path, the others faded (D-06).
 function paint() {
   if (!A.el) return;
@@ -1062,7 +1288,17 @@ function paint() {
     if (svg) {
       svg.classList.toggle("is-hl", !!A.hl && !selected);
       const ctx = dc(key);
-      svg.innerHTML = edgeSvg(G, routes, routes.map((rt) => D.edgeClass(ctx, G.edges[rt.ei])));
+      const classes = routes.map((rt) => D.edgeClass(ctx, G.edges[rt.ei]));
+      if (!A.light) svg.innerHTML = edgeSvg(G, routes, classes);
+      else {
+        // iss-00696 D-06: the lines as the graph area is drawn; the same lines are not written again
+        const kind = r.drawn?.edges ?? "full";
+        const html = kind === "none" ? "" : kind === "merged" ? svgMerged(G, routes, classes) : edgeSvg(G, routes, classes);
+        if (edgeDrawn.get(svg) !== html) {
+          svg.innerHTML = html;
+          edgeDrawn.set(svg, html);
+        }
+      }
     }
     const sel = mine ? r.ix.byId.get(A.sel.id) : null;
     const ancestors = sel ? new Set(r.ix.ancestors(sel.id)) : new Set();
@@ -1099,6 +1335,7 @@ async function select(repo, id) {
   A.docState = "loading";
   A.cleanup = false;
   if (A.sel) A.hl = null; // the later action wins: a selection replaces the state chip
+  if (A.light && A.sel) syncRepo(repo); // iss-00696 D-05: the selection is drawn before it is painted or brought into view
   paint();
   renderPanel();
   if (A.sel && isPhone()) keepAbovePanel(repo, id);
@@ -1463,6 +1700,7 @@ function applyT() {
   const z = A.el.tools.querySelector(".zoomval");
   if (z) z.textContent = `${Math.round(A.s * 100)}%`;
   A.motion?.moved(); // iss-00646 D-04: every move of the graph stills the lines for a moment
+  if (A.light && !A.moving) refreshWindow(); // iss-00696 D-05: not on the way of a moving (its start drew both ends)
 }
 
 function barBottom() {
@@ -1479,8 +1717,11 @@ const worldSize = () => ({ width: Math.max(1, A.comp?.width || 1), height: Math.
 
 // The world's rectangle seen in the graph area below the bar (iss-00617 D-03, anchorShift).
 function viewRect() {
+  return viewRectOf(A);
+}
+function viewRectOf({ s, tx, ty }) {
   const v = A.el.view;
-  return { x1: -A.tx / A.s, y1: (barBottom() - A.ty) / A.s, x2: (v.clientWidth - A.tx) / A.s, y2: (v.clientHeight - A.ty) / A.s };
+  return { x1: -tx / s, y1: (barBottom() - ty) / s, x2: (v.clientWidth - tx) / s, y2: (v.clientHeight - ty) / s };
 }
 
 // The first view (iss-00629 D-03): on a PC the world fits the graph area's width from its left (no part past it), read
@@ -2124,6 +2365,11 @@ function rewrap({ resize = false } = {}) {
 // The moving of a new arrangement (D-06): every frame from its old place, every box, frame and folded group inside it
 // from its old place in the world (less its frame's move, which carries it); the new ones fade in.
 function animate(oldComp, saved, anchor, from, to) {
+  // iss-00696 D-05: the parts seen at the start and at the end are drawn before the moving items are read
+  if (A.light) {
+    refreshWindow({ force: true, also: to });
+    A.moving = true;
+  }
   const comp = A.comp;
   const items = [];
   for (const section of A.el.world.querySelectorAll("section.ax-repo")) {
@@ -2154,6 +2400,8 @@ function animate(oldComp, saved, anchor, from, to) {
     apply: setCamera,
     onEnd: () => {
       A.anim = null;
+      A.moving = false;
+      refreshWindow({ force: true }); // iss-00696 D-05: the window of the end's camera
       checkRows(); // the measuring held back while the frames moved
       paintCommand();
       schedulePrepare();
@@ -2226,6 +2474,7 @@ export function arrangeAudit() {
     workers: livePool()?.size ?? 0,
     intent: A.intent ? { kind: A.intent.kind, tries: A.intent.tries } : null, // D-08
     reuses: stats.reuses,
+    drawn: drawnAudit(), // iss-00696 R-07
   };
 }
 
@@ -2236,6 +2485,19 @@ const TOTALS = ["boxHits", "ownHits", "overlaps", "diagonal", "portShare", "trun
 /** The structure graph's edgeAudit for every repository frame, measured from its graph area, and the totals. */
 export function edgeAudit(options = {}) {
   if (!A.el) return null;
+  if (!A.light) return measureEdges(options);
+  // iss-00696 D-06: every part drawn as now while it measures, then the light drawing again (F-03)
+  A.full = true;
+  try {
+    if (syncBodies()) paint();
+    return measureEdges(options);
+  } finally {
+    A.full = false;
+    refreshWindow({ force: true });
+  }
+}
+
+function measureEdges(options) {
   const repos = {};
   for (const [key, body] of bodies()) {
     const r = R.get(key);
