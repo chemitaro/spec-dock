@@ -1,41 +1,71 @@
 package spec
 
 // 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
 
-// 目標（任意）。
-// goal: "..."
+goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、実データの前後の測定）。マージは統括。"
 
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "寸法の候補の組み合わせの探索：`planArrangeBase` への今の探索の移動、`frameBox` の切り出し、`planArrange` の組み合わせの探索と選択、node のテスト、node の道具での実データの予測（D-01、D-07）", realizes: ["R-01", "R-02"], status: "todo", session: "impl-calc"}
+	"S-02": {title: "routing の結果と配線なしの寸法の使い回し（D-02）と、ページのテスト（同期のまま）", realizes: ["R-03", "R-07"], status: "todo", after: ["S-01"], session: "impl-screen"}
+	"S-03": {title: "Worker の routing（route_worker.js、route_pool.js、D-03）と押した後の待ち（D-04）、偽の Worker のページのテスト", realizes: ["R-04", "R-07", "F-01", "F-02", "F-03"], status: "todo", after: ["S-02"], session: "impl-screen"}
+	"S-04": {title: "先回りの準備（D-05）と測る項目（D-06）、ページのテスト", realizes: ["R-05", "R-06", "F-02", "F-03"], status: "todo", after: ["S-03"], session: "impl-screen"}
+	"S-05": {title: "実ブラウザーの測定（4つの場面の前後、準備の後とすぐの押下、audit、ズーム・パン、スクリーンショット）と report の記録（D-07）", realizes: ["R-02", "R-06", "R-07"], status: "todo", after: ["S-04"], session: "impl-screen"}
 }
 
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "node（tests/js/dashboard_allgraph_arrange.mjs と py の包み）：決まった種の合成の木 200 以上で、planArrange の予測の倍率 ≥ planArrangeBase の予測の倍率 − 1e-9、選んだ plan で compose し直した world の倍率が予測と同じ", verifies: ["R-01"]}
+	"T-02": {title: "node：縦長と横長の候補を持つ兄弟の小さな例で、planArrange が planArrangeBase より倍率か占める割合で良く、source が beam", verifies: ["R-01"]}
+	"T-03": {title: "node：選んだ plan の breaks が、breaks なしで同じ limits・outer で compose した rows と同じ。frames の親子と order が plan なしの compose と同じ。同じ入力で2回呼ぶと同じ plan。今の dashboard_allgraph_arrange・compose のテストが通る", verifies: ["R-01"]}
+	"T-04": {title: "node の道具（.workbench の harness.mjs、押す時点の4つの入力）：新しい探索と開始のコミットの探索の、予測の倍率・占める割合・layout の数・探索の ms（report に書く。リポジトリ名は書かない）", verifies: ["R-02"]}
+	"T-05": {title: "ページ（fake DOM、Worker なし）：arrange → rewrap → arrange で2回目の arrange の routes が増えない。幅が違っても折返しが同じ図は routes が増えない。新しいデータの後は routing する。measures は実際に layout した数", verifies: ["R-03"]}
+	"T-06": {title: "ページ（偽の Worker）：routing の要る押下の直後に配置が変わらず、arrange のボタンが disabled かつ aria-busy、結果を返すと1回の draw で新しい配置、ボタンが戻る。Worker の失敗（ok false、error）ではその図をその場で routing して描く", verifies: ["R-04", "F-01"]}
+	"T-07": {title: "ページ（偽の Worker）：待ちの間に範囲を変える、新しいデータ、もう一度押す（rewrap を含む）、dispose、ビューを隠す の後に遅れて結果が来ても配置・plan が変わらない。待ちの間の表示領域の変化は、待ちの後に選び直す", verifies: ["R-04", "F-02", "F-03"]}
+	"T-08": {title: "ページ（偽の Worker と偽の requestIdleCallback）：落ち着いた後に準備が走り、Worker への依頼があり、plan・frames・カメラが変わらない。準備の後の押下は Worker への新しい依頼がなく、同じ呼び出しの中で新しい配置。準備の後の新しいデータ・範囲の変化では古い準備を使わない。audit の pending・prepared・workers・reuses・last", verifies: ["R-05", "R-06"]}
+	"T-09": {title: "今の横断の構造のページのテスト（arrange・rewrap・command・screen・notices）と構造の図のテストが通る（直した所と理由を report に書く）。`make lint`、`uv run pytest`", verifies: ["R-07"]}
+	"T-10": {title: "実ブラウザー（S-05、D-07）：4つの場面の前後の時間（準備の後、すぐ）、longtask、倍率、占める割合、audit、ズーム・パンの後の配置、エラー 0、スクリーンショット", verifies: ["R-02", "R-06", "R-07"]}
 }
 
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
+verification: """
+	各手順の後：`uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion"`（足したテストのファイルを含む）。S-01 の後は加えて T-04 の数。
+	最後に `make lint`、`uv run pytest`（全体）。worktree の `.venv` は Python 3.12。
+	開始のコミットのベースライン：最初のセッション（S-01）が開始のコミットで `make lint` と `uv run pytest` を流して記録する（全体が長いので `git clone --shared` した別の場所で並べて流してよい）。
+	実ブラウザー（S-05）：D-07 のとおり。終わったら立てたサーバーを止める。report にはリポジトリ名を書かない。
+	"""
 
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+rollback: "PR を戻す（ダッシュボードの静的な資産とテストだけの変更）。"
+
+exit: "PR がマージできる状態で、CI が通り、最終品質ゲートの closure.md があり、report.md に4つの場面の前後の時間・倍率・占める割合がある。マージは統括。"
+
+gates: {
+	checkpoints: {
+		"CP-1": {
+			last_step: "S-01"
+			range:     "開始のコミット（a018faad1）から S-01 の終わりまで"
+			reviewer:  "code-reviewer opus / medium"
+			reason:    "探索の計算は別の実装担当（Codex）が書き、S-02 以降はその上に画面を組むので、組み合わせの探索の正しさ（今の探索を下回らない、行の規則、親子と順）を先に確かめる"
+		}
+	}
+	final_quality_gate: {
+		scope:          "この Issue の変更：開始のコミット（a018faad1）から S-05 の終わりまで"
+		perspectives:   ["requirements-closure", "test-adequacy", "regression", "concurrency（待ち・Worker・先回りの古い結果の扱い）"]
+		test_commands:  ["make lint", "uv run pytest"]
+		record_paths:   ["spec-dock/initiatives/00000-00999/iss-00693/report.md"]
+		second_opinion: "none"
+		reviewer:       "quality-gate-reviewer opus / medium"
+	}
+	merge:            "agent"
+	merge_permission: "本人の言葉「スペックドック自体、あなたの方でマージしながら進めてください」（2026-11-14、owner-log の SpecDock のスレッド。統括の依頼書 2026-11-29 の引用）。マージは統括が行い、タスク担当はマージしない"
+}
+
+execution: {
+	sessions: {
+		spec: {task: "仕様化（タスク担当）", model: "opus", effort: "medium", rationale: "統括が方針 §2 のタスク担当 × standard の行から選んだ（依頼書。Opus 5.5 / medium）"}
+		"impl-calc": {task: "実装 S-01（探索と組み合わせの純粋な計算）", provider: "codex", model: "gpt-6.2-sol", effort: "medium", rationale: "codex。テストで確かめられる純粋な計算で、方針 §2 の「実装担当（テストで確かめられる実装）」× standard と、依頼書の指定（`--agent codex --model gpt-6.2-sol --effort medium` を優先）"}
+		"impl-screen": {task: "実装 S-02〜S-05（画面の統合、Worker、先回り、実ブラウザーの測定）", provider: "claude", model: "claude-opus-5-5", effort: "medium", rationale: "claude。画面の JS の統合と非同期の扱いで、方針 §2 の「実装担当（フロントエンド）」× standard と、依頼書の指定（画面の統合は Opus 5.5 medium）"}
+	}
+	reviews: {
+		spec: {role: "仕様のレビュー（S-01 を始める前に合格させる。after は型の都合で最初の手順を指す）", after: "S-01", model: "opus", effort: "high"}
+		code: {role: "区切りのレビュー CP-1", after: "S-01", model: "opus", effort: "medium"}
+		gate: {role: "最終品質ゲート", after: "S-05", model: "opus", effort: "medium"}
+	}
+}
