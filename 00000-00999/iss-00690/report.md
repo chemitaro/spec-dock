@@ -98,6 +98,14 @@ A と B を直し、C は範囲外（統括が別の Issue にする）。高さ
 
 ## Verification
 
+- ベースライン（開始のコミット 6630d8b84 の写し）：`make lint` 合格、`uv run pytest` 4556 passed、7 skipped。前からの失敗はない。
+- S-01：`uv run pytest tests/unit/presentation/test_dashboard_graph_move.py` を直す前に流して 2 failed（`remove:is-arranging` が `read:offsetWidth` より先）、直して 4 passed。
+- S-02：足したページのテストは直す前に両画面とも 4 failed（構造の図・横断の構造。横断の構造は allgraph.js だけを戻して確かめた）、直して passed。keepsPlan のテストは足す前に失敗し、足して 34 passed。
+- 各手順の後：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or motion"` 481 passed（S-01 の後）、503 passed（S-02 の後）。
+- 最後（HEAD 88740d656）：`make lint` 合格（ruff check、ruff format、mypy）、`uv run pytest` 4582 passed、7 skipped。
+- `spec-dock scope check iss-690`：valid、errors 0、warnings 0。
+- 実ブラウザー（S-03）：上の Outcome の表。HEAD の wheel（`uv build --wheel`）を一時の venv に入れ、写した状態の置き場と別のポート 47812 で `--offline` で立てた。測定の後に 47812・47813 を止めた（47810・47811 はタスク担当のもので触っていない）。
+
 ## Residual Risks / Follow-ups
 
 - 実機（iOS Safari）では確かめていない。A・B がなくなったことは WebKit の模擬で測った。落ちる原因が C（横断の構造・全体の大きさ、高さの変化の後でも約 730MB）なら、この修正だけでは止まらない。
