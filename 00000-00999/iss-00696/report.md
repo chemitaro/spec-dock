@@ -17,6 +17,9 @@ ID: "iss-00696"
   - 結果：worktree の `.workbench/spec-review/iss-00696/round-1.json`、`round-2.json`（と `.check.json`、`review-response.md`）
 
 - 区切りのレビュー CP-1（code-reviewer opus / medium、axis both、1e66fd7ab..42b1026aa）：**合格**。P0/P1 0、P2 2（簡略な段階で focus のある簡略な部品が残す部品になっても簡略な形のまま残る（R-05）、動きの始めのテストが詳しい段階→簡略な段階の場面を通らない）、P3 0。P2 は実際の欠陥と守りの抜けなので、タスク担当が S-03 の前に直すよう実装担当へ依頼した（直しは最終品質ゲートで見る）。結果 worktree の `.workbench/code-review/iss-00696-cp1/round-1.json`（検査 `round-1.check.json`、valid）。2026-11-30。
+- 仕様の変更（2026-11-30、統括の判断 (C)：S-03 の測定で範囲「全体」の最大が 679MB と R-04 に届かず、残りの大半が routing の Worker のヒープと前もっての準備によるため、触れる端末では Worker を1つにし使わない間は止め、前もっての準備をしない。R-04 の目標は保つ）→ 仕様レビュー round-3（同じ spec-reviewer opus / high、b28ec662d）：**合格**。P0〜P2 0、P3 2（R-08 の受入の「prepared が null」は audit の prepared が真偽値なので、「落ち着いた後に Worker への準備の依頼がなく、prepared が false」と読む。paintOrca の始めの突き合わせの後の paint() は round-2 の解釈どおり）。
+  - 合格の sha256：requirement.cue `24657452a4d63b1b73f647a8b587cb169a9962a1f25b7c4eea7c85c90837c998`、design.cue `c6b692c3ff3a86abcf2c0ce32f24eb9683c4e855b42f653c492ef19927d0c3a5`、plan.cue `6ffebf08cc3ca7390117941644d9c59edd18cc08ebf9ca777d0363d5a9200ff7`
+  - 結果：worktree の `.workbench/spec-review/iss-00696/round-3.json`（と `.check.json`、`review-response.md` の「Spec change」）
 
 ## Outcome
 
