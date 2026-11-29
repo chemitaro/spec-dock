@@ -3,9 +3,9 @@ package spec
 goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、直す前後の測定）。マージは統括。"
 
 steps: {
-	"S-01": {title: "動きの終わりの順（transform・opacity を消す → world.offsetWidth を1回読む → is-arranging を外す）と、その順を確かめる node のテスト（D-01）", realizes: ["R-01", "F-01"], status: "todo", session: "impl"}
-	"S-02": {title: "keepsPlan と ARRANGE.heightSlack（graph/arrange.js）、構造の図と横断の構造の relayout の小さな高さの変化の枝（refit）、node とページのテスト（D-02、D-03、D-04）", realizes: ["R-02", "R-03", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
-	"S-03": {title: "直した後の測定（wheel を一時の venv に入れ、写した状態と別のポートで、WebKit の iPhone の模擬と Chromium のモバイルの模擬で、構造の図と横断の構造の全ての範囲）と report の前後の表（D-05）", realizes: ["R-01", "R-04"], status: "todo", after: ["S-02"], session: "impl"}
+	"S-01": {title: "動きの終わりの順（transform・opacity を消す → world.offsetWidth を1回読む → is-arranging を外す）と、その順を確かめる node のテスト（D-01）", realizes: ["R-01", "F-01"], status: "done", session: "impl"}
+	"S-02": {title: "keepsPlan と ARRANGE.heightSlack（graph/arrange.js）、構造の図と横断の構造の relayout の小さな高さの変化の枝（refit）、node とページのテスト（D-02、D-03、D-04）", realizes: ["R-02", "R-03", "F-02"], status: "done", after: ["S-01"], session: "impl"}
+	"S-03": {title: "直した後の測定（wheel を一時の venv に入れ、写した状態と別のポートで、WebKit の iPhone の模擬と Chromium のモバイルの模擬で、構造の図と横断の構造の全ての範囲）と report の前後の表（D-05）", realizes: ["R-01", "R-04"], status: "doing", after: ["S-02"], session: "impl"}
 }
 
 tests: {
