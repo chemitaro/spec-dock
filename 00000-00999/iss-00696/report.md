@@ -48,10 +48,16 @@ Codex のサンドボックスが canonical に書けないので、実装担当
 #### 逸脱と判断（S-02）
 
 - テストは実装の下書きの後に書いた（TDD の順ではない）。その代わり、上のとおり直す前の `allgraph.js` で失敗することを確かめた。
-- focus のある部品は、残す部品（今の HTML）にするが、すでに描かれた要素の形（`is-lite`）が違っても、その要素を作り直さず残す。作り直すと focus が外れるため（R-06 の「focus のある部品はパンで外れない」を優先）。focus が外れた後の次の更新で、描く範囲どおりの形に戻る。
+- ~~focus のある部品は、形が違っても作り直さず残す~~ → CP-1 の P2 (1) で直した（下）。
 - `syncBody` は、要らない要素を先に外してから要る並びを歩く。残る要素どうしの順は今の HTML の順のままなので、残る要素を動かさず（`insertBefore` で動かすと focus が外れる）、新しい要素だけを入れる。
 - F-02 の「本体が見つからない」は、`bodies()` が返さない本体（描いていないリポジトリ）として何もしない。layout が変わっていた場合（`r.drawnFor !== r.eg`）は、その本体を `bodyHtml` で書き直す。テストでは、動きの途中に新しい revision が来て `stepLayout` の `draw()` が動きを終わらせる場面（`onEnd` の `refreshWindow` が古い本体に当たる）で確かめた。
 - `drawn.level` は PC では `"detail"`、`drawn.pinned` は PC でも同じ規則で数える（描いている layout の部品に限る）。`drawn.total` は描いている本体（`bodies()`）の layout の部品の数。
+
+#### CP-1 の直し（コミット `b28ec662d`、親 `42b1026aa`）
+
+- P2 (1)：`syncBody` は、形（`is-lite`）の違う要素を focus があっても残さず、今の HTML の要素に置き換え、置き換えた要素（枠は `.gx-fh`）に `focus({preventScroll: true})` で focus を戻す。これで選んだ・focus のある部品は必ず今の HTML になり、`r.drawn` は DOM と合う。テスト `test_a_focused_plain_box_chosen_by_its_key_is_drawn_as_now_and_keeps_the_focus`（簡略な段階で簡略な箱に focus を与え Enter で選ぶ → 今の HTML・`is-sel`・focus が残る・小さなパンで同じ要素・`drawn.repos.lite` が DOM と合う）。直す前に失敗することを確かめた。
+- P2 (2)：テスト `test_a_moving_from_the_detail_level_draws_its_end_at_its_first_step`（最初の 0.74 の詳しい段階から「整えて収める」、最初の同期の一歩の後に終わりの見えている範囲の部品が描かれ、終わりに描く範囲が終わりのカメラに合う）。`applyT()` の `!A.moving` の守りを外すとこのテストだけが落ちることを確かめて戻した。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_router or graph_js or move"`：309 passed、384 deselected。`make lint` 合格。
 
 #### DOM で部品を探す所の一覧（design の risks）
 
