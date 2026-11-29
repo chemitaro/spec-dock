@@ -9,6 +9,10 @@
 //       {remount: true} (leave the screen and open it again),
 //       {pauseLayouts: true} / {resumeLayouts: true} (iss-00692: the page's queue of repository layouts, stepLayout,
 //       waits / runs again, so that a repository waits for its layout across the steps between).
+// iss-00693: a run with {worker: true} gives the page a fake module Worker that records what it is asked to route;
+//       {answer: {count?, mode?}} answers the oldest `count` (default all) asked routings: mode "ok" (the routing of
+//       graph/layout.js, structured-cloned), "fail" (ok: false), "error" (the worker's error event) or "shape" (a result
+//       of the wrong shape). A snapshot gives {posts, waiting, workers, busyAttr}.
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -78,6 +82,37 @@ Element.prototype.focus = function focus() {
 };
 
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
+
+// iss-00693: the fake module Worker (route_pool.js makes it with new Worker(url, {type: "module"}))
+let posted = []; // routings asked and not answered: {w, data}
+let postedTotal = 0;
+let workers = [];
+class FakeWorker {
+  constructor(url, opts) {
+    this.url = String(url);
+    this.opts = opts;
+    workers.push(this);
+  }
+  postMessage(data) {
+    postedTotal++;
+    posted.push({ w: this, data });
+  }
+  terminate() {
+    this.dead = true;
+  }
+}
+function answer({ count, mode = "ok" } = {}) {
+  for (const { w, data } of posted.splice(0, count ?? posted.length)) {
+    if (mode === "error") w.onerror?.({});
+    else if (mode === "fail") w.onmessage?.({ data: { id: data.id, ok: false, error: "fake" } });
+    else if (mode === "shape") w.onmessage?.({ data: { id: data.id, ok: true, eg: {} } });
+    else {
+      const eg = structuredClone({ ...routeLayout(data.scopes, data.cleanup, data.options), ms: 0 });
+      w.onmessage?.({ data: { id: data.id, ok: true, eg } });
+    }
+  }
+}
 
 const px = (style, prop) => Number(new RegExp(`(?:^|;)\\s*${prop}:\\s*(-?[\\d.]+)px`).exec(style || "")?.[1] ?? 0);
 // every box's top left corner in the world (the frame's place, then the body's, then the box's)
@@ -137,6 +172,11 @@ function snap(root) {
     layouts: stats ? stats.layouts : null,
     reuses: stats ? stats.reuses : null, // iss-00693 D-02: the routings used again
     repoStats: stats ? JSON.parse(JSON.stringify(stats.repos)) : null,
+    posts: postedTotal, // iss-00693: the routings asked of the fake workers, those not answered, the workers made
+    waiting: posted.length,
+    workers: workers.length,
+    busyAttr: arrange ? arrange.getAttribute("aria-busy") : null,
+    rewrapDisabled: root.querySelector('[data-act="rewrap"]')?.hasAttribute("disabled") ?? null,
   };
 }
 
@@ -193,6 +233,7 @@ async function step(root, s, ctx) {
     pausedLayouts = null;
     for (const fn of fns) realSetTimeout(fn, 0);
   }
+  else if (s.answer) answer(s.answer);
   else if (s.remount) {
     allgraph.dispose();
     root.replaceChildren();
@@ -211,6 +252,11 @@ for (const r of request.runs || []) {
   resolveHeld = false;
   pausedLayouts = null;
   intervals.length = 0;
+  posted = [];
+  postedTotal = 0;
+  workers = [];
+  if (run.worker) globalThis.Worker = FakeWorker;
+  else delete globalThis.Worker;
   page.store.clear();
   globalThis.innerWidth = room.width;
   globalThis.document.activeElement = null;

@@ -14,6 +14,7 @@ import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
 import { planArrange } from "./allgraph/arrange.js";
+import { createRoutePool } from "./allgraph/route_pool.js";
 import { ARRANGE, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { moveItems, reducedMotion } from "./graph/move.js";
 import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.js";
@@ -85,6 +86,11 @@ const A = {
   resizePending: false, // a new size came while the repositories were loading or laid out: choose again after them
   anim: null, // D-06: the moving of a new arrangement, {finish, cancel}
   menu: null, // iss-00685 D-03: the bar's "表示" menu (graph/view_menu.js)
+  // iss-00693 D-03, D-04: the routing workers (null without them), the press waiting for their routings and its number
+  pool: null,
+  pending: null, // {gen, plan, res, keep, resize, t0, ctx, view, width, content, last}
+  gen: 0,
+  again: null, // a press to run again once the repositories are laid out ({resize}), after a new size dropped its wait
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
 // measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
@@ -539,6 +545,8 @@ function mount(root) {
   });
   A.motion?.stop();
   A.motion = CV.createMotion(A.el.view);
+  A.pool?.terminate();
+  A.pool = createRoutePool();
   bindView();
   A.menu?.dispose();
   A.menu = bindViewMenu(A.el.tools);
@@ -550,6 +558,10 @@ function mount(root) {
 }
 
 function dispose() {
+  dropPending({ bar: false }); // D-04 step 6: before the page is let go
+  A.again = null;
+  A.pool?.terminate();
+  A.pool = null;
   A.input?.dispose();
   A.input = null;
   A.menu?.dispose();
@@ -637,6 +649,7 @@ async function load(key) {
     r.warnings = overviewWarnings(structure, null);
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
     forget(r); // D-02: a new structure uses none of the old sizes and routings
+    dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
   } catch (error) {
     if (!A.el || R.get(key) !== r) return;
     r.failure = error.message;
@@ -667,7 +680,10 @@ function stepLayout() {
   else if (A.resizePending) {
     // D-03: the size settled while the repositories were laid out; choose again now that none waits
     A.resizePending = false;
-    if (A.plan) reapply();
+    const again = A.again;
+    A.again = null;
+    if (again) arrange(again); // iss-00693 D-04 step 6: a press whose wait a new size dropped goes on
+    else if (A.plan) reapply();
   }
 }
 
@@ -681,9 +697,9 @@ function contentKey(key) {
   const r = R.get(key);
   return `${r.revision}|${A.range}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
 }
-function sigOf(key) {
+function sigOf(key, W = graphWidthOf(key)) {
   const r = R.get(key);
-  return `${r.revision}|${A.range}|${graphWidthOf(key)}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+  return `${r.revision}|${A.range}|${W}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
 }
 function forget(r) {
   r.measures = new Map();
@@ -796,6 +812,9 @@ function render(root, ctx) {
     A.plan = null;
     A.resizePending = false;
   }
+  // iss-00693 D-04 step 6: another range or list of repositories drops a waiting press, with a plan or without
+  if (A.pending && A.pending.ctx !== planCtx()) dropPending({ bar: false });
+  if (A.again && A.again.ctx !== planCtx()) A.again = null;
   if (!A.fromRows) for (const r of R.values()) r.rowsRedo = 0;
   orcaWatch.follow(ctx.orca);
   window.specdockEdgeAudit = edgeAudit;
@@ -1110,10 +1129,11 @@ function renderBar() {
   // iss-00685 D-04: the range as icons on a PC, in the "表示" menu on a phone (no shape here)
   A.el.tools.innerHTML =
     D.zoomHtml(A.s) +
-    D.arrangeHtml({ disabled: busy() }) +
+    D.arrangeHtml({ disabled: busy() || !!A.pending }) + // iss-00693 D-04 step 4: both wait with a pressed arrange
     D.rangesHtml(A.range) +
     D.viewMenuHtml({ mode: null, range: A.range, open: A.menu.isOpen(), id: "ax-view-menu" });
   A.menu.restore();
+  if (A.pending) A.el.tools.querySelector('[data-act="arrange"]')?.setAttribute("aria-busy", "true");
 }
 
 // The page's summary of the notices (iss-00632 D-03): one row per kind under the state chips, the repositories it
@@ -1304,6 +1324,20 @@ function onResize() {
 const seenSize = () => ({ w: seenWidth(), h: seenHeight() });
 function relayout() {
   if (!A.el || A.el.view.hidden || !A.ctx) return;
+  if (A.pending) {
+    // iss-00693 D-04 step 6: a press waiting for its routings starts again for the new size (round-2 P3: the room's
+    // size is taken first, whatever resize the press had)
+    const { resize } = A.pending;
+    dropPending();
+    const width = seenWidth();
+    if (width !== A.width) {
+      A.width = width;
+      updateDepths();
+    }
+    A.height = seenHeight();
+    arrange({ resize, again: true });
+    return;
+  }
   if (A.plan) {
     const z = seenSize();
     // iss-00690 R-02: the same width and a height within a quarter of the chosen one (a phone's address bar) keep the
@@ -1686,11 +1720,15 @@ function refocus(f) {
 }
 
 // Choose each graph's fold width, each frame's and the top's wrapping widths, route the chosen graphs once each and
-// fit the whole world at most at 200% (D-04). Everything runs in this call (F-01). resize: a new size of the room,
-// after which the reader's own camera is kept (R-06).
-function arrange({ resize = false } = {}) {
+// fit the whole world at most at 200% (D-04). resize: a new size of the room, after which the reader's own camera is
+// kept (R-06). again: the press goes on after a new size dropped its wait (iss-00693 D-04 step 6).
+// iss-00693 D-04: the graphs whose routing is not kept are routed by the workers while the page stays live, then drawn
+// at once; without workers (or with nothing to route) everything runs in this call as before (F-01 of iss-00683).
+function arrange({ resize = false, again = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
+  dropPending();
+  A.again = null;
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {
@@ -1701,9 +1739,10 @@ function arrange({ resize = false } = {}) {
   }
   if (A.el.view.hidden || !items().length) return;
   if (busy()) {
-    if (resize) {
+    if (resize || again) {
       // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
       A.resizePending = true;
+      if (again) A.again = { resize, ctx: planCtx() };
       render(A.root, A.ctx);
     }
     return;
@@ -1723,7 +1762,6 @@ function arrange({ resize = false } = {}) {
       measure: (W) => measureOf(key, W, { counted: true, content }), // D-02: only the layouts run here are counted
     };
   }
-  const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
   const m0 = stats.measures;
   const S = A.shape;
   const res = planArrange({
@@ -1735,31 +1773,118 @@ function arrange({ resize = false } = {}) {
     prev: A.plan,
   });
   const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
-  A.lastArrange = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null };
-  const prev = A.plan;
+  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0 };
+  A.lastArrange = last;
   const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
-  const done = (camera) => {
-    setCamera(camera);
-    A.lastArrange.scale = A.s;
-    A.lastArrange.ms = Math.round(performance.now() - t0);
-  };
   if (same) {
     A.plan = nextPlan;
     for (const key of Object.keys(graphs)) R.get(key).sig = sigOf(key);
     A.moved = true;
-    done(cameraAfter(keep, null));
+    setCamera(cameraAfter(keep, null));
+    last.scale = A.s;
+    last.ms = Math.round(performance.now() - t0);
     return;
   }
+  const keys = Object.keys(graphs);
+  const need = A.pool ? routingsToWait(keys, res) : [];
+  if (!need.length) {
+    drawArranged({ plan: nextPlan, keys, view, keep, resize, t0, last });
+    return;
+  }
+  // D-04 step 4: wait for the workers; the bar shows the press waiting and the graph moves as before
+  const gen = A.gen;
+  const content = Object.fromEntries(keys.map((key) => [key, contentKey(key)]));
+  A.pending = { gen, plan: nextPlan, res, keep, resize, t0, ctx: planCtx(), view, width: A.width, content, last };
+  last.worker = need.length;
+  renderBar();
+  Promise.allSettled(need.map((n) => n.job)).then(() => {
+    if (gen !== A.gen || !A.el) return; // dropped: whoever dropped it put the bar back
+    const p = A.pending;
+    A.pending = null;
+    renderBar();
+    const now = arrangeView();
+    const fits =
+      !A.el.view.hidden &&
+      planCtx() === p.ctx &&
+      now.width === p.view.width &&
+      now.height === p.view.height &&
+      A.width === p.width &&
+      keys.every((key) => R.has(key) && R.get(key).status === "ok" && contentKey(key) === p.content[key]);
+    if (!fits) return; // F-02: the results belong to another moment
+    p.last.waited = Math.round(performance.now() - p.t0);
+    // F-01: a graph whose worker failed is routed here by layoutRepo (no routing kept for it)
+    drawArranged({ plan: p.plan, keys, view: p.view, keep: p.keep, resize: p.resize, t0: p.t0, last: p.last });
+  });
+}
+
+// The graphs of a chosen arrangement whose routing is neither the drawn one nor kept (D-04 step 3), each with the job
+// that routes it on a worker (or the one already asked for: the same graph is not routed twice).
+function routingsToWait(keys, res) {
+  const out = [];
+  for (const key of keys) {
+    const r = R.get(key);
+    const W = res.graph[key];
+    if (r.eg && r.sig === sigOf(key, W)) continue;
+    const k = `${contentKey(key)}|${res.wraps[key]}`;
+    if (r.routes.has(k)) continue;
+    out.push({ key, job: routeOnWorker(key, k, W) });
+  }
+  return out;
+}
+
+// One graph's routing on a worker, kept by its contents and wraps when it comes back for the same structure (D-02);
+// a failure or a result of the wrong shape keeps nothing (F-01).
+function routeOnWorker(key, k, W) {
+  const r = R.get(key);
+  const flights = r.inflight;
+  if (flights.has(k)) return flights.get(k);
+  const routes = r.routes;
+  const content = contentKey(key);
+  const job = A.pool
+    .route(r.structure.scopes, r.structure.cleanup, routeOptions(r, W))
+    .then((eg) => {
+      const ok = eg && eg.layout && Array.isArray(eg.layout.nodes) && Array.isArray(eg.routes) && eg.G;
+      if (ok && R.get(key) === r && r.routes === routes && contentKey(key) === content) keepRoute(r, k, eg);
+    })
+    .catch(() => {})
+    .finally(() => flights.delete(k));
+  flights.set(k, job);
+  return job;
+}
+
+// Drop a press waiting for its routings (D-04 step 6): its results draw nothing; the bar comes back.
+function dropPending({ bar = true } = {}) {
+  A.gen++;
+  if (!A.pending) return;
+  A.pending = null;
+  if (bar && A.el) renderBar();
+}
+
+// Draw a chosen arrangement (D-04 step 5): every chosen graph laid out (its routing kept, else routed here), the world
+// written once, the old one back when the new one is no better (R-09 of iss-00683), the Scope the eye follows, the
+// camera and the moving. The camera and the old picture are those of this moment.
+function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
+  const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
+  const prev = A.plan;
   const saved = new Map([...R].map(([key, r]) => [key, { eg: r.eg, sig: r.sig, html: r.html }]));
   const oldComp = A.comp;
   const oldCentres = scopeCentres(oldComp, (key) => saved.get(key)?.eg?.layout);
   const focused = focusedBox();
   const from = { s: A.s, tx: A.tx, ty: A.ty };
-  A.plan = nextPlan;
-  for (const key of Object.keys(graphs)) layoutRepo(key);
+  const l0 = stats.layouts;
+  const u0 = stats.reuses;
+  A.plan = plan;
+  for (const key of keys) layoutRepo(key);
+  last.sync = stats.layouts - l0;
+  last.reused = stats.reuses - u0;
   A.moved = true;
   draw(); // R-07: the world is written once, after every repository's routing
   refocus(focused);
+  const done = (camera) => {
+    setCamera(camera);
+    last.scale = A.s;
+    last.ms = Math.round(performance.now() - t0);
+  };
   const after = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
   if (keepCurrent(before, after)) {
     // R-09: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
@@ -1773,7 +1898,7 @@ function arrange({ resize = false } = {}) {
     }
     draw();
     refocus(focused);
-    A.lastArrange.kept = true;
+    last.kept = true;
     done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
     return;
   }
@@ -1783,8 +1908,8 @@ function arrange({ resize = false } = {}) {
     done(to);
     return;
   }
-  A.lastArrange.scale = to.s;
-  A.lastArrange.ms = Math.round(performance.now() - t0);
+  last.scale = to.s;
+  last.ms = Math.round(performance.now() - t0);
   animate(oldComp, saved, anchor, from, to);
 }
 
@@ -1796,6 +1921,8 @@ function arrange({ resize = false } = {}) {
 function rewrap({ resize = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
+  dropPending(); // iss-00693 D-04 step 6: another arrangement drops a waiting press
+  A.again = null;
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {

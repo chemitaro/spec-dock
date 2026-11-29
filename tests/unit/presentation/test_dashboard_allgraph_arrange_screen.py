@@ -125,6 +125,46 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "reuse-width", **fam, "steps": [{"view": {"width": 1430, "height": 900}}]},
         {"name": "reuse-data", **fam, "steps": [ARRANGE, {"range": "all"}, {"range": "next"}, same_a, ARRANGE]},
     ]
+    # iss-00693 T-06, T-07: the routings on (fake) workers
+    answer: dict[str, Any] = {"answer": {}}
+    renew_a = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
+    wk = {"worker": True, **fam}
+    runs += [
+        {"name": "w-press", **wk, "steps": [ARRANGE, answer]},
+        {
+            "name": "w-fail",
+            **wk,
+            "steps": [
+                ARRANGE,
+                {"answer": {"count": 1, "mode": "fail"}},
+                {"answer": {"count": 1, "mode": "error"}},
+                {"answer": {"count": 1, "mode": "shape"}},
+            ],
+        },
+        {"name": "w-range", **wk, "steps": [ARRANGE, {"range": "all"}, answer]},
+        {"name": "w-data", **wk, "steps": [ARRANGE, renew_a, answer]},
+        {"name": "w-again", **wk, "steps": [ARRANGE, ARRANGE, answer]},
+        {"name": "w-stale", **wk, "steps": [ARRANGE, {"range": "all"}, ARRANGE, {"answer": {"count": 3}}, answer]},
+        {"name": "w-rewrap", **wk, "steps": [ARRANGE, {"act": "rewrap"}, answer]},
+        {"name": "w-leave", **wk, "steps": [ARRANGE, {"remount": True}, answer]},
+        {"name": "w-hide", **wk, "steps": [ARRANGE, {"hiddenView": True}, answer, {"hiddenView": False}]},
+        {"name": "w-zoom", **wk, "steps": [ARRANGE, {"act": "zin"}, {"drag": True}, answer]},
+        {"name": "w-resize", **wk, "steps": [ARRANGE, {"view": {"width": 1200, "height": 900}}, answer, answer]},
+        {
+            "name": "w-resize-plan",
+            **wk,
+            "steps": [
+                ARRANGE,
+                answer,
+                {"act": "rewrap"},
+                {"view": {"width": 1440, "height": 500}},
+                ARRANGE,
+                {"view": {"width": 1300, "height": 500}},
+                answer,
+                answer,
+            ],
+        },
+    ]
     for run in runs:  # T-03 looks at each step's end: the moving is shown at once (reduced motion)
         run["reduced"] = True
     renew = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
@@ -534,3 +574,147 @@ def test_the_search_counts_only_the_layouts_it_runs(runs: dict[str, Any]) -> Non
     assert pressed["audit"]["last"]["measures"] > 0
     assert again["audit"]["last"]["measures"] < pressed["audit"]["last"]["measures"]
     assert again["audit"]["measures"] == pressed["audit"]["measures"] + again["audit"]["last"]["measures"]
+
+
+# --- iss-00693 T-06, T-07: the routings on workers (R-04, F-01 to F-03) ---------------------------------------------------
+
+
+def _waiting(shot: dict[str, Any]) -> bool:
+    return shot["disabled"] is True and shot["busyAttr"] == "true" and shot["rewrapDisabled"] is True
+
+
+def _idle(shot: dict[str, Any]) -> bool:
+    return shot["disabled"] is False and shot["busyAttr"] is None and shot["rewrapDisabled"] is False
+
+
+def test_a_press_waits_for_the_workers_then_draws_once(runs: dict[str, Any]) -> None:
+    """R-04: right after the press nothing moves and the button waits; the workers' results draw once, as on the page."""
+    first, pressed, answered = runs["w-press"]
+    assert first["workers"] == 1 and _idle(first)
+    assert pressed["posts"] == len(KIDS) and _waiting(pressed)
+    assert _layout(pressed) == _layout(first) and pressed["transform"] == first["transform"]
+    assert pressed["audit"]["plan"] is None and pressed["audit"]["routes"] == first["audit"]["routes"]
+    assert _idle(answered)
+    assert answered["audit"]["composes"] == pressed["audit"]["composes"] + 1  # one drawing
+    assert answered["audit"]["routes"] == pressed["audit"]["routes"]  # nothing routed on the page
+    last = answered["audit"]["last"]
+    assert last["worker"] == len(KIDS) and last["sync"] == 0 and last["reused"] == len(KIDS) and last["waited"] >= 0
+    # the same arrangement as the page's own routing (the run without workers)
+    assert _layout(answered) == _layout(runs["same"][1])
+    assert answered["audit"]["s"] == pytest.approx(answered["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_failed_worker_routes_that_graph_on_the_page(runs: dict[str, Any]) -> None:
+    """F-01: ok false, the error event and a result of the wrong shape: each graph is routed on the page and drawn."""
+    _, pressed, fail, error, shape = runs["w-fail"]
+    assert _waiting(fail) and _waiting(error) and _layout(error) == _layout(pressed)
+    assert _idle(shape)
+    assert shape["audit"]["last"]["sync"] == len(KIDS)
+    assert shape["audit"]["routes"] == pressed["audit"]["routes"] + len(KIDS)
+    assert _layout(shape) == _layout(runs["same"][1])
+    assert shape["workers"] > pressed["workers"]  # the broken worker is made again
+
+
+@pytest.mark.parametrize(("name", "at"), [("w-range", 2), ("w-data", 2), ("w-rewrap", 2), ("w-hide", 2)])
+def test_late_results_after_a_change_draw_nothing(runs: dict[str, Any], name: str, at: int) -> None:
+    """F-02, R-04: another range, new data, another arrangement or a hidden view drop the wait."""
+    shots = runs[name]
+    changed, late = shots[at], shots[at + 1]
+    assert _idle(late) and (name == "w-hide" or _idle(changed))
+    assert _layout(late) == _layout(changed)
+    assert late["audit"]["plan"] == changed["audit"]["plan"]
+    assert late["audit"]["composes"] == changed["audit"]["composes"]
+    if name == "w-hide":
+        shown = shots[at + 2]
+        assert _layout(shown) == _layout(shots[0])
+
+
+def test_a_second_press_shares_the_asked_routings(runs: dict[str, Any]) -> None:
+    """D-02, D-04: the second press waits for the same routings (not asked again) and draws once they come."""
+    _, pressed, again, answered = runs["w-again"]
+    assert pressed["posts"] == again["posts"] == len(KIDS) and _waiting(again)
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+    assert answered["audit"]["composes"] == again["audit"]["composes"] + 1
+    assert _layout(answered) == _layout(runs["w-press"][2])
+
+
+def test_an_old_waits_results_leave_the_new_wait(runs: dict[str, Any]) -> None:
+    """T-07: the first press's routings come while the second (another range) waits for its own: it still waits."""
+    _, pressed, other, again, old, answered = runs["w-stale"]
+    assert other["audit"]["plan"] is None and _idle(other)
+    # the three workers are busy with the first press's routings: the second's wait in the pool's queue
+    assert _waiting(again) and again["posts"] == pressed["posts"] and again["workers"] == 3
+    assert _waiting(old) and _layout(old) == _layout(again) and old["posts"] > again["posts"]
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+
+
+def test_leaving_the_screen_while_waiting_throws_nothing(runs: dict[str, Any]) -> None:
+    """D-04 step 6: after dispose the results come to terminated workers; the page opened again is as new."""
+    _, pressed, left, late = runs["w-leave"]
+    assert _waiting(pressed)
+    assert _idle(left) and left["audit"]["plan"] is None
+    assert _idle(late) and _layout(late) == _layout(left)
+
+
+def test_the_graph_moves_while_the_press_waits(runs: dict[str, Any]) -> None:
+    """R-04: zooming and panning work during the wait; the drawing starts from the camera of that moment."""
+    _, pressed, zoomed, dragged, answered = runs["w-zoom"]
+    assert _waiting(zoomed) and _waiting(dragged)
+    assert _camera_of(zoomed)[2] > _camera_of(pressed)[2] and dragged["transform"] != zoomed["transform"]
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+    assert answered["audit"]["s"] == pytest.approx(answered["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_new_size_while_waiting_presses_again_for_it(runs: dict[str, Any]) -> None:
+    """D-04 step 6: the first press (no plan) waits, the room narrows: the wait is dropped and the press goes on."""
+    _, pressed, resized, first, second = runs["w-resize"]
+    assert _waiting(pressed)
+    assert resized["audit"]["view"]["width"] == 1200 - 16
+    assert _waiting(resized)  # the press again, waiting for routings (those asked before are shared)
+    final = second if second["audit"]["plan"] else first
+    assert _idle(final) and final["audit"]["plan"] is not None and final["audit"]["plan"]["moved"] is False
+    assert final["audit"]["view"]["width"] == 1200 - 16
+    assert final["audit"]["s"] == pytest.approx(final["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_new_size_while_waiting_with_a_plan_presses_again(runs: dict[str, Any]) -> None:
+    """D-04 step 6 with a plan: a width plan, a new height, a press that waits, then a new width: drawn at the new size."""
+    shots = runs["w-resize-plan"]
+    waiting, resized = shots[5], shots[6]
+    assert _waiting(waiting) or waiting["audit"]["last"]["worker"] == 0
+    assert resized["audit"]["view"]["width"] == 1300 - 16
+    final = shots[-1]
+    assert _idle(final) and final["audit"]["plan"]["kind"] == "fit"
+    assert final["audit"]["view"]["width"] == 1300 - 16
+    assert final["audit"]["s"] == pytest.approx(final["audit"]["fitScale"], rel=1e-9)
+
+
+def test_the_worker_routes_with_the_structure_graphs_routing_as_a_module() -> None:
+    """D-03: a same-origin module worker importing graph/layout.js; its answer is the page's routing, an error is ok false."""
+    pool = (ASSETS / "views" / "allgraph" / "route_pool.js").read_text(encoding="utf-8")
+    assert 'new Worker(new URL("./route_worker.js", import.meta.url), { type: "module" })' in pool
+    worker = ASSETS / "views" / "allgraph" / "route_worker.js"
+    assert 'import { routeLayout } from "../graph/layout.js";' in worker.read_text(encoding="utf-8")
+    script = f"""
+      const out = [];
+      globalThis.self = {{ postMessage: (m) => out.push(m) }};
+      await import({json.dumps(worker.as_uri())});
+      const {{ routeLayout }} = await import({json.dumps((ASSETS / "views" / "graph" / "layout.js").as_uri())});
+      const scopes = {json.dumps(doc_of("a", *(node(i, "issue") for i in range(1, 6)))["scopes"])};
+      const options = {{ mode: "nest", range: "next", focus: null, width: 900, height: 800, marks: {{}}, heads: {{}} }};
+      self.onmessage({{ data: {{ id: 7, scopes, cleanup: [], options }} }});
+      self.onmessage({{ data: {{ id: 8, scopes: null, cleanup: [], options }} }});
+      const page = routeLayout(scopes, [], options);
+      const {{ ms, ...eg }} = out[0].eg;
+      process.stdout.write(JSON.stringify({{ ids: out.map((m) => [m.id, m.ok]), same: JSON.stringify(structuredClone(eg)) === JSON.stringify(page), ms: typeof ms, error: typeof out[1].error }}));
+    """
+    result = subprocess.run(
+        [_node(), "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "ids": [[7, True], [8, False]],
+        "same": True,
+        "ms": "number",
+        "error": "string",
+    }
