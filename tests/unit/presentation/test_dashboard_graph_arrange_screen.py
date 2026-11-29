@@ -70,6 +70,22 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, A
                 "name": "back",
                 "steps": [arrange, {"view": {"width": 1201, "height": 800}}, {"view": {"width": 1200, "height": 800}}],
             },
+            # iss-00690 T-03: a height alone within 25% of the chosen one keeps the plan
+            {"name": "slight", "steps": [arrange, {"view": {"width": 1200, "height": 740}}]},
+            {"name": "slight-moved", "steps": [arrange, {"act": "zin"}, {"view": {"width": 1200, "height": 740}}]},
+            {
+                "name": "slight-series",
+                "steps": [
+                    arrange,
+                    {"view": {"width": 1200, "height": 720}},
+                    {"view": {"width": 1200, "height": 660}},
+                    {"view": {"width": 1200, "height": 580}},
+                ],
+            },
+            {
+                "name": "slight-back",
+                "steps": [arrange, {"view": {"width": 1200, "height": 740}}, {"view": {"width": 1200, "height": 800}}],
+            },
             {"name": "range", "steps": [arrange, {"range": "all"}]},
             {"name": "mode", "steps": [arrange, {"act": "mode"}]},
             {"name": "focus", "steps": [arrange, {"focus": "epic-00070"}]},
@@ -166,6 +182,51 @@ def test_a_new_height_alone_chooses_again_and_fits(runs: dict[str, Any]) -> None
     assert lower["audit"]["measures"] > pressed["audit"]["measures"]
     assert lower["audit"]["plan"] is not None
     assert lower["audit"]["s"] == pytest.approx(lower["audit"]["fitScale"], rel=1e-9)
+
+
+def _same_plan(shot: dict[str, Any], pressed: dict[str, Any]) -> None:
+    for key in ("measures", "routes", "wraps", "layoutWidth"):
+        assert shot["audit"][key] == pressed["audit"][key], key
+    assert shot["audit"]["plan"] == pressed["audit"]["plan"]
+    assert shot["boxes"] == pressed["boxes"]
+
+
+def test_a_slight_new_height_keeps_the_plan_and_fits_again(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: 800→740 does not search, route or lay out; the whole graph is fitted in the new room."""
+    pressed, lower = runs["slight"][1:]
+    _same_plan(lower, pressed)
+    assert lower["audit"]["view"] != pressed["audit"]["view"]
+    assert lower["audit"]["s"] == pytest.approx(lower["audit"]["fitScale"], rel=1e-9)
+    assert lower["audit"]["s"] <= 2
+
+
+def test_a_slight_new_height_after_a_zoom_keeps_the_camera(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: zoomed after the press, 800→740 keeps the zoom and the position."""
+    pressed, zoomed, lower = runs["slight-moved"][1:]
+    assert zoomed["audit"]["plan"]["moved"] is True
+    assert lower["audit"]["measures"] == pressed["audit"]["measures"]
+    assert lower["audit"]["routes"] == zoomed["audit"]["routes"]
+    assert lower["audit"]["s"] == zoomed["audit"]["s"] and lower["transform"] == zoomed["transform"]
+    assert lower["audit"]["plan"]["moved"] is True
+
+
+def test_slight_heights_in_a_row_choose_again_past_a_quarter_of_the_chosen_one(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: seen 784→704→644→564 (10%, 18%, 28% from the chosen height): the third chooses again."""
+    pressed, first, second, third = runs["slight-series"][1:]
+    _same_plan(first, pressed)
+    _same_plan(second, pressed)
+    assert third["audit"]["measures"] > pressed["audit"]["measures"]
+    assert third["audit"]["s"] == pytest.approx(third["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_slight_height_and_back_fit_the_room_each_time(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: 800→740→800 keeps the plan both ways and fits the room each time."""
+    pressed, lower, back = runs["slight-back"][1:]
+    for shot in (lower, back):
+        _same_plan(shot, pressed)
+        assert shot["audit"]["s"] == pytest.approx(shot["audit"]["fitScale"], rel=1e-9)
+    assert back["audit"]["s"] == pytest.approx(pressed["audit"]["s"], rel=1e-9)
+    assert back["transform"] == pressed["transform"]
 
 
 def test_a_moved_camera_keeps_its_zoom_through_two_new_sizes(runs: dict[str, Any]) -> None:

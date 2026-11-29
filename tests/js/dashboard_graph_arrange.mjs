@@ -49,6 +49,15 @@ switch (request.op) {
   case "keep":
     out = request.comparisons.map(([before, after]) => A.keepCurrent(before, after));
     break;
+  case "keepsPlan":
+    {
+      const num = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === "NaN" ? NaN : v]));
+      out = request.cases.map(([view, now]) => A.keepsPlan(num(view), num(now)));
+    }
+    break;
+  case "slack":
+    out = A.ARRANGE.heightSlack;
+    break;
   case "key":
     out = request.maps.map((entries) => A.wrapsKey(new Map(entries)));
     break;

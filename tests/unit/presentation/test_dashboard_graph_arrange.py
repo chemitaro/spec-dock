@@ -190,3 +190,33 @@ def test_near_probes_use_adjacent_evaluations_with_a_different_key(tmp_path: Pat
     }
     out = _run(tmp_path, request)
     assert out["calls"] == [1, 1000000, 400, 100, 20000, 10]
+
+
+def test_the_height_slack_is_a_quarter(tmp_path: Path) -> None:
+    """iss-00690 D-02: the threshold of a height alone change that keeps the chosen width."""
+    assert _run(tmp_path, {"op": "slack"}) == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize(
+    ("view", "now", "expected"),
+    [
+        ({"w": 390, "h": 800}, {"w": 390, "h": 800}, True),  # 0%
+        ({"w": 390, "h": 800}, {"w": 390, "h": 1000}, True),  # 25% exactly, taller
+        ({"w": 390, "h": 800}, {"w": 390, "h": 600}, True),  # 25% exactly, lower
+        ({"w": 390, "h": 800}, {"w": 390, "h": 740}, True),  # 7.5% lower
+        ({"w": 390, "h": 800}, {"w": 390, "h": 1001}, False),  # just over 25%, taller
+        ({"w": 390, "h": 800}, {"w": 390, "h": 599}, False),  # just over 25%, lower
+        ({"w": 390, "h": 800}, {"w": 391, "h": 800}, False),  # the width 1px different
+        ({"w": 390, "h": 800}, {"w": 389, "h": 800}, False),
+        ({"w": 390, "h": 0}, {"w": 390, "h": 0}, False),  # F-02: no division by 0
+        ({"w": 390, "h": -10}, {"w": 390, "h": -10}, False),
+        ({"w": 390, "h": "NaN"}, {"w": 390, "h": 800}, False),
+        ({"w": 390, "h": None}, {"w": 390, "h": 800}, False),
+        ({"w": 390}, {"w": 390, "h": 800}, False),  # undefined
+    ],
+)
+def test_keeps_plan_only_for_the_same_width_and_a_height_within_a_quarter(
+    tmp_path: Path, view: dict[str, Any], now: dict[str, Any], expected: bool
+) -> None:
+    """iss-00690 T-02 (R-02, F-02)."""
+    assert _run(tmp_path, {"op": "keepsPlan", "cases": [[view, now]]}) == [expected]
