@@ -118,6 +118,7 @@ const A = {
 const R = new Map();
 const MEASURES_MAX = 128; // unrouted sizes kept per repository (the oldest go first)
 const ROUTES_MAX = 4; // routed results kept per repository (the least recently used go first)
+const ROUTES_MAX_LIGHT = 2; // iss-00696 D-08: on a touch device (arrange, rewrap, arrange still reuses its routing)
 const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
 function loadPrefs() {
@@ -774,7 +775,7 @@ function routeOf(r, k) {
 function keepRoute(r, k, eg) {
   r.routes.delete(k);
   r.routes.set(k, eg);
-  if (r.routes.size > ROUTES_MAX) r.routes.delete(r.routes.keys().next().value);
+  while (r.routes.size > (A.light ? ROUTES_MAX_LIGHT : ROUTES_MAX)) r.routes.delete(r.routes.keys().next().value);
 }
 function needsLayout(key) {
   const r = R.get(key);

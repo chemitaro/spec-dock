@@ -19,7 +19,7 @@ import pytest
 
 from tests.support.dashboard import node
 from tests.support.dashboard_graph import document, generated
-from tests.unit.presentation.test_dashboard_allgraph_arrange_screen import _repo
+from tests.unit.presentation.test_dashboard_allgraph_arrange_screen import _family, _repo
 from tests.unit.presentation.test_dashboard_allgraph_screen import doc_of, key
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT, _node
 
@@ -141,12 +141,32 @@ WORKER: list[dict[str, Any]] = [
 ]
 
 
+# iss-00696 T-11 (R-08, D-08): the routings kept per repository, 2 on a touch device and 4 on a PC (iss-00693 R-03's
+# runs, on the page's own routing): arrange, rewrap, arrange; and arrange, another range and back, arrange
+ARRANGE = {"act": "arrange"}
+KEEP: dict[str, list[dict[str, Any]]] = {
+    "keep-rewrap": [ARRANGE, {"act": "rewrap"}, ARRANGE],
+    "keep-range": [ARRANGE, {"range": "all"}, {"range": "next"}, ARRANGE],
+}
+
+
 @pytest.fixture(scope="module")
 def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, Any]]]:
     runs: list[dict[str, Any]] = []
     for name, steps in SCENES.items():
         runs += _pair(name, steps)
     runs += _pair("worker", WORKER, worker=True)
+    fam_repos, fam_docs = _family(20)
+    for name, steps in KEEP.items():
+        for on in (True, False):
+            runs.append({
+                "name": f"{name}:{'touch' if on else 'pc'}",
+                "touch": on,
+                "repos": fam_repos,
+                "docs": fam_docs,
+                "view": {"width": 1440, "height": 900},
+                "steps": steps,
+            })
     for touch in ("throw", "none"):
         runs.append({
             "name": f"camera:{touch}",
@@ -526,3 +546,21 @@ def test_a_pc_keeps_its_workers_and_prepares_ahead(out: dict[str, Any]) -> None:
     assert size >= 1 and all(s["audit"]["workers"] == size for s in shots)
     assert shots[2]["posts"] > shots[1]["posts"]  # the press made ahead in the idle moment
     assert shots[6]["terminated"] == 0 and shots[6]["audit"]["workersAlive"] == shots[6]["made"]  # never stopped
+
+
+def test_a_touch_device_keeps_two_routings_per_repository_and_a_pc_four(out: dict[str, Any]) -> None:
+    for side in ("touch", "pc"):
+        _, _pressed, rewrapped, again = out[f"keep-rewrap:{side}"]
+        # arrange, rewrap, arrange: the second arrange draws a new arrangement and routes nothing (two kept suffice)
+        assert rewrapped["audit"]["last"]["kind"] == "width" and again["audit"]["last"]["kind"] == "fit"
+        assert again["audit"]["last"]["same"] is False and again["audit"]["routes"] == rewrapped["audit"]["routes"]
+    # arrange, another range and back, arrange: a PC kept the first arrangement's routings, a touch device let them go
+    _, pressed, other, back, again = out["keep-range:pc"]
+    assert again["audit"]["routes"] == back["audit"]["routes"] == other["audit"]["routes"]
+    _, tpressed, tother, tback, tagain = out["keep-range:touch"]
+    assert tback["audit"]["routes"] > tother["audit"]["routes"] and tagain["audit"]["routes"] > tback["audit"]["routes"]
+    assert (
+        tagain["audit"]["wraps"] == again["audit"]["wraps"] == pressed["audit"]["wraps"] == tpressed["audit"]["wraps"]
+    )
+    for name in ("frames", "rows", "plan", "world"):
+        assert tagain["audit"][name] == again["audit"][name], name
