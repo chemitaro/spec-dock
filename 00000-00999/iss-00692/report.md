@@ -35,6 +35,10 @@ ID: "iss-00692"
   - 合格の sha256：requirement.cue `3aaafeaed9ea1dfa4a7cf3258186f4a0935b173e39a89b2efab5b60626ed7cf3`、design.cue `d444b31a75c107e774810fa2a7060dec4301291f25ac35c15f976fb1265119d6`、plan.cue `b5a1e5b9c231cf73c92835f72450671fece81d71363a7094d5ca6d078a3bbf0c`
   - 結果：worktree の `.workbench/spec-review/iss-00692/round-1.json`、`round-2.json`（と `.check.json`、`review-response.md`）。P2/P3 の残り 0。
 
+- 仕様の変更（統括の確認、2026-11-29：押した後に world の左側が画面の外に出ていた）：R-07（幅のカメラ）、D-07、S-05、T-10 を足した。仕様のレビューの新しいシリーズの1回目で合格（P0〜P2 0、P3 1：design.cue の goals の文が cameraAfter のままで D-07 と食い違う。記録のみ）。
+  - 合格の sha256：requirement.cue `a9f18d3761918d7e705e4f2dbad0327f802eba424275e6c74a4ca1c4bdb64012`、design.cue `662634107443c6414d1bccd54e610154335fd63e61067674323fd9ee45b79841`、plan.cue `4fe84c74fbc746963c44eef0e771d106b5397e8c693bd934e96efd4f4c91c385`
+  - 結果：worktree の `.workbench/spec-review/iss-00692/round-3.json`（と `.check.json`）。セッションの値と手順の割り当ては変わらない（S-05 も同じ実装担当）。
+
 ## 実装の記録
 
 - 開始のコミット：`8f507427c453665c42d15c4b24bda0e37edabbbd`（origin/main、PR #695 のマージ）。worktree は Orca の `orca worktree create`、`spec-dock work start iss-692 --branch iss-00692`。
