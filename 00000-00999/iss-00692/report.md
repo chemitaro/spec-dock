@@ -25,3 +25,13 @@ ID: "iss-00692"
 ## 実装の記録
 
 - 開始のコミット：`8f507427c453665c42d15c4b24bda0e37edabbbd`（origin/main、PR #695 のマージ）。worktree は Orca の `orca worktree create`、`spec-dock work start iss-692 --branch iss-00692`。
+- 実装担当：claude-opus-5-5 / medium（plan の `execution.sessions.impl` と同じ）。最初で唯一のセッション。始める前に3つの仕様の sha256 が合格の値と同じことを確かめた。
+- ベースライン（開始のコミット、worktree の `.venv` の Python 3.12）：`make lint` 合格（ruff check・ruff format check・mypy すべて pass）。`uv run pytest` は、全体が長いので、開始のコミットを一時の場所に `git clone --shared` して同じ `.venv` の Python で流した（実装と並べて走らせるため。結果は下に書く）。
+
+### S-01 アイコン fitWidth と帯のボタン（D-01）
+
+- 変更：`core/ui.js` の `ICONS.fitWidth`（`|←→|`、D-01 の path のまま）。`views/graph/draw.js` の `arrangeHtml({disabled, rewrapDisabled = disabled})` が収めるの組を [arrange, rewrap, fit] にする。構造の図の `renderBar` は `rewrapDisabled: o.mode === "tree"`、横断の構造は今のまま `disabled: busy()`（rewrap も一緒に disabled）。
+- テスト（T-01）：`test_dashboard_graph_toolbar.py`（組の3つの並びと rewrap の class・title・aria-label・svg だけの中身・木の形で disabled、帯のアイコン 11 個がすべて違う、data-act の並び）、`test_dashboard_allgraph_arrange_screen.py`（組の3つ、アイコン 9 個がすべて違う、読み込みの途中で rewrap が disabled で、終われば外れる）。先に直して 8 件の失敗（Red）を見てから実装した。
+- golden：`tests/fixtures/issue614/graph_dom_golden.json` を書き直した。書き出しの道具は Orca の凡例の行も書き込むので、古い写しを元に、各段の `tools` だけを新しいものに置き換えた（39 段）。古い `tools` に rewrap のボタン1つを足したものと新しい `tools` が同じこと、`tools` 以外（world・legend など）が変わらないことを、置き換えのスクリプトで確かめた。golden のテストの説明に iss-00692 の1行を足した。
+- 確かめ：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 503 passed、`make lint` 合格。
+- 帯の CSS：今の `.tool-group`・`.tool.is-icon` の規則のまま（D-01。スマホは S-04 で見る）。
