@@ -16,9 +16,10 @@ ID: "iss-00692"
 
 ## Verification
 
-- 最後（HEAD 964199bc9）：`make lint` 合格（ruff check、ruff format、mypy）、`uv run pytest` 4639 passed、7 skipped、exit 0（34分43秒）。
-- 各手順の後：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 503 → 527 → 550 passed。
-- `spec-dock scope check iss-692`：valid、errors 0、warnings 0（S-01〜S-04 の status を done にした後）。
+- 最後（HEAD cda4a1d4e、S-05 の後）：`make lint` 合格（ruff check、ruff format、mypy）、`uv run pytest` 4642 passed、7 skipped、exit 0（1時間2分）。
+- S-04 の後（HEAD 964199bc9）：`make lint` 合格（ruff check、ruff format、mypy）、`uv run pytest` 4639 passed、7 skipped、exit 0（34分43秒）。
+- 各手順の後：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 503 → 527 → 550 → 553 passed（S-01〜S-03、S-05）。
+- `spec-dock scope check iss-692`：valid、errors 0、warnings 0（S-01〜S-05 の status を done にした後）。
 - ベースライン：開始のコミットで `make lint` 合格。`uv run pytest` は背景の実行の時間の上限（30分）で 34% で止められ、それまでに 1 件の失敗（F）があった（要約の前に止まったのでどのテストかは不明。同じ時間に別の pytest が並んで走っていた）。HEAD の全体は失敗 0 なので、この Issue の変更による失敗はない。ベースラインの全体を流し直してはいない。
 
 ## Residual Risks / Follow-ups

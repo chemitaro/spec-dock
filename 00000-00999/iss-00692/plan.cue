@@ -9,7 +9,7 @@ steps: {
 	"S-02": {title: "plan の kind（D-02）と構造の図の rewrap・relayout の分岐（D-03、D-05）、構造の図のページのテスト", realizes: ["R-01", "R-03", "R-04", "R-06", "F-01", "F-02"], status: "done", after: ["S-01"], session: "impl"}
 	"S-03": {title: "横断の構造の plan の kind（D-02）と rewrap・relayout と stepLayout の待ちの分岐（D-04、D-05）、横断の構造のページのテスト", realizes: ["R-02", "R-03", "R-04", "R-06", "F-01", "F-02"], status: "done", after: ["S-02"], session: "impl"}
 	"S-04": {title: "実ブラウザーの確かめ（PC とスマホ、構造の図と横断の構造）、スクリーンショットと数、report の記録（D-06）", realizes: ["R-05"], status: "done", after: ["S-03"], session: "impl"}
-	"S-05": {title: "幅のカメラ widthCamera（D-07）を両方の画面の rewrap（same・resize を含む）に使い、ページのテスト（T-10）を足し、実ブラウザーのスクリーンショットを撮り直して report を直す（統括の確認による仕様の変更）", realizes: ["R-07", "R-01", "R-02"], status: "doing", after: ["S-04"], session: "impl"}
+	"S-05": {title: "幅のカメラ widthCamera（D-07）を両方の画面の rewrap（same・resize を含む）に使い、ページのテスト（T-10）を足し、実ブラウザーのスクリーンショットを撮り直して report を直す（統括の確認による仕様の変更）", realizes: ["R-07", "R-01", "R-02"], status: "done", after: ["S-04"], session: "impl"}
 }
 
 tests: {
