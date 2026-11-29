@@ -20,6 +20,9 @@ ID: "iss-00696"
 - 仕様の変更（2026-11-30、統括の判断 (C)：S-03 の測定で範囲「全体」の最大が 679MB と R-04 に届かず、残りの大半が routing の Worker のヒープと前もっての準備によるため、触れる端末では Worker を1つにし使わない間は止め、前もっての準備をしない。R-04 の目標は保つ）→ 仕様レビュー round-3（同じ spec-reviewer opus / high、b28ec662d）：**合格**。P0〜P2 0、P3 2（R-08 の受入の「prepared が null」は audit の prepared が真偽値なので、「落ち着いた後に Worker への準備の依頼がなく、prepared が false」と読む。paintOrca の始めの突き合わせの後の paint() は round-2 の解釈どおり）。
   - 合格の sha256：requirement.cue `24657452a4d63b1b73f647a8b587cb169a9962a1f25b7c4eea7c85c90837c998`、design.cue `c6b692c3ff3a86abcf2c0ce32f24eb9683c4e855b42f653c492ef19927d0c3a5`、plan.cue `6ffebf08cc3ca7390117941644d9c59edd18cc08ebf9ca777d0363d5a9200ff7`
   - 結果：worktree の `.workbench/spec-review/iss-00696/round-3.json`（と `.check.json`、`review-response.md` の「Spec change」）
+- 仕様の変更 2（2026-11-30、統括の判断：S-04 の測定で範囲「全体」の最大 500MB。触れる端末だけ ROUTES_MAX を 2 にして試し、R-04 の合格の条件を「直す前の範囲『今』以下、520MB 以下、3回目÷1回目 1.15 以下」に変える。450MB は目標として残す）→ 仕様レビュー round-4（同じ spec-reviewer opus / high、0404084b6）：**合格**。P0〜P2 0、P3 2（round-3 と同じ2つ。同じ解釈で扱う）。
+  - 合格の sha256：requirement.cue `bddbb5677ec5ed7c393d97070ce10b98f4d584ec8baedad8f44f2e254cc53840`、design.cue `998ae97ec34a3a813fdfb1edef97c5076cca430699d157d1d7b8bc6a14688ae0`、plan.cue `8a1a65dfec7974a0fab39d1ee28b595c92af2daf9babdad9fa9d8664f26ebd87`
+  - 結果：worktree の `.workbench/spec-review/iss-00696/round-4.json`（と `.check.json`、`review-response.md` の「Spec change 2」）
 
 ## Outcome
 
