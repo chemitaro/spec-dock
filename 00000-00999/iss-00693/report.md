@@ -91,9 +91,19 @@ ID: "iss-00693"
 - `views/allgraph/route_worker.js`（module worker、`routeLayout` を import）と `route_pool.js`（`createRoutePool`：`Worker` がない・1つ目を作れないと `null`、最大 `min(3, max(1, cores − 1))`、空いた Worker に順に渡し、ほかは待ち行列、`ok: false`・`error`・`messageerror` はその依頼を reject して Worker を作り直す、`terminate` は残りを reject）。
 - `allgraph.js`：`mount` で pool を作り `dispose` で止める。`arrange()` は始めに前の待ちを捨て（`dropPending`：`A.gen++`、`A.pending = null`、帯を戻す）、探索の後、routing が要る図（`sig` が違い、`r.routes` にもない図）を `routingsToWait` で Worker に渡す（`r.inflight` にあれば同じ Promise を待つ）。要る図がない・pool がないときは今と同じその場の手順（`drawArranged`）。待つときは `A.pending` にし、帯の「整えて収める」「今の幅と倍率に合わせて並べ直す」を disabled、「整えて収める」に `aria-busy="true"`。そろったら gen・`A.el`・ビュー・`planCtx`・`arrangeView`・`A.width`・各図の contentKey を照合して描く（失敗した図は `layoutRepo` がその場で routing）。`before`・`from`・見ていた Scope は描く時点の値。待ちを捨てる所：`arrange`・`rewrap` の始め、`render` の `planCtx` の変化、`load` の新しい構造、`dispose`。`relayout` は待ちがあれば捨て、`A.width`・`A.height` を新しくし（幅が変われば `updateDepths`、round-2 P3 (1)）、同じ `resize` で押し直す（読み込みの待ちに当たれば `A.again` に残し、`stepLayout` の終わりで押し直す）。`lastArrange` に `reused`・`worker`・`sync`・`waited`。
 - T-06、T-07（`test_dashboard_allgraph_arrange_screen.py` の 12、ハーネスに偽の Worker と `{answer}`）：押した直後は配置もカメラも plan も変わらず、ボタンが disabled・aria-busy、結果で1回の描画、Worker なしの押下と同じ配置。`ok: false`・error・形の違いでその場の routing。範囲・新しいデータ・rewrap・ビューを隠すの後の遅い結果は描かない。もう一度押すと依頼を共有。古い待ちの結果が新しい待ちを消さない（Worker が埋まっているときは pool の待ち行列）。dispose の後の結果で例外なし。待ちの間のズーム・パン。待ちの間の表示領域の変化（plan なし・あり）で押し直す。Worker の本体を node で動かし、ページの `routeLayout` と同じ結果と `ok: false`。
-- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion"`：313 passed。`make lint`：合格。Worker のない今のページのテストは直しなしで通る（R-04 の受け入れ 3）。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion"`：313 passed。`make lint`：合格。Worker のない今のページのテストは直しなしで通る（R-04 の受け入れ 3）。コミット `57520f495`。
+
+### S-04 — 先回りの準備と測る項目（D-05、D-06、T-08）
+
+- `allgraph.js`：`schedulePrepare()`（pool があるときだけ、`requestIdleCallback(…, {timeout: 1000})`、なければ `setTimeout(…, 300)` を1つ）を、`stepLayout` が待つ layout をなくした後、描いた後（動きのあるときはその終わり、前へ戻したときも）、表示領域の変化が落ち着いた後に呼ぶ。`prepare()` は F-03 の判定と `busy()`・待ち・動き・ビューと文書が隠れていないことを見て、入力の key（`planCtx`、`arrangeView`、`A.width`、`A.sizes`、帯の形、plan の outer・graph・limits、各図の contentKey と今の幅）が `A.prepared` と違えば探索し、要る図を Worker に渡す（表示は変えない）。`arrange()` は key が同じなら準備の探索を使う。探索の入力の組み立てを `searchGraphs`・`search` に、要る図の判定を `routingsMissing` に分けた。
+- `arrangeAudit()` に `pending`、`prepared`（今の key が準備と同じで、要る routing がすべて覚えてある）、`workers`（pool の大きさ）、`reuses`。
+- T-08（`test_dashboard_allgraph_arrange_screen.py` の 6、ハーネスに偽の `requestIdleCallback` と `{idle}`・`{reparent}`）：落ち着いた後の準備で Worker への依頼があり、plan・frames・カメラ・compose の数が変わらない。準備の後の押下は新しい依頼も探索の layout もなく、同じ呼び出しの中で描く（Worker で待った押下と同じ配置）。新しいデータ・範囲・親の変化の後は準備を使わない。高さ 900 → 800 → 900 の後、最初の準備の routing をそのまま使う。準備の途中の押下は同じ図を2回渡さない。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion"`：319 passed。`make lint`：合格。
 
 ## 逸脱と判断
+
+- S-04：`lastArrange` に `prepared`（その押下が準備の探索を使ったか）を足した（D-06 の項目の外。テストと S-05 の測定が読む）。
+- S-04：T-08 の「高さだけの変化の後も覚えた routing を使う」は、高さを変えた後の探索が別の折返しを選ぶことがある（合成の例で1つの図）ので、900 → 800 → 900 の後に最初の準備の routing を Worker に頼まずに使うことで確かめた（routing の key に高さを含めないことの確かめ）。
 
 - S-02：arrange → rewrap → arrange の2回目の探索は、rewrap の幅を `current`・`prev` として受けるので、1回目と別の折返しを選ぶことがある（合成のテストでは rewrap と同じ折返し）。T-05 の「2回目で routing が増えない」はそのまま確かめ、加えて「1回目の routing を使い回す」ことを、plan を捨てる範囲の往復で確かめた。
 - S-02：使い回しの key は配線なしの折返し（設計のとおり）。routing は隙間を広げて layout をやり直すので、同じ折返しでも幅が違うと routing の後の layout が少し違うことがありうる。使い回すのは、同じ内容で前に routing した、線と箱の合った結果で、描画は正しい。悪くなれば今の `keepCurrent` で前へ戻る。
