@@ -35,3 +35,9 @@ ID: "iss-00692"
 - golden：`tests/fixtures/issue614/graph_dom_golden.json` を書き直した。書き出しの道具は Orca の凡例の行も書き込むので、古い写しを元に、各段の `tools` だけを新しいものに置き換えた（39 段）。古い `tools` に rewrap のボタン1つを足したものと新しい `tools` が同じこと、`tools` 以外（world・legend など）が変わらないことを、置き換えのスクリプトで確かめた。golden のテストの説明に iss-00692 の1行を足した。
 - 確かめ：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 503 passed、`make lint` 合格。
 - 帯の CSS：今の `.tool-group`・`.tool.is-icon` の規則のまま（D-01。スマホは S-04 で見る）。
+
+### S-02 構造の図の rewrap と plan の種類（D-02、D-03、D-05）
+
+- 変更（`views/graph.js`）：`onClick` に `rewrap`。`rewrap({resize})` は D-03 のとおり（F-02 の隠れたビュー、木の形、F-01 の表示領域と倍率の判定、W = max(1, round(seenWidth ÷ s))、measure 1回で折返しを比べ、同じならカメラも動かさない、違えば描き直し、`anchorOf` と `cameraAfter(true, anchor)`、resize か reduced motion なら即時、それ以外は `animate`）。`arrange()` の plan と `lastArrange` に `kind: "fit"`。「良くない」枝は前の plan の種類を保ち、`width` なら `moved: true` のまま。`relayout()` は `keepsPlan` でなければ種類で `rewrap({resize: true})` か `arrange({resize: true})`。`arrangeAudit().plan` に `kind`。
+- テスト（T-02〜T-05）：新しいファイル `tests/unit/presentation/test_dashboard_graph_rewrap_screen.py`（今のハーネス `tests/js/dashboard_graph_arrange_screen.mjs` をそのまま使う。24 件）。先に書いて 18 件の失敗（Red）を見てから実装した。
+- 確かめ：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 527 passed、`make lint` 合格。
