@@ -1,41 +1,53 @@
 package spec
 
-// 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
+goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、直す前後の測定）。マージは統括。"
 
-// 目標（任意）。
-// goal: "..."
-
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "動きの終わりの順（transform・opacity を消す → world.offsetWidth を1回読む → is-arranging を外す）と、その順を確かめる node のテスト（D-01）", realizes: ["R-01", "F-01"], status: "todo", session: "impl"}
+	"S-02": {title: "keepsPlan と ARRANGE.heightSlack（graph/arrange.js）、構造の図と横断の構造の relayout の小さな高さの変化の枝（refit）、node とページのテスト（D-02、D-03、D-04）", realizes: ["R-02", "R-03", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-03": {title: "直した後の測定（wheel を一時の venv に入れ、写した状態と別のポートで、WebKit の iPhone の模擬と Chromium のモバイルの模擬で、構造の図と横断の構造の全ての範囲）と report の前後の表（D-05）", realizes: ["R-01", "R-04"], status: "todo", after: ["S-02"], session: "impl"}
 }
 
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "moveItems（node、fake の world と fake の時計）：時間で終わる場合と finish() で途中で終わる場合の両方で、最後の item の style の書き換え → world.offsetWidth の読み取り（1回）→ is-arranging を外す → apply(to) → onEnd の順。cancel は読み取りも onEnd もしない。今の動きのテスト（200ms で終わる、reduced motion、途中の操作）が通る", verifies: ["R-01", "F-01"]}
+	"T-02": {title: "keepsPlan（node）：幅が同じで差が 0%・25% ちょうど・25% を少し超える、幅が 1px 違う、view.h が 0・NaN・undefined、高くなる方向と低くなる方向", verifies: ["R-02", "F-02"]}
+	"T-03": {title: "構造の図のページ（fake DOM、tests/js/dashboard_graph_arrange_screen.mjs と test_dashboard_graph_arrange_screen.py）：押した後に高さだけ 800→740 で measures・routes が増えず、plan の幅と wraps が同じで、倍率が fitScale。ズームの後の 800→740 で倍率と位置が同じ。800→740→700→620 のように続けて、選んだときからのずれが 25% を超えたところで measures が増える。今の 800→500、幅の変化、戻る（back）、範囲・形・焦点のテストが通る", verifies: ["R-02", "R-03"]}
+	"T-04": {title: "横断の構造のページ（fake DOM、tests/js/dashboard_allgraph_arrange_screen.mjs と test_dashboard_allgraph_arrange_screen.py）：押した後に高さだけ 900→800 で measures・routes・composes が増えず、plan と frames・rows・wraps が同じで、倍率が fitScale。ズームの後で倍率と位置が同じ。続けた変化で 25% を超えたら選び直す。読み込みの途中の大きさの変化の今のテスト、900→600、幅の変化のテストが通る", verifies: ["R-02", "R-03"]}
+	"T-05": {title: "全体：`make lint`、`uv run pytest`（今の構造の図・横断の構造・表示メニュー・道具の列のテストを含む）", verifies: ["R-03"]}
+	"T-06": {title: "実ブラウザーの測定（S-03）：WebKit の iPhone 13 の模擬で、構造の図と横断の構造 × 次・今・全体で、範囲の変更、「整えて収める」3回、高さの変化 10 回（390×664 ⇄ 390×740、差は約 11%）。getAnimations の最大が押す前を超えない、高さの変化で measures・routes が増えない、メモリーが増え続けない、crash がない。Chromium のモバイルの模擬で長いタスクの合計。直す前の数と並べる", verifies: ["R-01", "R-04"]}
 }
 
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
+verification: """
+	各手順の後：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or motion"`（足したテストのファイルを含む）。
+	最後に `make lint`、`uv run pytest`（全体）。worktree の `.venv` は Python 3.12。
+	実ブラウザー（S-03）：`uv build --wheel --out-dir <worktree>/.workbench/coding-task/iss-00690/dist` の wheel を、新しい一時の venv（`.workbench/coding-task/iss-00690/venv-fix`）に入れ、`.workbench/coding-task/iss-00690/` の写した状態の置き場（`state11` を新たに写したもの。server.lock と server.json は消す）と別のポート（例 47812）で `spec-dock dashboard serve --offline` を立てる。道具の環境と常駐のダッシュボード（47800）は変えない。0.9.10（47810）と直す前（47811）のサーバーは、タスク担当が立てたものが動いていれば比べに使ってよい。スクリプトは `.workbench/coding-task/iss-00690/repro/`（Playwright 1.49.1、WebKit と Chromium は入っている）。測定のファイルは `.workbench/coding-task/iss-00690/measure-after.md`。report にはリポジトリ名を書かない（画面と範囲と数だけ）。
+	"""
 
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+rollback: "PR を戻す（ダッシュボードの静的な資産とテストだけの変更）。"
+
+exit: "PR がマージできる状態で、CI が通り、最終品質ゲートの closure.md があり、report.md に原因の根拠と直す前後の測定がある。マージは統括。"
+
+gates: {
+	checkpoints: {}
+	final_quality_gate: {
+		scope:          "この Issue の変更：開始のコミット（6630d8b84）から S-03 の終わりまで"
+		perspectives:   ["requirements-closure", "test-adequacy", "regression"]
+		test_commands:  ["make lint", "uv run pytest"]
+		record_paths:   []
+		second_opinion: "none"
+		reviewer:       "quality-gate-reviewer opus / medium"
+	}
+	merge:            "agent"
+	merge_permission: "本人の言葉「スペックドック自体、あなたの方でマージしながら進めてください」（2026-11-14、owner-log の SpecDock のスレッド。統括の依頼書 2026-11-29 の引用）。マージは統括が行い、タスク担当はマージしない"
+}
+
+execution: {
+	sessions: {
+		spec: {task: "仕様化（タスク担当）", model: "opus", effort: "medium", rationale: "統括が方針 §2 のタスク担当 × standard の行から選んだ（依頼書。Opus 5.5 / medium）"}
+		impl: {task: "実装（S-01〜S-03）と測定", model: "claude-opus-5-5", effort: "medium", rationale: "claude。画面の JS は方針の表「フロントエンド」× standard で Opus 5.5 / medium（依頼書が `--agent claude --model claude-opus-5-5` と指定）。タスク担当と同じモデルだが、依頼書が実装担当の起動を求め、graph.js・allgraph.js（各 1300〜1800 行）の読み込みと測定を別の文脈に分けるため、別のセッションにする"}
+	}
+	reviews: {
+		spec: {role: "仕様のレビュー（S-01 を始める前に合格させる。after は型の都合で最初の手順を指す）", after: "S-01", model: "opus", effort: "high"}
+		gate: {role: "最終品質ゲート", after: "S-03", model: "opus", effort: "medium"}
+	}
+}
