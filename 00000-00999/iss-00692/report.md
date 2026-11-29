@@ -12,9 +12,20 @@ ID: "iss-00692"
 
 ## Outcome
 
+実装担当（claude-opus-5-5 / medium、2026-11-29）。開始のコミット 8f507427c。S-01 `ca3ce3e3c`、S-02 `e6791afec`、S-03 `964199bc9`、S-04 はコードの変更なし（実ブラウザーの確かめ、下の「実装の記録」）。HEAD `964199bc9`。
+
 ## Verification
 
+- 最後（HEAD 964199bc9）：`make lint` 合格（ruff check、ruff format、mypy）、`uv run pytest` 4639 passed、7 skipped、exit 0（34分43秒）。
+- 各手順の後：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 503 → 527 → 550 passed。
+- `spec-dock scope check iss-692`：valid、errors 0、warnings 0（S-01〜S-04 の status を done にした後）。
+- ベースライン：開始のコミットで `make lint` 合格。`uv run pytest` は背景の実行の時間の上限（30分）で 34% で止められ、それまでに 1 件の失敗（F）があった（要約の前に止まったのでどのテストかは不明。同じ時間に別の pytest が並んで走っていた）。HEAD の全体は失敗 0 なので、この Issue の変更による失敗はない。ベースラインの全体を流し直してはいない。
+
 ## Residual Risks / Follow-ups
+
+- 範囲「全体」の構造の図と横断の構造では、横長の枠や深い枠の下限（360px）のため、並べ直しても全体 × 倍率が見える幅を 1.04〜1.88 倍超える（設計の risks の1つ目。計画のないときの初めの配置も同じ）。
+- 並べ直しの後は見ていた Scope の位置を保つので、図の左端が画面の外に出ることがある（仕様どおり。読み手はパンで見る）。
+- 実機（iOS Safari）では確かめていない（WebKit の模擬だけ）。
 
 ## レビュー記録
 
