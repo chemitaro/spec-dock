@@ -52,6 +52,8 @@ A と B を直し、C は範囲外（統括が別の Issue にする）。高さ
   - 合格の sha256：requirement.cue `8113c16710ecf2f04c7e2968daa3f447e303bb6c737e7aa4a0ca471848899863`、design.cue `478a95b9c995345e5d6c93bd4925f4674c225a1dc64820ae0e355c6922193d53`、plan.cue `167d133153c9e924a4f7d96c5078ebbc2e529e0fcced2ba2b6a511bf04fc6727`
   - 結果：worktree の `.workbench/spec-review/iss-00690/round-1.json`、`round-2.json`（と `.check.json`、`review-response.md`）
 
+- 最終品質ゲート（quality-gate-reviewer opus / medium、standard、second_opinion none）：キャンペーン iss-00690-fqg1、1回目で合格。合格のコミット `f1824e9d9e93747c31e51e5a40bfc8b43a448396`（main 028ec5813 の取り込みを含む）。レビュー P0〜P3 すべて 0、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4592 passed、7 skipped）。closure：worktree の `.workbench/final-quality-gate/iss-00690-fqg1/closure.md`。2026-11-29。
+
 ## Outcome
 
 実装担当（claude-opus-5-5 / medium、2026-11-29）。開始のコミット 6630d8b84。
