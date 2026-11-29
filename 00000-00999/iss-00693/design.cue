@@ -63,8 +63,8 @@ design: {
 			3. 要る routing：選んだ各図の `contentKey|wrapsKey`（wrapsKey は `res.wraps[key]`）が `r.routes` にない図。そのうち `r.inflight` にある図はその Promise を待ち、ない図だけを pool に渡す（D-02）。ない、または pool が `null` なら、今の同期の手順（4 の「描く」）をその場で行う（`layoutRepo` が使い回しを引く）。
 			4. 待ち：要る図があり pool があるとき、`A.pending = {gen, plan: nextPlan, res, keep, resize, t0}` にし、帯を描き直す（`renderBar` の `disabled` を `busy() || !!A.pending` にするので「整えて収める」と「今の幅と倍率に合わせて並べ直す」は disabled になる。加えて「整えて収める」のボタンに `aria-busy=\"true\"`。`busy()` 自体は変えない）。要る図を pool に渡し、届いた結果を `r.routes` に入れる。すべてそろったら（`Promise.allSettled`）、まず `gen` が今の `A.gen` と同じで `A.el` があるかを見る。違えば何もしない（後始末もしない。待ちを捨てた側が後始末をした）。同じなら、ビューが見えていて、`planCtx()` が `pending` の ctx と同じで、`arrangeView()` と `A.width` が依頼の時と同じで、各図の contentKey が依頼の時と同じときだけ、失敗した図をその場で routing し（F-01）、「描く」を行う。合わなければ描かない（F-02）。どちらでも、この場合だけ `A.pending = null` にして帯を戻す。
 			5. 描く：今の `arrange()` の `saved` から終わりまで（`A.plan = nextPlan`、`layoutRepo`、1回の `draw()`、`keepCurrent` なら前へ戻す、`anchorOf`、`cameraAfter`、`animate`）。`before`（押す前の倍率と問題の数）と `from`（カメラ）と見ていた Scope は、描く時点の値を使う（待ちの間のズーム・パンの後でも、描く直前の画面から動く）。
-			6. 待ちを捨てる（`dropPending()`：`A.gen++`、`A.pending = null`、`A.el` があれば帯を戻す）所：`arrange()`・`rewrap()` の始め、`render()` で `planCtx()` が `A.pending.ctx` と違うとき（plan の有無によらない。範囲・リポジトリの並びの変化）、`load(key)` で新しい構造を読んだとき、`dispose`（`A.el` を捨てる前）。
-			   表示領域の変化：`relayout()` の始めで、待ちがあれば、それを捨てて、待ちと同じ `resize` の値で `arrange()` をもう一度呼ぶ（押した意図は新しい大きさで続ける。plan の有無によらない）。待ちがなければ今のまま。
+			6. 待ちを捨てる（`dropPending()`：`A.gen++`、`A.pending = null`、`A.el` があれば帯を戻す）所：`arrange()`・`rewrap()` の始め、`render()` で `planCtx()` が `A.pending.ctx` と違うとき（plan の有無によらない。範囲・リポジトリの並びの変化）、`load(key)` で新しい構造を読んだとき、`dispose`（`A.el` を捨てる前）。待ちを捨てた後に押した意図を取り消すかやり直すかは D-08 による（4 の照合が合わないときも同じ）。
+			   表示領域の変化：`relayout()` の始めで、押した意図があれば、待ちを捨てて、意図の `resize` の値で `arrange()` をもう一度呼ぶ（押した意図は新しい大きさで続ける。plan の有無によらない。D-08）。意図がなければ今のまま。
 			7. `A.lastArrange` に `{reused, worker, sync, waited}`（使い回した図、Worker に渡した図、その場で routing した図の数、待った ms）を足す。`ms` は押してから描くまで（待ちを含む）。
 			"""
 		satisfies: ["R-04", "R-06", "R-07", "F-01", "F-02", "F-03"]
@@ -92,6 +92,37 @@ design: {
 			"""
 		satisfies: ["R-01", "R-02", "R-04", "R-05", "R-06", "R-07"]
 	}
+	"D-08": {
+		title: "押した意図とやり直し（`views/allgraph.js`）"
+		text: """
+			- 状態：`A.intent = {kind: "fit", resize, ctx: planCtx(), tries: 0} | null`。`arrange()` がやり直しでなく呼ばれた（押下、`reapply` の選び直し）ときに作り直す（前の意図は取って代わられる）。やり直しの呼び出し（`arrange({resize, again: true})`）は今の意図を使い、`tries` を1つ増やす。
+			- 終わり：`drawArranged`（同期でも待ちの後でも）、`same` の場合、`keepCurrent` で前に戻した場合に `A.intent = null`。
+			- 取り消し（`cancelIntent()`：`A.intent = null`、やり直しの予約を消す、`dropPending()`）：`render()` で `planCtx()` が `A.intent.ctx` と違う、`rewrap()` の始め、`dispose`、一覧が空（`showEmpty`）。
+			- やり直しの予約（`againLater()`。予約は1つだけ。2回目の呼び出しは何もしない）：意図があり待ちを使えないとき（D-04 の 4 の照合が合わない、`load(key)` の dropPending の後、押した時・やり直しの時に `busy()`、表示領域が 0 以下・ビューが隠れている）に呼ぶ。その時、表示領域の変化を待っている（`resizeTimer` がある）なら何もしない（落ち着いた後の `relayout()` が意図を続ける）。`busy()` なら `A.resizePending = true` と `A.again = {resize, ctx}`（今の `stepLayout()` の待ちの後のやり直し）。それ以外は `setTimeout(…, 0)` で `arrange({resize, again: true})`。F-03 の表示領域が 0 以下・隠れている間は、表示領域の変化（`relayout()`）か `render()` で続ける。
+			- 上限：やり直しで `tries` が3を超える（4回目の `arrange`）とき、その呼び出しは pool を使わず（`need` を空にして）`drawArranged` でその場で routing して描く（F-04）。
+			- `onResize()` は、落ち着く前でも、待ちがあればその待ちの結果を使わない印を付ける（`A.pending.stale = true`。D-04 の 4 の照合で合わない扱いにし、`againLater()` は `resizeTimer` があるので何もしない）。
+			- 測る項目：`arrangeAudit()` に `intent`（`{kind, tries}` か null）、`last` に `tries`（描いた時のやり直しの回数）と `final`（上限でその場で描いたか）を足す。
+			"""
+		satisfies: ["R-08", "F-03", "F-04", "R-04"]
+	}
+	"D-09": {
+		title: "Worker の失敗の間と上限（`views/allgraph/route_pool.js`）"
+		text: """
+			- pool に `failures`（成功のない続けての失敗の数）を持つ。失敗（`renew` の理由、作るときの例外）で1つ増やし、成功（`ok: true`）で 0 にする。
+			- 作り直しは、すぐでなく `delay = min(4000, 250 · 2^(failures−1))` ms の後に行う（その間、その slot に依頼を渡さない。ほかの空いた slot は使う）。
+			- `failures` が3に達したら `broken = true`：待っている依頼とそれ以後の `route()` をすぐ reject し、Worker を作らない（ページはその場で routing する、F-01）。`size` はそのまま、`broken` を pool から読める（audit の `workers` は broken なら 0）。
+			"""
+		satisfies: ["R-09", "F-01"]
+	}
+	"D-10": {
+		title: "やり直しの確かめと、描かれなかった1回の原因"
+		text: """
+			- ページのテスト（偽の Worker、偽の時計の setTimeout と RESIZE_SETTLE）：R-08 の受け入れ条件の場面。偽の Worker の依頼の数、`arrangeAudit()` の `intent`・`last.tries`・`last.final`、plan、帯の disabled・aria-busy を見る。pool のテスト（node、偽の Worker）：R-09。
+			- 実ブラウザー：`.workbench/coding-task/iss-00693/` の道具（S-05 の `measure.mjs` など）を使い、Chromium（1440 × 900、390 × 844）と WebKit（Playwright の `devices["iPhone 13"]`）で、範囲「全体」「これから」、準備の前と後、待ちの間に `page.setViewportSize` で高さを 5〜10% 変える（アドレスバーの模擬）、Playwright の `page.route` で revision の答えを変えて新しいデータを起こす、を組み合わせて押し、描かれた（`last` が新しくなり `intent` が null になる）かを数える。
+			- 原因：S-05 の head2 の1回について、開始の HEAD（6ed037d1b）の wheel で、待ちの間に新しいデータを起こすと押下が描かれないことを再現し（同じ道具）、直した HEAD では描かれることを示す。再現しなければ、その記録（何を試したか）を report に書く。
+			"""
+		satisfies: ["R-08", "R-09"]
+	}
 }
 
 compatibility: "画面の道、JSON、保存のキー、帯の見た目は変わらない。新しい静的な資産（`views/allgraph/route_worker.js`、`route_pool.js`）が増える（同じ origin の module worker。ページの CSP の `script-src 'self'` の中）。`arrangeAudit()` と `planArrange` の返り値に項目が増える（テストと確かめの道具だけが読む）。Worker を使えないブラウザーでは今と同じ同期の振る舞い。"
@@ -101,4 +132,5 @@ risks: [
 	"先回りの準備は、データが変わるたびに大きい図の routing（1 つで数秒の CPU）を Worker で行う。表示が見えていて落ち着いている時だけ、入力が変わった時だけ行う",
 	"組み合わせの探索の予測と routing の後の実際の寸法は少し違う（routing で隙間が広がる）。行は `breaks` で保ち、悪くなれば今の仕組み（`keepCurrent`）で前へ戻す",
 	"実データの数は、この Mac の Chromium で測る。スマホの実機では Worker の数と CPU が違う",
+	"やり直しの上限に達したときのその場の routing は、「全体」で数秒画面を止めることがある（押した操作を必ず描くことを優先する。上限に届くのは、待ちの間にデータや大きさが変わり続けるときだけ）",
 ]
