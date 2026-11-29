@@ -37,11 +37,11 @@ requirements: {
 	"R-01": {
 		title: "並べ直しの動きの終わりに、CSS の transition が起きない"
 		text: """
-			「整えて収める」の動き（`moveItems`）が終わる（時間で終わる、`finish()` で途中で終わる）とき、動かした要素の transform と opacity を消しても、その変化から CSS の transition（`.gx-box` の `transform .15s`・`opacity .2s` など）が始まらない。動いている間も、動きのために CSS の transition や animation が増えない。動きの見た目（200ms、ease out、線が終わりに戻る）は変えない。
+			「整えて収める」の動き（`moveItems`）が終わる（時間で終わる、`finish()` で途中で終わる）とき、動かした要素の transform と opacity を消しても、その変化から、動かした要素（箱・枠・畳んだ群・リポジトリの枠）に CSS の transition（`.gx-box` の `transform .15s`・`opacity .2s` など）が始まらない。動いている間も、動かした要素に CSS の transition や animation が増えない。動きの見た目（200ms、ease out、線が終わりに戻る）は変えない。線の層（`.gx-edges`、`.gx-tree`、`.gx-cmd`、`.gx-cmd-top`、`.gx-band`）が `is-arranging` を外したときに `opacity .15s` で戻るのは、今の意図した見た目で、この要件の対象外（その数は、構造の図で最大 5、横断の構造で図のあるリポジトリごとに最大 2）。
 			"""
 		acceptance: [
 			"動きの終わりの処理で、要素の transform・opacity を消した後、`is-arranging` を外す前に、計算されたスタイルが1回確定する（transform・opacity を消した状態が、transition の止まった状態のまま反映される）ことを、テストが確かめる",
-			"実ブラウザー（Playwright の WebKit、iPhone の模擬）で、構造の図と横断の構造の各範囲で「整えて収める」を押し、動きの間と終わった後の `document.getAnimations()` の数が、押す前（無限の印の animation だけ）を超えないことを測り、report に直す前の数（298、341）と並べて残す",
+			"実ブラウザー（Playwright の WebKit、iPhone の模擬）で、構造の図と横断の構造の各範囲で「整えて収める」を押し、動きの間と終わった後に、`document.getAnimations()` のうち、動かした要素（`.gx-box`、`.gx-frame`、`.gx-clean`、`.ax-repo`）を対象とする CSS の transition が 0 であること、線の層の opacity の transition と押す前からの無限の印の animation を除いた数が押す前を超えないことを測り、report に直す前の数（transform の transition が 298、341）と並べて残す",
 		]
 	}
 	"R-02": {

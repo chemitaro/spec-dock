@@ -11,10 +11,10 @@ steps: {
 tests: {
 	"T-01": {title: "moveItems（node、fake の world と fake の時計）：時間で終わる場合と finish() で途中で終わる場合の両方で、最後の item の style の書き換え → world.offsetWidth の読み取り（1回）→ is-arranging を外す → apply(to) → onEnd の順。cancel は読み取りも onEnd もしない。今の動きのテスト（200ms で終わる、reduced motion、途中の操作）が通る", verifies: ["R-01", "F-01"]}
 	"T-02": {title: "keepsPlan（node）：幅が同じで差が 0%・25% ちょうど・25% を少し超える、幅が 1px 違う、view.h が 0・NaN・undefined、高くなる方向と低くなる方向", verifies: ["R-02", "F-02"]}
-	"T-03": {title: "構造の図のページ（fake DOM、tests/js/dashboard_graph_arrange_screen.mjs と test_dashboard_graph_arrange_screen.py）：押した後に高さだけ 800→740 で measures・routes が増えず、plan の幅と wraps が同じで、倍率が fitScale。ズームの後の 800→740 で倍率と位置が同じ。800→740→700→620 のように続けて、選んだときからのずれが 25% を超えたところで measures が増える。今の 800→500、幅の変化、戻る（back）、範囲・形・焦点のテストが通る", verifies: ["R-02", "R-03"]}
-	"T-04": {title: "横断の構造のページ（fake DOM、tests/js/dashboard_allgraph_arrange_screen.mjs と test_dashboard_allgraph_arrange_screen.py）：押した後に高さだけ 900→800 で measures・routes・composes が増えず、plan と frames・rows・wraps が同じで、倍率が fitScale。ズームの後で倍率と位置が同じ。続けた変化で 25% を超えたら選び直す。読み込みの途中の大きさの変化の今のテスト、900→600、幅の変化のテストが通る", verifies: ["R-02", "R-03"]}
+	"T-03": {title: "構造の図のページ（fake DOM、tests/js/dashboard_graph_arrange_screen.mjs と test_dashboard_graph_arrange_screen.py）：押した後に高さだけ 800→740 で measures・routes が増えず、plan の幅と wraps が同じで、倍率が fitScale。ズームの後の 800→740 で倍率と位置が同じ。800→720→660→580 と続けて（seenHeight は 784→704→644→564、ずれは 10%・18%・28%）、580 で初めて measures が増える。800→740→800 の往復で、どちらでも measures が増えず、倍率がいまの領域の fitScale になる（戻ったときも収め直す）。今の 800→500、幅の変化、戻る（back）、範囲・形・焦点のテストが通る", verifies: ["R-02", "R-03"]}
+	"T-04": {title: "横断の構造のページ（fake DOM、tests/js/dashboard_allgraph_arrange_screen.mjs と test_dashboard_allgraph_arrange_screen.py）：押した後に高さだけ 900→800 で measures・routes・composes が増えず、plan と frames・rows・wraps が同じで、倍率が fitScale。ズームの後で倍率と位置が同じ。続けた変化で 25% を超えたら選び直す。900→800→900 の往復で、どちらでも measures が増えず、倍率がいまの領域の fitScale になる。読み込みの途中の大きさの変化の今のテスト、900→600、幅の変化のテストが通る", verifies: ["R-02", "R-03"]}
 	"T-05": {title: "全体：`make lint`、`uv run pytest`（今の構造の図・横断の構造・表示メニュー・道具の列のテストを含む）", verifies: ["R-03"]}
-	"T-06": {title: "実ブラウザーの測定（S-03）：WebKit の iPhone 13 の模擬で、構造の図と横断の構造 × 次・今・全体で、範囲の変更、「整えて収める」3回、高さの変化 10 回（390×664 ⇄ 390×740、差は約 11%）。getAnimations の最大が押す前を超えない、高さの変化で measures・routes が増えない、メモリーが増え続けない、crash がない。Chromium のモバイルの模擬で長いタスクの合計。直す前の数と並べる", verifies: ["R-01", "R-04"]}
+	"T-06": {title: "実ブラウザーの測定（S-03）：WebKit の iPhone 13 の模擬で、構造の図と横断の構造 × 次・今・全体で、範囲の変更、「整えて収める」3回、高さの変化 10 回（390×664 ⇄ 390×740、差は約 11%）。動かした要素（.gx-box、.gx-frame、.gx-clean、.ax-repo）を対象とする transition が動きの間も後も 0（線の層の opacity の戻りと、押す前からの無限の印の animation は数えない）、高さの変化で measures・routes が増えない、メモリーが増え続けない、crash がない。Chromium のモバイルの模擬で長いタスクの合計。直す前の数と並べる", verifies: ["R-01", "R-04"]}
 }
 
 verification: """

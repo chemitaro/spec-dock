@@ -39,6 +39,16 @@ ID: "iss-00691"
 
 ## Outcome
 
+`git diff 6630d8b84 579534cf8`（9ファイル）。
+
+- S-01（実装担当、2705d2670）：`serve` の版の確認で、始めの版が読めていて今の読みが None なら、`VERSION_CONFIRM_SECONDS`（5秒）の後に読み直し、なお None なら `--service` は終了コード75で終わる。前面は標準エラーに1回知らせ、API の `installed_version` を null にする。`VERSION_CHECK_SECONDS` を 60 → 15。`ServeTiming.version_confirm` を足した。`dashboard_http.py` は `installed_version` の型注記（`str | None`）だけ。ランタイムのテスト `tests/cli_runtime/test_issue691_serve_version_missing.py`（仕様のレビューの P2・P3 に応えて、--service で始めの版が None のとき終わらないこと、確かめを待たない版の変化、確かめで別の版も含む）、定数のテスト。
+- S-02（実装担当、721255809）：統合テスト `tests/integration/test_issue691_service_version_missing.py`。写した `spec_dock` と手で置いた dist-info を `sys.executable -I -S` の別のプロセスに見せ、`site/` を丸ごと移す（venv の作り直し）と終了コード75で記録が消え、dist-info を 1.0.1 にすると75。実装担当は、一時の写しで古い「None を無視する」条件に戻すと missing-site が15秒で時間切れになることを確かめた（テストが古い不具合を捕まえる）。終わり方の import の失敗は起きず、終わり方は変えていない（F-01）。Python 3.10.15 の子プロセスでも両方合格し、`serve` の経路は tomli を import しない。
+- S-03（実装担当、579534cf8）：reference_cli.md の『版の更新』の項（提供側と dogfood はバイト一致）。static-inventory.json の reference_cli.md の行の sha256 を `8ccbf5cb…` にし、v0.9.11 のバイト `6ed916b1…` を known_old_sha256 の末尾に足した。0.9.11 のバイトの一時の導入先で `installation update --offline` が reference_cli.md だけを更新した。リリースの統合テスト（0.9.10、0.9.11）は変更なしで合格。
+
+### 実装担当
+
+- Codex GPT-6.2 Sol / medium（dispatch ctx_8ea855da69c7、receipt の agent・model・effort は計画と一致）。確認の画面で止まらず、S-01〜S-03 を1回で終えた。検証の記録は worktree の `.workbench/implement/iss-00691/verification.md`。
+
 ## Verification
 
 ## 逸脱と判断

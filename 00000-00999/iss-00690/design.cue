@@ -25,7 +25,7 @@ design: {
 
 			`cancel()`（画面を離れるとき）は今のまま（world ごと捨てる）。動いている間（`step`）は、`is-arranging` の `transition: none` で、毎フレームの transform の書き換えから transition は始まらない（今のまま。R-01 の「動いている間も増えない」は、実ブラウザーの測定で確かめる）。
 
-			確かめ（テストの seam）：fake の world で、`offsetWidth` の読み取りと `classList.remove` と各 item の style の書き換えの順を記録し、「最後の style の書き換え → offsetWidth の読み取り → is-arranging を外す」の順であること、読み取りが1回であることを確かめる（時間で終わる場合と `finish()` で途中で終わる場合の両方）。実ブラウザー（S-03）で `document.getAnimations()` の数を測る。
+			確かめ（テストの seam）：fake の world で、`offsetWidth` の読み取りと `classList.remove` と各 item の style の書き換えの順を記録し、「最後の style の書き換え → offsetWidth の読み取り → is-arranging を外す」の順であること、読み取りが1回であることを確かめる（時間で終わる場合と `finish()` で途中で終わる場合の両方）。実ブラウザー（S-03）で `document.getAnimations()` を測る（動かした要素の transition が 0。線の層の `opacity .15s` の戻りは意図した見た目で数えない）。
 			"""
 		satisfies: ["R-01", "F-01"]
 	}
@@ -48,14 +48,13 @@ design: {
 			```js
 			if (V.plan) {
 			  const z = seenSize();
-			  if (z.w === V.plan.view.w && z.h === V.plan.view.h) return;
 			  if (keepsPlan(V.plan.view, z)) return refit();
 			  arrange({ resize: true });
 			  return;
 			}
 			```
 
-			`refit()`（新しい関数）：`V.height = seenHeight()`、`V.width = seenWidth()`、`V.sig = sigNow(focusNow())`（arrange の `same` の枝と同じく、次の render で高さだけの違いから描き直さない）、`setCamera(cameraAfter(V.plan.moved, null))`（moved が false なら上限 200% で全体を収め直し、true なら今のカメラ）。`V.plan.view` は書き換えない（比べる高さは選んだときのまま。R-02）。layout・routing・measure をしない（`V.counts` が増えない）。
+			`refit()`（新しい関数）：`V.height = seenHeight()`、`V.width = seenWidth()`、`V.sig = sigNow(focusNow())`（arrange の `same` の枝と同じく、次の render で高さだけの違いから描き直さない）、`setCamera(cameraAfter(V.plan.moved, null))`（moved が false なら上限 200% で全体を収め直し、true なら今のカメラ）。`V.plan.view` は書き換えない（比べる高さは選んだときのまま。R-02）。layout・routing・measure をしない（`V.counts` が増えない）。選んだときと同じ大きさに戻ったとき（`keepsPlan` は差 0 で true）も `refit()` を通るので、664→740→664 のようなアドレスバーの往復で、カメラは毎回いまの領域に収め直され、`V.height`・`V.sig` もいまの高さになる（今の「同じ大きさなら何もしない」の早い return は、plan の枝からはなくす）。
 
 			plan がないときの枝（`seenWidth() === V.width && seenHeight() === V.height` で何もしない、違えば render）は今のまま（R-03）。
 			"""
@@ -69,14 +68,14 @@ design: {
 			```js
 			if (A.plan) {
 			  const z = seenSize();
-			  if (z.w === A.plan.view.w && z.h === A.plan.view.h) return;
 			  if (!busy() && !A.resizePending && keepsPlan(A.plan.view, z)) return refit();
+			  if (z.w === A.plan.view.w && z.h === A.plan.view.h) return;
 			  arrange({ resize: true });
 			  return;
 			}
 			```
 
-			`refit()`（新しい関数）：`A.height = seenHeight()`、`setCamera(cameraAfter(A.plan.moved, null))`。`A.plan.view`、`A.width`、各リポジトリの `sig`（高さを含まない）は書き換えない。layout・routing・compose・measure をしない（`stats` が増えない）。読み込みの途中（`busy()`）や選び直しの待ち（`A.resizePending`）があるときは、今の `arrange({resize: true})` の扱い（待ってから選ぶ）のまま。
+			`refit()`（新しい関数）：`A.height = seenHeight()`、`setCamera(cameraAfter(A.plan.moved, null))`。`A.plan.view`、`A.width`、各リポジトリの `sig`（高さを含まない）は書き換えない。選んだときと同じ大きさに戻ったときも `refit()` を通る（構造の図と同じく、往復でカメラがいまの領域に合う）。読み込みの途中で同じ大きさのときだけ、今のまま何もしない。layout・routing・compose・measure をしない（`stats` が増えない）。読み込みの途中（`busy()`）や選び直しの待ち（`A.resizePending`）があるときは、今の `arrange({resize: true})` の扱い（待ってから選ぶ）のまま。
 
 			plan がないときの枝（幅が同じなら何もしない、違えば render）は今のまま（R-03）。
 			"""
