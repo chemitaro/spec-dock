@@ -95,12 +95,13 @@ design: {
 	"D-08": {
 		title: "押した意図とやり直し（`views/allgraph.js`）"
 		text: """
-			- 状態：`A.intent = {kind: "fit", resize, ctx: planCtx(), tries: 0} | null`。`arrange()` がやり直しでなく呼ばれた（押下、`reapply` の選び直し）ときに作り直す（前の意図は取って代わられる）。やり直しの呼び出し（`arrange({resize, again: true})`）は今の意図を使い、`tries` を1つ増やす。
+			- 状態：`A.intent = {kind: "fit", resize, ctx: planCtx(), tries: 0} | null`。`arrange()` がやり直しでなく呼ばれた（押下、`reapply` の選び直し）ときに作り直す（前の意図は取って代わられる）。やり直しの呼び出し（`arrange({resize, again: true})`）は今の意図を使い、始めに `tries` を1つ増やす（押下が 0、1回目のやり直しが 1）。意図がないときの `again: true` の呼び出しは何もしない。
 			- 終わり：`drawArranged`（同期でも待ちの後でも）、`same` の場合、`keepCurrent` で前に戻した場合に `A.intent = null`。
 			- 取り消し（`cancelIntent()`：`A.intent = null`、やり直しの予約を消す、`dropPending()`）：`render()` で `planCtx()` が `A.intent.ctx` と違う、`rewrap()` の始め、`dispose`、一覧が空（`showEmpty`）。
-			- やり直しの予約（`againLater()`。予約は1つだけ。2回目の呼び出しは何もしない）：意図があり待ちを使えないとき（D-04 の 4 の照合が合わない、`load(key)` の dropPending の後、押した時・やり直しの時に `busy()`、表示領域が 0 以下・ビューが隠れている）に呼ぶ。その時、表示領域の変化を待っている（`resizeTimer` がある）なら何もしない（落ち着いた後の `relayout()` が意図を続ける）。`busy()` なら `A.resizePending = true` と `A.again = {resize, ctx}`（今の `stepLayout()` の待ちの後のやり直し）。それ以外は `setTimeout(…, 0)` で `arrange({resize, again: true})`。F-03 の表示領域が 0 以下・隠れている間は、表示領域の変化（`relayout()`）か `render()` で続ける。
-			- 上限：やり直しで `tries` が3を超える（4回目の `arrange`）とき、その呼び出しは pool を使わず（`need` を空にして）`drawArranged` でその場で routing して描く（F-04）。
-			- `onResize()` は、落ち着く前でも、待ちがあればその待ちの結果を使わない印を付ける（`A.pending.stale = true`。D-04 の 4 の照合で合わない扱いにし、`againLater()` は `resizeTimer` があるので何もしない）。
+			- 落ち着きの待ち：`A.settling`（真偽）。`onResize()` で true にし、`RESIZE_SETTLE` の timer が発火した始め（`relayout()` の前）と `dispose` で false にする（timer の値の有無では判定しない）。
+			- やり直しの予約（`againLater()`。予約は1つだけ。2回目の呼び出しは何もしない）：意図があり待ちを使えないとき（D-04 の 4 の照合が合わない、`load(key)` の dropPending の後、押した時・やり直しの時に `busy()`、表示領域が 0 以下・ビューが隠れている）に呼ぶ。その時、`A.settling` なら何もしない（落ち着いた後の `relayout()` が意図を続ける）。`busy()` なら `A.resizePending = true` と `A.again = {resize, ctx, again: true}`（今の `stepLayout()` の待ちの後のやり直し。`stepLayout()` はこれを `arrange({resize, again: true})` として呼び、やり直しとして数える）。それ以外は `setTimeout(…, 0)` で `arrange({resize, again: true})`。F-03 の表示領域が 0 以下・隠れている間は、表示領域の変化（`relayout()`）か `render()` で続ける。
+			- 上限：`tries` が 3 の呼び出し（3回目のやり直し）は pool を使わず（`need` を空にして）`drawArranged` でその場で routing して描く（F-04）。`tries` が 1・2 は Worker を使う。F-03 の判定（表示領域が 0 以下など）で描けないときは `tries` を戻さずに待ち、続ける時も 3 のままその場で描く。
+			- `onResize()` は、落ち着く前でも、待ちがあればその待ちの結果を使わない印を付ける（`A.pending.stale = true`。D-04 の 4 の照合で合わない扱いにし、`againLater()` は `A.settling` なので何もしない）。
 			- 測る項目：`arrangeAudit()` に `intent`（`{kind, tries}` か null）、`last` に `tries`（描いた時のやり直しの回数）と `final`（上限でその場で描いたか）を足す。
 			"""
 		satisfies: ["R-08", "F-03", "F-04", "R-04"]
@@ -117,7 +118,7 @@ design: {
 	"D-10": {
 		title: "やり直しの確かめと、描かれなかった1回の原因"
 		text: """
-			- ページのテスト（偽の Worker、偽の時計の setTimeout と RESIZE_SETTLE）：R-08 の受け入れ条件の場面。偽の Worker の依頼の数、`arrangeAudit()` の `intent`・`last.tries`・`last.final`、plan、帯の disabled・aria-busy を見る。pool のテスト（node、偽の Worker）：R-09。
+			- ページのテスト（偽の Worker、偽の時計の setTimeout と RESIZE_SETTLE）：R-08 の受け入れ条件の場面。新しいデータ・照合の不一致の場面は、その前に一度 resize が落ち着いた後でも確かめる（`A.settling` が残らないこと）。偽の Worker の依頼の数、`arrangeAudit()` の `intent`・`last.tries`・`last.final`、plan、帯の disabled・aria-busy を見る。pool のテスト（node、偽の Worker）：R-09。
 			- 実ブラウザー：`.workbench/coding-task/iss-00693/` の道具（S-05 の `measure.mjs` など）を使い、Chromium（1440 × 900、390 × 844）と WebKit（Playwright の `devices["iPhone 13"]`）で、範囲「全体」「これから」、準備の前と後、待ちの間に `page.setViewportSize` で高さを 5〜10% 変える（アドレスバーの模擬）、Playwright の `page.route` で revision の答えを変えて新しいデータを起こす、を組み合わせて押し、描かれた（`last` が新しくなり `intent` が null になる）かを数える。
 			- 原因：S-05 の head2 の1回について、開始の HEAD（6ed037d1b）の wheel で、待ちの間に新しいデータを起こすと押下が描かれないことを再現し（同じ道具）、直した HEAD では描かれることを示す。再現しなければ、その記録（何を試したか）を report に書く。
 			"""
