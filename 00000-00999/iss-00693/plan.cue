@@ -6,7 +6,7 @@ goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md�
 
 steps: {
 	"S-01": {title: "寸法の候補の組み合わせの探索：`planArrangeBase` への今の探索の移動、`frameBox` の切り出し、`planArrange` の組み合わせの探索と選択、node のテスト、node の道具での実データの予測（D-01、D-07）", realizes: ["R-01", "R-02"], status: "done", session: "impl-calc"}
-	"S-02": {title: "routing の結果と配線なしの寸法の使い回し（D-02）と、ページのテスト（同期のまま）", realizes: ["R-03", "R-07"], status: "todo", after: ["S-01"], session: "impl-screen"}
+	"S-02": {title: "routing の結果と配線なしの寸法の使い回し（D-02）と、ページのテスト（同期のまま）", realizes: ["R-03", "R-07"], status: "done", after: ["S-01"], session: "impl-screen"}
 	"S-03": {title: "Worker の routing（route_worker.js、route_pool.js、D-03）と押した後の待ち（D-04）、偽の Worker のページのテスト", realizes: ["R-04", "R-07", "F-01", "F-02", "F-03"], status: "todo", after: ["S-02"], session: "impl-screen"}
 	"S-04": {title: "先回りの準備（D-05）と測る項目（D-06）、ページのテスト", realizes: ["R-05", "R-06", "F-02", "F-03"], status: "todo", after: ["S-03"], session: "impl-screen"}
 	"S-05": {title: "実ブラウザーの測定（4つの場面の前後、準備の後とすぐの押下、audit、ズーム・パン、スクリーンショット）と report の記録（D-07）", realizes: ["R-02", "R-06", "R-07"], status: "todo", after: ["S-04"], session: "impl-screen"}

@@ -78,7 +78,18 @@ ID: "iss-00693"
 
 4 場面で予測倍率と占有率が上昇。各場面とも探索時間の範囲は重なる。別のプロファイル計測（1440「全体」、S-01）では、探索内の約 144 ms のうち配線なし layout が約 133 ms、並びの候補生成が約 1.4 ms。各測定の集計元は `.workbench/coding-task/iss-00693/s01-benchmark.json`。
 
+- 実装担当 impl-screen：Claude Opus 5.5 / medium（dispatch ctx_72d44968b325）。S-02〜S-05。
+
+### S-02 — routing の結果と配線なしの寸法の使い回し（D-02、T-05）
+
+- `allgraph.js`：`contentKey`（`sigOf` から幅を除いたもの）、`r.measures`（`contentKey|W` → 配線なしの寸法、上限 128、古いものから捨てる）、`r.routes`（`contentKey|wrapsKey` → routing の結果、上限 4、使ったものを新しくする）、`r.inflight`（S-03 で使う）。`layoutRepo` は `sig` の速い道のあと、その幅の配線なしの寸法（覚えたものか layout）の wrapsKey で `r.routes` を引き、あれば routing せず使う（`stats.reuses`）。`arrange()` の measure は `r.measures` を先に引き、実際に layout した数だけ `stats.measures` に数える。`load()` で新しい構造を読んだら3つとも空にする。`rewrap()` の `same` は使い回した図も「描き直した」と数える。
+- T-05（`test_dashboard_allgraph_arrange_screen.py` の4つ、ハーネスの snap に `reuses`・`repoStats`）：arrange → rewrap → arrange の2回目で routes が増えない、arrange → 範囲の往復 → arrange で同じ選択の routing を使い回し配置が1回目と同じ、幅 1440 → 1430（plan なし）で折返しが同じ図は routes が増えない、新しい revision の後はその図だけ routing し直す、2回目の押下の measures は新しい幅の数だけ。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion"`：300 passed。今のテストの直しはなし。
+
 ## 逸脱と判断
+
+- S-02：arrange → rewrap → arrange の2回目の探索は、rewrap の幅を `current`・`prev` として受けるので、1回目と別の折返しを選ぶことがある（合成のテストでは rewrap と同じ折返し）。T-05 の「2回目で routing が増えない」はそのまま確かめ、加えて「1回目の routing を使い回す」ことを、plan を捨てる範囲の往復で確かめた。
+- S-02：使い回しの key は配線なしの折返し（設計のとおり）。routing は隙間を広げて layout をやり直すので、同じ折返しでも幅が違うと routing の後の layout が少し違うことがありうる。使い回すのは、同じ内容で前に routing した、線と箱の合った結果で、描画は正しい。悪くなれば今の `keepCurrent` で前へ戻る。
 
 - `ARRANGE_BEAM` は設計の `{graph: 8, frame: 8, states: 256}` を採用。図の候補は同一折返しの最小 W を代表とし、両幅端・従来選択・現在幅の折返しを間引きから保護した。従来候補自体は探索が選んだ幅を保持する。枠は対数縦横比、行の状態は幅順の等間隔で抽出。既に置いた改行を再現できなくなる状態は候補作成中に落とし、最後に `pack` で照合した。
 - 呼び出し側で行を JSON として比較するため、組み合わせを選んだ場合も最終 compose のキー挿入順で `breaks` を返した。合成木のテストでこの順も照合した。
