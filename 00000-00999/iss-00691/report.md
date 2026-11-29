@@ -56,7 +56,7 @@ ID: "iss-00691"
   - `make lint`：exit 0。`uv run pytest`：exit 0（4566 passed / 7 skipped、42分44秒）。
   - closure：worktree の `.workbench/final-quality-gate/iss-00691-fqg-1/closure.md`（Git の外）。
   - 区切りのレビューは、計画どおりなし。記録だけのコミットはない。
-- PR #694（https://github.com/chemitaro/spec-dock/pull/694）：head は 579534cf8（合格のコミット）。CI は observer で監視中（結果は完了の報告に書く）。マージは統括役。
+- PR #694（https://github.com/chemitaro/spec-dock/pull/694）：head は 579534cf8（合格のコミット）。CI は合格。observer の結果は exit 0、observable_ci PASS、merge_readiness READY（2026-11-29T03:18Z UTC）。マージは統括役。
 
 ## 逸脱と判断
 
