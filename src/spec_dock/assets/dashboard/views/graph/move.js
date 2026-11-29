@@ -44,6 +44,9 @@ export function moveItems({ world, items, from, to, anchor, apply, onEnd }) {
       it.el.style.transform = "";
       it.el.style.opacity = "";
     }
+    // Settle the cleared style while `is-arranging` still holds `transition: none` (one read, iss-00690 D-01), so that
+    // removing it changes no computed transform or opacity and starts no CSS transition on the moved items.
+    void world.offsetWidth;
     world.classList.remove("is-arranging");
     apply(to);
     onEnd();

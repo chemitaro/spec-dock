@@ -7,7 +7,7 @@
 // only places (graph/layout.js), routes (graph/router.js) and draws.
 import * as api from "../core/api.js";
 import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./graph/layout.js";
-import { ARRANGE, chooseWidth, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
+import { ARRANGE, chooseWidth, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { moveItems, reducedMotion } from "./graph/move.js";
 import { markSpots } from "./graph/layout.js";
 import { BAND, bandRowHeight, commandKey, commandModel, commandPairs, ownWorktrees, placeAgents } from "./graph/command.js";
@@ -938,14 +938,25 @@ function onResize() {
 
 function relayout() {
   if (!V.el || V.el.view.hidden || !V.data || !V.ctx) return;
-  // iss-00682 R-04: with a chosen fold width, a new size of the room chooses it again
+  // iss-00682 R-04: with a chosen fold width, a new size of the room chooses it again; iss-00690 R-02: the same width
+  // and a height within a quarter of the chosen one (a phone's address bar) keep it and only fit the camera again
   if (V.plan) {
-    const z = seenSize();
-    if (z.w !== V.plan.view.w || z.h !== V.plan.view.h) arrange({ resize: true });
+    if (keepsPlan(V.plan.view, seenSize())) return refit();
+    arrange({ resize: true });
     return;
   }
   if (seenWidth() === V.width && seenHeight() === V.height) return;
   render(V.root, V.ctx);
+}
+
+// The chosen width and places stay; the room's height and the drawn signature take the new height so that the next
+// render does not draw again for it, and the camera fits the new room unless the reader moved it (iss-00690 D-03).
+// V.plan.view stays the size the width was chosen for: slight heights in a row compare with it.
+function refit() {
+  V.height = seenHeight();
+  V.width = seenWidth();
+  V.sig = sigNow(focusNow());
+  setCamera(cameraAfter(V.plan.moved, null));
 }
 
 // A tap or click on the graph (pointer events give both): select; on a phone the second tap on the selected box

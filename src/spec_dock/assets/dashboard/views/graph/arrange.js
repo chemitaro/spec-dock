@@ -1,5 +1,5 @@
 // Select a fold width using measurements supplied by the caller.
-export const ARRANGE = Object.freeze({ budget: 24, first: 14, near: 3, maxScale: 2 });
+export const ARRANGE = Object.freeze({ budget: 24, first: 14, near: 3, maxScale: 2, heightSlack: 0.25 });
 const EPSILON = 1e-9;
 const GRID_INTERVALS = 9;
 const positive = (value) => Number.isFinite(value) && value > 0;
@@ -7,6 +7,14 @@ const positive = (value) => Number.isFinite(value) && value > 0;
 export function scaleOf(size, view, maxScale = ARRANGE.maxScale) {
   if (![size.width, size.height, view.width, view.height].every(positive)) return 0;
   return Math.min(maxScale, view.width / size.width, view.height / size.height);
+}
+
+// Whether a new size of the room keeps the chosen width (iss-00690 D-02): the same width and a height within `slack` of
+// the height the width was chosen for. A phone's address bar and toolbar change the height by about 6–11%; its keyboard
+// (about 35–45%), a rotation (a new width) and a new window size choose again. A height of 0 or less is never kept (F-02).
+export function keepsPlan(view, now, slack = ARRANGE.heightSlack) {
+  if (!view || !now || now.w !== view.w || !positive(view.h)) return false;
+  return Math.abs(now.h - view.h) <= slack * view.h;
 }
 
 export function wrapsKey(wraps) {

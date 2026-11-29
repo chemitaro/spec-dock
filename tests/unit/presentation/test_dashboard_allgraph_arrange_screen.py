@@ -82,6 +82,24 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "height", **fam, "steps": [ARRANGE, {"view": {"width": 1440, "height": 600}}]},
         {"name": "width", **fam, "steps": [ARRANGE, {"view": {"width": 1200, "height": 900}}]},
         {"name": "plain-width", **fam, "steps": [{"view": {"width": 1440, "height": 600}}]},
+        # iss-00690 T-04: a height alone within 25% of the chosen one keeps the plan
+        {"name": "slight", **fam, "steps": [ARRANGE, {"view": {"width": 1440, "height": 800}}]},
+        {"name": "slight-moved", **fam, "steps": [ARRANGE, {"act": "zin"}, {"view": {"width": 1440, "height": 800}}]},
+        {
+            "name": "slight-series",
+            **fam,
+            "steps": [
+                ARRANGE,
+                {"view": {"width": 1440, "height": 800}},
+                {"view": {"width": 1440, "height": 720}},
+                {"view": {"width": 1440, "height": 640}},
+            ],
+        },
+        {
+            "name": "slight-back",
+            **fam,
+            "steps": [ARRANGE, {"view": {"width": 1440, "height": 800}}, {"view": {"width": 1440, "height": 900}}],
+        },
         {
             "name": "moved",
             **fam,
@@ -274,6 +292,47 @@ def test_a_new_height_alone_chooses_again_and_fits(runs: dict[str, Any]) -> None
     # without a plan the height alone composes nothing again (as before)
     first, plain = runs["plain-width"]
     assert plain["audit"]["routes"] == first["audit"]["routes"] and plain["audit"]["measures"] == 0
+
+
+def _same_plan(shot: dict[str, Any], pressed: dict[str, Any]) -> None:
+    for name in ("measures", "routes", "composes", "plan"):
+        assert shot["audit"][name] == pressed["audit"][name], name
+    assert _layout(shot) == _layout(pressed)
+
+
+def test_a_slight_new_height_keeps_the_plan_and_fits_again(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: 900→800 does not search, route or compose; the whole world is fitted in the new room."""
+    pressed, lower = runs["slight"][1:]
+    _same_plan(lower, pressed)
+    assert lower["audit"]["view"] != pressed["audit"]["view"]
+    assert lower["audit"]["s"] == pytest.approx(lower["audit"]["fitScale"], rel=1e-9)
+    assert lower["audit"]["s"] <= 2
+
+
+def test_a_slight_new_height_after_a_zoom_keeps_the_camera(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: zoomed after the press, 900→800 keeps the zoom and the position."""
+    _, zoomed, lower = runs["slight-moved"][1:]
+    assert zoomed["audit"]["plan"]["moved"] is True
+    _same_plan(lower, zoomed)
+    assert lower["transform"] == zoomed["transform"]
+
+
+def test_slight_heights_in_a_row_choose_again_past_a_quarter_of_the_chosen_one(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: seen 884→784→704→624 (11%, 20%, 29% from the chosen height): the third chooses again."""
+    pressed, first, second, third = runs["slight-series"][1:]
+    _same_plan(first, pressed)
+    _same_plan(second, pressed)
+    assert third["audit"]["measures"] > pressed["audit"]["measures"]
+    assert third["audit"]["s"] == pytest.approx(third["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_slight_height_and_back_fit_the_room_each_time(runs: dict[str, Any]) -> None:
+    """iss-00690 R-02: 900→800→900 keeps the plan both ways and fits the room each time."""
+    pressed, lower, back = runs["slight-back"][1:]
+    for shot in (lower, back):
+        _same_plan(shot, pressed)
+        assert shot["audit"]["s"] == pytest.approx(shot["audit"]["fitScale"], rel=1e-9)
+    assert back["transform"] == pressed["transform"]
 
 
 def test_a_new_width_waiting_for_a_layout_chooses_again_after_it(runs: dict[str, Any]) -> None:

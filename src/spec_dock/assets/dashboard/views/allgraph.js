@@ -14,7 +14,7 @@ import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
 import { planArrange } from "./allgraph/arrange.js";
-import { ARRANGE, keepCurrent, scaleOf, wrapsKey } from "./graph/arrange.js";
+import { ARRANGE, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { moveItems, reducedMotion } from "./graph/move.js";
 import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.js";
 import { commandPairs } from "./graph/command.js";
@@ -1247,11 +1247,23 @@ function relayout() {
   if (!A.el || A.el.view.hidden || !A.ctx) return;
   if (A.plan) {
     const z = seenSize();
-    if (z.w !== A.plan.view.w || z.h !== A.plan.view.h) arrange({ resize: true });
+    // iss-00690 R-02: the same width and a height within a quarter of the chosen one (a phone's address bar) keep the
+    // plan and only fit the camera again; while the repositories load or a new choice waits, the size waits as before
+    if (!busy() && !A.resizePending && keepsPlan(A.plan.view, z)) return refit();
+    if (z.w === A.plan.view.w && z.h === A.plan.view.h) return;
+    arrange({ resize: true });
     return;
   }
   if (seenWidth() === A.width) return;
   render(A.root, A.ctx);
+}
+
+// The plan, its widths and every repository's drawing stay (their signatures hold no height); the room's height takes
+// the new one and the camera fits the new room unless the reader moved it (iss-00690 D-04). A.plan.view stays the size
+// the plan was chosen for: slight heights in a row compare with it.
+function refit() {
+  A.height = seenHeight();
+  setCamera(cameraAfter(A.plan.moved, null));
 }
 
 function onTap(target) {
