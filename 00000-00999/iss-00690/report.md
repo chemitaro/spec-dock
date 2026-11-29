@@ -48,6 +48,10 @@ A と B を直し、C は範囲外（統括が別の Issue にする）。高さ
 
 ## レビュー記録
 
+- 仕様レビュー（spec-reviewer opus / high、standard）：1回目 fail（P1 2、P2 1：往復でカメラを収め直さない、getAnimations の数え方と線のフェード、例の系列）→ 直して 2回目 pass（P0 0、P1 0、P2 1：anim.mjs の数え方を対象の要素ごとに分ける必要。実装担当への依頼で扱う）。2026-11-29。
+  - 合格の sha256：requirement.cue `8113c16710ecf2f04c7e2968daa3f447e303bb6c737e7aa4a0ca471848899863`、design.cue `478a95b9c995345e5d6c93bd4925f4674c225a1dc64820ae0e355c6922193d53`、plan.cue `167d133153c9e924a4f7d96c5078ebbc2e529e0fcced2ba2b6a511bf04fc6727`
+  - 結果：worktree の `.workbench/spec-review/iss-00690/round-1.json`、`round-2.json`（と `.check.json`、`review-response.md`）
+
 ## Outcome
 
 ## Verification
