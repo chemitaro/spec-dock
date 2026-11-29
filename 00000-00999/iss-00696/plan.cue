@@ -8,7 +8,7 @@ steps: {
 	"S-01": {title: "描く範囲と段階の純粋な計算と簡略な形の HTML（`views/allgraph/virtual.js`、D-02・D-03 の HTML の部分）、まとめた線（`graph/router.js` の `svgMerged`）、node のテスト", realizes: ["R-02", "R-03"], status: "done", session: "impl-calc"}
 	"S-02": {title: "画面への組み込み：触れる端末の判定（D-01）、本体の中身を描く範囲どおりにする（D-04）、更新の時機（D-05）、paint と edgeAudit（D-06）、`arrangeAudit().drawn`（D-07）、CSS（D-03）、fake DOM の足しとページのテスト", realizes: ["R-01", "R-02", "R-03", "R-05", "R-06", "R-07", "F-01", "F-02", "F-03"], status: "done", after: ["S-01"], session: "impl-screen"}
 	"S-03": {title: "実ブラウザーの測定（WebKit の iPhone 13 の模擬で前後、範囲「次」「今」「全体」各 3 回、D-07）と PC の前後（DOM の数とスクリーンショット）、report の記録", realizes: ["R-04", "R-01"], status: "done", after: ["S-02"], session: "impl-screen"}
-	"S-04": {title: "触れる端末の Worker（D-08：pool の idleMs と alive、mount の size 1、前もっての準備をしない、ROUTES_MAX を 2、audit の workersAlive）、route_pool とページのテスト、実ブラウザーの測定のやり直し（メモリーと、押してから描くまで・Worker の作り直しの時間）、report の記録（2026-11-30 の仕様の変更）", realizes: ["R-08", "R-04"], status: "todo", after: ["S-03"], session: "impl-screen"}
+	"S-04": {title: "触れる端末の Worker（D-08：pool の idleMs と alive、mount の size 1、前もっての準備をしない、ROUTES_MAX を 2、audit の workersAlive）、route_pool とページのテスト、実ブラウザーの測定のやり直し（メモリーと、押してから描くまで・Worker の作り直しの時間）、report の記録（2026-11-30 の仕様の変更）", realizes: ["R-08", "R-04"], status: "done", after: ["S-03"], session: "impl-screen"}
 }
 
 tests: {

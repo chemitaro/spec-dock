@@ -180,6 +180,12 @@ crash 0、`pageerror` 0（9 回）。R-04 の判定（最後の HEAD）：
 
 押してから描き終わるまで（最後の HEAD、`raw3/press-s04b-*.json`、Worker を使った回の wall、ms）：範囲「次」止まった後 668・525・526・543、止まる前 453・471・257。範囲「今」止まった後 1661・90・549・434、止まる前 503・391。範囲「全体」止まった後 6311・1159、止まる前 6076。Worker の作り直し 25〜1043ms。`pageerror` 0。
 
+### 最後の HEAD `31823da53` の全体の確かめ（impl-screen、2026-11-30）
+
+- `make lint`：ruff check・ruff format check・mypy 合格。
+- `uv run pytest`（全体、Node v24.14.0）：4720 passed、7 skipped（35 分 46 秒、終了コード 0）。ログは worktree の `.workbench/implement/iss-00696/s04-pytest-full.log`。開始のコミットのベースライン 4686 passed・7 skipped から、この Issue のテストの分が増えた。
+- 測定のために立てたサーバー（47862・47863・47864・47865）は止めた。
+
 ## Residual Risks / Follow-ups
 
 - スマホ（触れる端末）の範囲「全体」で、Worker が止まった後の最初の「整えて収める」は、描き終わるまで 約 6.2 秒かかる（前もっての準備をしないので、7 つの routing を Worker 1 つで順に行う）。その間も画面は止まらず（パン・ズームはでき、ボタンは待ちの表示）、押した操作は捨てない（iss-00693 の R-08）。PC は前もって準備するので変わらない。
