@@ -15,6 +15,10 @@
 //       of the wrong shape). A snapshot gives {posts, waiting, workers, busyAttr}. Such a run also gets a fake
 //       requestIdleCallback: {idle: true} runs the idle callbacks asked for. {reparent: [repo, parent | null]} gives
 //       a repository another parent in the list and draws the screen again (the shell's new list).
+// iss-00693 T-11, T-12 (D-08): a run with {clock: true} holds the page's 200ms timer of a settling size (RESIZE_SETTLE):
+//       {resize: {width, height}} changes the room's size without letting it settle, {settleResize: true} fires the
+//       held timer, and {view} fires it at once instead of waiting. {room: {width, height}} changes the room's size
+//       with no resize event (the bar's height, say). {sleep: ms} waits that long on the real clock.
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -43,13 +47,31 @@ const intervals = [];
 // iss-00692: {pauseLayouts} holds the page's stepLayout (queued by setTimeout) until {resumeLayouts}
 const realSetTimeout = globalThis.setTimeout;
 let pausedLayouts = null;
+const realClearTimeout = globalThis.clearTimeout;
+let clock = false;
+let settles = new Map(); // held RESIZE_SETTLE timers: id → fn
+let fakeId = 1e9;
 globalThis.setTimeout = (fn, ms, ...args) => {
   if (pausedLayouts && fn?.name === "stepLayout") {
     pausedLayouts.push(fn);
     return 0;
   }
+  if (clock && ms === 200) {
+    const id = ++fakeId;
+    settles.set(id, () => fn(...args));
+    return id;
+  }
   return realSetTimeout(fn, ms, ...args);
 };
+globalThis.clearTimeout = (id) => {
+  if (settles.has(id)) settles.delete(id);
+  else realClearTimeout(id);
+};
+function fireSettles() {
+  const fns = [...settles.values()];
+  settles.clear();
+  for (const fn of fns) fn();
+}
 globalThis.setInterval = (fn) => (intervals.push(fn), intervals.length);
 globalThis.clearInterval = (id) => {
   if (id) intervals[id - 1] = null;
@@ -221,8 +243,15 @@ async function step(root, s, ctx) {
   } else if (s.view) {
     room = { ...s.view };
     for (const fn of page.winListeners.resize || []) fn({});
-    await new Promise((r) => setTimeout(r, 260)); // the page composes again once the size holds for 200ms
-  } else if (s.hold) {
+    if (clock) fireSettles();
+    else await new Promise((r) => setTimeout(r, 260)); // the page composes again once the size holds for 200ms
+  } else if (s.resize) {
+    room = { ...s.resize };
+    for (const fn of page.winListeners.resize || []) fn({});
+  } else if (s.settleResize) fireSettles();
+  else if (s.room) room = { ...s.room };
+  else if (s.sleep) await new Promise((r) => setTimeout(r, s.sleep));
+  else if (s.hold) {
     resolveHeld = false;
   } else if (s.release) {
     resolveHeld = true;
@@ -268,6 +297,8 @@ for (const r of request.runs || []) {
   postedTotal = 0;
   workers = [];
   idles = [];
+  clock = !!run.clock;
+  settles = new Map();
   if (run.worker) {
     globalThis.Worker = FakeWorker;
     globalThis.requestIdleCallback = (fn) => (idles.push(fn), idles.length);

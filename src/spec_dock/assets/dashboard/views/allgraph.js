@@ -30,6 +30,7 @@ import { overviewWarnings } from "./_shared/logic.js";
 const { esc, ic, stateIcon } = M;
 const PHONE = 640;
 const RESIZE_SETTLE = 200; // ms the window's size must hold before the frames are composed again (as graph.js)
+const ARRANGE_TRIES = 3; // iss-00693 D-08: a press goes on again at most this often; the last routes on the page (F-04)
 const REFRESH_MS = 5000; // the revisions are read this often while the page is seen (R-08)
 const PREFS_KEY = "specdock.allgraph.v1"; // {range}; the structure graph's specdock.graph.v3 is not read or written
 const RANGE_VALUES = D.RANGES.map(([v]) => v);
@@ -90,7 +91,13 @@ const A = {
   pool: null,
   pending: null, // {gen, plan, res, keep, resize, t0, ctx, view, width, content, last}
   gen: 0,
-  again: null, // a press to run again once the repositories are laid out ({resize}), after a new size dropped its wait
+  again: null, // the press's intent to go on once the repositories are laid out ({resize, ctx, again: true}), D-08
+  // iss-00693 D-08: the press "整えて収める" (or reapply's choice) until it is drawn or cancelled,
+  // {kind: "fit", resize, ctx, tries, waiting}: tries counts the times it went on again (at most 3, the third routes on
+  // the page); waiting: it waits for the room to be seen (F-03). againTimer: the one reserved going on (setTimeout).
+  intent: null,
+  againTimer: 0,
+  settling: false, // the room's size changed and has not held for RESIZE_SETTLE yet
   prepared: null, // D-05: the search made ahead of a press, {key, res}
   prepTimer: null, // the idle callback (or timeout) asked for prepare(), {idle, id}
 };
@@ -560,8 +567,9 @@ function mount(root) {
 }
 
 function dispose() {
-  dropPending({ bar: false }); // D-04 step 6: before the page is let go
-  A.again = null;
+  cancelIntent({ bar: false }); // D-04 step 6, D-08: before the page is let go
+  clearTimeout(resizeTimer);
+  A.settling = false;
   cancelPrepare();
   A.prepared = null;
   A.pool?.terminate();
@@ -641,6 +649,7 @@ function stateOf(key) {
 async function load(key) {
   const r = stateOf(key);
   count(key, "loads");
+  let fresh = false;
   try {
     const structure = await api.structure(key, null);
     if (!A.el || R.get(key) !== r) return;
@@ -654,6 +663,7 @@ async function load(key) {
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
     forget(r); // D-02: a new structure uses none of the old sizes and routings
     dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
+    fresh = true;
   } catch (error) {
     if (!A.el || R.get(key) !== r) return;
     r.failure = error.message;
@@ -661,6 +671,7 @@ async function load(key) {
     r.status = r.structure ? "ok" : "failed"; // a later failure keeps what was read
   }
   r.sig = null;
+  if (fresh) againLater(); // D-08: the press goes on with the new data once it is laid out
   if (A.sel?.repo === key) {
     if (!r.ix?.byId.get(A.sel.id)) select(null);
     else if (A.docRevision !== r.revision) loadSelected(key, A.sel.id, { keep: true });
@@ -690,7 +701,7 @@ function stepLayout() {
     A.resizePending = false;
     const again = A.again;
     A.again = null;
-    if (again) arrange(again); // iss-00693 D-04 step 6: a press whose wait a new size dropped goes on
+    if (again) arrange(again); // iss-00693 D-08: the press goes on now that none waits (counted as going on again)
     else if (A.plan) reapply();
   }
 }
@@ -823,6 +834,7 @@ function render(root, ctx) {
   // iss-00693 D-04 step 6: another range or list of repositories drops a waiting press, with a plan or without
   if (A.pending && A.pending.ctx !== planCtx()) dropPending({ bar: false });
   if (A.again && A.again.ctx !== planCtx()) A.again = null;
+  if (A.intent && A.intent.ctx !== planCtx()) cancelIntent({ bar: false }); // D-08: the press belongs to its range
   if (!A.fromRows) for (const r of R.values()) r.rowsRedo = 0;
   orcaWatch.follow(ctx.orca);
   window.specdockEdgeAudit = edgeAudit;
@@ -847,9 +859,12 @@ function render(root, ctx) {
   if (!A.timer) A.timer = setInterval(tick, REFRESH_MS);
   for (const it of items()) if (needsLayout(it.repository)) queue();
   draw();
+  // D-08, F-03: a press that waited for the room to be seen goes on once it is
+  if (A.intent?.waiting && !A.pending && roomSeen()) againLater();
 }
 
 function showEmpty(text) {
+  cancelIntent({ bar: false }); // D-08: no data, no press
   A.el.empty.textContent = text;
   A.el.empty.hidden = false;
   A.el.view.hidden = true;
@@ -1323,8 +1338,12 @@ function onResize() {
   if (!A.el || A.el.view.hidden) return;
   A.anim?.finish();
   applyT();
+  // iss-00693 D-08: until the size holds, a waiting press's results are of another size; the press goes on after it
+  A.settling = true;
+  if (A.pending) A.pending.stale = true;
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
+    A.settling = false;
     relayout();
     schedulePrepare(); // iss-00693 D-05: the size settled
   }, RESIZE_SETTLE);
@@ -1335,10 +1354,10 @@ function onResize() {
 const seenSize = () => ({ w: seenWidth(), h: seenHeight() });
 function relayout() {
   if (!A.el || A.el.view.hidden || !A.ctx) return;
-  if (A.pending) {
-    // iss-00693 D-04 step 6: a press waiting for its routings starts again for the new size (round-2 P3: the room's
-    // size is taken first, whatever resize the press had)
-    const { resize } = A.pending;
+  if (A.intent) {
+    // iss-00693 D-04 step 6, D-08: a press not drawn yet goes on for the new size (round-2 P3: the room's size is taken
+    // first, whatever resize the press had)
+    const { resize } = A.intent;
     dropPending();
     const width = seenWidth();
     if (width !== A.width) {
@@ -1738,8 +1757,15 @@ function refocus(f) {
 function arrange({ resize = false, again = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
+  if (again && !A.intent) return; // D-08: the press was drawn or cancelled
   dropPending();
   A.again = null;
+  clearTimeout(A.againTimer);
+  A.againTimer = 0;
+  // D-08: a press (or reapply's choice) is a new intent; going on again counts its tries (at most 3, round-4 P3)
+  if (again) A.intent = { ...A.intent, tries: Math.min(ARRANGE_TRIES, A.intent.tries + 1), waiting: false };
+  else A.intent = { kind: "fit", resize, ctx: planCtx(), tries: 0, waiting: false };
+  const intent = A.intent;
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {
@@ -1748,18 +1774,27 @@ function arrange({ resize = false, again = false } = {}) {
     }
     A.height = seenHeight();
   }
-  if (A.el.view.hidden || !items().length) return;
+  if (!items().length) {
+    cancelIntent();
+    return;
+  }
+  if (A.el.view.hidden) {
+    intent.waiting = true; // F-03: the press goes on once the room is seen (render, relayout)
+    return;
+  }
   if (busy()) {
-    if (resize || again) {
-      // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
-      A.resizePending = true;
-      if (again) A.again = { resize, ctx: planCtx() };
-      render(A.root, A.ctx);
-    }
+    // D-08: the press goes on once the repositories are laid out (stepLayout)
+    againLater();
+    // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
+    if (resize || again) render(A.root, A.ctx);
     return;
   }
   const view = arrangeView();
-  if (!(view.width > 0 && view.height > 0)) return; // F-02
+  if (!(view.width > 0 && view.height > 0)) {
+    intent.waiting = true; // F-02, F-03
+    return;
+  }
+  const final = intent.tries >= ARRANGE_TRIES; // F-04: the third going on routes on the page and draws
   const t0 = performance.now();
   const keep = resize && !!A.plan?.moved;
   const graphs = searchGraphs();
@@ -1768,10 +1803,11 @@ function arrange({ resize = false, again = false } = {}) {
   const ahead = A.prepared && A.prepared.key === prepareKey(view) ? A.prepared.res : null;
   const res = ahead ?? search(graphs, view);
   const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
-  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0, prepared: !!ahead };
+  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0, prepared: !!ahead, tries: intent.tries, final };
   A.lastArrange = last;
   const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
   if (same) {
+    A.intent = null; // D-08: drawn (nothing to change)
     A.plan = nextPlan;
     for (const key of Object.keys(graphs)) R.get(key).sig = sigOf(key);
     A.moved = true;
@@ -1781,7 +1817,7 @@ function arrange({ resize = false, again = false } = {}) {
     return;
   }
   const keys = Object.keys(graphs);
-  const need = A.pool ? routingsMissing(keys, res).map((m) => ({ ...m, job: routeOnWorker(m.key, m.k, m.W) })) : [];
+  const need = livePool() && !final ? routingsMissing(keys, res).map((m) => ({ ...m, job: routeOnWorker(m.key, m.k, m.W) })) : [];
   if (!need.length) {
     drawArranged({ plan: nextPlan, keys, view, keep, resize, t0, last });
     return;
@@ -1799,13 +1835,17 @@ function arrange({ resize = false, again = false } = {}) {
     renderBar();
     const now = arrangeView();
     const fits =
+      !p.stale && // D-08: the room changed size during the wait
       !A.el.view.hidden &&
       planCtx() === p.ctx &&
       now.width === p.view.width &&
       now.height === p.view.height &&
       A.width === p.width &&
       keys.every((key) => R.has(key) && R.get(key).status === "ok" && contentKey(key) === p.content[key]);
-    if (!fits) return; // F-02: the results belong to another moment
+    if (!fits) {
+      againLater(); // F-02: the results belong to another moment; D-08: the press goes on with the inputs of now
+      return;
+    }
     p.last.waited = Math.round(performance.now() - p.t0);
     // F-01: a graph whose worker failed is routed here by layoutRepo (no routing kept for it)
     drawArranged({ plan: p.plan, keys, view: p.view, keep: p.keep, resize: p.resize, t0: p.t0, last: p.last });
@@ -1867,7 +1907,7 @@ function prepareKey(view) {
 }
 
 function schedulePrepare() {
-  if (!A.pool || A.prepTimer) return;
+  if (!livePool() || A.prepTimer) return;
   if (typeof globalThis.requestIdleCallback === "function") A.prepTimer = { idle: true, id: requestIdleCallback(runPrepare, { timeout: 1000 }) };
   else A.prepTimer = { idle: false, id: setTimeout(runPrepare, 300) };
 }
@@ -1884,7 +1924,7 @@ function runPrepare() {
 }
 
 function prepare() {
-  if (!A.el || !A.ctx || !A.pool || A.el.view.hidden || globalThis.document?.hidden || !items().length) return; // F-03
+  if (!A.el || !A.ctx || !livePool() || A.el.view.hidden || globalThis.document?.hidden || !items().length) return; // F-03
   if (busy() || A.pending || A.anim) return;
   const view = arrangeView();
   if (!(view.width > 0 && view.height > 0)) return; // F-03
@@ -1923,10 +1963,41 @@ function dropPending({ bar = true } = {}) {
   if (bar && A.el) renderBar();
 }
 
+// iss-00693 D-08: the press is cancelled (another range or list, another arrangement, leaving, no data): nothing of it
+// is drawn later.
+function cancelIntent({ bar = true } = {}) {
+  A.intent = null;
+  clearTimeout(A.againTimer);
+  A.againTimer = 0;
+  A.again = null;
+  dropPending({ bar });
+}
+
+// D-08: the press goes on with the inputs of now, once: after the size holds (relayout does it), after the
+// repositories are laid out (stepLayout runs A.again), else in a moment. One going on is reserved at a time.
+function againLater() {
+  const intent = A.intent;
+  if (!intent || A.againTimer || A.again || A.settling) return;
+  if (busy()) {
+    A.resizePending = true;
+    A.again = { resize: intent.resize, ctx: intent.ctx, again: true };
+    return;
+  }
+  A.againTimer = setTimeout(() => {
+    A.againTimer = 0;
+    arrange({ resize: intent.resize, again: true });
+  }, 0);
+}
+
+const roomSeen = () => !!A.el && !A.el.view.hidden && (({ width, height }) => width > 0 && height > 0)(arrangeView());
+// D-09: a pool broken by failures in a row routes nothing (the page routes, F-01)
+const livePool = () => (A.pool && !A.pool.broken ? A.pool : null);
+
 // Draw a chosen arrangement (D-04 step 5): every chosen graph laid out (its routing kept, else routed here), the world
 // written once, the old one back when the new one is no better (R-09 of iss-00683), the Scope the eye follows, the
 // camera and the moving. The camera and the old picture are those of this moment.
 function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
+  A.intent = null; // D-08: the press is drawn (also when the old arrangement is kept)
   const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
   const prev = A.plan;
   const saved = new Map([...R].map(([key, r]) => [key, { eg: r.eg, sig: r.sig, html: r.html }]));
@@ -1986,8 +2057,7 @@ function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
 function rewrap({ resize = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
-  dropPending(); // iss-00693 D-04 step 6: another arrangement drops a waiting press
-  A.again = null;
+  cancelIntent(); // iss-00693 D-04 step 6, D-08: another arrangement cancels a press not drawn yet
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {
@@ -2153,7 +2223,8 @@ export function arrangeAudit() {
     // the routing workers and the routings used again
     pending: !!A.pending,
     prepared: preparedNow(view),
-    workers: A.pool?.size ?? 0,
+    workers: livePool()?.size ?? 0,
+    intent: A.intent ? { kind: A.intent.kind, tries: A.intent.tries } : null, // D-08
     reuses: stats.reuses,
   };
 }
