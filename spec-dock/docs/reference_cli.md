@@ -146,7 +146,7 @@ ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象
 - **systemd**：`${XDG_CONFIG_HOME:-~/.config}/systemd/user/spec-dock-dashboard.service`、`Type=simple`、`Restart=always`、`RestartSec=10`、`WantedBy=default.target`。出力はjournal（`journalctl --user -u spec-dock-dashboard`）。systemdのユーザーの管理が一時的に応えないときも、単位があれば`status`に見え、`uninstall`で外せます。
 - **前面の`serve`との共存**：`--service`のサーバーは、ほかのサーバーが`dashboard/server.lock`を持っていれば終わらずに30秒ごとに取り直して待ち、そのサーバーが止まれば引き継ぎます。待っている間のSIGTERMでは終了コード0です。前面の`serve`は、常駐が動いていればそのURLを示して終わります。
 - **Tailscale**：`--service --tailscale`で住所が得られなければ`127.0.0.1`だけで起動し、30秒ごとに住所を取り直して、得られたら待ち受けと`Host`の検査と埋め込みの許可と在りかの記録の`urls.tailscale`に足します。
-- **版の更新**：サーバーは60秒ごとに入っているパッケージの版を読み直します。`--service`のサーバーは、版が変わっていれば在りかの記録を消して終了コード75で終わり（CLIのJSONは書きません）、launchdとsystemdが新しい版で起動し直します。前面の`serve`は終わらず、標準エラーに1回知らせ、`/api/v1/repositories`の`server`に`installed_version`と`restart_required: true`を出します。画面は60秒ごとにこれを読み、上の知らせの帯で起動し直しを促します。
+- **版の更新**：サーバーは15秒ごとに入っているパッケージの版を読み直します。起動時に版を読めた`--service`のサーバーは、版が変わったとき、または版が読めず5秒後の読み直しでも読めなかったとき（別のPythonでの作り直しなど）に、在りかの記録を消して終了コード75で終わります（CLIのJSONは書きません）。版の変化からはおよそ15秒、パッケージが見つからなくなってからはおよそ20秒で終わり、launchdとsystemdが新しい版で起動し直します。前面の`serve`は動き続け、標準エラーに1回知らせ、`/api/v1/repositories`の`server`に`installed_version`と`restart_required: true`を出します。確かめてもパッケージが見つからないときの`installed_version`は`null`です。画面は60秒ごとにこれを読み、上の知らせの帯で起動し直しを促します。
 
 ## orca-web との連携
 

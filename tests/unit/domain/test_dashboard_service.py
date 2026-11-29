@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 import plistlib
 
+from spec_dock.runtime.application.dashboard_commands import ServeTiming
+from spec_dock.runtime.domain import dashboard_service
 from spec_dock.runtime.domain.dashboard_service import (
     DASHBOARD_LAUNCHD_LABEL,
     DashboardServiceSpec,
@@ -15,6 +17,13 @@ from spec_dock.runtime.domain.dashboard_service import (
 )
 
 STATE = Path("/home/u/.local/state/spec-dock")
+
+
+def test_package_version_check_and_confirmation_have_the_service_defaults() -> None:
+    timing = ServeTiming()
+
+    assert (dashboard_service.VERSION_CHECK_SECONDS, timing.version_check) == (15.0, 15.0)
+    assert (dashboard_service.VERSION_CONFIRM_SECONDS, timing.version_confirm) == (5.0, 5.0)
 
 
 def _spec(**changes: object) -> DashboardServiceSpec:
