@@ -60,14 +60,15 @@ design: {
 			  const same = measureAt(W, focus).key === wrapsKey(old.layout.wraps);
 			  V.lastArrange = { kind: "width", count: 1, width: W, scale: V.s, kept: false, same, ms: 0 };
 			  if (same) {
-			    V.width = seenWidth(); V.height = seenHeight(); V.sig = sigNow(focus); // the camera stays
+			    V.width = seenWidth(); V.height = seenHeight(); V.sig = sigNow(focus);
+			    setCamera(widthCamera(null)); // R-07: the width fitted, the height as it is
 			  } else {
 			    const from = { s: V.s, tx: V.tx, ty: V.ty };
 			    const focusedId = focusedBox();
 			    V.sig = sigNow(focus);
 			    buildWorld(focus); paint(); paintCommand(); paintOrca(); refocus(focusedId);
 			    const anchor = anchorOf(old.layout, V.EG.layout);
-			    const to = cameraAfter(true, anchor); // the zoom stays, the anchor keeps its place on the screen
+			    const to = widthCamera(anchor); // R-07: the zoom stays, the world fits the width, the anchor keeps its height
 			    if (resize || reducedMotion()) setCamera(to);
 			    else animate(rectsOf(old.layout), anchor, from, to);
 			  }
@@ -77,7 +78,7 @@ design: {
 
 			- 折返しが同じかは、`arrange()` の `same` と同じく wraps のキーで見る（measure は1回、routing はしない）。初めの配置（倍率 100%）では W = seenWidth() = 今の layout の幅なので same になる（R-01）。
 			- `keepCurrent` の比べはしない（読み手が求めた幅なので、全体の大きさで良し悪しを決めない）。
-			- 縦は収めない：カメラは `cameraAfter(true, anchor)`（倍率はそのまま、anchor の画面の位置を保つ）。
+			- 縦は収めない：カメラは `widthCamera(anchor)`（D-07）。
 			- 実装の細部（`buildWorld` などの呼び方を `arrange()` と共通の小さな関数にまとめるか）は、振る舞いが同じなら実装担当の裁量。
 			"""
 		satisfies: ["R-01", "R-06", "F-01", "F-02"]
@@ -92,8 +93,8 @@ design: {
 			3. `arrangeView()` の幅・高さが 0 以下（`arrange()` の F-02 と同じ判定）、または `A.s` が有限で 0 より大きくなければ何もしない（F-01）。`W = Math.max(1, Math.round(seenWidth() / A.s))`。
 			4. `graph[key] = limits[key] = bodyWidth(W, depthOf(key))`（`items()` のすべての key）。`nextPlan = {kind: "width", width: W, outer: W − 2·REPO.margin, graph, limits, breaks: null, ctx: planCtx(), moved: true, view: seenSize()}`。`breaks: null` なので、`compose` は計画のないときと同じく、折返しの幅に収まる限り兄弟を横に並べる（R-02）。倍率 100% では W = A.width なので、`outer`・`limits`・`graph` は計画のないときの値と同じで、配置も同じ。
 			5. `arrange()` と同じく、`saved`（各リポジトリの `eg`・`sig`・`html`）、`oldComp = A.comp`、`oldCentres`、`focused`、`from` を取り、`A.plan = nextPlan`、各 key に `layoutRepo(key)`（`sigOf` に図の幅が入っているので、幅が変わらないリポジトリは layout しない）、`A.moved = true`、`draw()`、`refocus(focused)`。
-			6. layout が1つも起きず、`oldComp` と `A.comp` の各枠の矩形（`x1, y1, x2, y2`）がすべて同じなら、カメラを動かさずに終わる（same）。
-			7. そうでなければ `anchor = anchorOf(oldCentres, scopeCentres(A.comp, …))`、`to = cameraAfter(true, anchor)`。`resize || reducedMotion() || !oldComp` なら `setCamera(to)`、それ以外は `animate(oldComp, saved, anchor, from, to)`。
+			6. layout が1つも起きず、`oldComp` と `A.comp` の各枠の矩形（`x1, y1, x2, y2`）がすべて同じなら、`setCamera(widthCamera(null))` で終わる（same。横だけ合わせる）。
+			7. そうでなければ `anchor = anchorOf(oldCentres, scopeCentres(A.comp, …))`、`to = widthCamera(anchor)`（D-07）。`resize || reducedMotion() || !oldComp` なら `setCamera(to)`、それ以外は `animate(oldComp, saved, anchor, from, to)`。
 			8. `A.lastArrange = {kind: "width", width: W, layouts: <この押下の layout の数>, same, scale: A.s, ms}`。`keepCurrent` の比べはしない。
 
 			iss-00683 の幅の探索（`planArrange`）は使わない（要件の decisions）。
@@ -116,7 +117,7 @@ design: {
 
 			`refit()` は今のまま（`cameraAfter(V.plan.moved, null)`。幅の plan は moved が true なので、倍率と位置を保つ）。
 			- 横断の構造の `relayout()`：今の分岐（`!busy() && !A.resizePending && keepsPlan(…)` で `refit()`、同じ大きさで return）の後の `arrange({resize: true})` を、`A.plan.kind === "width"` なら `rewrap({resize: true})` にする。`stepLayout()` の `A.resizePending` の後の `if (A.plan) arrange({resize: true})` も同じく種類で分ける。
-			- 幅の plan の resize の後は、新しい `seenWidth()` とそのときの倍率で W を選び直す（D-03・D-04 の `resize: true`。動きなし、カメラは倍率を保ち anchor の位置を保つ）。
+			- 幅の plan の resize の後は、新しい `seenWidth()` とそのときの倍率で W を選び直す（D-03・D-04 の `resize: true`。動きなし、カメラは `widthCamera(anchor)`）。
 			- これを1つの小さな関数（例 `reapply({resize})`：`plan.kind === "width" ? rewrap(o) : arrange(o)`）にまとめるかは実装担当の裁量。
 			"""
 		satisfies: ["R-04"]
@@ -132,6 +133,29 @@ design: {
 			- スクリーンショットと数は `.workbench/coding-task/iss-00692/shots/` に置き、report には、画面・範囲ごとに「倍率が変わらない」「全体の幅 × 倍率 ≈ 見える幅（折返しの幅に収まる限り）」の数と、ファイルの名前だけを書く（リポジトリ名は書かない）。
 			"""
 		satisfies: ["R-05"]
+	}
+	"D-07": {
+		title: "幅のカメラ `widthCamera(anchor)`（両方の画面）"
+		text: """
+			各画面に `cameraAfter` の隣に1つ足す（構造の図は `V`・`shown()`、横断の構造は `A`・`worldSize()`。どちらも world の左端は x = 0）：
+
+			```js
+			// R-07: after rewrap the zoom stays, the world fits the room's width (centred as fitCamera when it fits, else its
+			// left edge at the left margin) and the anchor keeps its height on the screen.
+			function widthCamera(anchor) {
+			  const v = V.el.view; // A.el.view
+			  const w = shown().width * V.s; // worldSize().width * A.s
+			  const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
+			  const ty = anchor ? V.ty + V.s * anchor.old.y - V.s * anchor.now.y : V.ty;
+			  return { s: V.s, tx, ty };
+			}
+			```
+
+			- 縦は `cameraAfter(true, anchor)` の縦と同じ式（anchor の old の画面の y を保つ）。横だけが違う。
+			- 動き（`animate`、`moveItems`）は from から to へカメラを補間するので、0.2 秒の動きはそのまま（anchor がある補間は今の式のまま。終わりのカメラが to になる）。
+			- 「整えて収める」の `cameraAfter` は変えない。
+			"""
+		satisfies: ["R-07", "R-01", "R-02", "R-04", "R-06"]
 	}
 }
 
