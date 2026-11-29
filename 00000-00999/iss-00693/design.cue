@@ -23,7 +23,7 @@ design: {
 			`planArrange({repos, sizes, options, graphs, view, prev})` の形と返り値は今のまま（返り値に `predicted.fill`、`source`、`counts.states` を足してよい）。中を次の順にする。
 
 			1. 図の候補：各図（`graphs` のキーの昇順）について今と同じ `chooseWidth` を呼ぶ（今の探索の選択と、評価した全ての幅 `evals` を得る）。`evals` を折返しの key で重ねず（同じ key は一番小さい W を残す）、(幅, 高さ) のパレート集合にし、上限 `ARRANGE_BEAM.graph`（8）に間引く。間引いても、一番狭いもの、一番広いもの、今の探索の選択、今の幅（`current`）の評価は残す。
-			2. 今の探索：今の手順（枠の `limits` の探索、`outer` の探索）をそのまま行い、その plan と予測を「基の候補」にする。今のコードを関数 `planArrangeBase`（export）に移し、`planArrange` から呼ぶ（テストの比べる相手にもなる）。
+			2. 今の探索：今の手順（枠の `limits` の探索、`outer` の探索）をそのまま行い、その plan と予測を「基の候補」にする。今のコードを関数 `planArrangeBase`（export）に移し、`planArrange` から呼ぶ（テストの比べる相手にもなる）。今の node のテスト（`test_dashboard_allgraph_arrange.py` の、今の探索の中の値（limits の集合、outer、composes の数、prev の幅の保持など）を確かめる所）は、相手を `planArrangeBase` に替えて、期待は変えずに残す。
 			3. 組み合わせの探索：plan なしの compose の `rows` と `frames` から、各並び（枠の中、一番外）の項目の順を得る。枠の寸法の式は compose と同じにするため、`compose.js` に、枠の部品（種類、`bodyY`、本体の寸法、帯の幅）と並び（shelf）の寸法から枠の幅と高さを出す純粋な関数（例 `frameBox`）を切り出し、`compose` の `measure` とこの探索の両方が使う（式を2か所に書かない）。
 			   - 並びの候補：項目を順に足す状態 `{x, rowH, y, w, picks, starts}` を持ち、各項目の各候補について「同じ行に続ける」「次の行にする」の両方を作る。ほかの状態に x・rowH・y・w のすべてで負ける状態を捨て、状態の数を上限 `ARRANGE_BEAM.states`（並びごと 256）に間引く（幅の順に等間隔、両端を残す）。終わりに、その並びの幅 w を折返しの幅として今の `pack()` の規則で切れ目を出し直し、同じ切れ目になる状態だけを残す。
 			   - 枠の候補：並びの候補から `frameBox` で枠の寸法を出し、パレート集合にし、上限 `ARRANGE_BEAM.frame`（8）に間引く（両端と縦横比の散らばりを残す）。子から親へ（`order` の逆順）作る。図のない枠（読み込み中、Scope なし、この範囲で出すものなし、失敗）は本体が1つの寸法で、子の並びだけを探す。子のない図のない枠は候補が1つ。
@@ -38,10 +38,11 @@ design: {
 	"D-02": {
 		title: "routing の結果と、配線なしの寸法の使い回し（`views/allgraph.js`）"
 		text: """
-			- 図の内容の key：`contentKey(key) = revision|範囲|A.height|作業中の ids|marks|heads`（今の `sigOf` から幅を除いたもの）。
+			- 図の内容の key：`contentKey(key) = revision|範囲|作業中の ids|marks|heads`（今の `sigOf` から幅を除いたもの。高さは含めない：`layout()` は高さを配置に使わず（graph/layout.js の注記）、今の `sigOf` も高さを含まない）。
 			- 配線なしの寸法：`r.measures = Map(\"contentKey|W\" → {width, height, key})`（上限 128、古いものから捨てる）。`arrange()` の `measure(W)` と先回りの準備は、ここを先に引く（`stats.measures` は実際に layout した数だけ数える）。
 			- routing の結果：`r.routes = Map(\"contentKey|wrapsKey\" → eg)`（上限 4、使ったものを新しくする）。`layoutRepo(key)` は今の `sig` の速い道のまま、違うとき、その幅の配線なしの寸法（`r.measures` か layout）から wrapsKey を得て、`r.routes` にあれば routing せずに `r.eg` にする（`count(key, \"reuses\")`、`r.html = null`）。なければ今と同じく `routeLayout` し、`r.routes` に入れる。
-			- `load(key)` で新しい構造を読んだら `r.measures` と `r.routes` を空にする。`dispose` で全部捨てる。
+			- 途中の依頼：`r.inflight = Map("contentKey|wrapsKey" → Promise<eg>)`。Worker に渡す前にここを引き、同じ key の依頼があればその Promise を待つ（準備と押下で同じ図を2回 routing しない）。終わったら（成功でも失敗でも）消す。
+			- `load(key)` で新しい構造を読んだら `r.measures`、`r.routes`、`r.inflight` を空にする（途中の依頼の結果は contentKey の照合で捨てる）。`dispose` で全部捨てる。
 			"""
 		satisfies: ["R-03", "R-07"]
 	}
@@ -49,7 +50,7 @@ design: {
 		title: "Worker の routing（`views/allgraph/route_worker.js`、`views/allgraph/route_pool.js`）"
 		text: """
 			- `route_worker.js`（module worker）：`import { routeLayout } from \"../graph/layout.js\"`。`onmessage({id, scopes, cleanup, options})` で `routeLayout(scopes, cleanup, options)` を計り、`postMessage({id, ok: true, eg: {...res, ms}})`、例外なら `{id, ok: false, error}`。
-			- `route_pool.js`：`createRoutePool({size})` は `globalThis.Worker` がない、または作るときに例外なら `null` を返す。ある場合は `size = min(3, max(1, (navigator.hardwareConcurrency || 2) − 1))` 個の Worker を `new Worker(new URL(\"./route_worker.js\", import.meta.url), {type: \"module\"})` で必要な時に作り、`route(scopes, cleanup, options) → Promise<eg>`（空いた Worker に順に渡す）、`terminate()`。Worker の `error`・`messageerror` と `ok: false` は、その依頼を reject し、その Worker を作り直す。
+			- `route_pool.js`：`createRoutePool({size})` は `globalThis.Worker` が関数でない、または1つ目の Worker を作るときに例外なら `null` を返す（1つ目はここで作る）。ある場合は `size = min(3, max(1, (navigator.hardwareConcurrency || 2) − 1))` 個まで、2つ目からは必要な時に `new Worker(new URL(\"./route_worker.js\", import.meta.url), {type: \"module\"})` で作り（そのときの例外はその依頼の reject にし、F-01 の同期へ回す）、`route(scopes, cleanup, options) → Promise<eg>`（空いた Worker に順に渡す）、`terminate()`。Worker の `error`・`messageerror` と `ok: false` は、その依頼を reject し、その Worker を作り直す。
 			- `allgraph.js` は `mount` で pool を作り（なければ `null`）、`dispose` で `terminate()` する。テストは `globalThis.Worker` に偽物を入れて pool を作らせる。
 			"""
 		satisfies: ["R-04", "F-01"]
@@ -59,10 +60,11 @@ design: {
 		text: """
 			1. 今の判定（F-03）のあと、`A.anim?.finish()` に加えて、前の待ちを捨てる（`A.gen++`、`A.pending = null`）。
 			2. 探索：先回りの準備（D-05）の入力の key が今と同じなら、その結果を使う。違えば今と同じく `planArrange`（measure は D-02 の使い回し）。同じ予測（same）なら今のまま。
-			3. 要る routing：選んだ各図の `contentKey|wrapsKey`（wrapsKey は `res.wraps[key]`）が `r.routes` にない図。ない、または pool が `null` なら、今の同期の手順（4 の「描く」）をその場で行う（`layoutRepo` が使い回しを引く）。
-			4. 待ち：要る図があり pool があるとき、`A.pending = {gen, plan: nextPlan, res, keep, resize, t0}` にし、帯を描き直す（`renderBar` の `disabled` を `busy() || !!A.pending` にするので「整えて収める」と「今の幅と倍率に合わせて並べ直す」は disabled になる。加えて「整えて収める」のボタンに `aria-busy=\"true\"`。`busy()` 自体は変えない）。要る図を pool に渡し、届いた結果を `r.routes` に入れる。すべてそろったら（`Promise.allSettled`）、`gen` が今の `A.gen` と同じで、`A.el` があり、ビューが見えていて、`planCtx()` が `nextPlan.ctx` と同じで、各図の contentKey が依頼の時と同じときだけ、失敗した図をその場で routing し（F-01）、「描く」を行う。合わなければ何もしない（F-02）。最後に `A.pending = null` と帯を戻し、待ちの間に表示領域の変化を待たせた（`A.resizePending`）なら今の `stepLayout` の待ちの後と同じく選び直す。
+			3. 要る routing：選んだ各図の `contentKey|wrapsKey`（wrapsKey は `res.wraps[key]`）が `r.routes` にない図。そのうち `r.inflight` にある図はその Promise を待ち、ない図だけを pool に渡す（D-02）。ない、または pool が `null` なら、今の同期の手順（4 の「描く」）をその場で行う（`layoutRepo` が使い回しを引く）。
+			4. 待ち：要る図があり pool があるとき、`A.pending = {gen, plan: nextPlan, res, keep, resize, t0}` にし、帯を描き直す（`renderBar` の `disabled` を `busy() || !!A.pending` にするので「整えて収める」と「今の幅と倍率に合わせて並べ直す」は disabled になる。加えて「整えて収める」のボタンに `aria-busy=\"true\"`。`busy()` 自体は変えない）。要る図を pool に渡し、届いた結果を `r.routes` に入れる。すべてそろったら（`Promise.allSettled`）、まず `gen` が今の `A.gen` と同じで `A.el` があるかを見る。違えば何もしない（後始末もしない。待ちを捨てた側が後始末をした）。同じなら、ビューが見えていて、`planCtx()` が `pending` の ctx と同じで、`arrangeView()` と `A.width` が依頼の時と同じで、各図の contentKey が依頼の時と同じときだけ、失敗した図をその場で routing し（F-01）、「描く」を行う。合わなければ描かない（F-02）。どちらでも、この場合だけ `A.pending = null` にして帯を戻す。
 			5. 描く：今の `arrange()` の `saved` から終わりまで（`A.plan = nextPlan`、`layoutRepo`、1回の `draw()`、`keepCurrent` なら前へ戻す、`anchorOf`、`cameraAfter`、`animate`）。`before`（押す前の倍率と問題の数）と `from`（カメラ）と見ていた Scope は、描く時点の値を使う（待ちの間のズーム・パンの後でも、描く直前の画面から動く）。
-			6. 待ちを捨てる所：`render()` で plan を捨てるとき（文脈の変化）、`load(key)` で新しい構造を読んだとき、`rewrap()` の始め、`dispose`。表示領域の変化（`relayout`）は今のまま `arrange({resize: true})` を呼び、その始めで前の待ちを捨てる。
+			6. 待ちを捨てる（`dropPending()`：`A.gen++`、`A.pending = null`、`A.el` があれば帯を戻す）所：`arrange()`・`rewrap()` の始め、`render()` で `planCtx()` が `A.pending.ctx` と違うとき（plan の有無によらない。範囲・リポジトリの並びの変化）、`load(key)` で新しい構造を読んだとき、`dispose`（`A.el` を捨てる前）。
+			   表示領域の変化：`relayout()` の始めで、待ちがあれば、それを捨てて、待ちと同じ `resize` の値で `arrange()` をもう一度呼ぶ（押した意図は新しい大きさで続ける。plan の有無によらない）。待ちがなければ今のまま。
 			7. `A.lastArrange` に `{reused, worker, sync, waited}`（使い回した図、Worker に渡した図、その場で routing した図の数、待った ms）を足す。`ms` は押してから描くまで（待ちを含む）。
 			"""
 		satisfies: ["R-04", "R-06", "R-07", "F-01", "F-02", "F-03"]
@@ -71,7 +73,7 @@ design: {
 		title: "先回りの準備（`views/allgraph.js`）"
 		text: """
 			- `schedulePrepare()`：pool があるときだけ、`requestIdleCallback(prepare, {timeout: 1000})`（ないときは `setTimeout(prepare, 300)`）を1つだけ予約する。呼ぶ所：`stepLayout()` が待つ layout をなくした後、「描く」の後、表示領域の変化が落ち着いた後。
-			- `prepare()`：F-03 の判定、`busy()`・`A.pending`・`A.anim` がなく、ビューが見えているときだけ。入力の key（`arrangeView()`、`A.width`、`A.height`、範囲、`A.sizes`、`A.shape` の bands・keep・other、`A.plan` の outer・graph・limits、各図の contentKey と今の幅）を作り、`A.prepared?.key` と同じなら何もしない。違えば `planArrange` を行い（measure は D-02）、`A.prepared = {key, res}` にし、要る図（D-04 の 3）を pool に渡して、届いた結果を `r.routes` に入れる（その時の contentKey が依頼の時と同じときだけ）。表示（plan、配置、カメラ）は変えない。
+			- `prepare()`：F-03 の判定、`busy()`・`A.pending`・`A.anim` がなく、ビューが見えているときだけ。入力の key（`planCtx()`（範囲とリポジトリの並び・親）、`arrangeView()`、`A.width`、`A.sizes`、`A.shape` の bands・keep・other、`A.plan` の outer・graph・limits、各図の contentKey と今の幅）を作り、`A.prepared?.key` と同じなら何もしない。違えば `planArrange` を行い（measure は D-02）、`A.prepared = {key, res}` にし、要る図（D-04 の 3）を pool に渡して、届いた結果を `r.routes` に入れる（その時の contentKey が依頼の時と同じときだけ）。表示（plan、配置、カメラ）は変えない。
 			- 押した時の探索の再利用（D-04 の 2）は、この key が同じときだけ。
 			"""
 		satisfies: ["R-05", "R-06", "F-02", "F-03"]

@@ -15,12 +15,12 @@ steps: {
 tests: {
 	"T-01": {title: "node（tests/js/dashboard_allgraph_arrange.mjs と py の包み）：決まった種の合成の木 200 以上で、planArrange の予測の倍率 ≥ planArrangeBase の予測の倍率 − 1e-9、選んだ plan で compose し直した world の倍率が予測と同じ", verifies: ["R-01"]}
 	"T-02": {title: "node：縦長と横長の候補を持つ兄弟の小さな例で、planArrange が planArrangeBase より倍率か占める割合で良く、source が beam", verifies: ["R-01"]}
-	"T-03": {title: "node：選んだ plan の breaks が、breaks なしで同じ limits・outer で compose した rows と同じ。frames の親子と order が plan なしの compose と同じ。同じ入力で2回呼ぶと同じ plan。今の dashboard_allgraph_arrange・compose のテストが通る", verifies: ["R-01"]}
+	"T-03": {title: "node：選んだ plan の breaks が、breaks なしで同じ limits・outer で compose した rows と同じ。frames の親子と order が plan なしの compose と同じ。同じ入力で2回呼ぶと同じ plan。今の dashboard_allgraph_compose のテストが変わらず通り、今の dashboard_allgraph_arrange のテストのうち今の探索の中の値を確かめる所は、相手を planArrangeBase に替えて期待を変えずに通る（D-01）", verifies: ["R-01"]}
 	"T-04": {title: "node の道具（.workbench の harness.mjs、押す時点の4つの入力）：新しい探索と開始のコミットの探索の、予測の倍率・占める割合・layout の数・探索の ms（report に書く。リポジトリ名は書かない）", verifies: ["R-02"]}
 	"T-05": {title: "ページ（fake DOM、Worker なし）：arrange → rewrap → arrange で2回目の arrange の routes が増えない。幅が違っても折返しが同じ図は routes が増えない。新しいデータの後は routing する。measures は実際に layout した数", verifies: ["R-03"]}
 	"T-06": {title: "ページ（偽の Worker）：routing の要る押下の直後に配置が変わらず、arrange のボタンが disabled かつ aria-busy、結果を返すと1回の draw で新しい配置、ボタンが戻る。Worker の失敗（ok false、error）ではその図をその場で routing して描く", verifies: ["R-04", "F-01"]}
-	"T-07": {title: "ページ（偽の Worker）：待ちの間に範囲を変える、新しいデータ、もう一度押す（rewrap を含む）、dispose、ビューを隠す の後に遅れて結果が来ても配置・plan が変わらない。待ちの間の表示領域の変化は、待ちの後に選び直す", verifies: ["R-04", "F-02", "F-03"]}
-	"T-08": {title: "ページ（偽の Worker と偽の requestIdleCallback）：落ち着いた後に準備が走り、Worker への依頼があり、plan・frames・カメラが変わらない。準備の後の押下は Worker への新しい依頼がなく、同じ呼び出しの中で新しい配置。準備の後の新しいデータ・範囲の変化では古い準備を使わない。audit の pending・prepared・workers・reuses・last", verifies: ["R-05", "R-06"]}
+	"T-07": {title: "ページ（偽の Worker）：待ちの間に範囲を変える、新しいデータ、もう一度押す（rewrap を含む）、dispose、ビューを隠す の後に遅れて結果が来ても配置・plan が変わらない。待ちの間の表示領域の変化（plan がない最初の押下を含む）では、その待ちを捨てて新しい大きさで押下をやり直す。後から来た古い待ちの結果は、新しい待ち（pending、ボタンの disabled・aria-busy）を消さない。dispose の後に結果が来ても例外にならない。準備の途中に押すと、同じ図を Worker に2回渡さない", verifies: ["R-04", "F-02", "F-03"]}
+	"T-08": {title: "ページ（偽の Worker と偽の requestIdleCallback）：落ち着いた後に準備が走り、Worker への依頼があり、plan・frames・カメラが変わらない。準備の後の押下は Worker への新しい依頼がなく、同じ呼び出しの中で新しい配置。準備の後の新しいデータ・範囲の変化・リポジトリの親の変化では古い準備を使わない。高さだけの変化（25% 以下）の後も、覚えた routing を使う。audit の pending・prepared・workers・reuses・last", verifies: ["R-05", "R-06"]}
 	"T-09": {title: "今の横断の構造のページのテスト（arrange・rewrap・command・screen・notices）と構造の図のテストが通る（直した所と理由を report に書く）。`make lint`、`uv run pytest`", verifies: ["R-07"]}
 	"T-10": {title: "実ブラウザー（S-05、D-07）：4つの場面の前後の時間（準備の後、すぐ）、longtask、倍率、占める割合、audit、ズーム・パンの後の配置、エラー 0、スクリーンショット", verifies: ["R-02", "R-06", "R-07"]}
 }
