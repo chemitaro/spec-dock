@@ -148,7 +148,24 @@ ID: "iss-00693"
 - 全体の確かめ（`49b23092d`）：`make lint` 合格。`uv run pytest` は 1 failed、4667 passed、7 skipped（36 分 36 秒）。落ちたのは `tests/unit/infra/test_dashboard_agents_boundary.py::test_post_message_is_only_the_embed_notice_to_the_parent`（ダッシュボードの JS の `postMessage` は `core/embed.js` の親への知らせ1行だけ、という iss-00593 の境界）。routing の Worker との通信（`route_pool.js` の依頼1行、`route_worker.js` の答え2行）に当たった。テストを、この3行を名指しで除き、窓への `postMessage` は今のとおり `core/embed.js` の1行だけと確かめる形に直した（コミット `6ed037d1b`）。`6ed037d1b` で `make lint` 合格、`uv run pytest` 4668 passed、7 skipped（36 分 53 秒、ログ worktree の `.workbench/implement/iss-00693/s05-pytest-2.log`）。
 - スクリーンショット：worktree の `.workbench/coding-task/iss-00693/shots/s05/`（`base-*`、`head*-*`。本人のデータを含むので Git の外）。数の元は同じ所の `base.json`、`head.json`、`head2.json`、`head3.json`。
 
+- 実装担当 impl-fix：Claude Opus 5.5 / medium（dispatch ctx_45c17da6fc7b）。S-06〜S-07。開始の HEAD `6ed037d1b`。始める前に仕様の sha256（round-4 の合格の値）が同じことを確かめた。
+
+### S-06 — 押した意図とやり直し、Worker の失敗の間と上限（D-08、D-04 の 6、D-09、T-11〜T-13、T-07 の直し）
+
+- コミット `862d3b975`（親 `6ed037d1b`）。
+- `allgraph.js`（D-08）：`A.intent = {kind: "fit", resize, ctx, tries, waiting}`。`arrange()` はやり直しでない呼び出しで作り直し、`again: true` では `tries = min(3, tries + 1)`（round-4 P3）、意図がなければ何もしない。終わり：`drawArranged` の始め（keepCurrent で戻すときも）と `same`。取り消し（`cancelIntent()`：意図、やり直しの予約（`A.againTimer`・`A.again`）、`dropPending()`）：`render()` の `planCtx()` の違い、`rewrap()` の始め、`dispose`、`showEmpty`、`arrange()` で一覧が空。`againLater()`：予約は1つ（`A.againTimer` か `A.again` があれば何もしない）、`A.settling` なら何もしない、`busy()` なら `A.resizePending`・`A.again = {resize, ctx, again: true}`（`stepLayout` が `arrange(again)` で呼び、やり直しとして数える）、ほかは `setTimeout(0)`。呼ぶ所：待ちの照合の不一致、`load(key)` で新しい構造を読んだ後、`arrange()` の `busy()`。`A.settling`：`onResize()` で true（待ちがあれば `A.pending.stale = true`）、timer の発火の始めと `dispose` で false。`relayout()` は意図があれば（plan の有無によらず）待ちを捨てて大きさを取り、`arrange({resize: intent.resize, again: true})`（D-04 の 6 の直し）。`tries` が 3 の呼び出しは pool を使わず `drawArranged` でその場で routing（`last.final`）。表示領域が 0 以下・ビューが隠れているときは `intent.waiting` にして待ち、`render()` の終わり（見えて大きさがあるとき）か `relayout()` で続ける。`arrangeAudit()` に `intent`（`{kind, tries}` か null）、`last` に `tries`・`final`。
+- `route_pool.js`（D-09）：`failures`（失敗で +1、`ok: true` で 0）。失敗した slot は `min(4000, 250 · 2^(failures−1))` ms の間（slot の `timer`）依頼を受けず、その後に Worker を作り直す（作るときの例外も失敗）。3回続けて失敗で `broken`：待ち行列とそれ以後の `route()` をすぐ reject、Worker を作らない。`broken` を読める。ページは `livePool()`（broken なら null）で、押下・準備・audit の `workers`（0）を決める。
+- テスト（Red を元の `allgraph.js`・`route_pool.js` で確かめた：20 failed）：
+  - T-13：`tests/unit/presentation/test_dashboard_allgraph_route_pool.py`（新規、node、偽の Worker と偽の時計）の 4（250・500 ms の間と3回目で broken・以後すぐ reject・作らない、間の成功で数え直し、作るときの例外も失敗、待つ slot のほかの Worker が依頼を受ける）。
+  - T-11・T-12（`test_dashboard_allgraph_arrange_screen.py`、ハーネスに `{clock: true}` で RESIZE_SETTLE の timer を止める `{resize}`・`{settleResize}`、resize の event なしの `{room}`、`{sleep}`）：落ち着く前に結果がそろう、ドラッグで何度も変わる、新しいデータ（一度 resize が落ち着いた後も）、照合の不一致（event なしの高さの変化）、押した時に読み込み・layout の途中（一度 resize が落ち着いた後も）、の各場面で最後に1回描かれ plan が fit、ボタンが戻り、intent が null。やり直すたびに新しいデータで、3回目がその場で描き（`final` true、`tries` 3、Worker への依頼は押下の 3 と2回のやり直しの 2 だけ）、古い結果で描き直さない。範囲・rewrap・dispose・落ち着く前の範囲の変化で取り消し、もう一度の押下が取って代わる。
+  - T-07 の直し：`w-data` は新しいデータのやり直しの結果で描く（押下の answer をもう1つ足し、`test_late_results_after_a_change_draw_nothing` から外して `test_new_data_while_waiting_draws_the_press_with_the_new_data` にした）。`w-fail` は作り直しに間があるので、answer の直後は Worker の数が同じで、`{sleep: 300}` の後に増えることを確かめる形にした。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange or toolbar or motion or route_pool"`：337 passed。`uv run pytest tests/unit/infra -k dashboard`（境界のテストを含む）：199 passed。`make lint`：合格。
+
 ## 逸脱と判断
+
+- S-06：幅の変わる待ちの間の表示領域の変化は、`relayout()` のやり直し（1）の後、新しい幅で図の layout が要るので `busy()` になり、`stepLayout()` の後のやり直し（2）で描く（設計 D-08 のとおり両方を数える）。ドラッグの場面のテストは `tries` 1 か 2 を受ける。高さだけの変化は 1。
+- S-06：「Worker への依頼の数」は、Worker が埋まっている間は pool の待ち行列にあり、前の結果が返ってから Worker に渡る。上限のテストは、終わりに全て答えた後の Worker への postMessage の数（押下 3 + やり直し 2）で確かめた。
+- S-06：`A.intent.waiting`（表示領域が 0 以下・ビューが隠れている間）は設計にない項目で、`render()` で続けるときの印に使う（D-08 の「`relayout()` か `render()` で続ける」）。
 
 - S-05：`test_dashboard_agents_boundary.py` の境界のテストを直した（上の全体の確かめ）。このテストの意図は「画面は orca-web の書き込みにも、ほかの窓への postMessage にも関わらない」で、要件の制約（同じ origin の module worker で routing する）が要る Worker との通信は、ほかの窓へ送らない。窓への postMessage の数と相手の確かめは変えていない。境界の確かめを緩める変更なので、タスク担当のレビューで見てほしい。
 

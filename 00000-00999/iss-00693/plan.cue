@@ -10,7 +10,7 @@ steps: {
 	"S-03": {title: "Worker の routing（route_worker.js、route_pool.js、D-03）と押した後の待ち（D-04）、偽の Worker のページのテスト", realizes: ["R-04", "R-07", "F-01", "F-02", "F-03"], status: "done", after: ["S-02"], session: "impl-screen"}
 	"S-04": {title: "先回りの準備（D-05）と測る項目（D-06）、ページのテスト", realizes: ["R-05", "R-06", "F-02", "F-03"], status: "done", after: ["S-03"], session: "impl-screen"}
 	"S-05": {title: "実ブラウザーの測定（4つの場面の前後、準備の後とすぐの押下、audit、ズーム・パン、スクリーンショット）と report の記録（D-07）", realizes: ["R-02", "R-06", "R-07"], status: "done", after: ["S-04"], session: "impl-screen"}
-	"S-06": {title: "押した意図とやり直し（D-08、D-04 の 6 の直し）と Worker の失敗の間と上限（D-09）、ページと pool のテスト（統括の確認による仕様の変更、2026-11-30）", realizes: ["R-08", "R-09", "R-04", "F-03", "F-04"], status: "todo", after: ["S-05"], session: "impl-fix"}
+	"S-06": {title: "押した意図とやり直し（D-08、D-04 の 6 の直し）と Worker の失敗の間と上限（D-09）、ページと pool のテスト（統括の確認による仕様の変更、2026-11-30）", realizes: ["R-08", "R-09", "R-04", "F-03", "F-04"], status: "done", after: ["S-05"], session: "impl-fix"}
 	"S-07": {title: "描かれなかった1回の原因の確かめ（開始の HEAD で再現、直した HEAD で描かれる）と、実ブラウザーで押下を繰り返して描かれなかった回数 0 の測定（Chromium と WebKit の iPhone 13 の模擬）、report の記録（D-10）", realizes: ["R-08", "R-06"], status: "todo", after: ["S-06"], session: "impl-fix"}
 }
 
