@@ -16,6 +16,8 @@ ID: "iss-00696"
   - 合格の sha256：requirement.cue `0aded73c03b471481c5a38094160ee46812b0f409c1f3198121775e1c7fc6d82`、design.cue `155b1457c60a670818ad00b3a850e4cc5ed1b448e5256416d1beab285d7727fe`、plan.cue `7fd39802f076f5f6fe30bba43b57085ab35f70a577df59c7481180f320d19381`
   - 結果：worktree の `.workbench/spec-review/iss-00696/round-1.json`、`round-2.json`（と `.check.json`、`review-response.md`）
 
+- 区切りのレビュー CP-1（code-reviewer opus / medium、axis both、1e66fd7ab..42b1026aa）：**合格**。P0/P1 0、P2 2（簡略な段階で focus のある簡略な部品が残す部品になっても簡略な形のまま残る（R-05）、動きの始めのテストが詳しい段階→簡略な段階の場面を通らない）、P3 0。P2 は実際の欠陥と守りの抜けなので、タスク担当が S-03 の前に直すよう実装担当へ依頼した（直しは最終品質ゲートで見る）。結果 worktree の `.workbench/code-review/iss-00696-cp1/round-1.json`（検査 `round-1.check.json`、valid）。2026-11-30。
+
 ## Outcome
 
 ### S-01（impl-calc、codex gpt-6.2-sol / medium、2026-11-30、開始のコミット 1e66fd7ab）
