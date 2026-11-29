@@ -55,4 +55,21 @@ SpecDock 0.9.11 のリリースの変更を作った（`git diff bf04b804a 7d1db
 
 ## Verification
 
+- 最終品質ゲート iss-00688-fqg-1 attempt 1（7d1dbf962）：**合格**。
+  - レビュー（quality-gate-reviewer opus / medium、second opinion なし）：P0〜P3 0、coverage complete。範囲は `bf04b804a..7d1dbf962`。
+  - `make lint`：exit 0。`uv run pytest`：exit 0（4556 passed / 7 skipped、34分53秒）。
+  - closure：worktree の `.workbench/final-quality-gate/iss-00688-fqg-1/closure.md`（Git の外）。
+  - 区切りのレビューは、計画どおりなし。記録だけのコミットはない（記録は Git の外）。
+- S-04 の wheel の確かめは上の Outcome。
+
+## 逸脱と判断
+
+- 仕様のレビューの P3（round-1、旧版の範囲の表記）は、受け入れに影響しないので記録だけにした。
+- 0.9.10 の節には注を足さなかった（0.9.11 で変わる記述がない。requirement.cue の decisions）。
+- 逸脱なし（実装担当は計画どおり Codex GPT-6.2 Sol / medium）。
+
 ## Residual Risks / Follow-ups
+
+- `work finish iss-00688` は実行していない（マージの後に統括が行う）。
+- マージの後のタグの確かめ、wheel、導入、ダッシュボードの再起動、実画面の確かめ、必要なら配布資産の更新は、統括が行う（上の手順）。
+- 範囲『全体』で「整えて収める」を押すと数秒止まること（iss-00683 の Residual Risks）は、0.9.11 の既知の振る舞いとして migration.md に書いた。
