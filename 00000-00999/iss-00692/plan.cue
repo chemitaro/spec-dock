@@ -8,7 +8,7 @@ steps: {
 	"S-01": {title: "アイコン fitWidth（core/ui.js）と arrangeHtml の rewrap のボタン（draw.js）、両方の画面の renderBar の引数、帯のテストと golden の直し（D-01）", realizes: ["R-05"], status: "done", session: "impl"}
 	"S-02": {title: "plan の kind（D-02）と構造の図の rewrap・relayout の分岐（D-03、D-05）、構造の図のページのテスト", realizes: ["R-01", "R-03", "R-04", "R-06", "F-01", "F-02"], status: "done", after: ["S-01"], session: "impl"}
 	"S-03": {title: "横断の構造の plan の kind（D-02）と rewrap・relayout と stepLayout の待ちの分岐（D-04、D-05）、横断の構造のページのテスト", realizes: ["R-02", "R-03", "R-04", "R-06", "F-01", "F-02"], status: "done", after: ["S-02"], session: "impl"}
-	"S-04": {title: "実ブラウザーの確かめ（PC とスマホ、構造の図と横断の構造）、スクリーンショットと数、report の記録（D-06）", realizes: ["R-05"], status: "todo", after: ["S-03"], session: "impl"}
+	"S-04": {title: "実ブラウザーの確かめ（PC とスマホ、構造の図と横断の構造）、スクリーンショットと数、report の記録（D-06）", realizes: ["R-05"], status: "done", after: ["S-03"], session: "impl"}
 }
 
 tests: {

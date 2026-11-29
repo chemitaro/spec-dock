@@ -47,3 +47,46 @@ ID: "iss-00692"
 - 変更（`views/allgraph.js`）：`onClick` に `rewrap`。`rewrap({resize})` は D-04 の手順（resize のとき A.width・深さ・A.height を今に、F-02、busy なら resize のときだけ `A.resizePending` と render、F-01、W = max(1, round(seenWidth ÷ s))、外 = W − 16、`limits` = `bodyWidth(W, 深さ)`、`breaks: null`、`moved: true`、各リポジトリを `layoutRepo`、`draw()`、layout がなく枠の矩形がすべて同じならカメラを動かさない、違えば `anchorOf` と `cameraAfter(true, anchor)`、resize・reduced motion・前の枠なしなら即時、それ以外は `animate`）。`arrange()` の plan と `lastArrange` に `kind: "fit"`、R-09 の枝は前の plan の種類を保ち `width` なら `moved: true`。`relayout()` と `stepLayout()` の待ちの後は、新しい小さな関数 `reapply()`（`kind === "width"` なら `rewrap({resize: true})`、それ以外は `arrange({resize: true})`）。`arrangeAudit().plan` に `kind` と、`width` の plan なら `width`。
 - テスト（T-06、T-07）：新しいファイル `tests/unit/presentation/test_dashboard_allgraph_rewrap_screen.py`（23 件）。ハーネス `tests/js/dashboard_allgraph_arrange_screen.mjs` に `{pauseLayouts}` / `{resumeLayouts}`（ページの `stepLayout` の待ちを止めて再開する）を足し、幅の plan のまま「リポジトリが layout を待つ間に幅が変わる」場面を作った（R-04 の3つ目）。テストを書く前に実装を書いてしまったので、元の `allgraph.js`（HEAD）に一時に戻して新しいテストが 18 件失敗する（Red）ことを確かめてから、実装に戻した。
 - 確かめ：`uv run pytest tests/unit/presentation/ -k "graph or allgraph or view_menu or toolbar or motion"` 550 passed、`make lint` 合格。
+
+### S-04 実ブラウザーの確かめ（D-06）
+
+- 手順：HEAD（964199bc9）の wheel（`uv build --wheel`、0.9.11 の番号のまま）を worktree の `.workbench/coding-task/iss-00692/venv` に入れ、常駐の状態の置き場を `.workbench/coding-task/iss-00692/state` に写し（`server.lock`・`server.json` を消す）、ポート 47820 で `spec-dock dashboard serve --offline --state-root …` を立てた。Playwright 1.49.1（iss-00690 の `repro/node_modules` への symlink）で、PC は Chromium 1440×900、スマホは WebKit の iPhone 13 の模擬（390×664、タッチで `tap()`）。範囲は localStorage で選んで開いた。各場面：開く → 「整えて収める」→ 新しいボタン → 縮小（PC の構造の図）または拡大（スマホと PC の横断の構造。横断の構造の収めた倍率は最小の倍率なので縮小できない）→ 新しいボタン。各段でスクリーンショットと `specdockArrangeAudit()` の数。終わってから 47820 を止めた（常駐の 47800 は同じ PID のまま、触っていない）。ページのエラーは 0。
+- スクリーンショット：`.workbench/coding-task/iss-00692/shots/`（30 枚、`<pc|phone>-<graph|allgraph>-<range>-<段>-<open|arrange|rewrap|zout|zin|rewrap2>.png`）、数は同じ所の `numbers.json`、スクリプトは `.workbench/coding-task/iss-00692/rewrap.mjs`。
+- 数（W = plan の幅、全体 = 構造の図は `shown()` の幅、横断の構造は world の幅、見える幅 = `seenWidth()`）：
+
+| 場面 | 段 | 種類 | 倍率 | W | 全体 | 全体 × 倍率 | 見える幅 |
+|---|---|---|---|---|---|---|---|
+| PC・構造の図・全体 | 整えて収める | fit | 0.113 | 3650 | 11222 | 1265 | 1424 |
+| | 並べ直す | width | 0.113 | 12631 | 16572 | 1868 | 1424 |
+| | 縮小 → 並べ直す | width | 0.090 | 15788 | 16499 | 1488 | 1424 |
+| PC・構造の図・今 | 整えて収める | fit | 0.574 | 2493 | 2480 | 1424 | 1424 |
+| | 並べ直す | width | 0.574 | 2480 | 2480 | 1424 | 1424 |
+| | 縮小 → 並べ直す | width | 0.459 | 3100 | 3096 | 1422 | 1424 |
+| PC・横断の構造・今 | 整えて収める | fit | 0.097 | — | 11676 | 1133 | 1424 |
+| | 並べ直す | width | 0.097 | 14669 | 14536 | 1411 | 1424 |
+| | 拡大 → 並べ直す | width | 0.121 | 11736 | 10092 | 1225 | 1424 |
+| スマホ・構造の図・全体 | 整えて収める | fit | 0.045 | 1732 | 7188 | 326 | 374 |
+| | 並べ直す | width | 0.045 | 8251 | 12990 | 589 | 374 |
+| | 拡大 → 並べ直す | width | 0.057 | 6601 | 12404 | 703 | 374 |
+| スマホ・構造の図・今 | 整えて収める | fit | 0.259 | 1434 | 1434 | 372 | 374 |
+| | 並べ直す | width | 0.259 | 1443 | 1434 | 372 | 374 |
+| | 拡大 → 並べ直す | width | 0.324 | 1154 | 1156 | 375 | 374 |
+| スマホ・横断の構造・今 | 整えて収める | fit | 0.043 | — | 8732 | 374 | 374 |
+| | 並べ直す | width | 0.043 | 8732 | 10092 | 432 | 374 |
+| | 拡大 → 並べ直す | width | 0.054 | 6986 | 7437 | 398 | 374 |
+
+- 倍率が変わらない：すべての場面で、並べ直しの前後の倍率が同じ（上の表の各組）。W = round(見える幅 ÷ 倍率)（例 1424 ÷ 0.459 ≈ 3100、374 ÷ 0.324 ≈ 1154）。
+- 全体の幅 × 倍率 ≈ 見える幅：範囲「今」の構造の図は 1422〜1424 / 1424（PC）、372〜375 / 374（スマホ）で、見える幅に合わせて折り返している。範囲「全体」の構造の図と横断の構造は、全体が W より広い（1件の幅が折返しの幅を超える横長の枠、横断の構造は深い枠の `bodyWidth` の下限 360px。設計の risks の1つ目と同じ性質）ので、全体 × 倍率が見える幅の 1.04〜1.88 倍になる。開いた直後（計画のないとき）も同じく全体が見える幅を超えている（PC・構造の図・全体は 5724 > 1424）。
+- 帯：PC は収めるの組が横に3つ（新しいボタンは x 1196、32×32）。スマホは帯が右下の縦の列で、新しいボタンは (348, 551) 32×32、画面の中にあり（`inView`）、`tap()` で押せて plan が width に変わった。凡例（右端 x 94）と帯の列（左端 x 348）は横に重ならず、帯の下端 652 は画面の高さ 664 の中。CSS は直していない。
+- 見た目：スクリーンショットで、アイコンは `|↔|` の形で、sparkle・fit と区別できる。並べ直しの後は、見ていた Scope の画面の位置を保つので、図の左端が画面の外に出ることがある（例 `pc-graph-now-4-rewrap2.png`）。仕様どおり（R-01・R-02 は縦を収めず、位置を保つ）。
+
+### 逸脱と判断
+
+- S-02 のテスト：今の高い図（`_tall()`）は「整えて収める」が幅いっぱいに収めるので、その直後の並べ直しは折返しが同じになり、設計どおり描き直さない（layout の幅は前のまま）。R-01 の受け入れ条件1つ目（layout の opts.width がその幅になる）は、高さで縛られて収まる図（`structure()`、1200×800 で倍率 0.748）で確かめ、高い図の場面は「同じ折返しなら何もしない」テストとして残した（意味を保つ判断）。
+- S-03 の `graph`：D-04 の4は `graph` を `items()` のすべての key に入れるが、その範囲で図を出していないリポジトリ（範囲「次」の親など）まで入れると、それを layout し、後の「整えて収める」（図を出すリポジトリだけに幅を持つ）でそのリポジトリの幅が元に戻るのに layout が積まれず、`busy()` が残って両ボタンが disabled のままになった（テストで見つけた）。`arrange()` の `graphs` と同じく、図を出しているリポジトリ（`r.eg` があり、`sizes` が ok で shown > 0）だけに `graph` を持たせ、`limits` はすべての枠に持たせた。図を出しているリポジトリの図の幅は bodyWidth(W, 深さ) のままで、R-02 の意味は変わらない。範囲「全体」で親も図を出すときに親の図に bodyWidth(W, 0) が入ることをテストで確かめた。
+- S-03 の順：テストより先に実装を書いた。HEAD の `allgraph.js` に一時に戻して新しいテストが失敗することを確かめてから戻した。
+- ハーネス：横断の構造のハーネスに `{pauseLayouts}` / `{resumeLayouts}` を足した（テストだけの変更。今の手順の意味は変えない）。
+- D-02 の「良くない」枝で幅の plan の `moved: true` を保つ所は、その枝を幅の plan から起こすデータを作れず、ページのテストでは確かめていない（コードを読んで確かめた）。
+- golden：書き出しの道具の出力をそのまま使わず、古い写しの `tools` だけを置き換えた（S-01）。
+- S-04 はコードの変更がないので、コミットはない（report は仕様と同じ canonical の場所で Git で扱わない）。
+- ベースラインの全体のテストは、開始のコミットの写し（scratchpad の `git clone --shared`）で worktree の `.venv` の Python で流した。editable の `spec_dock` は worktree の `src` を指すが、変えたのはダッシュボードの静的な資産とテストだけで、テストはその写しの `tests` と資産を読む。
