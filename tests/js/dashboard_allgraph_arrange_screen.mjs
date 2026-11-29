@@ -9,6 +9,16 @@
 //       {remount: true} (leave the screen and open it again),
 //       {pauseLayouts: true} / {resumeLayouts: true} (iss-00692: the page's queue of repository layouts, stepLayout,
 //       waits / runs again, so that a repository waits for its layout across the steps between).
+// iss-00693: a run with {worker: true} gives the page a fake module Worker that records what it is asked to route;
+//       {answer: {count?, mode?}} answers the oldest `count` (default all) asked routings: mode "ok" (the routing of
+//       graph/layout.js, structured-cloned), "fail" (ok: false), "error" (the worker's error event) or "shape" (a result
+//       of the wrong shape). A snapshot gives {posts, waiting, workers, busyAttr}. Such a run also gets a fake
+//       requestIdleCallback: {idle: true} runs the idle callbacks asked for. {reparent: [repo, parent | null]} gives
+//       a repository another parent in the list and draws the screen again (the shell's new list).
+// iss-00693 T-11, T-12 (D-08): a run with {clock: true} holds the page's 200ms timer of a settling size (RESIZE_SETTLE):
+//       {resize: {width, height}} changes the room's size without letting it settle, {settleResize: true} fires the
+//       held timer, and {view} fires it at once instead of waiting. {room: {width, height}} changes the room's size
+//       with no resize event (the bar's height, say). {sleep: ms} waits that long on the real clock.
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -37,13 +47,31 @@ const intervals = [];
 // iss-00692: {pauseLayouts} holds the page's stepLayout (queued by setTimeout) until {resumeLayouts}
 const realSetTimeout = globalThis.setTimeout;
 let pausedLayouts = null;
+const realClearTimeout = globalThis.clearTimeout;
+let clock = false;
+let settles = new Map(); // held RESIZE_SETTLE timers: id → fn
+let fakeId = 1e9;
 globalThis.setTimeout = (fn, ms, ...args) => {
   if (pausedLayouts && fn?.name === "stepLayout") {
     pausedLayouts.push(fn);
     return 0;
   }
+  if (clock && ms === 200) {
+    const id = ++fakeId;
+    settles.set(id, () => fn(...args));
+    return id;
+  }
   return realSetTimeout(fn, ms, ...args);
 };
+globalThis.clearTimeout = (id) => {
+  if (settles.has(id)) settles.delete(id);
+  else realClearTimeout(id);
+};
+function fireSettles() {
+  const fns = [...settles.values()];
+  settles.clear();
+  for (const fn of fns) fn();
+}
 globalThis.setInterval = (fn) => (intervals.push(fn), intervals.length);
 globalThis.clearInterval = (id) => {
   if (id) intervals[id - 1] = null;
@@ -78,6 +106,41 @@ Element.prototype.focus = function focus() {
 };
 
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
+
+// iss-00693: the fake module Worker (route_pool.js makes it with new Worker(url, {type: "module"}))
+let posted = []; // routings asked and not answered: {w, data}
+let postedTotal = 0;
+let workers = [];
+class FakeWorker {
+  constructor(url, opts) {
+    this.url = String(url);
+    this.opts = opts;
+    workers.push(this);
+  }
+  postMessage(data) {
+    postedTotal++;
+    posted.push({ w: this, data });
+  }
+  terminate() {
+    this.dead = true;
+  }
+}
+let idles = [];
+function runIdle() {
+  for (const fn of idles.splice(0)) fn?.({ didTimeout: false, timeRemaining: () => 50 });
+}
+function answer({ count, mode = "ok" } = {}) {
+  for (const { w, data } of posted.splice(0, count ?? posted.length)) {
+    if (mode === "error") w.onerror?.({});
+    else if (mode === "fail") w.onmessage?.({ data: { id: data.id, ok: false, error: "fake" } });
+    else if (mode === "shape") w.onmessage?.({ data: { id: data.id, ok: true, eg: {} } });
+    else {
+      const eg = structuredClone({ ...routeLayout(data.scopes, data.cleanup, data.options), ms: 0 });
+      w.onmessage?.({ data: { id: data.id, ok: true, eg } });
+    }
+  }
+}
 
 const px = (style, prop) => Number(new RegExp(`(?:^|;)\\s*${prop}:\\s*(-?[\\d.]+)px`).exec(style || "")?.[1] ?? 0);
 // every box's top left corner in the world (the frame's place, then the body's, then the box's)
@@ -135,6 +198,13 @@ function snap(root) {
     at: worldAt(world),
     focused: focused?.dataset?.id ? `${focused.closest?.("[data-repo]")?.dataset.repo}#${focused.dataset.id}` : null,
     layouts: stats ? stats.layouts : null,
+    reuses: stats ? stats.reuses : null, // iss-00693 D-02: the routings used again
+    repoStats: stats ? JSON.parse(JSON.stringify(stats.repos)) : null,
+    posts: postedTotal, // iss-00693: the routings asked of the fake workers, those not answered, the workers made
+    waiting: posted.length,
+    workers: workers.length,
+    busyAttr: arrange ? arrange.getAttribute("aria-busy") : null,
+    rewrapDisabled: root.querySelector('[data-act="rewrap"]')?.hasAttribute("disabled") ?? null,
   };
 }
 
@@ -173,8 +243,15 @@ async function step(root, s, ctx) {
   } else if (s.view) {
     room = { ...s.view };
     for (const fn of page.winListeners.resize || []) fn({});
-    await new Promise((r) => setTimeout(r, 260)); // the page composes again once the size holds for 200ms
-  } else if (s.hold) {
+    if (clock) fireSettles();
+    else await new Promise((r) => setTimeout(r, 260)); // the page composes again once the size holds for 200ms
+  } else if (s.resize) {
+    room = { ...s.resize };
+    for (const fn of page.winListeners.resize || []) fn({});
+  } else if (s.settleResize) fireSettles();
+  else if (s.room) room = { ...s.room };
+  else if (s.sleep) await new Promise((r) => setTimeout(r, s.sleep));
+  else if (s.hold) {
     resolveHeld = false;
   } else if (s.release) {
     resolveHeld = true;
@@ -190,6 +267,13 @@ async function step(root, s, ctx) {
     const fns = pausedLayouts || [];
     pausedLayouts = null;
     for (const fn of fns) realSetTimeout(fn, 0);
+  }
+  else if (s.answer) answer(s.answer);
+  else if (s.idle) runIdle();
+  else if (s.reparent) {
+    const [repo, parent] = s.reparent;
+    ctx.repositories = ctx.repositories.map((it) => (it.repository === repo ? { ...it, parent } : it));
+    allgraph.render(root, ctx);
   }
   else if (s.remount) {
     allgraph.dispose();
@@ -209,6 +293,23 @@ for (const r of request.runs || []) {
   resolveHeld = false;
   pausedLayouts = null;
   intervals.length = 0;
+  posted = [];
+  postedTotal = 0;
+  workers = [];
+  idles = [];
+  clock = !!run.clock;
+  settles = new Map();
+  if (run.worker) {
+    globalThis.Worker = FakeWorker;
+    globalThis.requestIdleCallback = (fn) => (idles.push(fn), idles.length);
+    globalThis.cancelIdleCallback = (id) => {
+      if (id) idles[id - 1] = null;
+    };
+  } else {
+    delete globalThis.Worker;
+    delete globalThis.requestIdleCallback;
+    delete globalThis.cancelIdleCallback;
+  }
   page.store.clear();
   globalThis.innerWidth = room.width;
   globalThis.document.activeElement = null;

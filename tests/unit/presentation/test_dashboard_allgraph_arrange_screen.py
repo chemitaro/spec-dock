@@ -65,7 +65,7 @@ def _camera(name: str) -> dict[str, Any]:
 def _runs() -> list[dict[str, Any]]:
     repos, docs = _family(20)
     wide_repos, wide_docs = _family(30)
-    small_repos, small_docs = _family(6)
+    small_repos, small_docs = _family(5)  # This size still exercises the fallback with the combined search.
     _, renewed = _family(21)
     quiet_docs = {k: doc_of(k.rsplit("/", 1)[1], closed(1, "issue")) for k in docs}
     fam = {"repos": repos, "docs": docs}
@@ -116,6 +116,134 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "hidden", **fam, "steps": [{"hiddenView": True}, ARRANGE]},
         {"name": "tiny-room", **fam, "view": {"width": 20, "height": 40}, "steps": [ARRANGE]},
         {"name": "nothing", "repos": repos, "docs": quiet_docs, "steps": [ARRANGE]},
+    ]
+    # iss-00693 T-05: the routings kept by contents and wraps
+    same_a = {"revision": {key("a"): docs[key("a")] | {"revision": "r2"}}}
+    runs += [
+        {"name": "reuse", **fam, "steps": [ARRANGE, {"act": "rewrap"}, ARRANGE]},
+        {"name": "reuse-range", **fam, "steps": [ARRANGE, {"range": "all"}, {"range": "next"}, ARRANGE]},
+        {"name": "reuse-width", **fam, "steps": [{"view": {"width": 1430, "height": 900}}]},
+        {"name": "reuse-data", **fam, "steps": [ARRANGE, {"range": "all"}, {"range": "next"}, same_a, ARRANGE]},
+    ]
+    # iss-00693 T-06, T-07: the routings on (fake) workers
+    answer: dict[str, Any] = {"answer": {}}
+    renew_a = {"revision": {key("a"): renewed[key("a")] | {"revision": "r2"}}}
+    wk = {"worker": True, **fam}
+    runs += [
+        {"name": "w-press", **wk, "steps": [ARRANGE, answer]},
+        {
+            "name": "w-fail",
+            **wk,
+            "steps": [
+                ARRANGE,
+                {"answer": {"count": 1, "mode": "fail"}},
+                {"answer": {"count": 1, "mode": "error"}},
+                {"answer": {"count": 1, "mode": "shape"}},
+                {"sleep": 300},  # D-09: the broken worker is made again after 250 ms
+            ],
+        },
+        {"name": "w-range", **wk, "steps": [ARRANGE, {"range": "all"}, answer]},
+        {"name": "w-data", **wk, "steps": [ARRANGE, renew_a, answer, answer]},
+        {"name": "w-again", **wk, "steps": [ARRANGE, ARRANGE, answer]},
+        {"name": "w-stale", **wk, "steps": [ARRANGE, {"range": "all"}, ARRANGE, {"answer": {"count": 3}}, answer]},
+        {"name": "w-rewrap", **wk, "steps": [ARRANGE, {"act": "rewrap"}, answer]},
+        {"name": "w-leave", **wk, "steps": [ARRANGE, {"remount": True}, answer]},
+        {"name": "w-hide", **wk, "steps": [ARRANGE, {"hiddenView": True}, answer, {"hiddenView": False}]},
+        {"name": "w-zoom", **wk, "steps": [ARRANGE, {"act": "zin"}, {"drag": True}, answer]},
+        {"name": "w-resize", **wk, "steps": [ARRANGE, {"view": {"width": 1200, "height": 900}}, answer, answer]},
+        {
+            "name": "w-resize-plan",
+            **wk,
+            "steps": [
+                ARRANGE,
+                answer,
+                {"act": "rewrap"},
+                {"view": {"width": 1440, "height": 500}},
+                ARRANGE,
+                {"view": {"width": 1300, "height": 500}},
+                answer,
+                answer,
+            ],
+        },
+    ]
+    # iss-00693 T-08: the press made ahead
+    idle = {"idle": True}
+    runs += [
+        {"name": "p-ready", **wk, "steps": [idle, answer, ARRANGE]},
+        {"name": "p-data", **wk, "steps": [idle, answer, renew_a, ARRANGE]},
+        {"name": "p-range", **wk, "steps": [idle, answer, {"range": "all"}, ARRANGE]},
+        {"name": "p-parent", **wk, "steps": [idle, answer, {"reparent": [key("c"), None]}, ARRANGE]},
+        {
+            "name": "p-height",
+            **wk,
+            "steps": [
+                idle,
+                answer,
+                {"view": {"width": 1440, "height": 800}},
+                idle,
+                answer,
+                {"view": {"width": 1440, "height": 900}},
+                idle,
+                ARRANGE,
+            ],
+        },
+        {"name": "p-share", **wk, "steps": [idle, ARRANGE, answer]},
+    ]
+    # iss-00693 T-11, T-12 (D-08): the press goes on with the inputs of now until it is drawn or cancelled
+    ck = {"clock": True, **wk}
+
+    def data(rev: str) -> dict[str, Any]:
+        return {"revision": {key("a"): renewed[key("a")] | {"revision": rev}}}
+
+    def size(w: int, h: int) -> dict[str, Any]:
+        return {"width": w, "height": h}
+
+    settle = {"settleResize": True}
+    runs += [
+        {"name": "i-early", **ck, "steps": [ARRANGE, {"resize": size(1440, 830)}, answer, settle, answer]},
+        {
+            "name": "i-drag",
+            **ck,
+            "steps": [
+                ARRANGE,
+                {"resize": size(1400, 900)},
+                {"resize": size(1300, 900)},
+                answer,
+                {"resize": size(1200, 900)},
+                settle,
+                answer,
+                answer,
+            ],
+        },
+        {"name": "i-data", **ck, "steps": [ARRANGE, data("r2"), answer, answer]},
+        {"name": "i-data-settled", **ck, "steps": [{"view": size(1300, 900)}, ARRANGE, data("r2"), answer, answer]},
+        {
+            "name": "i-mismatch",
+            **ck,
+            "steps": [{"view": size(1440, 880)}, ARRANGE, {"room": size(1440, 820)}, answer, answer],
+        },
+        {"name": "i-busy", **ck, "hold": True, "steps": [ARRANGE, {"release": True}, answer, answer]},
+        {
+            "name": "i-busy-settled",
+            **ck,
+            "hold": True,
+            "steps": [{"view": size(1300, 900)}, ARRANGE, {"release": True}, answer, answer],
+        },
+        {
+            "name": "i-busy-layout",
+            **ck,
+            "steps": [{"pauseLayouts": True}, data("r2"), ARRANGE, {"resumeLayouts": True}, answer, answer],
+        },
+        {"name": "c-cap", **ck, "steps": [ARRANGE, data("r2"), data("r3"), data("r4"), answer, answer]},
+        {"name": "c-range", **ck, "steps": [ARRANGE, data("r2"), {"range": "all"}, answer]},
+        {"name": "c-press", **ck, "steps": [ARRANGE, data("r2"), ARRANGE, answer, answer]},
+        {"name": "c-rewrap", **ck, "steps": [ARRANGE, data("r2"), {"act": "rewrap"}, answer]},
+        {"name": "c-leave", **ck, "steps": [ARRANGE, data("r2"), {"remount": True}, answer]},
+        {
+            "name": "c-settling-range",
+            **ck,
+            "steps": [ARRANGE, {"resize": size(1300, 900)}, {"range": "all"}, settle, answer],
+        },
     ]
     for run in runs:  # T-03 looks at each step's end: the moving is shown at once (reduced motion)
         run["reduced"] = True
@@ -473,3 +601,372 @@ def test_the_moving_holds_back_the_marks_measuring_and_shares_the_structure_grap
     css = (ASSETS / "views" / "allgraph.css").read_text(encoding="utf-8")
     assert ".gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }" in css
     assert ".gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }" in css
+
+
+# --- iss-00693 T-05: the routings kept by contents and wraps (R-03), without a Worker -----------------------------------
+
+
+def test_arrange_after_a_rewrap_uses_the_kept_routings(runs: dict[str, Any]) -> None:
+    """R-03: arrange → rewrap → arrange: the second arrange draws a new arrangement and routes nothing."""
+    _, pressed, rewrapped, again = runs["reuse"]
+    assert rewrapped["audit"]["last"]["kind"] == "width" and rewrapped["audit"]["last"]["same"] is False
+    assert rewrapped["audit"]["wraps"] != pressed["audit"]["wraps"]
+    assert again["audit"]["last"]["kind"] == "fit" and again["audit"]["last"]["same"] is False
+    assert again["audit"]["routes"] == rewrapped["audit"]["routes"]
+    assert again["reuses"] - rewrapped["reuses"] == len(KIDS)
+
+
+def test_the_same_choice_after_a_round_trip_uses_the_first_arranges_routings(runs: dict[str, Any]) -> None:
+    """R-03: arrange, another range and back (the plan dropped), arrange: the same choice again routes nothing."""
+    _, pressed, other, back, again = runs["reuse-range"]
+    assert other["audit"]["routes"] > pressed["audit"]["routes"]  # the other range's graphs are routed
+    assert back["audit"]["plan"] is None and back["audit"]["routes"] == other["audit"]["routes"]
+    assert again["audit"]["routes"] == back["audit"]["routes"]
+    assert again["audit"]["wraps"] == pressed["audit"]["wraps"]
+    assert _layout(again) == _layout(pressed)
+
+
+def test_another_width_folding_the_same_way_is_not_routed_again(runs: dict[str, Any]) -> None:
+    """R-03: a new width without a plan lays every graph out at its new width; the same wraps route nothing."""
+    first, wider = runs["reuse-width"]
+    assert wider["audit"]["busy"] is False
+    assert wider["audit"]["view"]["width"] == 1430 - 16
+    assert wider["audit"]["routes"] == first["audit"]["routes"]
+    assert wider["reuses"] - first["reuses"] >= len(KIDS)
+    assert wider["audit"]["wraps"] == first["audit"]["wraps"]
+
+
+def test_new_data_routes_again_and_drops_the_kept_routings(runs: dict[str, Any]) -> None:
+    """R-03: after a new revision the repository routes again, also for wraps it had routed before."""
+    _, pressed, _, back, renewed, again = runs["reuse-data"]
+    a = key("a")
+    assert renewed["repoStats"][a]["layouts"] == back["repoStats"][a]["layouts"] + 1
+    assert again["audit"]["wraps"] == pressed["audit"]["wraps"]
+    assert again["repoStats"][a]["layouts"] == renewed["repoStats"][a]["layouts"] + 1
+    for c in ("b", "c"):
+        assert again["repoStats"][key(c)]["layouts"] == renewed["repoStats"][key(c)]["layouts"]
+        assert again["repoStats"][key(c)]["reuses"] == renewed["repoStats"][key(c)]["reuses"] + 1
+
+
+def test_the_search_counts_only_the_layouts_it_runs(runs: dict[str, Any]) -> None:
+    """D-02: a second press takes the widths measured before from the kept sizes: only the new ones are counted."""
+    _, pressed, again = runs["same"]
+    assert pressed["audit"]["last"]["measures"] > 0
+    assert again["audit"]["last"]["measures"] < pressed["audit"]["last"]["measures"]
+    assert again["audit"]["measures"] == pressed["audit"]["measures"] + again["audit"]["last"]["measures"]
+
+
+# --- iss-00693 T-06, T-07: the routings on workers (R-04, F-01 to F-03) ---------------------------------------------------
+
+
+def _waiting(shot: dict[str, Any]) -> bool:
+    return shot["disabled"] is True and shot["busyAttr"] == "true" and shot["rewrapDisabled"] is True
+
+
+def _idle(shot: dict[str, Any]) -> bool:
+    return shot["disabled"] is False and shot["busyAttr"] is None and shot["rewrapDisabled"] is False
+
+
+def test_a_press_waits_for_the_workers_then_draws_once(runs: dict[str, Any]) -> None:
+    """R-04: right after the press nothing moves and the button waits; the workers' results draw once, as on the page."""
+    first, pressed, answered = runs["w-press"]
+    assert first["workers"] == 1 and _idle(first)
+    assert pressed["posts"] == len(KIDS) and _waiting(pressed)
+    assert _layout(pressed) == _layout(first) and pressed["transform"] == first["transform"]
+    assert pressed["audit"]["plan"] is None and pressed["audit"]["routes"] == first["audit"]["routes"]
+    assert _idle(answered)
+    assert answered["audit"]["composes"] == pressed["audit"]["composes"] + 1  # one drawing
+    assert answered["audit"]["routes"] == pressed["audit"]["routes"]  # nothing routed on the page
+    last = answered["audit"]["last"]
+    assert last["worker"] == len(KIDS) and last["sync"] == 0 and last["reused"] == len(KIDS) and last["waited"] >= 0
+    # the same arrangement as the page's own routing (the run without workers)
+    assert _layout(answered) == _layout(runs["same"][1])
+    assert answered["audit"]["s"] == pytest.approx(answered["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_failed_worker_routes_that_graph_on_the_page(runs: dict[str, Any]) -> None:
+    """F-01: ok false, the error event and a result of the wrong shape: each graph is routed on the page and drawn."""
+    _, pressed, fail, error, shape, later = runs["w-fail"]
+    assert _waiting(fail) and _waiting(error) and _layout(error) == _layout(pressed)
+    assert _idle(shape)
+    assert shape["audit"]["last"]["sync"] == len(KIDS)
+    assert shape["audit"]["routes"] == pressed["audit"]["routes"] + len(KIDS)
+    assert _layout(shape) == _layout(runs["same"][1])
+    # iss-00693 D-09: the broken worker is made again after a wait, not at once
+    assert shape["workers"] == pressed["workers"] and later["workers"] > pressed["workers"]
+
+
+@pytest.mark.parametrize(("name", "at"), [("w-range", 2), ("w-rewrap", 2), ("w-hide", 2)])
+def test_late_results_after_a_change_draw_nothing(runs: dict[str, Any], name: str, at: int) -> None:
+    """F-02, R-04: another range, another arrangement or a hidden view drop the wait (iss-00693 D-08: new data
+    goes on with the press, test_new_data_while_waiting_draws_the_press_with_the_new_data)."""
+    shots = runs[name]
+    changed, late = shots[at], shots[at + 1]
+    assert _idle(late) and (name == "w-hide" or _idle(changed))
+    assert _layout(late) == _layout(changed)
+    assert late["audit"]["plan"] == changed["audit"]["plan"]
+    assert late["audit"]["composes"] == changed["audit"]["composes"]
+    if name == "w-hide":
+        shown = shots[at + 2]
+        assert _layout(shown) == _layout(shots[0])
+
+
+def test_a_second_press_shares_the_asked_routings(runs: dict[str, Any]) -> None:
+    """D-02, D-04: the second press waits for the same routings (not asked again) and draws once they come."""
+    _, pressed, again, answered = runs["w-again"]
+    assert pressed["posts"] == again["posts"] == len(KIDS) and _waiting(again)
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+    assert answered["audit"]["composes"] == again["audit"]["composes"] + 1
+    assert _layout(answered) == _layout(runs["w-press"][2])
+
+
+def test_an_old_waits_results_leave_the_new_wait(runs: dict[str, Any]) -> None:
+    """T-07: the first press's routings come while the second (another range) waits for its own: it still waits."""
+    _, pressed, other, again, old, answered = runs["w-stale"]
+    assert other["audit"]["plan"] is None and _idle(other)
+    # the three workers are busy with the first press's routings: the second's wait in the pool's queue
+    assert _waiting(again) and again["posts"] == pressed["posts"] and again["workers"] == 3
+    assert _waiting(old) and _layout(old) == _layout(again) and old["posts"] > again["posts"]
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+
+
+def test_leaving_the_screen_while_waiting_throws_nothing(runs: dict[str, Any]) -> None:
+    """D-04 step 6: after dispose the results come to terminated workers; the page opened again is as new."""
+    _, pressed, left, late = runs["w-leave"]
+    assert _waiting(pressed)
+    assert _idle(left) and left["audit"]["plan"] is None
+    assert _idle(late) and _layout(late) == _layout(left)
+
+
+def test_the_graph_moves_while_the_press_waits(runs: dict[str, Any]) -> None:
+    """R-04: zooming and panning work during the wait; the drawing starts from the camera of that moment."""
+    _, pressed, zoomed, dragged, answered = runs["w-zoom"]
+    assert _waiting(zoomed) and _waiting(dragged)
+    assert _camera_of(zoomed)[2] > _camera_of(pressed)[2] and dragged["transform"] != zoomed["transform"]
+    assert _idle(answered) and answered["audit"]["plan"] is not None
+    assert answered["audit"]["s"] == pytest.approx(answered["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_new_size_while_waiting_presses_again_for_it(runs: dict[str, Any]) -> None:
+    """D-04 step 6: the first press (no plan) waits, the room narrows: the wait is dropped and the press goes on."""
+    _, pressed, resized, first, second = runs["w-resize"]
+    assert _waiting(pressed)
+    assert resized["audit"]["view"]["width"] == 1200 - 16
+    assert _waiting(resized)  # the press again, waiting for routings (those asked before are shared)
+    final = second if second["audit"]["plan"] else first
+    assert _idle(final) and final["audit"]["plan"] is not None and final["audit"]["plan"]["moved"] is False
+    assert final["audit"]["view"]["width"] == 1200 - 16
+    assert final["audit"]["s"] == pytest.approx(final["audit"]["fitScale"], rel=1e-9)
+
+
+def test_a_new_size_while_waiting_with_a_plan_presses_again(runs: dict[str, Any]) -> None:
+    """D-04 step 6 with a plan: a width plan, a new height, a press that waits, then a new width: drawn at the new size."""
+    shots = runs["w-resize-plan"]
+    waiting, resized = shots[5], shots[6]
+    assert _waiting(waiting) or waiting["audit"]["last"]["worker"] == 0
+    assert resized["audit"]["view"]["width"] == 1300 - 16
+    final = shots[-1]
+    assert _idle(final) and final["audit"]["plan"]["kind"] == "fit"
+    assert final["audit"]["view"]["width"] == 1300 - 16
+    assert final["audit"]["s"] == pytest.approx(final["audit"]["fitScale"], rel=1e-9)
+
+
+def test_the_worker_routes_with_the_structure_graphs_routing_as_a_module() -> None:
+    """D-03: a same-origin module worker importing graph/layout.js; its answer is the page's routing, an error is ok false."""
+    pool = (ASSETS / "views" / "allgraph" / "route_pool.js").read_text(encoding="utf-8")
+    assert 'new Worker(new URL("./route_worker.js", import.meta.url), { type: "module" })' in pool
+    worker = ASSETS / "views" / "allgraph" / "route_worker.js"
+    assert 'import { routeLayout } from "../graph/layout.js";' in worker.read_text(encoding="utf-8")
+    script = f"""
+      const out = [];
+      globalThis.self = {{ postMessage: (m) => out.push(m) }};
+      await import({json.dumps(worker.as_uri())});
+      const {{ routeLayout }} = await import({json.dumps((ASSETS / "views" / "graph" / "layout.js").as_uri())});
+      const scopes = {json.dumps(doc_of("a", *(node(i, "issue") for i in range(1, 6)))["scopes"])};
+      const options = {{ mode: "nest", range: "next", focus: null, width: 900, height: 800, marks: {{}}, heads: {{}} }};
+      self.onmessage({{ data: {{ id: 7, scopes, cleanup: [], options }} }});
+      self.onmessage({{ data: {{ id: 8, scopes: null, cleanup: [], options }} }});
+      const page = routeLayout(scopes, [], options);
+      const {{ ms, ...eg }} = out[0].eg;
+      process.stdout.write(JSON.stringify({{ ids: out.map((m) => [m.id, m.ok]), same: JSON.stringify(structuredClone(eg)) === JSON.stringify(page), ms: typeof ms, error: typeof out[1].error }}));
+    """
+    result = subprocess.run(
+        [_node(), "--input-type=module", "-e", script], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "ids": [[7, True], [8, False]],
+        "same": True,
+        "ms": "number",
+        "error": "string",
+    }
+
+
+# --- iss-00693 T-08: the press made ahead (R-05, R-06, D-06) ------------------------------------------------------------
+
+
+def test_the_settled_page_prepares_the_press_without_changing_the_screen(runs: dict[str, Any]) -> None:
+    """R-05: the idle moment searches and asks the workers; the plan, the frames and the camera stay; then a press draws
+    at once with no new routing asked."""
+    first, idled, answered, pressed = runs["p-ready"]
+    assert first["audit"]["workers"] == 3 and first["audit"]["prepared"] is False and first["posts"] == 0
+    assert idled["posts"] == len(KIDS) and idled["audit"]["pending"] is False and _idle(idled)
+    assert idled["audit"]["prepared"] is False  # the routings are not back yet
+    for shot in (idled, answered):
+        assert _layout(shot) == _layout(first) and shot["transform"] == first["transform"]
+        assert shot["audit"]["plan"] is None and shot["audit"]["composes"] == first["audit"]["composes"]
+    assert answered["audit"]["prepared"] is True
+    # the press: no new search, no new routing asked, drawn in the same call
+    assert pressed["posts"] == answered["posts"] and _idle(pressed) and pressed["audit"]["pending"] is False
+    last = pressed["audit"]["last"]
+    assert last["prepared"] is True and last["measures"] == 0 and last["worker"] == 0 and last["sync"] == 0
+    assert last["reused"] == len(KIDS) and pressed["audit"]["reuses"] >= len(KIDS)
+    assert pressed["audit"]["routes"] == first["audit"]["routes"]
+    assert _layout(pressed) == _layout(runs["w-press"][2])
+
+
+@pytest.mark.parametrize(("name", "at"), [("p-data", 3), ("p-range", 3), ("p-parent", 3)])
+def test_new_data_or_another_range_or_parent_does_not_use_the_old_preparation(
+    runs: dict[str, Any], name: str, at: int
+) -> None:
+    """R-05, F-02: the inputs changed after the preparation: it is not used."""
+    shots = runs[name]
+    assert shots[2]["audit"]["prepared"] is True
+    changed, pressed = shots[at], shots[at + 1]
+    assert changed["audit"]["prepared"] is False
+    assert pressed["audit"]["last"]["prepared"] is False
+
+
+def test_a_slight_new_height_still_uses_the_kept_routings(runs: dict[str, Any]) -> None:
+    """T-08: the routings are kept by contents and wraps, not by the room's height: after 900→800→900 the first
+    preparation's routings serve the press again, asked of no worker and drawn at once."""
+    _, _, answered, lower, _, lower_answered, back, idled, pressed = runs["p-height"]
+    assert answered["audit"]["prepared"] is True and lower["audit"]["prepared"] is False
+    assert lower_answered["audit"]["prepared"] is True
+    assert back["audit"]["prepared"] is False  # the room changed again
+    assert idled["posts"] == lower_answered["posts"] and idled["audit"]["prepared"] is True
+    assert pressed["posts"] == idled["posts"] and _idle(pressed)
+    assert pressed["audit"]["last"]["prepared"] is True and pressed["audit"]["last"]["worker"] == 0
+    assert pressed["audit"]["plan"] is not None
+    assert _layout(pressed) == _layout(runs["p-ready"][3])
+
+
+def test_a_press_during_the_preparation_shares_its_routings(runs: dict[str, Any]) -> None:
+    """T-07: pressed while the preparation's routings are out: the same graphs are not asked twice."""
+    _, idled, pressed, answered = runs["p-share"]
+    assert idled["posts"] == len(KIDS)
+    assert pressed["posts"] == len(KIDS) and _waiting(pressed) and pressed["audit"]["pending"] is True
+    assert pressed["audit"]["last"]["prepared"] is True and pressed["audit"]["last"]["worker"] == len(KIDS)
+    assert _idle(answered) and answered["audit"]["plan"] is not None and answered["audit"]["pending"] is False
+    assert _layout(answered) == _layout(runs["w-press"][2])
+
+
+def test_new_data_while_waiting_draws_the_press_with_the_new_data(runs: dict[str, Any]) -> None:
+    """T-07, R-08: the old wait's results are not used; the press goes on with the new data and is drawn."""
+    _, pressed, changed, _, final = runs["w-data"]
+    assert _waiting(pressed)
+    assert changed["audit"]["intent"] == {"kind": "fit", "tries": 1}
+    assert _idle(final) and final["audit"]["plan"]["kind"] == "fit" and final["audit"]["intent"] is None
+    assert final["audit"]["last"]["tries"] == 1
+    assert final["audit"]["s"] == pytest.approx(final["audit"]["fitScale"], rel=1e-9)
+
+
+# --- iss-00693 T-11, T-12: the press goes on until it is drawn (R-08, F-03, F-04, D-08) ----------------------------------
+
+
+def _drawn(shot: dict[str, Any], tries: int | tuple[int, ...]) -> None:
+    a = shot["audit"]
+    assert _idle(shot) and a["pending"] is False
+    assert a["plan"] is not None and a["plan"]["kind"] == "fit"
+    assert a["intent"] is None
+    assert a["last"]["tries"] in (tries if isinstance(tries, tuple) else (tries,))
+    assert a["last"]["final"] is (a["last"]["tries"] >= 3)
+    assert a["s"] == pytest.approx(a["fitScale"], rel=1e-9)
+
+
+def _final(shots: list[dict[str, Any]]) -> dict[str, Any]:
+    return shots[-1]
+
+
+def test_results_before_the_new_size_holds_go_on_after_it(runs: dict[str, Any]) -> None:
+    """R-08: the results come while the size settles: not used, the press waits; the settled size draws it once."""
+    _, pressed, resized, early, settled, final = runs["i-early"]
+    assert _waiting(pressed) and _waiting(resized) and resized["posts"] == pressed["posts"]
+    assert _idle(early) and early["audit"]["plan"] is None and _layout(early) == _layout(pressed)
+    assert early["audit"]["intent"] == {"kind": "fit", "tries": 0}
+    assert settled["audit"]["intent"] in ({"kind": "fit", "tries": 1}, None)
+    assert settled["posts"] - early["posts"] <= len(KIDS)
+    _drawn(final, 1)
+    assert final["audit"]["view"]["height"] == 830 - 40 - 8 - 16
+
+
+def test_a_dragged_size_goes_on_once_with_the_last_size(runs: dict[str, Any]) -> None:
+    """R-08: sizes in a row (a drag) and results among them: nothing goes on until the size holds; then one going on
+    for the last size, asking the workers only for it."""
+    shots = runs["i-drag"]
+    pressed = shots[1]
+    for shot in shots[2:6]:
+        assert shot["posts"] == pressed["posts"] and shot["audit"]["plan"] is None
+        assert shot["audit"]["intent"] == {"kind": "fit", "tries": 0}
+    settled = shots[6]
+    assert settled["posts"] - shots[5]["posts"] <= len(KIDS)
+    final = _final(shots)
+    # the new width goes on once the size holds and once more after the repositories' layouts for it (stepLayout)
+    _drawn(final, (1, 2))
+    assert final["audit"]["view"]["width"] == 1200 - 16
+
+
+@pytest.mark.parametrize("name", ["i-data", "i-data-settled", "i-mismatch"])
+def test_new_data_or_a_mismatch_goes_on_and_draws(runs: dict[str, Any], name: str) -> None:
+    """R-08: new data during the wait, or a room changed with no resize event (the check of the results fails), also
+    after a size that settled first (A.settling does not stay): the press is drawn once, with the inputs of now."""
+    final = _final(runs[name])
+    _drawn(final, 1)
+    if name == "i-mismatch":
+        assert final["audit"]["view"]["height"] == 820 - 40 - 8 - 16
+
+
+@pytest.mark.parametrize("name", ["i-busy", "i-busy-settled", "i-busy-layout"])
+def test_a_press_while_loading_or_laying_out_goes_on_after_it(runs: dict[str, Any], name: str) -> None:
+    """R-08: pressed while a repository loads or waits for its layout: drawn once they are done."""
+    shots = runs[name]
+    at = next(i for i, s in enumerate(shots) if s["audit"] and s["audit"]["intent"] is not None)
+    assert shots[at]["audit"]["plan"] is None
+    _drawn(_final(shots), 1)
+
+
+def test_the_third_going_on_routes_on_the_page_and_draws(runs: dict[str, Any]) -> None:
+    """R-08, F-04: new data at every going on: the third routes on the page, asks no worker, and is drawn; the old
+    workers' results draw nothing after it."""
+    _, pressed, r2, r3, r4, *late = runs["c-cap"]
+    assert pressed["posts"] == len(KIDS)
+    assert r2["audit"]["intent"] == {"kind": "fit", "tries": 1} and _waiting(r2)
+    assert r3["audit"]["intent"] == {"kind": "fit", "tries": 2} and _waiting(r3)
+    _drawn(r4, 3)
+    assert r4["audit"]["last"]["worker"] == 0 and r4["audit"]["last"]["sync"] >= 1
+    # the workers were asked for the press and the two goings on (those queued behind the busy workers come out as
+    # the old answers free them), and for nothing after
+    assert late[-1]["posts"] == len(KIDS) + 2 and late[-1]["waiting"] == 0
+    for shot in late:
+        assert _layout(shot) == _layout(r4) and shot["audit"]["composes"] == r4["audit"]["composes"]
+
+
+@pytest.mark.parametrize(("name", "at"), [("c-range", 3), ("c-rewrap", 3), ("c-leave", 3), ("c-settling-range", 3)])
+def test_a_cancelled_press_draws_nothing_later(runs: dict[str, Any], name: str, at: int) -> None:
+    """R-08: another range, another arrangement, leaving the screen cancel the press going on: nothing of it is drawn."""
+    shots = runs[name]
+    cancelled = shots[at]
+    assert cancelled["audit"]["intent"] is None
+    for shot in shots[at + 1 :]:
+        assert shot["audit"]["intent"] is None and _idle(shot)
+        assert _layout(shot) == _layout(cancelled)
+        assert shot["audit"]["plan"] == cancelled["audit"]["plan"]
+        assert (shot["audit"]["plan"] or {}).get("kind") != "fit"
+
+
+def test_a_second_press_takes_the_place_of_the_one_going_on(runs: dict[str, Any]) -> None:
+    """R-08: the second press is a new intent (tries 0) and is the one drawn."""
+    shots = runs["c-press"]
+    assert shots[2]["audit"]["intent"] == {"kind": "fit", "tries": 1}
+    assert shots[3]["audit"]["intent"] == {"kind": "fit", "tries": 0}
+    _drawn(_final(shots), 0)

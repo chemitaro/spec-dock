@@ -14,6 +14,7 @@ import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
 import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
 import { planArrange } from "./allgraph/arrange.js";
+import { createRoutePool } from "./allgraph/route_pool.js";
 import { ARRANGE, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { moveItems, reducedMotion } from "./graph/move.js";
 import { bandShape, crossKey, crossModel, crossPlace } from "./allgraph/command.js";
@@ -29,6 +30,7 @@ import { overviewWarnings } from "./_shared/logic.js";
 const { esc, ic, stateIcon } = M;
 const PHONE = 640;
 const RESIZE_SETTLE = 200; // ms the window's size must hold before the frames are composed again (as graph.js)
+const ARRANGE_TRIES = 3; // iss-00693 D-08: a press goes on again at most this often; the last routes on the page (F-04)
 const REFRESH_MS = 5000; // the revisions are read this often while the page is seen (R-08)
 const PREFS_KEY = "specdock.allgraph.v1"; // {range}; the structure graph's specdock.graph.v3 is not read or written
 const RANGE_VALUES = D.RANGES.map(([v]) => v);
@@ -85,10 +87,27 @@ const A = {
   resizePending: false, // a new size came while the repositories were loading or laid out: choose again after them
   anim: null, // D-06: the moving of a new arrangement, {finish, cancel}
   menu: null, // iss-00685 D-03: the bar's "表示" menu (graph/view_menu.js)
+  // iss-00693 D-03, D-04: the routing workers (null without them), the press waiting for their routings and its number
+  pool: null,
+  pending: null, // {gen, plan, res, keep, resize, t0, ctx, view, width, content, last}
+  gen: 0,
+  again: null, // the press's intent to go on once the repositories are laid out ({resize, ctx, again: true}), D-08
+  // iss-00693 D-08: the press "整えて収める" (or reapply's choice) until it is drawn or cancelled,
+  // {kind: "fit", resize, ctx, tries, waiting}: tries counts the times it went on again (at most 3, the third routes on
+  // the page); waiting: it waits for the room to be seen (F-03). againTimer: the one reserved going on (setTimeout).
+  intent: null,
+  againTimer: 0,
+  settling: false, // the room's size changed and has not held for RESIZE_SETTLE yet
+  prepared: null, // D-05: the search made ahead of a press, {key, res}
+  prepTimer: null, // the idle callback (or timeout) asked for prepare(), {idle, id}
 };
-// repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html}
+// repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
+// measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
+// a routed result, inflight "contentKey|wraps" → the routing asked for and not back yet
 const R = new Map();
-const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} };
+const MEASURES_MAX = 128; // unrouted sizes kept per repository (the oldest go first)
+const ROUTES_MAX = 4; // routed results kept per repository (the least recently used go first)
+const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
 function loadPrefs() {
   try {
@@ -112,7 +131,7 @@ const seenWidth = () => Math.max(1, (A.el?.view.clientWidth || innerWidth) - 16)
 const seenHeight = () => Math.max(1, (A.el?.view.clientHeight || innerHeight) - 16);
 const items = () => A.ctx?.repositories || [];
 const count = (key, what) => {
-  const c = (stats.repos[key] ||= { layouts: 0, loads: 0 });
+  const c = (stats.repos[key] ||= { layouts: 0, loads: 0, reuses: 0 });
   c[what]++;
   stats[what]++;
 };
@@ -535,6 +554,8 @@ function mount(root) {
   });
   A.motion?.stop();
   A.motion = CV.createMotion(A.el.view);
+  A.pool?.terminate();
+  A.pool = createRoutePool();
   bindView();
   A.menu?.dispose();
   A.menu = bindViewMenu(A.el.tools);
@@ -546,6 +567,13 @@ function mount(root) {
 }
 
 function dispose() {
+  cancelIntent({ bar: false }); // D-04 step 6, D-08: before the page is let go
+  clearTimeout(resizeTimer);
+  A.settling = false;
+  cancelPrepare();
+  A.prepared = null;
+  A.pool?.terminate();
+  A.pool = null;
   A.input?.dispose();
   A.input = null;
   A.menu?.dispose();
@@ -594,7 +622,7 @@ function dispose() {
   A.shapeRedo = 0;
   A.shapeInput = null;
   R.clear();
-  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, repos: {} }); // the counts are of one visit of the screen
+  Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
   orcaWatch.stop();
   A.pn?.destroy();
@@ -610,7 +638,7 @@ function stopGesture(event) {
 function stateOf(key) {
   let r = R.get(key);
   if (!r) {
-    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null };
+    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null, measures: new Map(), routes: new Map(), inflight: new Map() };
     R.set(key, r);
   }
   return r;
@@ -621,6 +649,7 @@ function stateOf(key) {
 async function load(key) {
   const r = stateOf(key);
   count(key, "loads");
+  let fresh = false;
   try {
     const structure = await api.structure(key, null);
     if (!A.el || R.get(key) !== r) return;
@@ -632,6 +661,9 @@ async function load(key) {
     r.desc = D.descendants(r.ix);
     r.warnings = overviewWarnings(structure, null);
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
+    forget(r); // D-02: a new structure uses none of the old sizes and routings
+    dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
+    fresh = true;
   } catch (error) {
     if (!A.el || R.get(key) !== r) return;
     r.failure = error.message;
@@ -639,6 +671,7 @@ async function load(key) {
     r.status = r.structure ? "ok" : "failed"; // a later failure keeps what was read
   }
   r.sig = null;
+  if (fresh) againLater(); // D-08: the press goes on with the new data once it is laid out
   if (A.sel?.repo === key) {
     if (!r.ix?.byId.get(A.sel.id)) select(null);
     else if (A.docRevision !== r.revision) loadSelected(key, A.sel.id, { keep: true });
@@ -658,11 +691,18 @@ function stepLayout() {
   const key = items().map((it) => it.repository).find((k) => needsLayout(k));
   if (key) layoutRepo(key);
   draw();
-  if (items().some((it) => needsLayout(it.repository))) queue();
-  else if (A.resizePending) {
+  if (items().some((it) => needsLayout(it.repository))) {
+    queue();
+    return;
+  }
+  schedulePrepare(); // iss-00693 D-05: every repository laid out
+  if (A.resizePending) {
     // D-03: the size settled while the repositories were laid out; choose again now that none waits
     A.resizePending = false;
-    if (A.plan) reapply();
+    const again = A.again;
+    A.again = null;
+    if (again) arrange(again); // iss-00693 D-08: the press goes on now that none waits (counted as going on again)
+    else if (A.plan) reapply();
   }
 }
 
@@ -670,9 +710,50 @@ function liveIds(r) {
   const now = Date.now();
   return r.structure.scopes.filter((s) => s.state === "doing" && M.isLive(M.movedAt(s, r.ix.byId), now)).map((s) => s.id);
 }
-function sigOf(key) {
+// iss-00693 D-02: a graph's contents, its width left out: what its layout and routing depend on besides the width
+// (no height: layout() does not place by it).
+function contentKey(key) {
   const r = R.get(key);
-  return `${r.revision}|${A.range}|${graphWidthOf(key)}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+  return `${r.revision}|${A.range}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+}
+function sigOf(key, W = graphWidthOf(key)) {
+  const r = R.get(key);
+  return `${r.revision}|${A.range}|${W}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+}
+function forget(r) {
+  r.measures = new Map();
+  r.routes = new Map();
+  r.inflight = new Map();
+}
+const routeOptions = (r, W) => ({ mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads });
+
+// The unrouted size of a graph at the fold width W, {width, height, key}: kept per contents and width (D-02). counted:
+// whether a layout run here counts as the search's measure.
+function measureOf(key, W, { counted = false, content = contentKey(key) } = {}) {
+  const r = R.get(key);
+  const k = `${content}|${W}`;
+  const kept = r.measures.get(k);
+  if (kept) return { ...kept };
+  if (counted) stats.measures++;
+  const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W), {});
+  const m = { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
+  r.measures.set(k, m);
+  if (r.measures.size > MEASURES_MAX) r.measures.delete(r.measures.keys().next().value);
+  return { ...m };
+}
+// A routed result by its contents and wraps, made the most recent; undefined when none is kept.
+function routeOf(r, k) {
+  const eg = r.routes.get(k);
+  if (eg) {
+    r.routes.delete(k);
+    r.routes.set(k, eg);
+  }
+  return eg;
+}
+function keepRoute(r, k, eg) {
+  r.routes.delete(k);
+  r.routes.set(k, eg);
+  if (r.routes.size > ROUTES_MAX) r.routes.delete(r.routes.keys().next().value);
 }
 function needsLayout(key) {
   const r = R.get(key);
@@ -691,11 +772,23 @@ function layoutRepo(key) {
   }
   const sig = sigOf(key);
   if (sig === r.sig && r.eg) return;
+  // D-02: the same contents folding the same way at this width routes as before, whatever the width
+  const W = graphWidthOf(key);
+  const k = `${contentKey(key)}|${measureOf(key, W).key}`;
+  const kept = routeOf(r, k);
+  if (kept) {
+    r.eg = kept;
+    r.sig = sig;
+    r.html = null;
+    count(key, "reuses");
+    return;
+  }
   const t0 = performance.now();
-  const res = routeLayout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: graphWidthOf(key), height: A.height, marks: r.marks, heads: r.heads });
+  const res = routeLayout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W));
   r.eg = { ...res, ms: Math.round(performance.now() - t0) };
   r.sig = sig;
   r.html = null;
+  keepRoute(r, k, r.eg);
   count(key, "layouts");
 }
 
@@ -738,6 +831,10 @@ function render(root, ctx) {
     A.plan = null;
     A.resizePending = false;
   }
+  // iss-00693 D-04 step 6: another range or list of repositories drops a waiting press, with a plan or without
+  if (A.pending && A.pending.ctx !== planCtx()) dropPending({ bar: false });
+  if (A.again && A.again.ctx !== planCtx()) A.again = null;
+  if (A.intent && A.intent.ctx !== planCtx()) cancelIntent({ bar: false }); // D-08: the press belongs to its range
   if (!A.fromRows) for (const r of R.values()) r.rowsRedo = 0;
   orcaWatch.follow(ctx.orca);
   window.specdockEdgeAudit = edgeAudit;
@@ -762,9 +859,12 @@ function render(root, ctx) {
   if (!A.timer) A.timer = setInterval(tick, REFRESH_MS);
   for (const it of items()) if (needsLayout(it.repository)) queue();
   draw();
+  // D-08, F-03: a press that waited for the room to be seen goes on once it is
+  if (A.intent?.waiting && !A.pending && roomSeen()) againLater();
 }
 
 function showEmpty(text) {
+  cancelIntent({ bar: false }); // D-08: no data, no press
   A.el.empty.textContent = text;
   A.el.empty.hidden = false;
   A.el.view.hidden = true;
@@ -1052,10 +1152,11 @@ function renderBar() {
   // iss-00685 D-04: the range as icons on a PC, in the "表示" menu on a phone (no shape here)
   A.el.tools.innerHTML =
     D.zoomHtml(A.s) +
-    D.arrangeHtml({ disabled: busy() }) +
+    D.arrangeHtml({ disabled: busy() || !!A.pending }) + // iss-00693 D-04 step 4: both wait with a pressed arrange
     D.rangesHtml(A.range) +
     D.viewMenuHtml({ mode: null, range: A.range, open: A.menu.isOpen(), id: "ax-view-menu" });
   A.menu.restore();
+  if (A.pending) A.el.tools.querySelector('[data-act="arrange"]')?.setAttribute("aria-busy", "true");
 }
 
 // The page's summary of the notices (iss-00632 D-03): one row per kind under the state chips, the repositories it
@@ -1237,8 +1338,15 @@ function onResize() {
   if (!A.el || A.el.view.hidden) return;
   A.anim?.finish();
   applyT();
+  // iss-00693 D-08: until the size holds, a waiting press's results are of another size; the press goes on after it
+  A.settling = true;
+  if (A.pending) A.pending.stale = true;
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(relayout, RESIZE_SETTLE);
+  resizeTimer = setTimeout(() => {
+    A.settling = false;
+    relayout();
+    schedulePrepare(); // iss-00693 D-05: the size settled
+  }, RESIZE_SETTLE);
 }
 
 // Without a plan, only a new width composes the frames again (each repository's width depends on it); the zoom and
@@ -1246,6 +1354,20 @@ function onResize() {
 const seenSize = () => ({ w: seenWidth(), h: seenHeight() });
 function relayout() {
   if (!A.el || A.el.view.hidden || !A.ctx) return;
+  if (A.intent) {
+    // iss-00693 D-04 step 6, D-08: a press not drawn yet goes on for the new size (round-2 P3: the room's size is taken
+    // first, whatever resize the press had)
+    const { resize } = A.intent;
+    dropPending();
+    const width = seenWidth();
+    if (width !== A.width) {
+      A.width = width;
+      updateDepths();
+    }
+    A.height = seenHeight();
+    arrange({ resize, again: true });
+    return;
+  }
   if (A.plan) {
     const z = seenSize();
     // iss-00690 R-02: the same width and a height within a quarter of the chosen one (a phone's address bar) keep the
@@ -1628,11 +1750,22 @@ function refocus(f) {
 }
 
 // Choose each graph's fold width, each frame's and the top's wrapping widths, route the chosen graphs once each and
-// fit the whole world at most at 200% (D-04). Everything runs in this call (F-01). resize: a new size of the room,
-// after which the reader's own camera is kept (R-06).
-function arrange({ resize = false } = {}) {
+// fit the whole world at most at 200% (D-04). resize: a new size of the room, after which the reader's own camera is
+// kept (R-06). again: the press goes on after a new size dropped its wait (iss-00693 D-04 step 6).
+// iss-00693 D-04: the graphs whose routing is not kept are routed by the workers while the page stays live, then drawn
+// at once; without workers (or with nothing to route) everything runs in this call as before (F-01 of iss-00683).
+function arrange({ resize = false, again = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
+  if (again && !A.intent) return; // D-08: the press was drawn or cancelled
+  dropPending();
+  A.again = null;
+  clearTimeout(A.againTimer);
+  A.againTimer = 0;
+  // D-08: a press (or reapply's choice) is a new intent; going on again counts its tries (at most 3, round-4 P3)
+  if (again) A.intent = { ...A.intent, tries: Math.min(ARRANGE_TRIES, A.intent.tries + 1), waiting: false };
+  else A.intent = { kind: "fit", resize, ctx: planCtx(), tries: 0, waiting: false };
+  const intent = A.intent;
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {
@@ -1641,37 +1774,100 @@ function arrange({ resize = false } = {}) {
     }
     A.height = seenHeight();
   }
-  if (A.el.view.hidden || !items().length) return;
+  if (!items().length) {
+    cancelIntent();
+    return;
+  }
+  if (A.el.view.hidden) {
+    intent.waiting = true; // F-03: the press goes on once the room is seen (render, relayout)
+    return;
+  }
   if (busy()) {
-    if (resize) {
-      // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
-      A.resizePending = true;
-      render(A.root, A.ctx);
-    }
+    // D-08: the press goes on once the repositories are laid out (stepLayout)
+    againLater();
+    // R-06: the size settled while the repositories wait; compose with the plan now and choose once they are done
+    if (resize || again) render(A.root, A.ctx);
     return;
   }
   const view = arrangeView();
-  if (!(view.width > 0 && view.height > 0)) return; // F-02
+  if (!(view.width > 0 && view.height > 0)) {
+    intent.waiting = true; // F-02, F-03
+    return;
+  }
+  const final = intent.tries >= ARRANGE_TRIES; // F-04: the third going on routes on the page and draws
   const t0 = performance.now();
   const keep = resize && !!A.plan?.moved;
+  const graphs = searchGraphs();
+  const m0 = stats.measures;
+  // D-05: the search made ahead for these very inputs is the press's (D-04 step 2)
+  const ahead = A.prepared && A.prepared.key === prepareKey(view) ? A.prepared.res : null;
+  const res = ahead ?? search(graphs, view);
+  const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
+  const last = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null, reused: 0, worker: 0, sync: 0, waited: 0, prepared: !!ahead, tries: intent.tries, final };
+  A.lastArrange = last;
+  const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
+  if (same) {
+    A.intent = null; // D-08: drawn (nothing to change)
+    A.plan = nextPlan;
+    for (const key of Object.keys(graphs)) R.get(key).sig = sigOf(key);
+    A.moved = true;
+    setCamera(cameraAfter(keep, null));
+    last.scale = A.s;
+    last.ms = Math.round(performance.now() - t0);
+    return;
+  }
+  const keys = Object.keys(graphs);
+  const need = livePool() && !final ? routingsMissing(keys, res).map((m) => ({ ...m, job: routeOnWorker(m.key, m.k, m.W) })) : [];
+  if (!need.length) {
+    drawArranged({ plan: nextPlan, keys, view, keep, resize, t0, last });
+    return;
+  }
+  // D-04 step 4: wait for the workers; the bar shows the press waiting and the graph moves as before
+  const gen = A.gen;
+  const content = Object.fromEntries(keys.map((key) => [key, contentKey(key)]));
+  A.pending = { gen, plan: nextPlan, res, keep, resize, t0, ctx: planCtx(), view, width: A.width, content, last };
+  last.worker = need.length;
+  renderBar();
+  Promise.allSettled(need.map((n) => n.job)).then(() => {
+    if (gen !== A.gen || !A.el) return; // dropped: whoever dropped it put the bar back
+    const p = A.pending;
+    A.pending = null;
+    renderBar();
+    const now = arrangeView();
+    const fits =
+      !p.stale && // D-08: the room changed size during the wait
+      !A.el.view.hidden &&
+      planCtx() === p.ctx &&
+      now.width === p.view.width &&
+      now.height === p.view.height &&
+      A.width === p.width &&
+      keys.every((key) => R.has(key) && R.get(key).status === "ok" && contentKey(key) === p.content[key]);
+    if (!fits) {
+      againLater(); // F-02: the results belong to another moment; D-08: the press goes on with the inputs of now
+      return;
+    }
+    p.last.waited = Math.round(performance.now() - p.t0);
+    // F-01: a graph whose worker failed is routed here by layoutRepo (no routing kept for it)
+    drawArranged({ plan: p.plan, keys, view: p.view, keep: p.keep, resize: p.resize, t0: p.t0, last: p.last });
+  });
+}
+
+// The graphs "整えて収める" searches: each shown graph's width now and its unrouted sizes (D-02: kept ones first; only
+// the layouts run are counted).
+function searchGraphs() {
   const graphs = {};
   for (const { repository: key } of items()) {
     const r = R.get(key);
     const z = A.sizes?.[key];
     if (!r?.eg || z?.status !== "ok" || !(z.shown > 0)) continue;
-    graphs[key] = {
-      current: graphWidthOf(key),
-      measure: (W) => {
-        stats.measures++;
-        const L = layout(r.structure.scopes, r.structure.cleanup, { mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads }, {});
-        return { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
-      },
-    };
+    const content = contentKey(key);
+    graphs[key] = { current: graphWidthOf(key), measure: (W) => measureOf(key, W, { counted: true, content }) };
   }
-  const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
-  const m0 = stats.measures;
+  return graphs;
+}
+function search(graphs, view) {
   const S = A.shape;
-  const res = planArrange({
+  return planArrange({
     repos: items(),
     sizes: A.sizes || {},
     options: { range: A.range, width: A.width, bands: S?.bands, keep: S?.keep, other: S?.other },
@@ -1679,32 +1875,150 @@ function arrange({ resize = false } = {}) {
     view,
     prev: A.plan,
   });
-  const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
-  A.lastArrange = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null };
-  const prev = A.plan;
-  const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
-  const done = (camera) => {
-    setCamera(camera);
-    A.lastArrange.scale = A.s;
-    A.lastArrange.ms = Math.round(performance.now() - t0);
-  };
-  if (same) {
-    A.plan = nextPlan;
-    for (const key of Object.keys(graphs)) R.get(key).sig = sigOf(key);
-    A.moved = true;
-    done(cameraAfter(keep, null));
+}
+
+// The graphs of a chosen arrangement whose routing is neither the drawn one nor kept (D-04 step 3): {key, k, W}.
+function routingsMissing(keys, res) {
+  const out = [];
+  for (const key of keys) {
+    const r = R.get(key);
+    const W = res.graph[key];
+    if (r.eg && r.sig === sigOf(key, W)) continue;
+    const k = `${contentKey(key)}|${res.wraps[key]}`;
+    if (!r.routes.has(k)) out.push({ key, k, W });
+  }
+  return out;
+}
+
+// --- iss-00693 D-05: the press made ahead -------------------------------------------------------------------------
+// While the graph is seen and settled, the search a press would make now is made in an idle moment and its graphs are
+// routed on the workers; nothing on the screen changes. A press with the same inputs uses both at once.
+
+// Everything the search reads: the range and the repositories, the room, the widths, the sizes, the bands, the plan
+// (its widths are the search's start) and each graph's contents and width.
+function prepareKey(view) {
+  const S = A.shape;
+  const p = A.plan;
+  const graphs = items().map(({ repository: key }) => {
+    const r = R.get(key);
+    return r?.status === "ok" && r.structure?.scopes.length ? `${key}=${contentKey(key)}@${graphWidthOf(key)}` : `${key}:${r?.status ?? "none"}`;
+  });
+  return JSON.stringify([planCtx(), view.width, view.height, A.width, A.sizes, S ? [S.bands, S.keep, S.other] : null, p ? [p.outer, p.graph, p.limits] : null, graphs]);
+}
+
+function schedulePrepare() {
+  if (!livePool() || A.prepTimer) return;
+  if (typeof globalThis.requestIdleCallback === "function") A.prepTimer = { idle: true, id: requestIdleCallback(runPrepare, { timeout: 1000 }) };
+  else A.prepTimer = { idle: false, id: setTimeout(runPrepare, 300) };
+}
+function cancelPrepare() {
+  const t = A.prepTimer;
+  A.prepTimer = null;
+  if (!t) return;
+  if (t.idle) globalThis.cancelIdleCallback?.(t.id);
+  else clearTimeout(t.id);
+}
+function runPrepare() {
+  A.prepTimer = null;
+  prepare();
+}
+
+function prepare() {
+  if (!A.el || !A.ctx || !livePool() || A.el.view.hidden || globalThis.document?.hidden || !items().length) return; // F-03
+  if (busy() || A.pending || A.anim) return;
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-03
+  const key = prepareKey(view);
+  if (A.prepared?.key !== key) A.prepared = { key, res: search(searchGraphs(), view) };
+  const { res } = A.prepared;
+  // F-02: a routing kept only for the contents it was asked for (routeOnWorker)
+  for (const m of routingsMissing(Object.keys(res.graph).filter((k) => R.get(k)?.eg), res)) routeOnWorker(m.key, m.k, m.W);
+}
+
+// One graph's routing on a worker, kept by its contents and wraps when it comes back for the same structure (D-02);
+// a failure or a result of the wrong shape keeps nothing (F-01).
+function routeOnWorker(key, k, W) {
+  const r = R.get(key);
+  const flights = r.inflight;
+  if (flights.has(k)) return flights.get(k);
+  const routes = r.routes;
+  const content = contentKey(key);
+  const job = A.pool
+    .route(r.structure.scopes, r.structure.cleanup, routeOptions(r, W))
+    .then((eg) => {
+      const ok = eg && eg.layout && Array.isArray(eg.layout.nodes) && Array.isArray(eg.routes) && eg.G;
+      if (ok && R.get(key) === r && r.routes === routes && contentKey(key) === content) keepRoute(r, k, eg);
+    })
+    .catch(() => {})
+    .finally(() => flights.delete(k));
+  flights.set(k, job);
+  return job;
+}
+
+// Drop a press waiting for its routings (D-04 step 6): its results draw nothing; the bar comes back.
+function dropPending({ bar = true } = {}) {
+  A.gen++;
+  if (!A.pending) return;
+  A.pending = null;
+  if (bar && A.el) renderBar();
+}
+
+// iss-00693 D-08: the press is cancelled (another range or list, another arrangement, leaving, no data): nothing of it
+// is drawn later.
+function cancelIntent({ bar = true } = {}) {
+  A.intent = null;
+  clearTimeout(A.againTimer);
+  A.againTimer = 0;
+  A.again = null;
+  dropPending({ bar });
+}
+
+// D-08: the press goes on with the inputs of now, once: after the size holds (relayout does it), after the
+// repositories are laid out (stepLayout runs A.again), else in a moment. One going on is reserved at a time.
+function againLater() {
+  const intent = A.intent;
+  if (!intent || A.againTimer || A.again || A.settling) return;
+  if (busy()) {
+    A.resizePending = true;
+    A.again = { resize: intent.resize, ctx: intent.ctx, again: true };
     return;
   }
+  A.againTimer = setTimeout(() => {
+    A.againTimer = 0;
+    arrange({ resize: intent.resize, again: true });
+  }, 0);
+}
+
+const roomSeen = () => !!A.el && !A.el.view.hidden && (({ width, height }) => width > 0 && height > 0)(arrangeView());
+// D-09: a pool broken by failures in a row routes nothing (the page routes, F-01)
+const livePool = () => (A.pool && !A.pool.broken ? A.pool : null);
+
+// Draw a chosen arrangement (D-04 step 5): every chosen graph laid out (its routing kept, else routed here), the world
+// written once, the old one back when the new one is no better (R-09 of iss-00683), the Scope the eye follows, the
+// camera and the moving. The camera and the old picture are those of this moment.
+function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
+  A.intent = null; // D-08: the press is drawn (also when the old arrangement is kept)
+  const before = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
+  const prev = A.plan;
   const saved = new Map([...R].map(([key, r]) => [key, { eg: r.eg, sig: r.sig, html: r.html }]));
   const oldComp = A.comp;
   const oldCentres = scopeCentres(oldComp, (key) => saved.get(key)?.eg?.layout);
   const focused = focusedBox();
   const from = { s: A.s, tx: A.tx, ty: A.ty };
-  A.plan = nextPlan;
-  for (const key of Object.keys(graphs)) layoutRepo(key);
+  const l0 = stats.layouts;
+  const u0 = stats.reuses;
+  A.plan = plan;
+  for (const key of keys) layoutRepo(key);
+  last.sync = stats.layouts - l0;
+  last.reused = stats.reuses - u0;
   A.moved = true;
   draw(); // R-07: the world is written once, after every repository's routing
   refocus(focused);
+  const done = (camera) => {
+    setCamera(camera);
+    last.scale = A.s;
+    last.ms = Math.round(performance.now() - t0);
+  };
   const after = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
   if (keepCurrent(before, after)) {
     // R-09: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
@@ -1718,18 +2032,20 @@ function arrange({ resize = false } = {}) {
     }
     draw();
     refocus(focused);
-    A.lastArrange.kept = true;
+    last.kept = true;
     done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
+    schedulePrepare();
     return;
   }
   const anchor = anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout));
   const to = cameraAfter(keep, anchor);
   if (resize || reducedMotion() || !oldComp) {
     done(to);
+    schedulePrepare(); // D-05: after the drawing (a moving asks again at its end)
     return;
   }
-  A.lastArrange.scale = to.s;
-  A.lastArrange.ms = Math.round(performance.now() - t0);
+  last.scale = to.s;
+  last.ms = Math.round(performance.now() - t0);
   animate(oldComp, saved, anchor, from, to);
 }
 
@@ -1741,6 +2057,7 @@ function arrange({ resize = false } = {}) {
 function rewrap({ resize = false } = {}) {
   A.anim?.finish();
   if (!A.el || !A.ctx) return;
+  cancelIntent(); // iss-00693 D-04 step 6, D-08: another arrangement cancels a press not drawn yet
   if (resize) {
     const width = seenWidth();
     if (width !== A.width) {
@@ -1779,6 +2096,7 @@ function rewrap({ resize = false } = {}) {
   const focused = focusedBox();
   const from = { s: A.s, tx: A.tx, ty: A.ty };
   const l0 = stats.layouts;
+  const u0 = stats.reuses;
   A.plan = nextPlan;
   for (const { repository: key } of items()) layoutRepo(key);
   A.moved = true;
@@ -1788,6 +2106,7 @@ function rewrap({ resize = false } = {}) {
   const rect = (f) => [f.x1, f.y1, f.x2, f.y2].join(",");
   const same =
     layouts === 0 &&
+    stats.reuses === u0 && // iss-00693 D-02: a routing used again is a new drawing too
     !!oldComp &&
     oldComp.frames.size === A.comp.frames.size &&
     [...A.comp.frames].every(([key, f]) => oldComp.frames.has(key) && rect(oldComp.frames.get(key)) === rect(f));
@@ -1837,6 +2156,7 @@ function animate(oldComp, saved, anchor, from, to) {
       A.anim = null;
       checkRows(); // the measuring held back while the frames moved
       paintCommand();
+      schedulePrepare();
     },
   });
 }
@@ -1868,6 +2188,12 @@ function sideRows(rows) {
   return n;
 }
 
+function preparedNow(view) {
+  if (!A.prepared || busy() || !(view.width > 0 && view.height > 0) || A.prepared.key !== prepareKey(view)) return false;
+  const { res } = A.prepared;
+  return routingsMissing(Object.keys(res.graph).filter((k) => R.get(k)?.eg), res).length === 0;
+}
+
 /** What "整えて収める" chose and what it cost, for the page's tests and the browser check (iss-00683 D-07). */
 export function arrangeAudit() {
   if (!A.el) return null;
@@ -1893,6 +2219,13 @@ export function arrangeAudit() {
     frames,
     wraps,
     side: sideRows(A.comp?.rows),
+    // iss-00693 D-06: a press waiting for its routings, the press made ahead for now with every routing it needs kept,
+    // the routing workers and the routings used again
+    pending: !!A.pending,
+    prepared: preparedNow(view),
+    workers: livePool()?.size ?? 0,
+    intent: A.intent ? { kind: A.intent.kind, tries: A.intent.tries } : null, // D-08
+    reuses: stats.reuses,
   };
 }
 

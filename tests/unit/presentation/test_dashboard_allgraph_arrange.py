@@ -17,14 +17,18 @@ if TYPE_CHECKING:
 HARNESS = ROOT / "tests" / "js" / "dashboard_allgraph_arrange.mjs"
 
 
-def _run(tmp_path: Path, request: dict[str, Any]) -> dict[str, Any]:
-    path = tmp_path / "request-arrange.json"
-    path.write_text(json.dumps(request), encoding="utf-8")
+def _run_harness(argument: str) -> dict[str, Any]:
     result = subprocess.run(
-        [_node(), str(HARNESS), str(ASSETS), str(path)], capture_output=True, text=True, timeout=120, check=False
+        [_node(), str(HARNESS), str(ASSETS), argument], capture_output=True, text=True, timeout=120, check=False
     )
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
+
+
+def _run(tmp_path: Path, request: dict[str, Any]) -> dict[str, Any]:
+    path = tmp_path / "request-arrange.json"
+    path.write_text(json.dumps(request), encoding="utf-8")
+    return _run_harness(str(path))
 
 
 def test_arrange_places_sibling_graphs_side_by_side_and_fits_at_a_larger_scale(tmp_path: Path) -> None:
@@ -125,3 +129,34 @@ def test_arrange_measures_the_parent_with_its_children_already_arranged(tmp_path
     assert rows[key("p")]["starts"] == [key("q")]
     assert output["placed"]["frames"][key("q")]["y1"] == output["placed"]["frames"][key("r")]["y1"]
     assert output["placed"]["scale"] > output["baseline"]["scale"]
+
+
+def test_arrange_can_choose_different_graph_dimensions_to_fit_siblings(tmp_path: Path) -> None:
+    shape: dict[str, str | None] = dict.fromkeys(("a", "b"))
+    keys = [key(n) for n in shape]
+    output = _run(
+        tmp_path,
+        {
+            "repos": repos(shape),
+            "sizes": {k: ok(w=200, h=650) for k in keys},
+            "dimensions": {
+                k: {
+                    "current": 200,
+                    "threshold": 550,
+                    "narrow": {"width": 200, "height": 650, "key": "narrow"},
+                    "wide": {"width": 550, "height": 300, "key": "wide"},
+                }
+                for k in keys
+            },
+            "options": {"range": "all", "width": 650},
+            "view": {"width": 650, "height": 900},
+        },
+    )
+    plan, base = output["plan"], output["base"]
+    assert plan["source"] == "beam"
+    assert plan["predicted"]["scale"] > base["predicted"]["scale"]
+    assert plan["wraps"] == dict.fromkeys(keys, "wide")
+
+
+def test_arrange_matches_or_improves_base_and_replays_seeded_trees() -> None:
+    assert _run_harness("--seeded") == {"trials": 240}
