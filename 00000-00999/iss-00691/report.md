@@ -51,7 +51,20 @@ ID: "iss-00691"
 
 ## Verification
 
+- 最終品質ゲート iss-00691-fqg-1 attempt 1（579534cf8）：**合格**。
+  - レビュー（quality-gate-reviewer opus / medium、2番目の意見なし）：P0〜P3 0、coverage complete。範囲は `6630d8b84..579534cf8`。
+  - `make lint`：exit 0。`uv run pytest`：exit 0（4566 passed / 7 skipped、42分44秒）。
+  - closure：worktree の `.workbench/final-quality-gate/iss-00691-fqg-1/closure.md`（Git の外）。
+  - 区切りのレビューは、計画どおりなし。記録だけのコミットはない。
+- PR #694（https://github.com/chemitaro/spec-dock/pull/694）：head は 579534cf8（合格のコミット）。CI は observer で監視中（結果は完了の報告に書く）。マージは統括役。
+
 ## 逸脱と判断
+
+- 仕様のレビューの P2・P3 は文書を変えず、実装担当への依頼でテストに含めた（テストは T-02・T-03 の範囲）。
+- 最終品質ゲートのレビューの間に、タスク担当が authority の report.md に記録を書き足し、1回目の検査が sha256 の不一致で無効になった。固定したバイトに戻して同じ結果を検査し直し（valid、pass）、閉じた後に記録を戻した。要件・設計・計画は変わっていない。
+- 実装担当の値は計画どおり（Codex GPT-6.2 Sol / medium）。
+- explanation.html は骨組みのまま（`scope check` の警告 EXPLANATION_SKELETON。この Issue では書いていない）。
+- `work finish iss-00691` は実行していない（マージの後に統括役が行う）。
 
 ## Residual Risks / Follow-ups
 
