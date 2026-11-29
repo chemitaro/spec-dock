@@ -26,6 +26,7 @@ from spec_dock.runtime.domain.dashboard_service import (
     TAILSCALE_RETRY_SECONDS,
     VERSION_CHANGED_EXIT,
     VERSION_CHECK_SECONDS,
+    VERSION_CONFIRM_SECONDS,
 )
 from spec_dock.runtime.infra.dashboard_files import read_server_url
 from spec_dock.runtime.infra.dashboard_server import (
@@ -97,6 +98,7 @@ class ServeTiming:
     tailscale_retry: float = TAILSCALE_RETRY_SECONDS
     version_check: float = VERSION_CHECK_SECONDS
     tick: float = 0.5
+    version_confirm: float = VERSION_CONFIRM_SECONDS
 
 
 def _state_root(namespace: argparse.Namespace) -> Path:
@@ -129,8 +131,8 @@ def serve(
     stop: threading.Event | None = None,
 ) -> OperationResult[object]:
     """Run until Ctrl-C/SIGTERM (`stop` in tests). With `--service` (the installed service, Epic D-14) a busy lock
-    is waited on instead of ending, a late Tailscale address is added, and an upgraded package ends the
-    process with exit 75 so launchd/systemd start the new version; the foreground server only announces it.
+    is waited on instead of ending, a late Tailscale address is added, and a changed or confirmed missing
+    package ends the process with exit 75 so launchd/systemd restart it. The foreground server only announces it.
     """
     stop_on_schema_three(namespace, cwd)
     command = namespace.command_path
@@ -180,6 +182,8 @@ def serve(
         next_tailscale = clock() + timing.tailscale_retry
         next_version = clock() + timing.version_check
         announced = False
+        version_missing = False
+        announced_missing = False
         while not stopping.wait(timing.tick):
             now = clock()
             if server.tailscale_pending and now >= next_tailscale:
@@ -191,16 +195,29 @@ def serve(
                 continue
             next_version = now + timing.version_check
             current = version_reader()
-            if current is None or started_version is None:
+            if started_version is None:
                 continue
+            if current is None and not version_missing:
+                version_missing = True
+                next_version = now + timing.version_confirm
+                continue
+            version_missing = current is None
             if server.app is not None:
-                server.app.installed_version = current  # the latest read (also back to the started version)
+                server.app.installed_version = current
             if current == started_version:
                 continue
             if service:
                 upgraded = True
                 break
-            if not announced:
+            if version_missing:
+                if not announced_missing:
+                    sys.stderr.write(
+                        "dashboard: spec-dock is no longer found where this server started; "
+                        "restart `spec-dock dashboard serve`\n"
+                    )
+                    sys.stderr.flush()
+                    announced_missing = True
+            elif not announced:
                 sys.stderr.write(
                     f"dashboard: spec-dock {current} is installed; restart `spec-dock dashboard serve` to use it\n"
                 )
