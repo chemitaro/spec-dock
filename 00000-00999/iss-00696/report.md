@@ -34,6 +34,39 @@ Codex のサンドボックスが canonical に書けないので、実装担当
 - `svg()` の差分を生じさせないよう、`svgMerged()` は既存の `RANK`・`pathD`・座標の丸めを再利用し、矢じりの短い式だけを同じ形で持つ。クラス順は rank 順の最初の出現順を保つ。
 - canonical への書き込みはサンドボックスで拒否された。タスク担当の指示どおり、plan の S-01 status とこの記録の report への反映はタスク担当が行う。
 
+### S-02（impl-screen、claude-opus-5-5 / medium、2026-11-30）
+
+- コミット `42b1026aa`（親 `173b42a8a`）。`views/allgraph.js` に D-01（`touchLight()`・`A.light`）、D-04（`pinnedOf`・`bodyItems`・`bodyHtml`・`syncBody`）、D-05（`refreshWindow` と呼ぶ所：`draw()`、`applyT()`、`animate()` の始めと `onEnd`、`paintOrca()` の始め、`select()`）、D-06（`paint()` の線の描き分けと書き直しの省略、`edgeAudit()` の全部を描いての測定と `finally` での戻し）、D-07 の `arrangeAudit().drawn` を組み込んだ。`views/allgraph.css` に D-03 の 3 つの規則。PC（`A.light` が false）は今のコードの道をそのまま通る（`graphHtml` は同じ文字列を作るよう木の線と線の SVG を小さな関数に分けただけ）。
+- P3 の解釈：`paintOrca()` の始めに描いた全部の本体を `syncBody` し、何か変わったら印を描く前に `paint()` を行う。
+- テスト：新しい `tests/js/dashboard_allgraph_light_screen.mjs` と `tests/unit/presentation/test_dashboard_allgraph_light_screen.py`（18 ケース、T-03〜T-07）。触れる端末と PC を同じデータ（生成した 160 Scope のリポジトリと小さなリポジトリ）・同じ手順で走らせ、PC の部品の world の矩形から、触れる端末の描く範囲に描くべき部品を求めて突き合わせる。fake DOM の矩形は部品の style と world の transform から計算する（`centerOn`・`edgeAudit` が意味のある値になる）。`fake_dom.mjs` に `nextElementSibling`・`lastElementChild` を足した（今の道具の振る舞いは変えない）。
+- Red：テストを書いた後、`allgraph.js` を `173b42a8a` の版に戻して流し、16 failed・1 passed（PC の道のケース）を確かめてから戻した。
+- `uv run pytest tests/unit/presentation/ -k "allgraph or graph_router or graph_js or move"`：307 passed、384 deselected（79 秒）。今のテストは変えずに通った。
+- `make lint`：ruff check・ruff format check・mypy 合格。
+
+#### 逸脱と判断（S-02）
+
+- テストは実装の下書きの後に書いた（TDD の順ではない）。その代わり、上のとおり直す前の `allgraph.js` で失敗することを確かめた。
+- focus のある部品は、残す部品（今の HTML）にするが、すでに描かれた要素の形（`is-lite`）が違っても、その要素を作り直さず残す。作り直すと focus が外れるため（R-06 の「focus のある部品はパンで外れない」を優先）。focus が外れた後の次の更新で、描く範囲どおりの形に戻る。
+- `syncBody` は、要らない要素を先に外してから要る並びを歩く。残る要素どうしの順は今の HTML の順のままなので、残る要素を動かさず（`insertBefore` で動かすと focus が外れる）、新しい要素だけを入れる。
+- F-02 の「本体が見つからない」は、`bodies()` が返さない本体（描いていないリポジトリ）として何もしない。layout が変わっていた場合（`r.drawnFor !== r.eg`）は、その本体を `bodyHtml` で書き直す。テストでは、動きの途中に新しい revision が来て `stepLayout` の `draw()` が動きを終わらせる場面（`onEnd` の `refreshWindow` が古い本体に当たる）で確かめた。
+- `drawn.level` は PC では `"detail"`、`drawn.pinned` は PC でも同じ規則で数える（描いている layout の部品に限る）。`drawn.total` は描いている本体（`bodies()`）の layout の部品の数。
+
+#### DOM で部品を探す所の一覧（design の risks）
+
+| 所 | 探すもの | 軽い描き方で見つかるか |
+|---|---|---|
+| `boxEl`（`keepAbovePanel`・`centerOn`） | 選んだ部品 | 見つかる。`select()` が `A.sel` を決めた直後にそのリポジトリを `syncBody` する（パネルの一覧・`data-goto` も `select` → `centerOn` の順） |
+| `focusedBox`・`refocus`（`drawArranged`・`rewrap`） | focus のある部品 | 見つかる。`draw()` の `bodyHtml` の時点でまだ古い要素に focus があり、残す部品になる |
+| `hitOf`・`onTap`・`onKey`・`dblclick` | 押された要素から | 押された要素が描かれている |
+| `animate` | 本体の中の部品 | 始めに `refreshWindow({force, also: to})` で両端の部品を描いてから集める |
+| `measureMarks`・`compactNeeds`・`checkRows` | 印のある枠・縮めた枠 | 残す部品（`slotWorktree` が null でない部品、`compact`）なので PC と同じ |
+| `slotIds`・`cmdRepos`・`cmdAudit` | 印の枠 | 印のある枠は残す部品。印のない枠（`markIds` が `[]`）は描いた分だけになるので `crossKey` の文字列は PC と違いうるが、`spotsFor` は印の幅がある枠だけを使うので、線と帯のモデルは同じ（T-06 で `cmdAudit` が PC と同じ） |
+| `paint` | 描いた部品 | 描いた要素にだけ class を付ける（新しく入れた部品は `refreshWindow`・`paintOrca`・`edgeAudit` の後の `paint()` で付く） |
+| `edgeAudit` | 全部の部品 | `A.full` の間だけ全部を描く |
+| `CV.headsAudit`・`paintBandMarks` | 見出し・帯 | 部品ではないので変わらない |
+
+見つからない場合：layout にない Scope（片付けの印に畳まれた Scope など）をパネルから選んだときは、PC でも `boxEl` が null で何もしない（今と同じ）。
+
 
 ## Verification
 
