@@ -173,6 +173,7 @@ def test_the_tools_have_arrange_and_fit_in_one_group_as_the_structure_graph(runs
     first = runs["press"][0]
     pair = re.search(
         r'</span><span class="tool-group">(<button [^>]*data-act="arrange"[^>]*>)(.*?)</button>'
+        r'(<button [^>]*data-act="rewrap"[^>]*>)(.*?)</button>'
         r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button></span><span class="tool-group tools-pc" role="group" aria-label="見せる範囲">',
         first["tools"],
     )
@@ -182,9 +183,14 @@ def test_the_tools_have_arrange_and_fit_in_one_group_as_the_structure_graph(runs
         1
     ) and 'aria-label="配置を整えて画面に収める"' in pair.group(1)
     assert _words(pair.group(2)) == "" and _icon("sparkle") in pair.group(2)
-    assert 'class="tool is-icon"' in pair.group(3)
-    assert 'title="配置を変えずに収める"' in pair.group(3) and 'aria-label="配置を変えずに収める"' in pair.group(3)
-    assert 'class="lab"' not in pair.group(4) and _icon("fit") in pair.group(4)
+    # iss-00692 R-05 (T-01): the rewrap between them, an icon only
+    rewrap = dict(re.findall(r'([\w-]+)="([^"]*)"', pair.group(3)))
+    assert rewrap["class"] == "tool is-icon" and "disabled" not in pair.group(3)
+    assert rewrap["title"] == rewrap["aria-label"] == "今の幅と倍率に合わせて並べ直す"
+    assert re.fullmatch(r"<svg [^>]*>.*</svg>", pair.group(4)) and _icon("fitWidth") in pair.group(4)
+    assert 'class="tool is-icon"' in pair.group(5)
+    assert 'title="配置を変えずに収める"' in pair.group(5) and 'aria-label="配置を変えずに収める"' in pair.group(5)
+    assert 'class="lab"' not in pair.group(6) and _icon("fit") in pair.group(6)
     assert first["label"].endswith("0 で配置を変えずに全体")
     buttons = _range_buttons(first["tools"])
     assert list(buttons) == ["all", "now", "next"]
@@ -194,7 +200,8 @@ def test_the_tools_have_arrange_and_fit_in_one_group_as_the_structure_graph(runs
         assert _words(attrs["body"]) == "" and _icon(ICONS[k]) in attrs["body"]
     bar = re.sub(r'<div class="view-menu".*</div>', "", first["tools"])
     icons = re.findall(r"<svg [^>]*>(.*?)</svg>", bar)
-    assert len(icons) == 8 and len(set(icons)) == 8  # minus, plus, sparkle, fit, layers, clock, ahead, sliders
+    # minus, plus, sparkle, fitWidth, fit, layers, clock, ahead, sliders
+    assert len(icons) == 9 and len(set(icons)) == 9
     assert 'data-act="mode"' not in first["tools"]
 
 
@@ -375,6 +382,10 @@ def test_loading_disables_the_button_and_a_press_does_nothing(runs: dict[str, An
     assert pressed["audit"]["plan"] is None and pressed["audit"]["measures"] == 0
     assert released["disabled"] is False and released["audit"]["busy"] is False
     assert arranged["audit"]["plan"] is not None
+    # iss-00692 R-02 (T-01): the rewrap is disabled with it while a repository loads
+    rewrap = re.compile(r'<button [^>]*data-act="rewrap"[^>]*>')
+    assert "disabled" in rewrap.search(first["tools"]).group(0)  # type: ignore[union-attr]
+    assert "disabled" not in rewrap.search(released["tools"]).group(0)  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize("name", ["hidden", "tiny-room"])

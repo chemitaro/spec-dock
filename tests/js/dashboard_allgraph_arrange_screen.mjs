@@ -6,7 +6,9 @@
 //       {view: {width, height}} (the room changes size; the page's resize settles), {hold: true} / {release: true} (the structure
 //       answers wait / arrive), {advance: ms, frames?: n} (the page's clock moves, then the animation frames asked for run),
 //       {observe: true} (the marks' ResizeObserver fires), {hiddenView: bool}, {focusBox: [repo, Scope id]},
-//       {remount: true} (leave the screen and open it again).
+//       {remount: true} (leave the screen and open it again),
+//       {pauseLayouts: true} / {resumeLayouts: true} (iss-00692: the page's queue of repository layouts, stepLayout,
+//       waits / runs again, so that a repository waits for its layout across the steps between).
 // Prints {runs: {name: [snapshot after the first render, snapshot after each step]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -32,6 +34,16 @@ const page = install({
   },
 });
 const intervals = [];
+// iss-00692: {pauseLayouts} holds the page's stepLayout (queued by setTimeout) until {resumeLayouts}
+const realSetTimeout = globalThis.setTimeout;
+let pausedLayouts = null;
+globalThis.setTimeout = (fn, ms, ...args) => {
+  if (pausedLayouts && fn?.name === "stepLayout") {
+    pausedLayouts.push(fn);
+    return 0;
+  }
+  return realSetTimeout(fn, ms, ...args);
+};
 globalThis.setInterval = (fn) => (intervals.push(fn), intervals.length);
 globalThis.clearInterval = (id) => {
   if (id) intervals[id - 1] = null;
@@ -173,6 +185,12 @@ async function step(root, s, ctx) {
   } else if (s.observe) for (const o of observers) o.fn([]);
   else if (s.hiddenView !== undefined) target(root, ".gx-view").hidden = s.hiddenView;
   else if (s.focusBox) globalThis.document.activeElement = boxOf(root, s.focusBox);
+  else if (s.pauseLayouts) pausedLayouts = [];
+  else if (s.resumeLayouts) {
+    const fns = pausedLayouts || [];
+    pausedLayouts = null;
+    for (const fn of fns) realSetTimeout(fn, 0);
+  }
   else if (s.remount) {
     allgraph.dispose();
     root.replaceChildren();
@@ -189,6 +207,7 @@ for (const r of request.runs || []) {
   observers = [];
   held = [];
   resolveHeld = false;
+  pausedLayouts = null;
   intervals.length = 0;
   page.store.clear();
   globalThis.innerWidth = room.width;

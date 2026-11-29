@@ -662,7 +662,7 @@ function stepLayout() {
   else if (A.resizePending) {
     // D-03: the size settled while the repositories were laid out; choose again now that none waits
     A.resizePending = false;
-    if (A.plan) arrange({ resize: true });
+    if (A.plan) reapply();
   }
 }
 
@@ -1149,6 +1149,7 @@ function onClick(event) {
     else if (a === "z100") zoomCenter(1 / A.s);
     else if (a === "fit") fit();
     else if (a === "arrange") arrange();
+    else if (a === "rewrap") rewrap();
     else if (a === "legend") {
       A.legend = !A.legend;
       renderLegend();
@@ -1251,11 +1252,18 @@ function relayout() {
     // plan and only fit the camera again; while the repositories load or a new choice waits, the size waits as before
     if (!busy() && !A.resizePending && keepsPlan(A.plan.view, z)) return refit();
     if (z.w === A.plan.view.w && z.h === A.plan.view.h) return;
-    arrange({ resize: true });
+    reapply();
     return;
   }
   if (seenWidth() === A.width) return;
   render(A.root, A.ctx);
+}
+
+// A new size of the room chooses the plan again as its kind was chosen (iss-00692 D-05): a width plan at the zoom of
+// now, a fit plan by the search.
+function reapply() {
+  if (A.plan?.kind === "width") rewrap({ resize: true });
+  else arrange({ resize: true });
 }
 
 // The plan, its widths and every repository's drawing stay (their signatures hold no height); the room's height takes
@@ -1598,6 +1606,16 @@ function cameraAfter(keep, anchor) {
   return { s: A.s, tx: p.x - A.s * anchor.now.x, ty: p.y - A.s * anchor.now.y };
 }
 
+// iss-00692 R-07 (D-07): after rewrap the zoom stays, the world fits the room's width (centred as fitCamera when it
+// fits, else its left edge at the left margin) and the anchor keeps its height on the screen.
+function widthCamera(anchor) {
+  const v = A.el.view;
+  const w = worldSize().width * A.s;
+  const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
+  const ty = anchor ? A.ty + A.s * anchor.old.y - A.s * anchor.now.y : A.ty;
+  return { s: A.s, tx, ty };
+}
+
 // The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (D-04 step 5).
 function focusedBox() {
   const el = globalThis.document?.activeElement;
@@ -1662,9 +1680,9 @@ function arrange({ resize = false } = {}) {
     prev: A.plan,
   });
   const same = Object.keys(graphs).every((key) => res.wraps[key] === wrapsKey(R.get(key).eg.layout.wraps)) && JSON.stringify(res.breaks) === JSON.stringify(A.comp?.rows ?? null);
-  A.lastArrange = { measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null };
+  A.lastArrange = { kind: "fit", measures: stats.measures - m0, composes: res.counts.composes, ms: 0, same, kept: false, predicted: res.predicted.scale, scale: null };
   const prev = A.plan;
-  const nextPlan = { outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
+  const nextPlan = { kind: "fit", outer: res.outer, graph: res.graph, limits: res.limits, breaks: res.breaks, ctx: planCtx(), moved: keep, view: seenSize() };
   const done = (camera) => {
     setCamera(camera);
     A.lastArrange.scale = A.s;
@@ -1690,7 +1708,8 @@ function arrange({ resize = false } = {}) {
   const after = { scale: scaleOf(worldSize(), view, ARRANGE.maxScale), problems: problemsNow() };
   if (keepCurrent(before, after)) {
     // R-09: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
-    A.plan = prev ? { ...prev, moved: keep, view: seenSize() } : null;
+    // (iss-00692 D-02: its plan keeps its kind, and a width plan uses the reader's zoom: moved stays true)
+    A.plan = prev ? { ...prev, moved: prev.kind === "width" || keep, view: seenSize() } : null;
     for (const [key, v] of saved) {
       const r = R.get(key);
       if (!r) continue;
@@ -1712,6 +1731,75 @@ function arrange({ resize = false } = {}) {
   A.lastArrange.scale = to.s;
   A.lastArrange.ms = Math.round(performance.now() - t0);
   animate(oldComp, saved, anchor, from, to);
+}
+
+// "今の幅と倍率に合わせて並べ直す" (iss-00692 D-04): the graph area's width is the one seen over the zoom of now,
+// W = seenWidth ÷ s, and the world is composed as without a plan at that width: the top wraps at W − 2·margin, a frame
+// of depth d and its graph at bodyWidth(W, d), siblings side by side as far as they fit. The zoom stays, the world fits
+// the room's width and the Scope the eye follows keeps its height on the screen (widthCamera, R-07); the height is not
+// fitted. A graph whose width stays is not laid out again. resize: a new size of the room (D-05).
+function rewrap({ resize = false } = {}) {
+  A.anim?.finish();
+  if (!A.el || !A.ctx) return;
+  if (resize) {
+    const width = seenWidth();
+    if (width !== A.width) {
+      A.width = width;
+      updateDepths();
+    }
+    A.height = seenHeight();
+  }
+  if (A.el.view.hidden || !items().length) return; // F-02
+  if (busy()) {
+    if (resize) {
+      // R-04: the size settled while the repositories wait; choose again once they are done (stepLayout)
+      A.resizePending = true;
+      render(A.root, A.ctx);
+    }
+    return;
+  }
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-01, as arrange()'s F-02
+  if (!(Number.isFinite(A.s) && A.s > 0)) return; // F-01
+  const t0 = performance.now();
+  const W = Math.max(1, Math.round(seenWidth() / A.s));
+  // every frame wraps at the width its depth leaves; a graph shown in this range folds at it too (as arrange()'s
+  // graphs: one not shown keeps its width, so that it is not laid out for nothing, nor left waiting after a later plan)
+  const graph = {};
+  const limits = {};
+  for (const { repository: key } of items()) {
+    limits[key] = bodyWidth(W, depthOf(key));
+    const z = A.sizes?.[key];
+    if (R.get(key)?.eg && z?.status === "ok" && z.shown > 0) graph[key] = limits[key];
+  }
+  const nextPlan = { kind: "width", width: W, outer: W - 2 * REPO.margin, graph, limits, breaks: null, ctx: planCtx(), moved: true, view: seenSize() };
+  const saved = new Map([...R].map(([key, r]) => [key, { eg: r.eg, sig: r.sig, html: r.html }]));
+  const oldComp = A.comp;
+  const oldCentres = scopeCentres(oldComp, (key) => saved.get(key)?.eg?.layout);
+  const focused = focusedBox();
+  const from = { s: A.s, tx: A.tx, ty: A.ty };
+  const l0 = stats.layouts;
+  A.plan = nextPlan;
+  for (const { repository: key } of items()) layoutRepo(key);
+  A.moved = true;
+  draw();
+  refocus(focused);
+  const layouts = stats.layouts - l0;
+  const rect = (f) => [f.x1, f.y1, f.x2, f.y2].join(",");
+  const same =
+    layouts === 0 &&
+    !!oldComp &&
+    oldComp.frames.size === A.comp.frames.size &&
+    [...A.comp.frames].every(([key, f]) => oldComp.frames.has(key) && rect(oldComp.frames.get(key)) === rect(f));
+  A.lastArrange = { kind: "width", width: W, layouts, same, scale: A.s, ms: 0 };
+  if (same) setCamera(widthCamera(null)); // R-07: the height stays
+  else {
+    const anchor = anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout));
+    const to = widthCamera(anchor); // R-07: the zoom stays, the width fits, the anchor keeps its height
+    if (resize || reducedMotion() || !oldComp) setCamera(to);
+    else animate(oldComp, saved, anchor, from, to);
+  }
+  A.lastArrange.ms = Math.round(performance.now() - t0);
 }
 
 // The moving of a new arrangement (D-06): every frame from its old place, every box, frame and folded group inside it
@@ -1790,7 +1878,7 @@ export function arrangeAudit() {
   for (const [key, r] of R) if (r.eg) wraps[key] = wrapsKey(r.eg.layout.wraps);
   const p = A.plan;
   return {
-    plan: p ? { outer: p.outer, graph: p.graph, limits: p.limits, moved: p.moved } : null,
+    plan: p ? { kind: p.kind, ...(p.kind === "width" ? { width: p.width } : {}), outer: p.outer, graph: p.graph, limits: p.limits, moved: p.moved } : null,
     busy: busy(),
     routes: stats.layouts,
     measures: stats.measures,

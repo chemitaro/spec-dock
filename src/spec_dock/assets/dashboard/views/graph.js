@@ -744,7 +744,7 @@ function renderBar(focus) {
   // range as icons on a PC, in the "表示" menu on a phone
   V.el.tools.innerHTML =
     D.zoomHtml(V.s) +
-    D.arrangeHtml() +
+    D.arrangeHtml({ rewrapDisabled: o.mode === "tree" }) +
     D.modesHtml(o.mode) +
     D.rangesHtml(o.range) +
     D.viewMenuHtml({ mode: o.mode, range: o.range, open: V.menu.isOpen(), id: "gx-view-menu" });
@@ -834,6 +834,7 @@ function onClick(event) {
     else if (a === "z100") zoomCenter(1 / V.s);
     else if (a === "fit") fit();
     else if (a === "arrange") arrange();
+    else if (a === "rewrap") rewrap();
     else if (a === "legend") {
       V.legend = !V.legend;
       savePrefs();
@@ -940,9 +941,11 @@ function relayout() {
   if (!V.el || V.el.view.hidden || !V.data || !V.ctx) return;
   // iss-00682 R-04: with a chosen fold width, a new size of the room chooses it again; iss-00690 R-02: the same width
   // and a height within a quarter of the chosen one (a phone's address bar) keep it and only fit the camera again
+  // iss-00692 R-04: a width chosen by the rewrap is chosen again at the zoom of the time
   if (V.plan) {
     if (keepsPlan(V.plan.view, seenSize())) return refit();
-    arrange({ resize: true });
+    if (V.plan.kind === "width") rewrap({ resize: true });
+    else arrange({ resize: true });
     return;
   }
   if (seenWidth() === V.width && seenHeight() === V.height) return;
@@ -1146,6 +1149,16 @@ function cameraAfter(keep, anchor) {
   return { s: V.s, tx: p.x - V.s * anchor.now.x, ty: p.y - V.s * anchor.now.y };
 }
 
+// iss-00692 R-07 (D-07): after rewrap the zoom stays, the graph fits the room's width (centred as fitCamera when it
+// fits, else its left edge at the left margin) and the anchor keeps its height on the screen.
+function widthCamera(anchor) {
+  const v = V.el.view;
+  const w = shown().width * V.s;
+  const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
+  const ty = anchor ? V.ty + V.s * anchor.old.y - V.s * anchor.now.y : V.ty;
+  return { s: V.s, tx, ty };
+}
+
 // Choose the fold width that shows the whole graph largest, lay it out and route it once, and fit it (D-03). The search
 // runs in this call (F-01). resize: a new size of the room, after which the reader's own camera is kept (R-04).
 function arrange({ resize = false } = {}) {
@@ -1166,8 +1179,8 @@ function arrange({ resize = false } = {}) {
   const before = { scale: scaleOf(S0, view, ARRANGE.maxScale), problems: old.problems ?? 0 };
   const res = chooseWidth({ measure: (W) => measureAt(W, focus), view, current: layoutWidth(), area: S0.width * S0.height, maxScale: ARRANGE.maxScale });
   const same = res.key === wrapsKey(old.layout.wraps);
-  V.lastArrange = { count: res.count, width: res.width, scale: res.scale, kept: false, same, ms: 0 };
-  V.plan = { width: res.width, ctx: planCtx(focus), moved: keep, view: seenSize() };
+  V.lastArrange = { kind: "fit", count: res.count, width: res.width, scale: res.scale, kept: false, same, ms: 0 };
+  V.plan = { kind: "fit", width: res.width, ctx: planCtx(focus), moved: keep, view: seenSize() };
   if (same) {
     V.width = seenWidth();
     V.height = seenHeight();
@@ -1187,7 +1200,8 @@ function arrange({ resize = false } = {}) {
   const after = { scale: scaleOf(shown(), view, ARRANGE.maxScale), problems: V.EG.problems ?? 0 };
   if (keepCurrent(before, after)) {
     // R-05: the new arrangement is no better once routed; the old one, routed before, is drawn again as it was
-    V.plan = prev ? { ...prev, moved: keep, view: seenSize() } : null;
+    // (iss-00692 D-02: its plan keeps its kind, and a width plan uses the reader's zoom: moved stays true)
+    V.plan = prev ? { ...prev, moved: prev.kind === "width" || keep, view: seenSize() } : null;
     buildWorld(focus, old);
     paint();
     paintCommand();
@@ -1204,6 +1218,47 @@ function arrange({ resize = false } = {}) {
   V.lastArrange.ms = Math.round(performance.now() - t0);
   if (resize || reducedMotion()) setCamera(to);
   else animate(rectsOf(old.layout), anchor, from, to);
+}
+
+// "今の幅と倍率に合わせて並べ直す" (iss-00692 D-03): fold at the width seen over the zoom of now, W = seenWidth ÷ s, so
+// that at this zoom the graph wraps at the room's width. The zoom stays, the graph fits the room's width and the Scope
+// the eye follows keeps its height on the screen (widthCamera, R-07); the height is not fitted. The same wraps draw
+// nothing again. resize: a new size of the room (D-05).
+function rewrap({ resize = false } = {}) {
+  V.anim?.finish();
+  if (!V.el || !V.EG || !V.data || !V.ctx || V.el.view.hidden) return; // F-02
+  if (V.opts.mode === "tree") return; // R-01: the tree does not use a width
+  const view = arrangeView();
+  if (!(view.width > 0 && view.height > 0)) return; // F-01, as arrange()'s F-02
+  if (!(Number.isFinite(V.s) && V.s > 0)) return; // F-01
+  const t0 = performance.now();
+  const W = Math.max(1, Math.round(seenWidth() / V.s));
+  const focus = focusNow();
+  const old = V.EG;
+  V.plan = { kind: "width", width: W, ctx: planCtx(focus), moved: true, view: seenSize() };
+  const same = measureAt(W, focus).key === wrapsKey(old.layout.wraps);
+  V.lastArrange = { kind: "width", count: 1, width: W, scale: V.s, kept: false, same, ms: 0 };
+  if (same) {
+    // the layout stays; the camera takes the width camera (R-07: the height stays)
+    V.width = seenWidth();
+    V.height = seenHeight();
+    V.sig = sigNow(focus);
+    setCamera(widthCamera(null));
+  } else {
+    const from = { s: V.s, tx: V.tx, ty: V.ty };
+    const focusedId = focusedBox();
+    V.sig = sigNow(focus);
+    buildWorld(focus);
+    paint();
+    paintCommand();
+    paintOrca();
+    refocus(focusedId);
+    const anchor = anchorOf(old.layout, V.EG.layout);
+    const to = widthCamera(anchor); // R-07: the zoom stays, the width fits, the anchor keeps its height
+    if (resize || reducedMotion()) setCamera(to);
+    else animate(rectsOf(old.layout), anchor, from, to);
+  }
+  V.lastArrange.ms = Math.round(performance.now() - t0);
 }
 
 // --- The moving of a new arrangement (iss-00682 D-04) ----------------------------------------------------------
@@ -1257,7 +1312,7 @@ export function arrangeAudit() {
   if (!V.el) return null;
   const view = arrangeView();
   return {
-    plan: V.plan ? { width: V.plan.width, moved: V.plan.moved } : null,
+    plan: V.plan ? { kind: V.plan.kind, width: V.plan.width, moved: V.plan.moved } : null,
     layoutWidth: V.EG?.layout.opts.width ?? null,
     routes: V.counts.route,
     measures: V.counts.measure,

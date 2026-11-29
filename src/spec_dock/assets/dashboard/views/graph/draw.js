@@ -178,9 +178,11 @@ export function chipsHtml(n, pressed) {
 // (`tool-view`: a phone's bar). graph.css shows one of the two by the app's width.
 export const zoomHtml = (s) =>
   `<span class="tool-group"><button type="button" class="tool is-icon" data-act="zout" aria-label="縮小">${ic("minus")}</button><button type="button" class="tool zoomval" data-act="z100" title="100% に戻す">${Math.round(s * 100)}%</button><button type="button" class="tool is-icon" data-act="zin" aria-label="拡大">${ic("plus")}</button></span>`;
-export const arrangeHtml = ({ disabled = false } = {}) =>
+// iss-00692 D-01: the rewrap (今の幅と倍率に合わせて並べ直す) between them; rewrapDisabled for the tree, which uses no width
+export const arrangeHtml = ({ disabled = false, rewrapDisabled = disabled } = {}) =>
   `<span class="tool-group">` +
   `<button type="button" class="tool is-icon" data-act="arrange" aria-label="配置を整えて画面に収める" title="配置を整えて画面に収める"${disabled ? " disabled" : ""}>${ic("sparkle")}</button>` +
+  `<button type="button" class="tool is-icon" data-act="rewrap" aria-label="今の幅と倍率に合わせて並べ直す" title="今の幅と倍率に合わせて並べ直す"${rewrapDisabled ? " disabled" : ""}>${ic("fitWidth")}</button>` +
   `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
   `</span>`;
 export const rangesHtml = (range) =>
