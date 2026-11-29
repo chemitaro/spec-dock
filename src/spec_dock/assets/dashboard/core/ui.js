@@ -40,6 +40,8 @@ export const ICONS = {
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 5-5.5"/>',
+  // iss-00692 D-01: "今の幅と倍率に合わせて並べ直す" (a two-way arrow between two side lines, |<->|)
+  fitWidth: '<path d="M4 5v14M20 5v14M8 12h8M10.5 9.5 8 12l2.5 2.5M13.5 9.5 16 12l-2.5 2.5"/>',
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
   tree: '<path d="M5 4v14a2 2 0 0 0 2 2h3M5 9h5M14 7h6M14 18h6"/><rect x="10" y="5" width="4" height="4" rx="1"/><rect x="10" y="16" width="4" height="4" rx="1"/>',
   nest: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="6" y="9" width="5" height="4" rx="1"/><rect x="13" y="9" width="5" height="4" rx="1"/>',

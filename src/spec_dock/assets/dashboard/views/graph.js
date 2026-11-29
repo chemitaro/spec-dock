@@ -744,7 +744,7 @@ function renderBar(focus) {
   // range as icons on a PC, in the "表示" menu on a phone
   V.el.tools.innerHTML =
     D.zoomHtml(V.s) +
-    D.arrangeHtml() +
+    D.arrangeHtml({ rewrapDisabled: o.mode === "tree" }) +
     D.modesHtml(o.mode) +
     D.rangesHtml(o.range) +
     D.viewMenuHtml({ mode: o.mode, range: o.range, open: V.menu.isOpen(), id: "gx-view-menu" });

@@ -191,9 +191,11 @@ def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, A
         r'data-act="mode"[^>]*>(?:(?!</span>).)*?</button></span><span class="tool-group tools-pc" role="group" aria-label="見せる範囲">',
         tools,
     )
-    # iss-00682 R-01: 整えて収める, then the icon that fits as it is laid out, in one group
+    # iss-00682 R-01: 整えて収める, then the icon that fits as it is laid out, in one group;
+    # iss-00692 R-05 (T-01): the rewrap between them
     pair = re.search(
         r'<span class="tool-group">(<button [^>]*data-act="arrange"[^>]*>)(.*?)</button>'
+        r'(<button [^>]*data-act="rewrap"[^>]*>)(.*?)</button>'
         r'(<button [^>]*data-act="fit"[^>]*>)(.*?)</button></span>',
         tools,
     )
@@ -201,11 +203,17 @@ def test_the_toolbar_has_one_range_switch_and_no_done_or_fold(shots: dict[str, A
     assert 'title="配置を整えて画面に収める"' in pair.group(
         1
     ) and 'aria-label="配置を整えて画面に収める"' in pair.group(1)
-    assert 'class="tool is-icon"' in pair.group(1)
+    assert 'class="tool is-icon"' in pair.group(1) and "disabled" not in pair.group(1)
     assert _words(pair.group(2)) == "" and _icon("sparkle") in pair.group(2)
-    assert 'class="tool is-icon"' in pair.group(3)
-    assert 'title="配置を変えずに収める"' in pair.group(3) and 'aria-label="配置を変えずに収める"' in pair.group(3)
-    assert 'class="lab"' not in pair.group(4) and _icon("fit") in pair.group(4)
+    rewrap = dict(re.findall(r'([\w-]+)="([^"]*)"', pair.group(3)))
+    assert rewrap["class"] == "tool is-icon"
+    assert rewrap["title"] == rewrap["aria-label"] == "今の幅と倍率に合わせて並べ直す"
+    # iss-00692 R-01: the tree does not use a width, so the rewrap cannot be pressed there
+    assert ("disabled" in pair.group(3)) is (name == "tree")
+    assert re.fullmatch(r"<svg [^>]*>.*</svg>", pair.group(4)) and _icon("fitWidth") in pair.group(4)
+    assert 'class="tool is-icon"' in pair.group(5)
+    assert 'title="配置を変えずに収める"' in pair.group(5) and 'aria-label="配置を変えずに収める"' in pair.group(5)
+    assert 'class="lab"' not in pair.group(6) and _icon("fit") in pair.group(6)
 
 
 @pytest.mark.parametrize("name", ["nest", "tree"])
@@ -232,9 +240,10 @@ def test_the_bar_icons_are_all_different(shots: dict[str, Any], name: str) -> No
     bar = re.sub(r'<div class="view-menu".*</div>', "", shots[name][0]["tools"])
     bodies = re.findall(r"<button [^>]*>(.*?)</button>", bar)
     icons = [re.search(r"<svg [^>]*>(.*?)</svg>", b).group(1) for b in bodies if "<svg" in b]  # type: ignore[union-attr]
-    assert len(icons) == 10  # minus, plus, sparkle, fit, nest, tree, layers, clock, ahead, sliders
+    assert len(icons) == 11  # minus, plus, sparkle, fitWidth, fit, nest, tree, layers, clock, ahead, sliders
     assert len(set(icons)) == len(icons)
     assert _icon("ahead") != _icon("sparkle")
+    assert _icon("fitWidth") in "".join(icons)  # iss-00692 R-05
 
 
 def test_pressing_the_other_mode_changes_it_and_the_same_keeps_it(shots: dict[str, Any]) -> None:
@@ -334,6 +343,7 @@ def test_the_toolbar_has_no_line_choice_and_ends_with_the_range_group(shots: dic
             "z100",
             "zin",
             "arrange",
+            "rewrap",
             "fit",
             "mode",
             "mode",

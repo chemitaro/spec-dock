@@ -12,6 +12,7 @@ before comparing; the fake orca's summary is empty, so no command line or band i
 below them (and the routing's gaps that follow those heights) moved; the legend in the copy is without the command rows.
 iss-00685 wrote the copy again for the toolbar of icons (D-02): the shape is two buttons, so the harness's {act: "mode"}
 presses the one not chosen; only each step's `tools` changed (the worlds, the legend and the rest are as before).
+iss-00692 wrote the copy again for the rewrap button (D-01): only each step's `tools` changed, by that one button.
 
 To write the copy again from another tree of assets (only when the drawing is meant to change):
     uv run python -m tests.unit.presentation.test_dashboard_graph_golden <dashboard assets dir>
