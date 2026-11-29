@@ -24,7 +24,7 @@ ID: "iss-00693"
 
 - 最終品質ゲート iss-00693-fqg-1（6ed037d1b、開始 a018faad1）：**合格**。レビュー（quality-gate-reviewer opus / medium、second opinion なし、観点 functional-correctness・requirements-closure・test-adequacy・compatibility-regression・reliability-recovery）P0/P1 0、P2 1、P3 1、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4668 passed、7 skipped、36 分 57 秒）。closure：worktree の `.workbench/final-quality-gate/iss-00693-fqg-1/closure.md`（Git の外）。境界のテスト（`test_dashboard_agents_boundary.py`）の直しは、タスク担当とゲートのレビューで、窓への postMessage の検査を弱めていないと判断した。
 - PR #698（https://github.com/chemitaro/spec-dock/pull/698）：head は 6ed037d1b（合格のコミット）。記録のコミットはない。CI は合格（Provider CI、SpecDock check、Commit identity）。observer の結果は exit 0、observable_ci PASS、merge_readiness READY（2026-11-29T15:15Z UTC）。マージは統括。
-- 最終品質ゲート iss-00693-fqg-2（新しいキャンペーン、862d3b975、開始 a018faad1）：**合格**。レビュー（quality-gate-reviewer opus / medium、同じ5つの観点、second opinion なし）P0〜P2 0、P3 1（report の先頭の節が古い。直した）、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4686 passed、7 skipped、38 分 41 秒）。closure：worktree の `.workbench/final-quality-gate/iss-00693-fqg-2/closure.md`。PR #698 の head を 862d3b975 に更新（記録のコミットなし）。
+- 最終品質ゲート iss-00693-fqg-2（新しいキャンペーン、862d3b975、開始 a018faad1）：**合格**。レビュー（quality-gate-reviewer opus / medium、同じ5つの観点、second opinion なし）P0〜P2 0、P3 1（report の先頭の節が古い。直した）、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4686 passed、7 skipped、38 分 41 秒）。closure：worktree の `.workbench/final-quality-gate/iss-00693-fqg-2/closure.md`。PR #698 の head を 862d3b975 に更新（記録のコミットなし）。CI は合格（observer exit 0、observable_ci PASS、merge_readiness READY、2026-11-29T18:31Z UTC）。
 
 ## Residual Risks / Follow-ups
 
