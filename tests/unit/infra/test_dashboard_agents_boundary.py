@@ -32,8 +32,16 @@ def test_post_message_is_only_the_embed_notice_to_the_parent() -> None:
         for line in path.read_text(encoding="utf-8").splitlines()
         if "postMessage" in line
     ]
-    assert len(found) == 1
-    assert found[0][0] == "core/embed.js" and found[0][1].startswith("window.parent.postMessage(")
+    # iss-00693 D-03: the cross-repository structure's own routing worker (a same-origin module worker) talks only with
+    # the page that made it; no other window is written to
+    worker = [
+        ("views/allgraph/route_pool.js", "slot.worker.postMessage("),
+        ("views/allgraph/route_worker.js", "self.postMessage("),
+    ]
+    windows = [f for f in found if not any(f[0] == p and f[1].startswith(start) for p, start in worker)]
+    assert len(found) - len(windows) == 3  # the pool's request, the worker's answer and its failure
+    assert len(windows) == 1
+    assert windows[0][0] == "core/embed.js" and windows[0][1].startswith("window.parent.postMessage(")
 
 
 def test_the_agent_frame_sandbox_is_the_designed_one() -> None:
