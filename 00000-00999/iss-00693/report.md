@@ -37,6 +37,10 @@ ID: "iss-00693"
 - 仕様のレビュー round-1（spec-reviewer opus / high、standard、sha256 で固定、開始のコミット a018faad1）：合格。P0/P1 0、P2 6（待ちの後始末が gen で守られない、plan のない押下の待ちの間の大きさ・範囲の変化、準備の途中の押下で2回 routing、contentKey の高さ、今のテストの期待との食い違い、準備の key の planCtx）、P3 1（pool の作り方）。実装の不具合になるので、合格の後に直して再レビューにした（worktree の `.workbench/spec-review/iss-00693/review-response.md`）。結果 `round-1.json`、検査 `round-1.check.json`。
 - 仕様のレビュー round-2（同じレビュアー）：**合格**。P0〜P2 0、P3 2。結果 `round-2.json`、検査 `round-2.check.json`（valid、status pass）。P3 は意味を変えない解釈として実装担当に渡す：(1) 待ちの間の表示領域の変化で押下をやり直すとき、`resize` の値によらず、やり直す前に `A.width`・`A.height` を新しい大きさにする（幅が変われば `updateDepths()`）。(2) R-04 の本文の「今のテストの振る舞いは変わらない」は、受け入れ条件 3 と R-07 の最小の直しの範囲として読む。
 - 合格した文書の sha256：requirement.cue `37f2c3f6bd9eceb0c58067fc8cc906b918b5c8c85497a1e33961b966c730d112`、design.cue `3b11f2274eb9e1b33ff8f16a16975c119a82d763d124f630344c7206454a7fb2`、plan.cue `1cef19942e1f5f183717ec02482a7fb5d423e78bc761dbef4bab53a950c2afe8`（以後 plan.cue は手順の status だけを書き換える）。
+- 仕様の変更（統括の確認、2026-11-30：マージの前に、待ちの間の表示領域・データの変化で押下が描かれない件、実ブラウザーで1回描かれなかった件、Worker の作り直しが続く件を直す）。R-08・R-09・F-04、D-08〜D-10、S-06・S-07、T-11〜T-14 を足し、R-04・F-03・D-04 の 6・T-07・関門を直した。新しいレビューの組：
+  - round-3（同じレビュアー）：合格。P0/P1 0、P2 3（resizeTimer が 0 に戻らずやり直しが止まる、上限の数え方のずれ、busy のときの A.again に again の印がない）、P3 1（R-04 の本文）。実装の不具合になるので直して再レビュー。結果 `round-3.json`、検査 `round-3.check.json`。
+  - round-4：**合格**。P0〜P2 0、P3 1。結果 `round-4.json`、検査 `round-4.check.json`。P3 の解釈（実装担当に渡す）：`tries` は 3 で止め（増やすのは 3 まで）、3 以上の呼び出しはその場で routing して描く。
+  - 合格した文書の sha256：requirement.cue `bb57dd500187a5b6d22ee739bbe2c2e19d71ba9e3cbb46cf281d69d5f1a1a722`、design.cue `1a4f425c78308efcaa1560831ff82e4a0496894261ae382a6971f5c66f55ca45`、plan.cue `6358cd864ec4b73369ba3dc7b3f63c1b0f8a3de8004b9aab66c4b8aca87bdfc8`。S-06・S-07 は新しい実装担当（impl-fix、Claude Opus 5.5 / medium）。
 
 ## 開始の測定（タスク担当、2026-11-29）
 
