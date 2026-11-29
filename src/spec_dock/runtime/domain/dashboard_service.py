@@ -30,7 +30,8 @@ VERSION_CHANGED_EXIT: Final = 75  # EX_TEMPFAIL: the service manager starts the 
 RESTART_SECONDS: Final = 10
 LOCK_RETRY_SECONDS: Final = 30.0
 TAILSCALE_RETRY_SECONDS: Final = 30.0
-VERSION_CHECK_SECONDS: Final = 60.0
+VERSION_CHECK_SECONDS: Final = 15.0
+VERSION_CONFIRM_SECONDS: Final = 5.0
 _SERVE: Final = ("dashboard", "serve", "--service")
 
 

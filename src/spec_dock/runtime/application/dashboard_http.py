@@ -136,7 +136,7 @@ class DashboardHttp:
         self.embed_hosts = tuple(embed_hosts)
         self.local_url = local_url
         self.version = version
-        self.installed_version = version  # the server's loop sets the upgraded version (iss-00530 R-05)
+        self.installed_version: str | None = version  # None after the server confirms the package is missing
         self.started_at = started_at
         self.now = now
         self.facts = StructureFactsCache()  # iss-00544 D-02: assurance levels remembered across requests
