@@ -12,11 +12,24 @@ ID: "iss-00693"
 
 ## Outcome
 
+- 実装：S-01 `3c383c9dc`（Codex gpt-6.2-sol / medium）、S-02 `9e332ed22`、S-03 `57520f495`、S-04 `49b23092d`、境界のテストの直し `6ed037d1b`（Claude Opus 5.5 / medium、dispatch ctx_72d44968b325）。HEAD = 合格のコミット `6ed037d1b`。
+- 探索：今の探索（`planArrangeBase`）を候補に含めて、寸法の候補の組み合わせ（子から親、pack の規則を守る行の切れ目）で、良い方を選ぶ。
+- 速さ：routing の結果を折返しで使い回し、Worker（同じ origin の module worker、最大3）で並行に routing し、待つ間も画面を止めない。落ち着いた時に押下の探索と routing を先回りで準備する。
+- 本人の実データ（S-05、開始 → HEAD）：倍率 1440「全体」0.0374 → 0.0518、「これから」0.1672 → 0.2187、390「全体」0.0174 → 0.0224、「これから」0.0702 → 0.1010。占める割合 0.743 → 0.875、0.795 → 0.905、0.720 → 0.880、0.795 → 0.964。準備の後の押下は描画まで 0.24〜0.28 秒（「全体」）、0.04〜0.05 秒（「これから」）。すぐの押下は画面を止める一番長い処理が 0.19 秒以下で、描き終わるまで 3.8〜4.2 秒（「全体」。開始の側の同じデータでは 1.8〜6.9 秒画面が止まった）。
+
 ## Verification
 
 - 区切りのレビュー CP-1（code-reviewer opus / medium、axis both、a018faad1..3c383c9dc）：**合格**。P0〜P3 0。結果 worktree の `.workbench/code-review/iss-00693-cp1/round-1.json`（検査 `round-1.check.json`、valid）。タスク担当が `uv run pytest tests/unit/presentation/ -k "allgraph or graph_arrange"` を流し 248 passed。
 
+- 最終品質ゲート iss-00693-fqg-1（6ed037d1b、開始 a018faad1）：**合格**。レビュー（quality-gate-reviewer opus / medium、second opinion なし、観点 functional-correctness・requirements-closure・test-adequacy・compatibility-regression・reliability-recovery）P0/P1 0、P2 1、P3 1、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4668 passed、7 skipped、36 分 57 秒）。closure：worktree の `.workbench/final-quality-gate/iss-00693-fqg-1/closure.md`（Git の外）。境界のテスト（`test_dashboard_agents_boundary.py`）の直しは、タスク担当とゲートのレビューで、窓への postMessage の検査を弱めていないと判断した。
+
 ## Residual Risks / Follow-ups
+
+- ゲートの P2（情報）：待ちの間に表示領域が変わり、落ち着く前（RESIZE_SETTLE 200ms の間、ドラッグで変え続ける間）に Worker の結果がそろうと、その押下は描かれずやり直しもされない（もう一度押す）。
+- ゲートの P3（情報）：Worker が続けて失敗すると、間を置かずに作り直し続ける。
+- 実ブラウザーで1回、390「全体」の準備の前の押下が描かれなかった（原因未確定。待ちの間の新しいデータで捨てたと推定。その後の 8 回は全て描かれた）。新しいデータで捨てた押下を押し直すかは仕様の外。
+- 準備の前に押すと、「全体」では一番大きい図の routing（3〜4 秒）を待つ（画面は止まらない）。スマホの実機は CPU と Worker の数が違う。
+- 先回りの準備は、データが変わるたびに大きい図の routing を Worker で行う（見えていて落ち着いている時だけ）。
 
 ## レビュー記録
 
