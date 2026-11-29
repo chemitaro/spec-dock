@@ -5,7 +5,7 @@ package spec
 goal: "マージできる PR（CI 合格、最終品質ゲートの closure.md、WebKit の iPhone 13 の模擬での前後の測定、PC の前後のスクリーンショット）。マージは統括。"
 
 steps: {
-	"S-01": {title: "描く範囲と段階の純粋な計算と簡略な形の HTML（`views/allgraph/virtual.js`、D-02・D-03 の HTML の部分）、まとめた線（`graph/router.js` の `svgMerged`）、node のテスト", realizes: ["R-02", "R-03"], status: "doing", session: "impl-calc"}
+	"S-01": {title: "描く範囲と段階の純粋な計算と簡略な形の HTML（`views/allgraph/virtual.js`、D-02・D-03 の HTML の部分）、まとめた線（`graph/router.js` の `svgMerged`）、node のテスト", realizes: ["R-02", "R-03"], status: "done", session: "impl-calc"}
 	"S-02": {title: "画面への組み込み：触れる端末の判定（D-01）、本体の中身を描く範囲どおりにする（D-04）、更新の時機（D-05）、paint と edgeAudit（D-06）、`arrangeAudit().drawn`（D-07）、CSS（D-03）、fake DOM の足しとページのテスト", realizes: ["R-01", "R-02", "R-03", "R-05", "R-06", "R-07", "F-01", "F-02", "F-03"], status: "todo", after: ["S-01"], session: "impl-screen"}
 	"S-03": {title: "実ブラウザーの測定（WebKit の iPhone 13 の模擬で前後、範囲「次」「今」「全体」各 3 回、D-07）と PC の前後（DOM の数とスクリーンショット）、report の記録", realizes: ["R-04", "R-01"], status: "todo", after: ["S-02"], session: "impl-screen"}
 }
