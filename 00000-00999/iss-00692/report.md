@@ -26,6 +26,8 @@ ID: "iss-00692"
 - 範囲「全体」の構造の図と横断の構造では、横長の枠や深い枠の下限（360px）のため、並べ直しても全体 × 倍率が見える幅を 1.04〜1.88 倍超える（設計の risks の1つ目。計画のないときの初めの配置も同じ）。
 - 並べ直しの後は見ていた Scope の位置を保つので、図の左端が画面の外に出ることがある（仕様どおり。読み手はパンで見る）。
 - 実機（iOS Safari）では確かめていない（WebKit の模擬だけ）。
+- 最終品質ゲートの P3：横断の構造の幅の plan で、押したときに図を出していなかったリポジトリ（読み込み中、この範囲で図なし）は、後で図が現れると bodyWidth(W, 深さ) ではなく 100% の幅で折り返す（plan.graph を図を出すリポジトリだけにした逸脱の結果。もう一度押せば合う）。
+- 既存の不安定なテスト：test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms は、道具（tests/js/dashboard_allgraph_arrange_screen.mjs）が `performance.now = () => realNow() + skew` と実際の時計を使うため、負荷が高いと落ちる（開始のコミットでも単独で 1/12）。時計を止めた偽物にする別の Issue が要る。
 
 ## レビュー記録
 
@@ -101,3 +103,4 @@ ID: "iss-00692"
 - golden：書き出しの道具の出力をそのまま使わず、古い写しの `tools` だけを置き換えた（S-01）。
 - S-04 はコードの変更がないので、コミットはない（report は仕様と同じ canonical の場所で Git で扱わない）。
 - ベースラインの全体のテストは、開始のコミットの写し（scratchpad の `git clone --shared`）で worktree の `.venv` の Python で流した。editable の `spec_dock` は worktree の `src` を指すが、変えたのはダッシュボードの静的な資産とテストだけで、テストはその写しの `tests` と資産を読む。
+- 最終品質ゲート（quality-gate-reviewer opus / medium、standard、second_opinion none）：キャンペーン iss-00692-fqg1、1回目で合格。合格のコミット `964199bc9e93c33648494acba51165fe797a7ccd`。レビュー P0〜P2 0、P3 1（横断の構造の幅の plan で、押したときに図を出していなかったリポジトリは、後で図が現れると 100% の幅で折り返す）、coverage complete。`make lint` exit 0、`uv run pytest` exit 0（4639 passed、7 skipped）。テストの段は、Orca の再起動での中断と、既存の不安定なテスト（test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms、開始のコミットでも単独で 1/12 落ちる。道具が実際の時計を使うため）で流し直した。closure：worktree の `.workbench/final-quality-gate/iss-00692-fqg1/closure.md`。2026-11-29。
