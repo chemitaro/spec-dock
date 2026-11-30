@@ -42,8 +42,9 @@ globalThis.Worker = class {
     made.push(now);
   }
   postMessage(data) { asked.push({ w: this, id: data.id, at: now }); }
-  terminate() {}
+  terminate() { terminated.push(now); }
 };
+const terminated = [];
 function reply(mode) {
   const { w, id } = asked.shift();
   if (mode === "error") w.onerror?.({});
@@ -178,3 +179,130 @@ def test_other_free_workers_take_routings_while_one_waits_to_be_made_again() -> 
         """
     )
     assert out == {"res": ["rejected", "ok", "ok"], "askedNow": 1, "made": 2}
+
+
+# --- iss-00696 T-10 (R-08, D-08): a touch device's one worker, stopped while it has no work -------------------------
+
+
+def test_an_idle_worker_is_stopped_after_idle_ms_and_made_again_for_the_next_routing() -> None:
+    """The first worker with no work stops after idleMs; one that worked stops idleMs after its answer; the next
+    routing makes it again and gets its answer; alive counts the workers there."""
+    out = _run(
+        """
+        const pool = createRoutePool({ size: 1, idleMs: 3000 });
+        const alive0 = pool.alive;
+        advance(2999);
+        const before = { terminated: terminated.length, alive: pool.alive };
+        advance(1);
+        const first = { terminated: [...terminated], alive: pool.alive };
+        const a = outcome(pool.route([], [], {}));
+        const remade = { made: [...made], asked: asked.length, alive: pool.alive };
+        advance(10000); // working: never stopped while it routes
+        const working = { terminated: terminated.length, alive: pool.alive };
+        reply("ok");
+        await flush();
+        const res = await a;
+        advance(2999);
+        const idleBefore = terminated.length;
+        advance(1);
+        process.stdout.write(JSON.stringify({ alive0, before, first, remade, working, res, idleBefore,
+          end: { terminated: [...terminated], alive: pool.alive, broken: pool.broken } }));
+        """
+    )
+    assert out["alive0"] == 1
+    assert out["before"] == {"terminated": 0, "alive": 1}
+    assert out["first"] == {"terminated": [3000], "alive": 0}
+    assert out["remade"] == {"made": [0, 3000], "asked": 1, "alive": 1}
+    assert out["working"] == {"terminated": 1, "alive": 1}
+    assert out["res"] == "ok"
+    assert out["idleBefore"] == 1
+    assert out["end"] == {"terminated": [3000, 16000], "alive": 0, "broken": False}
+
+
+def test_a_queued_routing_keeps_the_worker_and_a_new_routing_cancels_the_stop() -> None:
+    """A routing asked before idleMs passes cancels the stop: the same worker routes it (no new one)."""
+    out = _run(
+        """
+        const pool = createRoutePool({ size: 1, idleMs: 3000 });
+        const a = outcome(pool.route([], [], {}));
+        const b = outcome(pool.route([], [], {})); // queued
+        reply("ok");
+        await flush();
+        advance(2000);
+        const mid = { terminated: terminated.length, asked: asked.length };
+        reply("ok");
+        await flush();
+        advance(2000);
+        const c = outcome(pool.route([], [], {}));
+        advance(2000);
+        reply("ok");
+        await flush();
+        process.stdout.write(JSON.stringify({ res: [await a, await b, await c], mid, made: made.length,
+          terminated: terminated.length }));
+        """
+    )
+    assert out == {"res": ["ok", "ok", "ok"], "mid": {"terminated": 0, "asked": 1}, "made": 1, "terminated": 0}
+
+
+def test_stopping_an_idle_worker_is_not_a_failure() -> None:
+    """Stops between routings never count: after many stops the pool breaks only at the third failure in a row."""
+    out = _run(
+        """
+        const pool = createRoutePool({ size: 1, idleMs: 3000 });
+        const res = [];
+        for (let i = 0; i < 4; i++) {
+          advance(5000); // stopped
+          const p = outcome(pool.route([], [], {}));
+          reply("ok");
+          await flush();
+          res.push(await p);
+        }
+        const stops = terminated.length;
+        for (const mode of ["fail", "fail"]) {
+          const p = outcome(pool.route([], [], {}));
+          advance(5000);
+          reply(mode);
+          await flush();
+          res.push(await p);
+        }
+        const brokenAfterTwo = pool.broken;
+        const p = outcome(pool.route([], [], {}));
+        advance(5000);
+        reply("fail");
+        await flush();
+        res.push(await p);
+        process.stdout.write(JSON.stringify({ res, stops, brokenAfterTwo, broken: pool.broken }));
+        """
+    )
+    assert out["stops"] >= 4
+    assert out["res"] == ["ok"] * 4 + ["rejected"] * 3
+    assert out["brokenAfterTwo"] is False and out["broken"] is True
+
+
+def test_without_idle_ms_a_worker_is_never_stopped() -> None:
+    out = _run(
+        """
+        const pool = createRoutePool({ size: 1 });
+        advance(60000);
+        const a = outcome(pool.route([], [], {}));
+        reply("ok");
+        await flush();
+        advance(60000);
+        process.stdout.write(JSON.stringify({ res: await a, terminated: terminated.length, made: made.length,
+          alive: pool.alive }));
+        """
+    )
+    assert out == {"res": "ok", "terminated": 0, "made": 1, "alive": 1}
+
+
+def test_closing_the_pool_clears_the_idle_clock() -> None:
+    out = _run(
+        """
+        const pool = createRoutePool({ size: 1, idleMs: 3000 });
+        pool.terminate();
+        const n = terminated.length;
+        advance(10000);
+        process.stdout.write(JSON.stringify({ n, terminated: terminated.length, alive: pool.alive }));
+        """
+    )
+    assert out == {"n": 1, "terminated": 1, "alive": 0}

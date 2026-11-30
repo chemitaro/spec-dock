@@ -571,6 +571,26 @@ export function svg(G, routes, classes) {
   return `<g class="lines">${lines}</g><g class="cuts">${cuts}</g><g class="tops">${tops}</g>`;
 }
 
+// The lite view groups the same paths by class and skips the crossing overlays.
+export function svgMerged(_G, routes, classes) {
+  const order = routes.map((_, i) => i).sort((i, j) => RANK(classes[i]) - RANK(classes[j]));
+  const groups = new Map();
+  for (const i of order) {
+    const cls = classes[i];
+    if (!groups.has(cls)) groups.set(cls, { lines: [], arrows: [] });
+    const { lines, arrows } = groups.get(cls);
+    const points = routes[i].pts;
+    const z = points[points.length - 1];
+    lines.push(pathD(points));
+    arrows.push(`M${f1(z.x)} ${f1(z.y)} l${-C.AH} ${-C.AH / 2 - .5} v${C.AH + 1}z`);
+  }
+  let content = "";
+  for (const [cls, { lines, arrows }] of groups) {
+    content += `<g class="e ${cls}"><path class="ln" d="${lines.join(" ")}"/><path class="ah" d="${arrows.join(" ")}"/></g>`;
+  }
+  return `<g class="lines">${content}</g>`;
+}
+
 /* 機械の検査：(1) 始点・終点以外の箱の矩形（余白 margin）と交わる線分、(2) 自分の始点・終点の箱の内側に入る線分、
    (3) 別の線の、同じ向きで間隔 lane 未満かつ範囲が重なる線分の組、(4) 斜めの線分、(5) 近すぎる出入り、
    (6) 枠の外を通る線（o.frames を渡したとき） */
