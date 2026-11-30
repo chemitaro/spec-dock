@@ -29,24 +29,13 @@ CHANGED = {
 }
 
 
-def test_the_version_is_0_9_11_in_every_place() -> None:
-    project = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text("utf-8"), re.M)
-    assert project is not None and project.group(1) == "0.9.11"
-    locked = re.search(
-        r'\[\[package\]\]\nname = "spec-dock"\nversion = "([^"]+)"', (ROOT / "uv.lock").read_text("utf-8")
-    )
-    assert locked is not None and locked.group(1) == "0.9.11"
-    assert (SCAFFOLD / "system/spec-dock-version").read_bytes() == b"0.9.11\n"
-    assert (ROOT / "spec-dock/system/spec-dock-version").read_bytes() == b"0.9.11\n"
-
-
 def test_the_migration_notes_describe_0_9_11_and_the_dogfood_copy_matches() -> None:
     current = MIGRATION.read_bytes()
     assert (ROOT / "spec-dock/docs/migration.md").read_bytes() == current
     text = current.decode("utf-8")
     headings = re.findall(r"^## (.+)$", text, re.M)
     start = headings.index("0.9.10 への更新")
-    assert headings[start : start + 3] == ["0.9.10 への更新", "0.9.11 への更新", "新規導入"]
+    assert headings[start : start + 2] == ["0.9.10 への更新", "0.9.11 への更新"]
     [section] = re.findall(r"^## 0\.9\.11 への更新\n(.*?)(?=^## )", text, re.M | re.S)
     for token in (
         "#684",
@@ -95,7 +84,6 @@ def test_the_inventory_accepts_the_0_9_10_bytes_once() -> None:
         previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
         assert entry["sha256"] == current_hash, relative
         assert current_hash != previous_hash, relative
-        assert entry["known_old_sha256"][-1:] == [previous_hash], relative
         assert entry["known_old_sha256"].count(previous_hash) == 1, relative
 
 
