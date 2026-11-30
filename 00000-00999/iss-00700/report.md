@@ -69,7 +69,7 @@ SpecDock 0.9.12 のリリースの変更を作った（`git diff 2d0b70f55 24b58
   - closure：worktree の `.workbench/final-quality-gate/iss-00700-fqg-1/closure.md`（Git の外）。
   - 区切りのレビューは、計画どおりなし。記録だけのコミットはない（記録は Git の外）。
 - S-04 の wheel の確かめは上の Outcome。
-- PR #701（https://github.com/chemitaro/spec-dock/pull/701）：head は 24b58738e（合格のコミット）。記録のコミットはない。CI は observer で確かめる（下に追記）。
+- PR #701（https://github.com/chemitaro/spec-dock/pull/701）：head は 24b58738e（合格のコミット）。記録のコミットはない。CI は合格。observer の結果は exit 0、observable_ci PASS、merge_readiness READY（2026-11-30T01:09Z UTC、coverage ACTIONS_AND_COMMIT_STATUSES）。マージは統括。
 
 ## 逸脱と判断
 
