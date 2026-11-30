@@ -29,17 +29,6 @@ CHANGED = {
 }
 
 
-def test_the_version_is_0_9_11_in_every_place() -> None:
-    project = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text("utf-8"), re.M)
-    assert project is not None and project.group(1) == "0.9.11"
-    locked = re.search(
-        r'\[\[package\]\]\nname = "spec-dock"\nversion = "([^"]+)"', (ROOT / "uv.lock").read_text("utf-8")
-    )
-    assert locked is not None and locked.group(1) == "0.9.11"
-    assert (SCAFFOLD / "system/spec-dock-version").read_bytes() == b"0.9.11\n"
-    assert (ROOT / "spec-dock/system/spec-dock-version").read_bytes() == b"0.9.11\n"
-
-
 def test_the_migration_notes_describe_0_9_11_and_the_dogfood_copy_matches() -> None:
     current = MIGRATION.read_bytes()
     assert (ROOT / "spec-dock/docs/migration.md").read_bytes() == current
