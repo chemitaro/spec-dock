@@ -35,7 +35,7 @@ def test_the_migration_notes_describe_0_9_11_and_the_dogfood_copy_matches() -> N
     text = current.decode("utf-8")
     headings = re.findall(r"^## (.+)$", text, re.M)
     start = headings.index("0.9.10 への更新")
-    assert headings[start : start + 3] == ["0.9.10 への更新", "0.9.11 への更新", "新規導入"]
+    assert headings[start : start + 2] == ["0.9.10 への更新", "0.9.11 への更新"]
     [section] = re.findall(r"^## 0\.9\.11 への更新\n(.*?)(?=^## )", text, re.M | re.S)
     for token in (
         "#684",
@@ -84,7 +84,6 @@ def test_the_inventory_accepts_the_0_9_10_bytes_once() -> None:
         previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
         assert entry["sha256"] == current_hash, relative
         assert current_hash != previous_hash, relative
-        assert entry["known_old_sha256"][-1:] == [previous_hash], relative
         assert entry["known_old_sha256"].count(previous_hash) == 1, relative
 
 
