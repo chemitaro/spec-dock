@@ -63,4 +63,23 @@ SpecDock 0.9.12 のリリースの変更を作った（`git diff 2d0b70f55 24b58
 
 ## Verification
 
+- 最終品質ゲート iss-00700-fqg-1 attempt 1（24b58738e）：**合格**。
+  - レビュー（quality-gate-reviewer opus / medium、second opinion なし）：P0〜P3 0、coverage complete。範囲は `2d0b70f55..24b58738e`。
+  - `make lint`：exit 0。`uv run pytest`：exit 0（4724 passed / 7 skipped、32分41秒）。
+  - closure：worktree の `.workbench/final-quality-gate/iss-00700-fqg-1/closure.md`（Git の外）。
+  - 区切りのレビューは、計画どおりなし。記録だけのコミットはない（記録は Git の外）。
+- S-04 の wheel の確かめは上の Outcome。
+- PR #701（https://github.com/chemitaro/spec-dock/pull/701）：head は 24b58738e（合格のコミット）。記録のコミットはない。CI は observer で確かめる（下に追記）。
+
+## 逸脱と判断
+
+- 仕様のレビューの P2（round-1、test_issue688 の2つの検査）は、意味を変えない解釈として実装担当に渡し、その2つだけを緩めた（レビュー記録）。
+- 0.9.11 の節には注を足さなかった（requirement.cue の decisions）。
+- plan.cue の S-02・S-03 の status は、Codex のサンドボックスが canonical に書けないので、タスク担当が done にした。
+- そのほかの逸脱なし（実装担当は計画どおり Codex GPT-6.2 Sol / medium）。
+
 ## Residual Risks / Follow-ups
+
+- `work finish iss-00700` は実行していない（マージの後に統括が行う）。
+- 0.9.11 → 0.9.12 の更新で uv がツールの venv を別の Python で作り直すと、0.9.11 の常駐のサーバーは自動で起動し直さない（#694 の直しは 0.9.12 のサーバーから効く）。手順4の `launchctl kickstart -k` で一度起動し直す。
+- 各 PR の既知の残り（実機の iOS Safari で確かめていない、スマホの範囲『全体』のメモリーが約 491MB、Worker が止まった後の最初の押下がおよそ6秒、まれに数秒止まる）は iss-00690・iss-00693・iss-00696 の report のとおりで、この版で変わらない。
