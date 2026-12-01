@@ -172,7 +172,8 @@ export function bandItems(pairs, places, own, orderOf) {
 // The band above the layout, on the negative side of the world's y (decisions): graph.css draws the items with the same
 // border, padding and widths (.gx-band-item, .gx-band-lab, .gx-band-agent): change them together.
 // iss-00668 D-03: an item's agents wrap after perLine, each further line lineH lower (the item grows; nothing hides).
-export const BAND = { top: -16, h: 28, left: SIZE.margin, border: 1, pad: 6, gap: 10, labelGap: 6, slot: 52, perLine: 4, lineH: 24 };
+// iss-00702 D-01: a row given a width wraps its items into lines rowGap apart.
+export const BAND = { top: -16, h: 28, left: SIZE.margin, border: 1, pad: 6, gap: 10, labelGap: 6, slot: 52, perLine: 4, lineH: 24, rowGap: 8 };
 const SPREAD = 10; // lines leaving one edge of a group or frame are this far apart
 /**
  * The hops (iss-00648 D-02, D-03): a line's height H = kx·dx + ky·dy within min..max above the higher end; ends closer
@@ -203,9 +204,42 @@ const itemWidth = (it) =>
 const itemHeight = (it) => BAND.h + (lines(it) - 1) * BAND.lineH;
 const leadWidth = (lead) => (lead ? labelWidth(lead) + BAND.labelGap : 0);
 
-/** The height of a band's row (iss-00668 D-03): its tallest item (BAND.h without an item). */
-export function bandRowHeight(items) {
-  return (items || []).reduce((h, it) => Math.max(h, itemHeight(it)), BAND.h);
+const tallest = (items) => (items || []).reduce((h, it) => Math.max(h, itemHeight(it)), BAND.h);
+
+/**
+ * A row's items in lines (iss-00702 D-01): left to right; an item that would end past `width` (less the lead's text,
+ * left free on every line) starts the next line, but a line's first item always stays (F-02). No width, or 0 or less:
+ * one line (F-01). Each line as high as its tallest item.
+ * @returns [{items, h}]
+ */
+export function bandLines(items, { lead = null, width = null } = {}) {
+  const list = items || [];
+  if (!list.length) return [];
+  const room = typeof width === "number" && width > 0 ? width - leadWidth(lead) : Infinity;
+  const lines = [];
+  let line = null;
+  let used = 0;
+  for (const it of list) {
+    const w = itemWidth(it);
+    if (line && used + BAND.gap + w > room) line = null;
+    if (!line) {
+      line = [];
+      lines.push(line);
+      used = w;
+    } else used += BAND.gap + w;
+    line.push(it);
+  }
+  return lines.map((ln) => ({ items: ln, h: tallest(ln) }));
+}
+
+/**
+ * The height of a band's row (iss-00668 D-03): its tallest item (BAND.h without an item). Given a width (iss-00702
+ * D-01): its lines' heights and the gaps between them.
+ */
+export function bandRowHeight(items, { lead = null, width = null } = {}) {
+  const lines = bandLines(items, { lead, width });
+  if (lines.length < 2) return tallest(items);
+  return lines.reduce((h, ln) => h + ln.h, 0) + BAND.rowGap * (lines.length - 1);
 }
 
 /** The width of a band's row of items (iss-00617 D-01): the items and the gaps between them, after the lead's text. */
@@ -214,31 +248,52 @@ export function bandRowWidth(items, lead = null) {
   return leadWidth(lead) + items.reduce((w, it) => w + itemWidth(it), 0) + BAND.gap * (items.length - 1);
 }
 
-// Each row's items from its left (after its lead), on its top; the rows without an item are left out.
+/**
+ * A row's size wrapped at `width` (iss-00702 D-01): its widest line from its left (the lead's text and the items with
+ * their gaps) and its height ({width: 0, height: BAND.h} without an item).
+ */
+export function bandRowExtent(items, { lead = null, width = null } = {}) {
+  const lines = bandLines(items, { lead, width });
+  if (!lines.length) return { width: 0, height: BAND.h };
+  const widest = Math.max(...lines.map((ln) => ln.items.reduce((w, it) => w + itemWidth(it), 0) + BAND.gap * (ln.items.length - 1)));
+  return { width: leadWidth(lead) + widest, height: bandRowHeight(items, { lead, width }) };
+}
+
+// Each row's items from its left (after its lead), on its top; the rows without an item are left out. A row with a
+// width (iss-00702 D-02) wraps into lines: each line starts at the first item's left, rowGap below the line above, and
+// its items are as high as the line (one line: the row's height, as before).
 function bandModel(rows) {
   const outRows = [];
   const all = [];
   let right = -Infinity;
   for (const row of rows) {
     if (!row.items.length) continue;
-    let x = row.left + leadWidth(row.lead);
-    const h = bandRowHeight(row.items);
-    const items = row.items.map((it) => {
-      const lw = labelWidth(it.label);
-      const w = itemWidth(it);
-      const left = x + agentsLeft(it);
-      const at = (i) => ({ x: left + BAND.slot * (i % BAND.perLine), y: row.top + BAND.lineH * Math.floor(i / BAND.perLine) });
-      const item = {
-        ...it,
-        x, y: row.top, w, h, labelWidth: lw,
-        // iss-00668 D-07: the badge's width without its gap (graph.css draws it this wide)
-        badgeWidth: badgeWidth(it) ? badgeWidth(it) - BAND.labelGap : 0,
-        agents: it.kind === "fold" ? [] : it.agents.map((ref, i) => ({ id: ref.id, ref, ...at(i), w: BAND.slot, h: BAND.h })),
-      };
-      x += w + BAND.gap;
-      return item;
-    });
-    right = Math.max(right, x - BAND.gap);
+    const start = row.left + leadWidth(row.lead);
+    const lines = bandLines(row.items, { lead: row.lead, width: row.width ?? null });
+    const h = bandRowHeight(row.items, { lead: row.lead, width: row.width ?? null });
+    const items = [];
+    let y = row.top;
+    for (const line of lines) {
+      let x = start;
+      const lh = lines.length > 1 ? line.h : h;
+      for (const it of line.items) {
+        const lw = labelWidth(it.label);
+        const w = itemWidth(it);
+        const left = x + agentsLeft(it);
+        const top = y;
+        const at = (i) => ({ x: left + BAND.slot * (i % BAND.perLine), y: top + BAND.lineH * Math.floor(i / BAND.perLine) });
+        items.push({
+          ...it,
+          x, y: top, w, h: lh, labelWidth: lw,
+          // iss-00668 D-07: the badge's width without its gap (graph.css draws it this wide)
+          badgeWidth: badgeWidth(it) ? badgeWidth(it) - BAND.labelGap : 0,
+          agents: it.kind === "fold" ? [] : it.agents.map((ref, i) => ({ id: ref.id, ref, ...at(i), w: BAND.slot, h: BAND.h })),
+        });
+        x += w + BAND.gap;
+      }
+      right = Math.max(right, x - BAND.gap);
+      y += lh + BAND.rowGap;
+    }
     all.push(...items);
     outRows.push({ key: row.key, left: row.left, top: row.top, h, lead: row.lead ?? null, leadTitle: row.leadTitle ?? null, leadWidth: row.lead ? labelWidth(row.lead) : 0, items });
   }

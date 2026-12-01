@@ -10,7 +10,7 @@ import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./grap
 import { ARRANGE, chooseWidth, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
 import { moveItems, reducedMotion } from "./graph/move.js";
 import { markSpots } from "./graph/layout.js";
-import { BAND, bandRowHeight, commandKey, commandModel, commandPairs, ownWorktrees, placeAgents } from "./graph/command.js";
+import { BAND, bandRowExtent, bandRowHeight, commandKey, commandModel, commandPairs, ownWorktrees, placeAgents } from "./graph/command.js";
 import { UNSCOPED, unscopedItems } from "./graph/unscoped.js";
 import { audit, svg as edgeSvg } from "./graph/router.js";
 import * as M from "./graph/marks.js";
@@ -77,6 +77,7 @@ const V = {
   cmdKey: null, // commandKey of the lines drawn; the same key draws nothing again (R-08)
   motion: null, // the lines' stopping while the graph moves, off the area and at the back (iss-00646 D-03)
   cmdModel: null, // the last commandModel drawn, or null without a pair
+  cmdItems: null, // iss-00702 D-03: the Unscoped row's items last drawn, which measureAt wraps at each candidate's width
   cmdSel: null, // the agent whose lines stand out (R-06)
   agentPanel: null, // the band's agent whose chat the panel shows
   wtPanel: null, // iss-00668: the key of the Unscoped row's item whose worktree the panel shows ("fold" for +N)
@@ -226,9 +227,12 @@ function paintCommand() {
     const pairs = placed?.pairs ?? [];
     if (!row.items.length && !pairs.length) clearCommand();
     else {
-      // the row's lower edge stays where one line's is: a taller row rises (R-09)
-      const top = BAND.top - (bandRowHeight(row.items) - BAND.h);
-      const rows = [{ key: "", left: BAND.left, top, lead: UNSCOPED.lead, leadTitle: UNSCOPED.leadTitle, items: row.items }];
+      // the row wraps at the layout's width (iss-00702 D-03) and its lower edge stays where one line's is: a taller
+      // row rises (R-09)
+      const width = rowWidth(V.EG.layout.width);
+      const top = BAND.top - (bandRowHeight(row.items, { lead: UNSCOPED.lead, width }) - BAND.h);
+      const rows = [{ key: "", left: BAND.left, top, width, lead: UNSCOPED.lead, leadTitle: UNSCOPED.leadTitle, items: row.items }];
+      V.cmdItems = row.items.length ? row.items : null;
       const model = commandModel({ pairs, places: row.places, rows, layout: V.EG.layout, spotsOf: (n) => spotsFor(n, ids), routes: V.EG.routes });
       drawCommand(model);
     }
@@ -239,11 +243,19 @@ function paintCommand() {
   paintBandMarks();
 }
 
+// The width the Unscoped row wraps at (iss-00702 D-03): the layout's width less the row's left and the right margin;
+// none (one line, F-01) without a positive width.
+function rowWidth(layoutWidth) {
+  const w = Number(layoutWidth) - BAND.left - SIZE.margin;
+  return Number.isFinite(w) && w > 0 ? w : null;
+}
+
 // No pair (F-01): no layer, no band; the world is as it was.
 function clearCommand() {
   if (V.el) CV.removeLayers(V.el.world);
   V.motion?.watch(null);
   V.cmdModel = null;
+  V.cmdItems = null;
   V.cmd = { top: 0, width: 0, right: 0 };
 }
 
@@ -489,6 +501,7 @@ function dispose() {
   V.motion = null;
   V.cmdKey = null;
   V.cmdModel = null;
+  V.cmdItems = null;
   V.cmd = { top: 0, width: 0, right: 0 };
   V.cmdSel = null;
   V.plan = null;
@@ -1114,7 +1127,12 @@ function arrangeView() {
 function measureAt(W, focus) {
   V.counts.measure++;
   const L = layout(V.data.scopes, V.data.cleanup, { ...V.opts, focus, width: W, height: V.height, marks: V.marks, heads: V.heads }, {});
-  return { width: Math.max(L.width, V.cmd.right), height: L.height - V.cmd.top, key: wrapsKey(L.wraps) };
+  if (!V.cmdItems) return { width: Math.max(L.width, V.cmd.right), height: L.height - V.cmd.top, key: wrapsKey(L.wraps) };
+  // iss-00702 D-03: the Unscoped row as it wraps at this candidate's width, with commandModel's 16px above it
+  const extent = bandRowExtent(V.cmdItems, { lead: UNSCOPED.lead, width: rowWidth(L.width) });
+  const right = BAND.left + extent.width + SIZE.margin;
+  const top = Math.min(BAND.top - (extent.height - BAND.h) - 16, 0);
+  return { width: Math.max(L.width, right), height: L.height - top, key: wrapsKey(L.wraps) };
 }
 
 // The Scope the eye follows across a new arrangement (D-05): the selected one when both layouts show it, else the one
