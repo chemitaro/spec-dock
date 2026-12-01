@@ -30,3 +30,4 @@ ID: "iss-00702"
 - 基準の試験：`make lint` は開始のコミットで 0。基準の `uv run pytest`（全体、直列）は途中で作業の変更が入り基準として無効になったので止めた。全体の試験は最終品質ゲートの試験の流れで行う。
 - 焦点の試験：`uv run pytest tests/unit/presentation -k graph` 617 pass。`make lint` 0。
 - 実ブラウザー（T-06）：worktree のソースのダッシュボードを 47820 で、状態の写し（worktree の `.workbench/coding-task/iss-00702/state`）から立て、Playwright で撮った（orca-web の要約は常駐のオリジンに差し替えて読んだ。確かめのためだけ）。Unscoped の項目の多いリポジトリで、範囲「これから」のまま「整えて収める」を押すと、直す前（常駐 47800）は行が 1段・右端 4457px・図のレイアウトの幅 892px・倍率 35%、直した後は行が 2段・右端 2779px・レイアウトの幅 2541px・倍率 51%。範囲「いま」「全体」は図そのものが大きく、前後とも倍率 24%（行は図の内）。画像は worktree の `.workbench/coding-task/iss-00702/` の `r-next-47800.png`・`r-next-47820.png` ほか 10 枚。立てたサーバーは止めた。
+- 最終品質ゲート（2026-12-01）：合格（campaign iss-00702-fqg-1、合格のコミット 4c5f01689）。レビュー P0〜P3 0。試験は CI と同じ Python 3.11 の環境で `make lint` 0・`uv run pytest` 4728 passed。worktree の .venv（Python 3.15）では OS サポートの試験 9 件が環境の版で落ちる（変更と無関係）。closure は worktree の `.workbench/final-quality-gate/iss-00702-fqg-1/closure.md`。
