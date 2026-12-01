@@ -1013,8 +1013,30 @@ BAND_ROWS = [
         ]
     },
     # iss-00702 F-01, F-02: no width or 0 is one line; an item wider than the width is a line of its own
-    {"rows": [{"key": "", "left": 0, "top": 0, "width": 0, "lead": None, "items": [_bi("x", "one", 1), _bi("y", "two", 1)]}]},
-    {"rows": [{"key": "", "left": 0, "top": 0, "width": 50, "lead": None, "items": [_bi("x", "one", 3), _bi("y", "two", 3)]}]},
+    {
+        "rows": [
+            {
+                "key": "",
+                "left": 0,
+                "top": 0,
+                "width": 0,
+                "lead": None,
+                "items": [_bi("x", "one", 1), _bi("y", "two", 1)],
+            }
+        ]
+    },
+    {
+        "rows": [
+            {
+                "key": "",
+                "left": 0,
+                "top": 0,
+                "width": 50,
+                "lead": None,
+                "items": [_bi("x", "one", 3), _bi("y", "two", 3)],
+            }
+        ]
+    },
 ]
 
 
@@ -1088,7 +1110,7 @@ def test_a_row_wraps_at_its_width_in_order_with_aligned_lines(rows: list[dict[st
     item's left; each line rowGap below the one above; every item as high as its line."""
     got = rows[4]
     band = got["band"]
-    a, b, c, d = band["items"]
+    a, _b, c, d = band["items"]
     lines = got["lines"][0]
     # a 149 + 10 + b 151 fit in 400 - 59; c (261) and d (105) do not fit after them
     assert [ln["keys"] for ln in lines] == [["a", "b"], ["c"], ["d"]]
