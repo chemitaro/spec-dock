@@ -5,8 +5,8 @@ package spec
 goal: "構造の図の Unscoped の行が図の幅で折り返し、行のせいで図が小さくならない。"
 
 steps: {
-	"S-01": {title: "段に分ける関数と行の位置（D-01・D-02）と試験（D-04）。対象：src/spec_dock/assets/dashboard/views/graph/command.js、tests/js/dashboard_graph_command.mjs、その pytest の包み（tests/unit/presentation/ の該当のファイル）。確かめ：T-01〜T-04。`uv run pytest tests/unit/presentation -k \"graph_command or graph_unscoped or allgraph_command\"`。終わり：試験が通り、幅なしの呼び方は今と同じ値。区切りのレビューなし", realizes: ["R-01", "R-02", "R-04", "F-01", "F-02", "F-03"], status: "todo", session: "impl"}
-	"S-02": {title: "構造の図での使い方（D-03）と実ブラウザーの確かめ（D-05）。対象：src/spec_dock/assets/dashboard/views/graph.js。確かめ：T-05・T-06。`make lint`、`uv run pytest`。終わり：全体の試験が通り、実ブラウザーの画像で行が折り返して図の右端を越えない。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03", "R-04"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-01": {title: "段に分ける関数と行の位置（D-01・D-02）と試験（D-04）。対象：src/spec_dock/assets/dashboard/views/graph/command.js、tests/js/dashboard_graph_command.mjs、その pytest の包み（tests/unit/presentation/ の該当のファイル）。確かめ：T-01〜T-04。`uv run pytest tests/unit/presentation -k \"graph_command or graph_unscoped or allgraph_command\"`。終わり：試験が通り、幅なしの呼び方は今と同じ値。区切りのレビューなし", realizes: ["R-01", "R-02", "R-04", "F-01", "F-02", "F-03"], status: "done", session: "impl"}
+	"S-02": {title: "構造の図での使い方（D-03）と実ブラウザーの確かめ（D-05）。対象：src/spec_dock/assets/dashboard/views/graph.js。確かめ：T-05・T-06。`make lint`、`uv run pytest`。終わり：全体の試験が通り、実ブラウザーの画像で行が折り返して図の右端を越えない。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03", "R-04"], status: "done", after: ["S-01"], session: "impl"}
 }
 
 tests: {
