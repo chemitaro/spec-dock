@@ -113,6 +113,7 @@ if (request.bandRows) {
       // iss-00702 D-01: the row wrapped at its width (none: one line, as before)
       wrappedHeights: rows.map((r) => C.bandRowHeight(r.items, { lead: r.lead, width: r.width ?? null })),
       extents: rows.map((r) => C.bandRowExtent(r.items, { lead: r.lead, width: r.width ?? null })),
+      sizes: rows.map((r) => C.bandSizes(r.items, r.lead)),
       lines: rows.map((r) => C.bandLines(r.items, { lead: r.lead, width: r.width ?? null }).map((ln) => ({ keys: ln.items.map((it) => it.key), h: ln.h }))),
       band: model.band && {
         top: model.band.top, h: model.band.h, right: model.band.right,
@@ -124,6 +125,8 @@ if (request.bandRows) {
     };
   });
 }
+// iss-00704 T-01: the one rule in numbers
+if (request.wrapSizes) out.wrapSizes = request.wrapSizes.map(([sizes, width]) => C.wrapSizes(sizes, width));
 if (request.scenarios) out.scenarios = Object.fromEntries(Object.entries(request.scenarios).map(([name, sc]) => [name, scenario(sc)]));
 
 if (request.key) {

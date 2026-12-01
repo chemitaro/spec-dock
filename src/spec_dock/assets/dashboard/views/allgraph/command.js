@@ -5,7 +5,7 @@
 // Pure computation like compose.js: no DOM, no clock, no network. The page passes compose() as a function where the
 // frames shown are needed, and the measured marks of each repository as spotsOf.
 import { normPath, summaryValid } from "../../core/orca_match.js";
-import { BAND, bandItems, bandKeys, bandRowHeight, bandRowWidth, commandModel, placer } from "../graph/command.js";
+import { BAND, bandItems, bandKeys, bandRowHeight, bandRowWidth, bandSizes, commandModel, placer } from "../graph/command.js";
 import { UNSCOPED, unscopedItems } from "../graph/unscoped.js";
 import { REPO } from "./compose.js";
 
@@ -128,10 +128,13 @@ export function bandShape(rows, keep) {
   // iss-00668 D-04: a row's lead "Unscoped" and its tallest item (R-09)
   for (const k of [...rows.keys()].filter((k) => k !== "").sort()) {
     const items = rows.get(k);
-    bands[k] = { h: REPO.band + bandRowHeight(items) - BAND.h, w: bandRowWidth(items, UNSCOPED.lead) + 2 * REPO.pad };
+    // iss-00704 D-02: h and w on one line; wrap, the row in numbers, lets compose wrap it at the frame's width
+    bands[k] = { h: REPO.band + bandRowHeight(items) - BAND.h, w: bandRowWidth(items, UNSCOPED.lead) + 2 * REPO.pad, wrap: bandSizes(items, UNSCOPED.lead) };
   }
   const items = rows.get("");
-  const other = items?.length ? { h: REPO.other + bandRowHeight(items) - BAND.h, w: bandRowWidth(items, OTHER_LEAD) + 2 * REPO.pad } : null;
+  const other = items?.length
+    ? { h: REPO.other + bandRowHeight(items) - BAND.h, w: bandRowWidth(items, OTHER_LEAD) + 2 * REPO.pad, wrap: bandSizes(items, OTHER_LEAD) }
+    : null;
   const kept = [...(keep || [])].sort();
   return { bands, keep: kept, other, key: JSON.stringify({ bands, keep: kept, other }) };
 }
@@ -184,11 +187,12 @@ export function crossModel({ comp, repos, placed, spotsOf = () => null }) {
   const rows = [];
   for (const [row, items] of placed.rows) {
     if (row === "") {
-      if (comp.other) rows.push({ key: "", left: comp.other.x1 + REPO.pad, top: comp.other.y1 + REPO.otherTop, lead: OTHER_LEAD, items });
+      if (comp.other) rows.push({ key: "", left: comp.other.x1 + REPO.pad, top: comp.other.y1 + REPO.otherTop, width: comp.other.wrapWidth ?? null, lead: OTHER_LEAD, items });
       continue;
     }
     const f = comp.frames.get(row);
-    if (f && f.band.y2 > f.band.y1) rows.push({ key: row, left: f.x1 + REPO.pad, top: f.band.y1 + REPO.bandTop, lead: UNSCOPED.lead, leadTitle: UNSCOPED.leadTitle, items });
+    // iss-00704 D-05: the row wraps at the width the frame was measured with
+    if (f && f.band.y2 > f.band.y1) rows.push({ key: row, left: f.x1 + REPO.pad, top: f.band.y1 + REPO.bandTop, width: f.bandWidth ?? null, lead: UNSCOPED.lead, leadTitle: UNSCOPED.leadTitle, items });
   }
   const shifted = (c) => {
     const o = origin.get(c.repo);

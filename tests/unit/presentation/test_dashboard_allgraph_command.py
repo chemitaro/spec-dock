@@ -291,6 +291,26 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         ],
         summary=None,
     ),
+    # iss-00704: a narrow world; p has eight Unlinked worktrees with agents and "ほかの場所" six worktrees
+    "wraprows": _sc(
+        repos=[
+            {
+                **REPO_P,
+                "structure": structure(
+                    "/w/p", git=tuple((f"/w/p-{i}", f"chemitaro/long-topic-name-{i}") for i in range(8))
+                ),
+            }
+        ],
+        width=520,
+        summary=summary(
+            wt("wt-p", "/w/p", "main", [ag("p-main")], PROJ_P, main=True),
+            *(wt(f"wt-p{i}", f"/w/p-{i}", f"chemitaro/long-topic-name-{i}", [ag(f"p-{i}")], PROJ_P) for i in range(8)),
+            *(
+                wt(f"wt-x{i}", f"/x/other-{i}", f"other-topic-{i}", [ag(f"x-{i}", parent="p-main")], PROJ_X, main=True)
+                for i in range(6)
+            ),
+        ),
+    ),
     # iss-00668 R-09: five agents in p's main checkout wrap; five in "ほかの場所" wrap too
     "wrap": _sc(
         repos=[{**REPO_P, "structure": structure("/w/p", git=())}],
@@ -430,7 +450,11 @@ def test_the_band_moves_the_body_down_and_widens_nothing_narrow(got: dict[str, A
     b = sc["comp"]["frames"][key("p")]
     assert b["band"]["y2"] - b["band"]["y1"] == REPO_BAND
     assert b["body"]["y"] - b["y1"] == a["body"]["y"] - a["y1"] + REPO_BAND
-    assert sc["shape"]["bands"] == {key("p"): {"h": REPO_BAND, "w": sc["shape"]["bands"][key("p")]["w"]}}
+    # iss-00704 D-02: the band also carries its row in numbers (wrap)
+    assert {k: {n: v for n, v in b.items() if n != "wrap"} for k, b in sc["shape"]["bands"].items()} == {
+        key("p"): {"h": REPO_BAND, "w": sc["shape"]["bands"][key("p")]["w"]}
+    }
+    assert sc["shape"]["bands"][key("p")]["wrap"]["lead"] == LEAD_W
     item = sc["model"]["band"]["rows"][0]["items"][0]
     assert sc["shape"]["bands"][key("p")]["w"] == LEAD_W + item["w"] + 2 * PAD  # iss-00668: after the lead
     assert sc["shape"]["other"] is None and sc["comp"]["other"] is None
@@ -643,7 +667,10 @@ def test_every_frame_has_its_unscoped_row_without_a_pair(got: dict[str, Any]) ->
         row = rows[k]
         assert row["lead"] == LEAD and row["leadWidth"] + 6 == LEAD_W
         width = LEAD_W + sum(it["w"] for it in row["items"]) + 10 * (len(row["items"]) - 1)
-        assert sc["shape"]["bands"][k] == {"h": REPO_BAND, "w": width + 2 * PAD}
+        band = sc["shape"]["bands"][k]
+        assert {n: v for n, v in band.items() if n != "wrap"} == {"h": REPO_BAND, "w": width + 2 * PAD}
+        # iss-00704 D-02: the row in numbers, each item [w, h] in order after the lead's width
+        assert band["wrap"] == {"lead": LEAD_W, "items": [[it["w"], it["h"]] for it in row["items"]]}
         f = sc["comp"]["frames"][k]
         assert f["band"]["y2"] - f["band"]["y1"] == REPO_BAND
         assert row["items"][0]["x"] == row["left"] + LEAD_W
@@ -767,3 +794,44 @@ def test_the_key_is_the_same_for_the_same_inputs(got: dict[str, Any]) -> None:
         "withoutComp",
     ):
         assert k[name] is False, name
+
+
+# --- iss-00704: the rows wrap at the frame's and the world's width ------------------------------------------------
+
+
+def test_a_frames_row_wraps_at_its_contents_width_and_stays_in_its_band(got: dict[str, Any]) -> None:
+    """T-02, T-05 / R-01, R-04: the frame is as wide as its contents, not its one-line row; the row is drawn at the
+    width the frame was measured with, on two or more lines, inside the frame's band."""
+    sc = _sc_of(got, "wraprows")
+    p = key("p")
+    band = sc["shape"]["bands"][p]
+    f = sc["comp"]["frames"][p]
+    assert f["bandWidth"] is not None
+    assert f["x2"] - f["x1"] < band["w"]  # the one-line row no longer widens the frame
+    row = next(r for r in sc["model"]["band"]["rows"] if r["key"] == p)
+    assert row["width"] == f["bandWidth"]
+    assert len({it["y"] for it in row["items"]}) >= 2
+    first_x = row["items"][0]["x"]
+    for it in row["items"]:
+        assert f["band"]["y1"] <= it["y"] and it["y"] + it["h"] <= f["band"]["y2"]
+        if it["x"] != first_x:  # a line's later items end within the row's width
+            assert it["x"] + it["w"] <= row["left"] + row["width"]
+    # the frame's band is taller than one line's, and the body starts below it
+    assert f["band"]["y2"] - f["band"]["y1"] > REPO_BAND
+    assert f["body"]["y"] == f["band"]["y2"]
+
+
+def test_the_other_row_wraps_at_the_outer_shelfs_width(got: dict[str, Any]) -> None:
+    """T-03, T-05 / R-02, R-04: "ほかの場所" wraps at the outer shelf's width; the world is not widened by it."""
+    sc = _sc_of(got, "wraprows")
+    other = sc["comp"]["other"]
+    assert other is not None and other.get("wrapWidth")
+    assert sc["shape"]["other"]["w"] > sc["comp"]["width"]  # one line would be wider than the world
+    row = next(r for r in sc["model"]["band"]["rows"] if r["key"] == "")
+    assert row["width"] == other["wrapWidth"]
+    assert len({it["y"] for it in row["items"]}) >= 2
+    for it in row["items"]:
+        assert other["y1"] <= it["y"] and it["y"] + it["h"] <= other["y2"]
+    # the frames sit below the wrapped row
+    f = sc["comp"]["frames"][key("p")]
+    assert f["y1"] >= other["y2"]
