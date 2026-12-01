@@ -499,6 +499,7 @@ def test_the_constants_of_the_marks_and_the_band(spots: dict[str, Any]) -> None:
             "slot": 52,
             "perLine": 4,  # iss-00668 D-03: the agents of an item wrap after four
             "lineH": 24,
+            "rowGap": 8,  # iss-00702 D-01: the lines of a wrapped row are this far apart
         },
         "HOP": HOP,
     }
@@ -979,6 +980,41 @@ BAND_ROWS = [
     {"rows": [{"key": "", "left": 24, "top": -16, "lead": None, "items": [_bi("p", "main", 0, badge="primary")]}]},
     # nine agents: three lines
     {"rows": [{"key": "", "left": 0, "top": 0, "lead": None, "items": [_bi("w", "wide", 9)]}]},
+    # iss-00702: a row wrapped at its width; the second line's first item holds the child of the first line's agent
+    {
+        "rows": [
+            {
+                "key": "",
+                "left": 24,
+                "top": -100,
+                "width": 400,
+                "lead": "Unscoped",
+                "items": [
+                    _bi("a", "alpha", 1, badge="primary"),
+                    _bi("b", "beta", 2),
+                    _bi("c", "gamma", 5),
+                    _bi("d", "delta", 1),
+                ],
+            }
+        ],
+        "pairs": [["a-0", "c-0"]],
+    },
+    # iss-00702: a width wide enough keeps one line, the same as no width
+    {
+        "rows": [
+            {
+                "key": "",
+                "left": 24,
+                "top": -16,
+                "width": 5000,
+                "lead": "Unscoped",
+                "items": [_bi("p", "main", 1, badge="primary"), _bi("u", "topic", 2, badge="unlinked")],
+            }
+        ]
+    },
+    # iss-00702 F-01, F-02: no width or 0 is one line; an item wider than the width is a line of its own
+    {"rows": [{"key": "", "left": 0, "top": 0, "width": 0, "lead": None, "items": [_bi("x", "one", 1), _bi("y", "two", 1)]}]},
+    {"rows": [{"key": "", "left": 0, "top": 0, "width": 50, "lead": None, "items": [_bi("x", "one", 3), _bi("y", "two", 3)]}]},
 ]
 
 
@@ -1042,3 +1078,75 @@ def test_a_row_without_a_pair_still_has_a_band(rows: list[dict[str, Any]]) -> No
     assert rows[2]["band"] is not None
     assert [it["key"] for it in rows[2]["band"]["items"]] == ["p"]
     assert rows[2]["links"] == []
+
+
+# --- iss-00702: the Unscoped row wrapped at its width ----------------------------------------------------------------
+
+
+def test_a_row_wraps_at_its_width_in_order_with_aligned_lines(rows: list[dict[str, Any]]) -> None:
+    """T-01, T-03 / R-01, R-02: the items fill lines left to right; past the width the next line starts at the first
+    item's left; each line rowGap below the one above; every item as high as its line."""
+    got = rows[4]
+    band = got["band"]
+    a, b, c, d = band["items"]
+    lines = got["lines"][0]
+    # a 149 + 10 + b 151 fit in 400 - 59; c (261) and d (105) do not fit after them
+    assert [ln["keys"] for ln in lines] == [["a", "b"], ["c"], ["d"]]
+    lead = 53 + 6
+    left = 24 + lead
+    by_key = {it["key"]: it for it in band["items"]}
+    y = -100
+    for ln in lines:
+        first = by_key[ln["keys"][0]]
+        assert first["x"] == left
+        for key in ln["keys"]:
+            it = by_key[key]
+            assert it["y"] == y and it["h"] == ln["h"]
+        for key in ln["keys"][1:]:
+            it = by_key[key]
+            assert it["x"] + it["w"] <= 24 + 400
+        y += ln["h"] + 8
+    # the row's height: its lines and the gaps between them
+    total = sum(ln["h"] for ln in lines) + 8 * (len(lines) - 1)
+    assert got["wrappedHeights"] == [total]
+    assert band["h"] == total and band["rows"][0]["h"] == total
+    # the agents of a line sit on that line (c's five agents wrap into two of its own lines)
+    assert [g["y"] for g in c["agents"]] == [c["y"]] * 4 + [c["y"] + 24]
+    assert band["right"] == max(it["x"] + it["w"] for it in band["items"])
+    assert got["extents"][0] == {"width": band["right"] - 24, "height": total}
+    # the unwrapped values stay as they were (allgraph uses them)
+    assert got["heights"] == [52]
+    assert a["badge"] == "primary" and d["key"] == "d"
+
+
+def test_a_wrapped_items_line_leaves_its_slot(rows: list[dict[str, Any]]) -> None:
+    """T-04 / R-04: the line from a first-line agent to a lower line's agent ends at that agent's slot."""
+    got = rows[4]
+    by_key = {it["key"]: it for it in got["band"]["items"]}
+    link = {link["id"]: link for link in got["links"]}["a-0>c-0"]
+    a, c = by_key["a"], by_key["c"]
+    assert link["from"] == {"x": a["agents"][0]["x"] + 26, "y": a["y"]}
+    assert link["to"] == {"x": c["agents"][0]["x"] + 26, "y": c["y"]}
+
+
+def test_a_wide_width_keeps_todays_single_line(rows: list[dict[str, Any]]) -> None:
+    """T-01, T-03 / R-01: within the width, one line at the same places as without a width."""
+    got = rows[5]
+    band = got["band"]
+    assert [ln["keys"] for ln in got["lines"][0]] == [["p", "u"]]
+    p, u = band["items"]
+    assert p["x"] == 24 + 53 + 6 and p["y"] == u["y"] == -16
+    assert u["x"] == p["x"] + p["w"] + 10
+    assert got["wrappedHeights"] == got["heights"] == [28]
+
+
+def test_no_width_is_one_line_and_a_wide_item_is_a_line_alone(rows: list[dict[str, Any]]) -> None:
+    """T-01, T-02 / F-01, F-02: width 0 does not wrap; an item wider than the width still shows, alone on its line."""
+    assert [ln["keys"] for ln in rows[6]["lines"][0]] == [["x", "y"]]
+    assert rows[6]["wrappedHeights"] == [28]
+    narrow = rows[7]
+    assert [ln["keys"] for ln in narrow["lines"][0]] == [["x"], ["y"]]
+    x, y = narrow["band"]["items"]
+    assert x["x"] == y["x"] == 0
+    assert y["y"] == x["y"] + 28 + 8
+    assert narrow["wrappedHeights"] == [28 + 8 + 28]

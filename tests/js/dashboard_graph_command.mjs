@@ -10,7 +10,7 @@
 //              -> the pairs, places, band items and commandModel of each (null places: F-01)
 //   key: true                         -> commandKey's answers for the same and for changed inputs
 //   hop: [[P, C, ceiling | null], …]  -> hop of each (iss-00648 D-02)
-//   bandRows: [{rows: [{key, left, top, lead, items: [{key, label, kind, badge, count, agents: [id, …]}]}],
+//   bandRows: [{rows: [{key, left, top, width?, lead, items: [{key, label, kind, badge, count, agents: [id, …]}]}],
 //              pairs: [[parent, child]]}, …]  -> bandRowHeight of each row and commandModel's band and links, the ends
 //              in the band item holding them (iss-00668 D-03)
 // Prints one JSON object; the Python test asserts on it.
@@ -110,6 +110,10 @@ if (request.bandRows) {
     return {
       heights: rows.map((r) => C.bandRowHeight(r.items)),
       widths: rows.map((r) => C.bandRowWidth(r.items, r.lead)),
+      // iss-00702 D-01: the row wrapped at its width (none: one line, as before)
+      wrappedHeights: rows.map((r) => C.bandRowHeight(r.items, { lead: r.lead, width: r.width ?? null })),
+      extents: rows.map((r) => C.bandRowExtent(r.items, { lead: r.lead, width: r.width ?? null })),
+      lines: rows.map((r) => C.bandLines(r.items, { lead: r.lead, width: r.width ?? null }).map((ln) => ({ keys: ln.items.map((it) => it.key), h: ln.h }))),
       band: model.band && {
         top: model.band.top, h: model.band.h, right: model.band.right,
         rows: model.band.rows.map((r) => ({ key: r.key, top: r.top, h: r.h, lead: r.lead, leadTitle: r.leadTitle ?? null })),
