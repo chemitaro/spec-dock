@@ -27,3 +27,4 @@ ID: "iss-00704"
 - 解釈：P3 のとおり、項目の追加（wrap・bandWidth）に合わせた完全一致の試験の期待の書き換えを R-04 の例外に含めた（test_dashboard_allgraph_command.py の2か所、test_dashboard_allgraph_compose.py の1か所）。
 - 試験：`make lint` 0。`uv run pytest tests/unit/presentation -k "allgraph or graph"` 624 pass（新しい試験：wrapSizes・bandSizes、compose の枠と other の折り返し、crossModel の wraprows の場面、arrange の乱数の木に wrap のある band と other と行の上の端の不変）。
 - 実ブラウザー（T-06）：worktree のソースのダッシュボードを 47821 で状態の写しから立て、Playwright で横断の構造を幅 1600px で撮った（30 秒待って全リポジトリの行が読めた状態）。初めの表示：直す前（47800）倍率 32%・行の右端 4820px、直した後 54%・2811px（Unscoped の項目の多い枠の行が枠の中で折り返し、外側の枠を広げない）。「整えて収める」：前 26%、後 27%（図の高さで決まる）。画像は worktree の `.workbench/coding-task/iss-00704/all2-47800.png`・`all2-47821.png` ほか。立てたサーバーは止めた。
+- 最終品質ゲート（2026-12-01）：合格（campaign iss-00704-fqg-1、合格のコミット 85cd3b4a4）。レビュー P0・P1 0、P2 1（outerShelf の候補の測りと compose の一致を直接確かめる試験がない。後の候補）。CI と同じ Python 3.11 で `make lint` 0・`uv run pytest` 4735 passed。
