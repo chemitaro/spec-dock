@@ -5,8 +5,8 @@ package spec
 goal: "横断の構造の Unscoped の行と「ほかの場所」の行が枠・図の幅で折り返し、行のせいで枠と図が横に伸びない。"
 
 steps: {
-	"S-01": {title: "測り方（D-01〜D-04）。対象：src/spec_dock/assets/dashboard/views/graph/command.js、allgraph/command.js（bandShape）、allgraph/compose.js、allgraph/arrange.js と、tests/js の graph_command・allgraph_compose・allgraph_arrange・allgraph_command とその pytest。確かめ：T-01〜T-04。`uv run pytest tests/unit/presentation -k \"graph_command or allgraph\"`。終わり：試験が通り、wrap のない band は今と同じ。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03", "F-01", "F-02", "F-03"], status: "todo", session: "impl"}
-	"S-02": {title: "描く側（D-05）と実ブラウザー（D-06）。対象：allgraph/command.js（crossModel）と試験。確かめ：T-05・T-06。`make lint`、`uv run pytest`（CI と同じ Python 3.11 の環境）。終わり：全体の試験が通り、実ブラウザーで行が折り返して枠・図が横に伸びない。区切りのレビューなし", realizes: ["R-01", "R-02", "R-04"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-01": {title: "測り方（D-01〜D-04）。対象：src/spec_dock/assets/dashboard/views/graph/command.js、allgraph/command.js（bandShape）、allgraph/compose.js、allgraph/arrange.js と、tests/js の graph_command・allgraph_compose・allgraph_arrange・allgraph_command とその pytest。確かめ：T-01〜T-04。`uv run pytest tests/unit/presentation -k \"graph_command or allgraph\"`。終わり：試験が通り、wrap のない band は今と同じ。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03", "F-01", "F-02", "F-03"], status: "done", session: "impl"}
+	"S-02": {title: "描く側（D-05）と実ブラウザー（D-06）。対象：allgraph/command.js（crossModel）と試験。確かめ：T-05・T-06。`make lint`、`uv run pytest`（CI と同じ Python 3.11 の環境）。終わり：全体の試験が通り、実ブラウザーで行が折り返して枠・図が横に伸びない。区切りのレビューなし", realizes: ["R-01", "R-02", "R-04"], status: "done", after: ["S-01"], session: "impl"}
 }
 
 tests: {
