@@ -5,8 +5,8 @@ package spec
 goal: "SpecDock 0.9.13 が出て、道具の環境と常駐のダッシュボードで Unscoped の行の折り返しが見える。"
 
 steps: {
-	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）。確かめ：T-01〜T-03。`uv run pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03"], status: "todo", session: "impl"}
-	"S-02": {title: "マージの後の配布（D-04）：タグ、wheel、uv tool install、常駐の確かめ、実画面。確かめ：T-04", realizes: ["R-04", "F-01", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）。確かめ：T-01〜T-03。`uv run pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03"], status: "done", session: "impl"}
+	"S-02": {title: "マージの後の配布（D-04）：タグ、wheel、uv tool install、常駐の確かめ、実画面。確かめ：T-04", realizes: ["R-04", "F-01", "F-02"], status: "done", after: ["S-01"], session: "impl"}
 }
 
 tests: {
