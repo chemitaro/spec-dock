@@ -24,13 +24,14 @@ design: {
 			- 新しい `export function bandLines(items, { lead = null, width = null } = {})`：項目を順に段へ詰める。`width` が数でないか 0 以下なら1段（F-01）。段の最初の項目はいつも置き（F-02）、2つ目からは「段の今の右の端 + `BAND.gap` + 項目の幅」が `width - leadWidth(lead)` を越えるとき次の段に移す（lead の幅は各段の左に空ける：2段目からも項目の左の位置をそろえるため）。返り値は `[{ items, h }]`（h はその段のいちばん高い項目、`itemHeight`）。
 			- `bandRowHeight(items, { lead = null, width = null } = {})`：`bandLines` の段の高さの合計と `(段の数 - 1) * BAND.rowGap`。幅を渡さなければ今と同じ値（いちばん高い項目、項目がなければ `BAND.h`）。
 			- `bandRowWidth(items, lead)` は今のまま（横断の構造が使う。1段の幅）。
+			- 新しい `export function bandRowExtent(items, { lead = null, width = null } = {})`：`bandLines` で折り返した行の `{ width, height }`（width は lead と各段の項目と隙間の幅のうち最も広い段、height は `bandRowHeight` と同じ）。項目がなければ `{ width: 0, height: BAND.h }`。
 			"""
 		satisfies: ["R-01", "R-02", "F-01", "F-02"]
 	}
 	"D-02": {
 		title: "行の項目の位置（`graph/command.js` の `bandModel`）"
 		text: """
-			- 行に `width` があれば `bandLines(row.items, { lead: row.lead, width: row.width })` の段ごとに、`x` を `row.left + leadWidth(row.lead)` から始め、段の y を `row.top` から段ごとに `前の段の h + BAND.rowGap` 下げる。項目の `y` はその段の y、エージェントの印の位置 `at(i)` もその段の y を起点にする（今の `row.top` の代わり）。
+			- 行に `width` があれば `bandLines(row.items, { lead: row.lead, width: row.width })` の段ごとに、`x` を `row.left + leadWidth(row.lead)` から始め、段の y を `row.top` から段ごとに `前の段の h + BAND.rowGap` 下げる。項目の `y` はその段の y、項目の `h` はその段の `h`（今の行の高さの代わり。1段なら今と同じ）、エージェントの印の位置 `at(i)` もその段の y を起点にする（今の `row.top` の代わり）。command_view.js の `itemHtml` と `commandModel` の項目の矩形は項目の `h` を使うので、段ごとの高さで描かれ、重ならない。
 			- 出す行の `h` は段の合計の高さ（`bandRowHeight(items, { lead, width })`）、`right` はすべての段のいちばん右の端。`width` のない行は今と同じ計算（1段）。
 			- 線の端（`commandModel` の band の項目の位置）は `bandModel` の項目と印の位置から決まるので、ほかは変えない（R-04）。
 			"""
@@ -41,6 +42,7 @@ design: {
 		text: """
 			- 折り返しの幅 `width = V.EG.layout.width - BAND.left - SIZE.margin`（数でないか 0 以下なら null）。
 			- `top = BAND.top - (bandRowHeight(row.items, { lead: UNSCOPED.lead, width }) - BAND.h)`、`rows = [{ key: "", left: BAND.left, top, width, lead: UNSCOPED.lead, leadTitle: UNSCOPED.leadTitle, items: row.items }]`。
+			- 描いた行の項目を `V.cmdItems` に覚える（行がなければ null）。`measureAt(W, focus)` は候補のレイアウト L について、`V.cmdItems` があれば `bandRowExtent(V.cmdItems, { lead: UNSCOPED.lead, width: L.width - BAND.left - SIZE.margin })` から `right = BAND.left + extent.width + SIZE.margin`、`top = BAND.top - (extent.height - BAND.h)` を出し、`{ width: Math.max(L.width, right), height: L.height - top }` を返す（なければ今どおり `V.cmd` の値）。
 			- これで `V.cmd.right`（`model.band.right + SIZE.margin`）は、段の最初の項目が1つで幅を越える場合を除き `V.EG.layout.width` 以下になり、`measureAt`・`fitCamera` の幅は図のレイアウトの幅で決まる（R-03）。`commandKey` は `V.EG` を含むので、レイアウトの幅が変われば行も描き直される。
 			"""
 		satisfies: ["R-01", "R-02", "R-03"]
@@ -48,7 +50,7 @@ design: {
 	"D-04": {
 		title: "試験"
 		text: """
-			- `tests/js/dashboard_graph_command.mjs`（と、それを走らせる pytest）に、`bandLines`・`bandRowHeight`・`bandModel` の折り返しの場合を足す：幅に収まる・収まらない・1つが幅より広い・幅なし・lead あり、段の y と隙間、項目の順、2段目の左の端、エージェントの印の y、`right`。
+			- `tests/js/dashboard_graph_command.mjs`（と、それを走らせる pytest）に、`bandLines`・`bandRowHeight`・`bandRowExtent`・`bandModel` の折り返しの場合を足す（項目の `h` が段の高さであることを含む）：幅に収まる・収まらない・1つが幅より広い・幅なし・lead あり、段の y と隙間、項目の順、2段目の左の端、エージェントの印の y、`right`。
 			- `commandModel` に幅のある行を渡し、2段目の項目の印から出る線の端の位置が印の位置と一致することを確かめる。
 			- 今の試験（Unscoped・指揮の線・横断の構造の行）は変えずに通る。
 			"""
