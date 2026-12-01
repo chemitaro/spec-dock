@@ -8,6 +8,7 @@
 // line. Sibling frames, the top level included, wrap the same way.
 // Pure computation: no DOM, the same px as graph/layout.js. Each repository's graph inside keeps its own layout and
 // its own margin (SIZE.margin); this module only places the frames around them.
+import { BAND, wrapSizes } from "../graph/command.js";
 
 // The frame's sizes (px). Copies of allgraph.css: change them together.
 export const REPO = {
@@ -96,25 +97,43 @@ export function pack(items, limit, ids, rec) {
   return { at, w, h: items.length ? y + rowH : 0, starts };
 }
 
-/** Measure a frame and locate its shelf relative to the top of the frame. */
-export function frameBox(body, bodyY, band, shelf) {
-  const bandW = band !== null && typeof band === "object" ? Number(band.w) || 0 : 0;
+// A band's height and width: wrapped at `width` when it carries its row in numbers (iss-00704 D-03), else as given
+// (an object's h and w, or a number's height: F-01). `base` is the band's height above and below its items.
+function bandAt(band, width, base) {
+  if (band !== null && typeof band === "object" && band.wrap) {
+    const ext = wrapSizes(band.wrap, width);
+    return { h: base + ext.height - BAND.h, w: ext.width + 2 * REPO.pad, wrap: width };
+  }
+  const obj = band !== null && typeof band === "object";
+  return { h: Math.max(0, Number(obj ? band.h : band) || 0), w: obj ? Number(band.w) || 0 : 0, wrap: null };
+}
+
+/**
+ * Measure a frame and locate its body and shelf relative to the top of the frame. `aboveY` is the band's top (below
+ * the heading and the warnings); a band carrying its row wraps at the contents' width (iss-00704 D-03).
+ * @returns {w, h, shelfY, bodyY, bandH, bandWidth: the width the band's row wraps at, or null}
+ */
+export function frameBox(body, aboveY, band, shelf) {
   const graph = body.kind === "graph";
+  const contentsW = Math.max(REPO.headW, graph ? 0 : body.w, shelf?.w ?? 0);
+  const b = bandAt(band ?? null, contentsW, REPO.band);
+  const bodyY = aboveY + b.h;
   const shelfY = graph ? bodyY : bodyY + body.h + (body.h > 0 ? REPO.pad : 0);
   const contentsH = shelf ? shelfY + shelf.h : bodyY + body.h;
-  const contentsW = Math.max(REPO.headW, graph ? 0 : body.w, shelf?.w ?? 0);
-  return { w: Math.max(contentsW + 2 * REPO.pad, bandW), h: contentsH + REPO.pad, shelfY };
+  return { w: Math.max(contentsW + 2 * REPO.pad, b.w), h: contentsH + REPO.pad, shelfY, bodyY, bandH: b.h, bandWidth: b.wrap };
 }
 
 /** Measure the world around the outer shelf, including the band above it. */
 export function worldBox(top, other) {
   const band = other && Number(other.h) > 0 ? other : null;
-  const otherH = band ? band.h : 0;
-  const w = band ? Math.max(Number(band.w) || 0, top.w) : top.w;
+  // iss-00704 D-03: a band carrying its row wraps at the outer shelf's width
+  const b = band ? bandAt(band, top.w - 2 * REPO.pad, REPO.other) : null;
+  const otherH = b ? b.h : 0;
+  const w = b ? Math.max(b.w, top.w) : top.w;
   return {
     width: w + 2 * REPO.margin,
     height: top.h + 2 * REPO.margin + otherH,
-    other: band ? { x1: REPO.margin, y1: REPO.margin, x2: REPO.margin + w, y2: REPO.margin + otherH } : null,
+    other: b ? { x1: REPO.margin, y1: REPO.margin, x2: REPO.margin + w, y2: REPO.margin + otherH, ...(b.wrap !== null ? { wrapWidth: b.wrap } : {}) } : null,
   };
 }
 
@@ -161,15 +180,14 @@ export function compose(repos, sizes = {}, options = {}) {
     const body = { key: "@", ...bodyOf(size, range) };
     const warnH = (size.warns || 0) * REPO.warn;
     const band = bands[key];
-    const bandH = Math.max(0, Number(band !== null && typeof band === "object" ? band.h : band) || 0);
-    const bodyY = REPO.head + warnH + bandH;
     const limit = plan?.limits?.[key] ?? bodyWidth(width, depth);
     // The graph and the children share a shelf. The graph, if present, is its first item.
     const graph = body.kind === "graph";
     const shelf = packContainer(key, graph ? [body, ...shown] : shown, limit);
-    const { w, h, shelfY } = frameBox(body, bodyY, band, graph || shown.length ? shelf : null);
+    // the shelf does not depend on the band; the band (wrapped at the contents' width, iss-00704) sets the body's top
+    const { w, h, shelfY, bodyY, bandH, bandWidth } = frameBox(body, REPO.head + warnH, band, graph || shown.length ? shelf : null);
     const at = (graph ? shelf.at.slice(1) : shelf.at).map((o) => ({ x: o.x, y: shelfY + o.y }));
-    const b = { key, depth, w, h, warnH, bandH, bodyY, body, shown, at };
+    const b = { key, depth, w, h, warnH, bandH, bodyY, bandWidth, body, shown, at };
     box.set(key, b);
     return b;
   };
@@ -185,12 +203,12 @@ export function compose(repos, sizes = {}, options = {}) {
     const warn = { x1, y1: head.y2, x2, y2: head.y2 + b.warnH };
     const band = { x1, y1: warn.y2, x2, y2: warn.y2 + b.bandH };
     const body = { kind: b.body.kind, x: x1 + REPO.pad, y: y1 + b.bodyY, w: b.body.kind === "graph" ? b.body.w : 0, h: b.body.h };
-    frames.set(b.key, { key: b.key, depth: b.depth, x1, y1, x2, y2, head, warn, band, body });
+    frames.set(b.key, { key: b.key, depth: b.depth, x1, y1, x2, y2, head, warn, band, bandWidth: b.bandWidth, body });
     order.push(b.key);
     b.shown.forEach((k, i) => place(k, x1 + REPO.pad + b.at[i].x, y1 + b.at[i].y));
   };
   const { width: worldW, height, other } = worldBox(top, options.other);
-  const otherH = other ? options.other.h : 0;
+  const otherH = other ? other.y2 - other.y1 : 0;
   tops.forEach((b, i) => place(b, REPO.margin + top.at[i].x, REPO.margin + otherH + top.at[i].y));
   if (!other) return { frames, order, width: worldW, height, other: null, rows };
   return { frames, order, width: worldW, height, rows, other };

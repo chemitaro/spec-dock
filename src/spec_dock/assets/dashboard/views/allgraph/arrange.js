@@ -199,7 +199,8 @@ function outerShelf({ frames, order, rows }, graphs, options, view, counts) {
       i === 0 && body.kind === "graph" ? graphs.get(key) ?? [body] : candidates.get(id));
     const shelves = ids.length ? shelfCandidates(ids, items, counts) : [null];
     const boxes = shelves.map((shelf) => ({
-      ...frameBox(body, body.y - frame.y1, options.bands?.[key], shelf),
+      // iss-00704 D-04: from the band's top, so each candidate wraps the band at its own contents' width
+      ...frameBox(body, frame.band.y1 - frame.y1, options.bands?.[key], shelf),
       ids, shelf,
     }));
     candidates.set(key, frameCandidates(boxes));

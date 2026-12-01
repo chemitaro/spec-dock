@@ -739,6 +739,7 @@ def test_compose_without_plan_matches_the_previous_geometry(tmp_path: Path) -> N
                 "head": {"x1": 8, "y1": 64, "x2": 688, "y2": 104},
                 "warn": {"x1": 8, "y1": 104, "x2": 688, "y2": 128},
                 "band": {"x1": 8, "y1": 128, "x2": 688, "y2": 176},
+                "bandWidth": None,  # iss-00704 D-03: a band without its row in numbers does not wrap
                 "body": {"kind": "graph", "x": 24, "y": 176, "w": 300, "h": 100},
             },
             a: {
@@ -751,6 +752,7 @@ def test_compose_without_plan_matches_the_previous_geometry(tmp_path: Path) -> N
                 "head": {"x1": 340, "y1": 176, "x2": 672, "y2": 216},
                 "warn": {"x1": 340, "y1": 216, "x2": 672, "y2": 216},
                 "band": {"x1": 340, "y1": 216, "x2": 672, "y2": 216},
+                "bandWidth": None,  # iss-00704 D-03: a band without its row in numbers does not wrap
                 "body": {"kind": "graph", "x": 356, "y": 216, "w": 300, "h": 100},
             },
         },
@@ -759,3 +761,103 @@ def test_compose_without_plan_matches_the_previous_geometry(tmp_path: Path) -> N
         "height": 356,
         "other": {"x1": 8, "y1": 8, "x2": 688, "y2": 64},
     }
+
+
+# --- iss-00704: a band carrying its row in numbers wraps at the frame's and the world's width -------------------
+
+LEAD_W = 59  # labelWidth("Unscoped") 53 and the label's gap 6
+
+
+def _wrap(n: int, w: int = 200, h: int = 28, lead: int = LEAD_W) -> dict[str, Any]:
+    return {"lead": lead, "items": [[w, h]] * n}
+
+
+def test_a_frames_band_wraps_at_its_contents_width(tmp_path: Path) -> None:
+    """T-02 / R-01: the frame is as wide as its contents; the band's lines push the body down."""
+    p = key("p")
+    wide = {"h": 48, "w": 1500}  # one line, as before
+    got = run(
+        tmp_path,
+        {
+            "one": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(300, 100)},
+                "options": {"width": 700, "bands": {p: wide}},
+            },
+            "wrap": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(300, 100)},
+                "options": {"width": 700, "bands": {p: {**wide, "wrap": _wrap(6)}}},
+            },
+        },
+    )["cases"]
+    one_f, f = got["one"]["frames"][p], got["wrap"]["frames"][p]
+    assert one_f["x2"] - one_f["x1"] == 1500 and one_f["bandWidth"] is None
+    # contents 300 wide: 300 - 59 leaves room for one 200 item a line; six lines 28 high, 8 apart
+    lines = 6 * 28 + 5 * 8
+    assert f["bandWidth"] == 300
+    assert f["x2"] - f["x1"] == 300 + 2 * REPO["pad"]
+    assert f["band"]["y2"] - f["band"]["y1"] == REPO["band"] + lines - 28
+    assert f["body"]["y"] == f["band"]["y2"]
+    assert f["y2"] - f["y1"] == (one_f["y2"] - one_f["y1"]) + lines - 28
+
+
+def test_a_band_that_fits_is_as_before_and_a_wide_item_widens_the_frame(tmp_path: Path) -> None:
+    """T-02 / R-01, F-01, F-02: a row within the contents' width is one line as before; an item wider than the
+    contents is a line of its own and widens the frame to it; a number band is as before."""
+    p = key("p")
+    got = run(
+        tmp_path,
+        {
+            "fits": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(600, 100)},
+                "options": {"width": 900, "bands": {p: {"h": 48, "w": 59 + 210 + 32, "wrap": _wrap(1, 210)}}},
+            },
+            "plain": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(600, 100)},
+                "options": {"width": 900, "bands": {p: {"h": 48, "w": 59 + 210 + 32}}},
+            },
+            "wide": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(300, 100)},
+                "options": {"width": 700, "bands": {p: {"h": 48, "w": 1000, "wrap": _wrap(2, 500)}}},
+            },
+            "number": {
+                "repos": repos({"p": None}),
+                "sizes": {p: ok(300, 100)},
+                "options": {"width": 700, "bands": {p: 48}},
+            },
+        },
+    )["cases"]
+    fits, plain = got["fits"]["frames"][p], got["plain"]["frames"][p]
+    assert {k: v for k, v in fits.items() if k != "bandWidth"} == {k: v for k, v in plain.items() if k != "bandWidth"}
+    wide = got["wide"]["frames"][p]
+    assert wide["x2"] - wide["x1"] == 59 + 500 + 2 * REPO["pad"]
+    assert wide["band"]["y2"] - wide["band"]["y1"] == REPO["band"] + 28 + 8
+    number = got["number"]["frames"][p]
+    assert number["band"]["y2"] - number["band"]["y1"] == 48 and number["bandWidth"] is None
+
+
+def test_the_other_band_wraps_at_the_outer_shelfs_width(tmp_path: Path) -> None:
+    """T-03 / R-02: "ほかの場所" wraps at the outer shelf's width; the world keeps the shelf's width; the frames move
+    down by its lines."""
+    p = key("p")
+    base = {"repos": repos({"p": None}), "sizes": {p: ok(300, 100)}}
+    got = run(
+        tmp_path,
+        {
+            "one": {**base, "options": {"width": 700, "other": {"h": 56, "w": 2000}}},
+            "wrap": {**base, "options": {"width": 700, "other": {"h": 56, "w": 2000, "wrap": _wrap(5, 200, lead=90)}}},
+        },
+    )["cases"]
+    one, wrap = got["one"], got["wrap"]
+    assert one["width"] == 2000 + 2 * REPO["margin"] and "wrapWidth" not in one["other"]
+    frame_w = wrap["frames"][p]["x2"] - wrap["frames"][p]["x1"]
+    assert wrap["other"]["wrapWidth"] == frame_w - 2 * REPO["pad"]
+    assert wrap["width"] == frame_w + 2 * REPO["margin"]
+    # room frame_w - 32 - 90 (210) holds one 200 item a line
+    lines = 5 * 28 + 4 * 8
+    assert wrap["other"]["y2"] - wrap["other"]["y1"] == REPO["other"] + lines - 28
+    assert wrap["frames"][p]["y1"] == wrap["other"]["y2"]

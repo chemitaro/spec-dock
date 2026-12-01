@@ -41,7 +41,7 @@ const rowsJson = (rows) => Object.fromEntries([...rows].map(([k, items]) => [k, 
 const bandJson = (band) => band && {
   top: band.top, h: band.h, right: band.right,
   rows: (band.rows || []).map((r) => ({
-    key: r.key, left: r.left, top: r.top, h: r.h, lead: r.lead, leadTitle: r.leadTitle ?? null, leadWidth: r.leadWidth,
+    key: r.key, left: r.left, top: r.top, width: r.width ?? null, h: r.h, lead: r.lead, leadTitle: r.leadTitle ?? null, leadWidth: r.leadWidth,
     items: r.items.map((it) => ({ key: it.key, label: it.label, x: it.x, y: it.y, w: it.w, h: it.h, agents: it.agents.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })) })),
   })),
   items: band.items.map((it) => ({ key: it.key, x: it.x, y: it.y, w: it.w, h: it.h })),

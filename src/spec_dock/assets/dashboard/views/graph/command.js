@@ -204,32 +204,55 @@ const itemWidth = (it) =>
 const itemHeight = (it) => BAND.h + (lines(it) - 1) * BAND.lineH;
 const leadWidth = (lead) => (lead ? labelWidth(lead) + BAND.labelGap : 0);
 
-const tallest = (items) => (items || []).reduce((h, it) => Math.max(h, itemHeight(it)), BAND.h);
+/**
+ * A row's shape in numbers (iss-00704 D-01): the lead's width and each item's [width, height], JSON-safe, so the
+ * cross-repository frames can wrap a row without its items.
+ */
+export function bandSizes(items, lead = null) {
+  return { lead: leadWidth(lead), items: (items || []).map((it) => [itemWidth(it), itemHeight(it)]) };
+}
 
 /**
- * A row's items in lines (iss-00702 D-01): left to right; an item that would end past `width` (less the lead's text,
- * left free on every line) starts the next line, but a line's first item always stays (F-02). No width, or 0 or less:
- * one line (F-01). Each line as high as its tallest item.
+ * The one rule of a wrapped row (iss-00702 D-01, iss-00704 D-01): items left to right; an item that would end past
+ * `width` less the lead (left free on every line) starts the next line, but a line's first item always stays (F-02).
+ * No width, or 0 or less: one line (F-01). Each line as high as its tallest item (at least BAND.h), rowGap apart.
+ * @returns {width: the lead and the widest line, height, lines: [{n: items, w, h}]} ({0, BAND.h, []} without an item)
+ */
+export function wrapSizes(sizes, width = null) {
+  const list = sizes?.items || [];
+  if (!list.length) return { width: 0, height: BAND.h, lines: [] };
+  const lead = Number(sizes.lead) || 0;
+  const room = typeof width === "number" && width > 0 ? width - lead : Infinity;
+  const lines = [];
+  let line = null;
+  for (const [w, h] of list) {
+    if (line && line.w + BAND.gap + w > room) line = null;
+    if (!line) {
+      line = { n: 1, w, h: Math.max(BAND.h, h) };
+      lines.push(line);
+    } else {
+      line.n += 1;
+      line.w += BAND.gap + w;
+      line.h = Math.max(line.h, h);
+    }
+  }
+  const height = lines.reduce((t, ln) => t + ln.h, 0) + BAND.rowGap * (lines.length - 1);
+  return { width: lead + Math.max(...lines.map((ln) => ln.w)), height, lines };
+}
+
+/**
+ * A row's items in lines (iss-00702 D-01), by wrapSizes' rule.
  * @returns [{items, h}]
  */
 export function bandLines(items, { lead = null, width = null } = {}) {
   const list = items || [];
-  if (!list.length) return [];
-  const room = typeof width === "number" && width > 0 ? width - leadWidth(lead) : Infinity;
-  const lines = [];
-  let line = null;
-  let used = 0;
-  for (const it of list) {
-    const w = itemWidth(it);
-    if (line && used + BAND.gap + w > room) line = null;
-    if (!line) {
-      line = [];
-      lines.push(line);
-      used = w;
-    } else used += BAND.gap + w;
-    line.push(it);
+  const out = [];
+  let i = 0;
+  for (const ln of wrapSizes(bandSizes(list, lead), width).lines) {
+    out.push({ items: list.slice(i, i + ln.n), h: ln.h });
+    i += ln.n;
   }
-  return lines.map((ln) => ({ items: ln, h: tallest(ln) }));
+  return out;
 }
 
 /**
@@ -237,9 +260,7 @@ export function bandLines(items, { lead = null, width = null } = {}) {
  * D-01): its lines' heights and the gaps between them.
  */
 export function bandRowHeight(items, { lead = null, width = null } = {}) {
-  const lines = bandLines(items, { lead, width });
-  if (lines.length < 2) return tallest(items);
-  return lines.reduce((h, ln) => h + ln.h, 0) + BAND.rowGap * (lines.length - 1);
+  return wrapSizes(bandSizes(items, lead), width).height;
 }
 
 /** The width of a band's row of items (iss-00617 D-01): the items and the gaps between them, after the lead's text. */
@@ -253,10 +274,8 @@ export function bandRowWidth(items, lead = null) {
  * their gaps) and its height ({width: 0, height: BAND.h} without an item).
  */
 export function bandRowExtent(items, { lead = null, width = null } = {}) {
-  const lines = bandLines(items, { lead, width });
-  if (!lines.length) return { width: 0, height: BAND.h };
-  const widest = Math.max(...lines.map((ln) => ln.items.reduce((w, it) => w + itemWidth(it), 0) + BAND.gap * (ln.items.length - 1)));
-  return { width: leadWidth(lead) + widest, height: bandRowHeight(items, { lead, width }) };
+  const { width: w, height } = wrapSizes(bandSizes(items, lead), width);
+  return { width: w, height };
 }
 
 // Each row's items from its left (after its lead), on its top; the rows without an item are left out. A row with a
@@ -295,7 +314,7 @@ function bandModel(rows) {
       y += lh + BAND.rowGap;
     }
     all.push(...items);
-    outRows.push({ key: row.key, left: row.left, top: row.top, h, lead: row.lead ?? null, leadTitle: row.leadTitle ?? null, leadWidth: row.lead ? labelWidth(row.lead) : 0, items });
+    outRows.push({ key: row.key, left: row.left, top: row.top, width: row.width ?? null, h, lead: row.lead ?? null, leadTitle: row.leadTitle ?? null, leadWidth: row.lead ? labelWidth(row.lead) : 0, items });
   }
   if (!all.length) return null;
   return { top: Math.min(...outRows.map((r) => r.top)), h: Math.max(...outRows.map((r) => r.h)), items: all, right, rows: outRows };

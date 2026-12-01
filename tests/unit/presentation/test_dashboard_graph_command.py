@@ -1172,3 +1172,37 @@ def test_no_width_is_one_line_and_a_wide_item_is_a_line_alone(rows: list[dict[st
     assert x["x"] == y["x"] == 0
     assert y["y"] == x["y"] + 28 + 8
     assert narrow["wrappedHeights"] == [28 + 8 + 28]
+
+
+# --- iss-00704 T-01: the one rule in numbers ------------------------------------------------------------------------
+
+
+def test_wrap_sizes_in_numbers(tmp_path: Path) -> None:
+    """T-01 / R-01, R-02, F-02, F-03: lines, widths and heights from numbers alone, the same rule as bandLines."""
+    sizes = {"lead": 59, "items": [[149, 28], [151, 28], [261, 52], [105, 28]]}
+    got = _run(
+        tmp_path,
+        {
+            "wrapSizes": [
+                [sizes, 400],
+                [sizes, None],
+                [sizes, 0],
+                [{"lead": 0, "items": [[300, 28], [300, 28]]}, 100],
+                [{"lead": 0, "items": []}, 400],
+            ]
+        },
+    )["wrapSizes"]
+    assert [ln["n"] for ln in got[0]["lines"]] == [2, 1, 1]
+    assert got[0]["width"] == 59 + 149 + 10 + 151
+    assert got[0]["height"] == 28 + 52 + 28 + 8 * 2
+    assert [ln["n"] for ln in got[1]["lines"]] == [4] and got[1]["height"] == 52
+    assert [ln["n"] for ln in got[2]["lines"]] == [4]
+    assert [ln["n"] for ln in got[3]["lines"]] == [1, 1] and got[3]["width"] == 300
+    assert got[4] == {"width": 0, "height": 28, "lines": []}
+
+
+def test_band_sizes_match_the_items(rows: list[dict[str, Any]]) -> None:
+    """T-01 / D-01: bandSizes is the lead's width and each item's [w, h]."""
+    got = rows[4]
+    assert got["sizes"][0]["lead"] == 59
+    assert [w for w, _ in got["sizes"][0]["items"]] == [it["w"] for it in got["band"]["items"]]

@@ -81,7 +81,7 @@ function verifySeededTrees() {
     const view = { width: 300 + random(1700), height: 250 + random(1000) };
     const options = {
       width: view.width, range: trial % 2 ? "all" : "next", bands, keep,
-      other: trial % 3 ? { w: random(1600), h: 56 } : null,
+      other: trial % 3 ? { w: random(1600), h: 56, ...(trial % 2 ? { wrap: { lead: 70, items: Array.from({ length: 1 + (trial % 9) }, (_, i) => [90 + 37 * i, 28]) } } : {}) } : null,
     };
     const addSiblings = (parent, depth) => {
       const siblings = 1 + random(5);
@@ -104,7 +104,11 @@ function verifySeededTrees() {
         if (status === "ok" && shown) {
           graphs[key] = { current, measure: (width) => { measures++; return measure(width); } };
         }
-        if (random(3) === 0) bands[key] = { w: 150 + random(600), h: 48 };
+        if (random(3) === 0) {
+          // iss-00704 T-04: half the bands carry their row in numbers and wrap at each candidate's contents
+          bands[key] = { w: 150 + random(600), h: 48 };
+          if (random(2)) bands[key].wrap = { lead: 59, items: Array.from({ length: 1 + random(8) }, () => [80 + random(300), 28 + 24 * random(2)]) };
+        }
         if (random(4) === 0) keep.push(key);
         if (depth < trial % 4 && random(2) === 0) addSiblings(key, depth + 1);
       }
@@ -141,6 +145,8 @@ function verifySeededTrees() {
       label,
     );
     for (const [key, frame] of placed.frames) assert.equal(frame.depth, plain.frames.get(key).depth, label);
+    // iss-00704 T-04: the band's top, from which arrange measures a candidate, is the heading and warnings alone
+    for (const frame of placed.frames.values()) assert.equal(frame.band.y1 - frame.y1, 40 + (frame.warn.y2 - frame.warn.y1), label);
     assert.equal(plan.predicted.width, placed.width, label);
     assert.equal(plan.predicted.height, placed.height, label);
     assert.equal(plan.predicted.scale, scaleOf(placed, view), label);
