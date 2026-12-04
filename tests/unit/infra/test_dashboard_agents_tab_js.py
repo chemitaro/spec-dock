@@ -1016,7 +1016,7 @@ def test_the_marks_compare_and_draw_with_the_same_now(tmp_path: Path) -> None:
 # --- With iss-00592 in the same panel (the merge of origin/main) ------------------------------------------------
 
 PANEL = """
-const PARTS = [".pn-grab", ".pn-top", ".pn-tabs", ".pn-tabopen", ".pn-body", ".pn-foot", ".pn-crumb", ".pn-hl", ".pn-orca", ".pn-cover"];
+const PARTS = [".pn-grab", ".pn-top", ".pn-tabs", ".pn-tabopen", ".pn-body", ".pn-foot", ".pn-crumb", ".pn-hl", ".pn-orca", ".pn-vscode", ".pn-cover"];
 class El {
   constructor(name) { this.name = name; this.dataset = {}; this.children = []; this.writes = 0; this.html = ""; this.scrollTop = 0; }
   set innerHTML(value) { this.html = value; this.writes++; }

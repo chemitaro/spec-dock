@@ -115,7 +115,7 @@ def test_the_first_row_lists_ancestors_then_the_scope_id_exactly_once(tmp_path: 
     assert init["top"] == [["img", "最上位", "最上位"]]
     assert issue["titles"] == ["initiative-00001 題名1", "epic-00002 題名2"]
     assert all(row["old"] == [] for row in out["rows"])
-    assert issue["order"] == ["pn-crumb", "pn-hl", "pn-orca", "iconbtn pn-close"]
+    assert issue["order"] == ["pn-crumb", "pn-hl", "pn-orca", "pn-vscode", "iconbtn pn-close"]
     assert out["selected"] == ["initiative-00001", "epic-00002"]
 
 

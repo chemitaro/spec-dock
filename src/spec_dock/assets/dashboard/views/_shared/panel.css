@@ -14,6 +14,17 @@
 .sd-pn .pn-orca:empty { display: none; }
 .sd-pn .pn-orca:not(:empty) { margin-left: auto; }
 .sd-pn .pn-orca:not(:empty) + .pn-close { margin-left: 0; }
+/* 「VS Code で開く」（iss-00709 D-06）：Orca で開くのすぐ後。空なら場所を取らず、右寄せは並びの先頭の1つだけ */
+.sd-pn .pn-vscode { display: inline-flex; align-items: center; height: 24px; flex: none; }
+.sd-pn .pn-vscode:empty { display: none; }
+.sd-pn .pn-vscode:not(:empty) { margin-left: auto; }
+.sd-pn .pn-orca:not(:empty) + .pn-vscode { margin-left: 0; }
+.sd-pn .pn-orca:not(:empty) ~ .pn-close, .sd-pn .pn-vscode:not(:empty) + .pn-close { margin-left: 0; }
+/* 見た目は Orca で開く（sm）の仲間：高さ 24px、1px の線、角丸、太字、背景は透明 */
+.sd-pn .pn-vscode-open { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-s); background: transparent; color: var(--ds-text); font-size: 12px; font-weight: 700; line-height: 1; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.sd-pn .pn-vscode-open:hover { border-color: var(--ds-border-2); background: var(--ds-surface-2); }
+.sd-pn .pn-vscode-open:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 1px; }
+.sd-pn .pn-vscode-logo { width: 14px; height: 14px; flex: none; }
 /* 1行目（iss-00656 D-04）：祖先のパンくずと今の ID・番号・種類（.pn-crumb）が残りの幅を取り、札・印・Orca で開く・閉じるは
    縮まない。縮むのは祖先（重み 4）、次に種類（重み 1）。縮み切っても収まらないときだけ、panel.js の fitHead が
    is-stacked を付け、パンくずのまとまりを右の部品の下の1行に送る。 */
@@ -88,10 +99,17 @@
   .sd-pn[data-snap="full"] .pn-top > .pn-head { display: contents; }
   .sd-pn[data-snap="full"] .pn-crumb { order: 1; flex: none; }
   .sd-pn[data-snap="full"] .pn-orca { order: 3; }
+  .sd-pn[data-snap="full"] .pn-vscode { order: 3; }
   .sd-pn[data-snap="full"] .pn-close { order: 3; margin-left: 0; }
   .sd-pn[data-snap="full"] .pn-cover { order: 2; flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0; }
   .sd-pn[data-snap="full"] :is(.pn-path > button, .pn-path > .ds-icon, .pn-top-mark, .pn-kind, .pn-why) { display: none; }
   .sd-pn[data-snap="full"] .pn-title { display: block; margin: 0; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: none; }
   .sd-pn[data-snap="full"] .pn-tabrow { margin-top: 0; }
+}
+/* 幅 390px 以下では VS Code で開くを出さない（iss-00709 R-01） */
+@container app (max-width: 390px) {
+  .sd-pn .pn-vscode { display: none; }
+  /* 隠れたボタンの代わりに、Orca で開くがないときは閉じるが右端に戻る */
+  .sd-pn .pn-orca:empty ~ .pn-vscode + .pn-close { margin-left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .sd-pn, .sd-pn.is-open { transition: none; } }

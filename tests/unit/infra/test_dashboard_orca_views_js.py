@@ -316,7 +316,7 @@ def test_slot_styles_stay_shared_and_leave_the_marks_to_orca_web() -> None:
 # --- T-04: the panel's heading ------------------------------------------------------------------------------
 
 PANEL_DOM = """
-const PARTS = [".pn-grab", ".pn-top", ".pn-tabs", ".pn-tabopen", ".pn-body", ".pn-foot", ".pn-crumb", ".pn-hl", ".pn-orca", ".pn-cover"];
+const PARTS = [".pn-grab", ".pn-top", ".pn-tabs", ".pn-tabopen", ".pn-body", ".pn-foot", ".pn-crumb", ".pn-hl", ".pn-orca", ".pn-vscode", ".pn-cover"];
 class El {
   constructor(name) {this.name = name; this.dataset = {}; this.children = []; this.writes = 0; this.html = ""; this.scrollTop = 0;}
   set innerHTML(value) {this.html = value; this.writes++;}
