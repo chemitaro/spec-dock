@@ -1,0 +1,41 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-vhzk",
+  "title": "ほかの Mac から「VS Code で開く」を押し、Remote-SSH で worktree が開くか確かめる",
+  "kind": "check",
+  "status": "open",
+  "created_at": "2026-12-04T20:04:47Z",
+  "updated_at": "2026-12-04T20:04:47Z",
+  "origin": {
+    "by": "agent",
+    "role": "task-owner"
+  },
+  "body": "iss-00709（PR #710 でマージ済み）の受け入れのうち、ほかの端末からの確かめが残っています。SpecDock の次のリリースを入れてダッシュボードを起動し直した後、Tailscale でつながる別の Mac のブラウザーでダッシュボードを開き、worktree のある Issue の横の欄の「VS Code で開く」を押してください。前提：その Mac に VS Code と Remote-SSH 拡張があり、ホストに SSH で入れること。初回は接続先の OS（macOS）を聞かれます。開けたか、止まった画面の文言を返してください。",
+  "options": [],
+  "recommendation": null,
+  "reply_to": "Claude Code の会話",
+  "effort": "10m",
+  "due": "2026-12-05T00:04:47Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [
+      "iss-00709"
+    ],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-04T20:04:47Z",
+      "by": "agent",
+      "role": "task-owner",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
