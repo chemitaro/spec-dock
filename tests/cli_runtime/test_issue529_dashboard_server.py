@@ -18,6 +18,7 @@ import zipfile
 import pytest
 
 from spec_dock.cli import main
+from spec_dock.runtime.application.dashboard_http import Request
 from spec_dock.runtime.infra import dashboard_server
 from spec_dock.runtime.infra.dashboard_server import (
     DashboardAlreadyRunning,
@@ -99,6 +100,7 @@ def test_the_listener_serves_every_repository_and_new_registrations(
         "github.com/o/r",
         "github.com/o/s",
     ]
+    assert json.loads(body)["server"]["vscode"]["client"] == "local"
     for repo in ("o/r", "o/s"):
         assert _get(f"{base}api/v1/r/github.com/{repo}/structure")[0] == 200
         status, headers, page = _get(f"{base}r/github.com/{repo}/board")
@@ -195,6 +197,16 @@ def test_tailscale_adds_the_address_to_the_listeners_hosts_and_record(
         assert running.app is not None
         assert running.app.hosts == ("127.0.0.1", "localhost", "100.64.0.7", "mac.tail1.ts.net")
         assert running.app.embed_hosts == ("127.0.0.1", "localhost", "100.64.0.7")
+        response = running.app.handle(
+            Request("GET", "/api/v1/repositories", headers={"host": "127.0.0.1:47999"}, peer="100.64.0.7")
+        )
+        assert response.status == 200
+        assert json.loads(response.body)["server"]["vscode"] == {
+            "enabled": True,
+            "client": "local",
+            "authority": "mac.tail1.ts.net",
+            "problem": None,
+        }
         record = json.loads((state / "dashboard" / "server.json").read_text())
         assert record["urls"] == {"local": "http://127.0.0.1:47999/", "tailscale": "http://100.64.0.7:47999/"}
     finally:

@@ -81,7 +81,14 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             body = self.rfile.read(length)
         headers = {key.lower(): value for key, value in self.headers.items()}
-        request = Request(self.command, split.path or "/", parse_qs(split.query, keep_blank_values=True), headers, body)
+        request = Request(
+            self.command,
+            split.path or "/",
+            parse_qs(split.query, keep_blank_values=True),
+            headers,
+            body,
+            peer=self.client_address[0],
+        )
         response = self.app.handle(request)
         self.send_response(response.status)
         for key, value in response.headers:
@@ -205,6 +212,8 @@ class DashboardServer:
             local_url=local,
             version=self.version,
             started_at=started,
+            tailscale_address=address,
+            tailscale_dns=dns,
         )
         self._handler = type("DashboardHandler", (_Handler,), {"app": self.app})
         for listener in self._listeners:
@@ -236,11 +245,17 @@ class DashboardServer:
             listener = _listen(address, self.port)
         except DashboardServerError:
             return False
-        self._listeners.append(listener)
-        self._run(listener)
-        dns = self.probe.dns_name()
+        try:
+            dns = self.probe.dns_name()
+        except BaseException:
+            listener.server_close()
+            raise
+        self.app.tailscale_dns = dns
+        self.app.tailscale_address = address
         self.app.hosts = (*self.app.hosts, address, *([dns] if dns else []))
         self.app.embed_hosts = (*self.app.embed_hosts, address)
+        self._listeners.append(listener)
+        self._run(listener)
         remote = f"http://{address}:{self.port}/"
         write_server_record(
             self.state_root,

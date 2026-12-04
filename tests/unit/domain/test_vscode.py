@@ -61,3 +61,67 @@ def test_unreadable_document_disables_integration_without_a_section_problem(
     settings = parse_vscode(payload, read_error=read_error)
     assert (settings.enabled, settings.ssh_host, settings.section_problem) == (False, None, False)
     assert settings.problem
+
+
+@pytest.mark.parametrize(
+    ("peer", "expected"),
+    [
+        ("127.0.0.1", "local"),
+        ("::1", "local"),
+        ("::ffff:127.0.0.1", "local"),
+        ("192.0.2.10", "local"),
+        ("::ffff:c000:020a", "local"),
+        ("192.0.2.11", "remote"),
+        ("invalid", "remote"),
+        (None, "remote"),
+    ],
+)
+def test_classify_client_by_peer_address(peer: str | None, expected: str) -> None:
+    from spec_dock.runtime.domain.vscode import classify_client
+
+    assert classify_client(peer, {"192.0.2.10", None}) == expected
+
+
+@pytest.mark.parametrize(
+    ("ssh_host", "dns", "address", "expected"),
+    [
+        ("dev@ssh-alias", "host.example.ts.net", "192.0.2.10", "dev@ssh-alias"),
+        (None, "host.example.ts.net", "192.0.2.10", "host.example.ts.net"),
+        (None, None, "192.0.2.10", "192.0.2.10"),
+    ],
+)
+def test_enabled_target_chooses_ssh_host_then_dns_then_address(
+    ssh_host: str | None, dns: str | None, address: str | None, expected: str
+) -> None:
+    from spec_dock.runtime.domain.vscode import VsCodeSettings, vscode_target
+
+    assert vscode_target(VsCodeSettings(ssh_host=ssh_host), client="remote", dns=dns, address=address) == {
+        "enabled": True,
+        "client": "remote",
+        "authority": expected,
+        "problem": None,
+    }
+
+
+def test_local_target_without_ssh_authority_stays_enabled_and_reports_the_reason() -> None:
+    from spec_dock.runtime.domain.vscode import VsCodeSettings, vscode_target
+
+    assert vscode_target(VsCodeSettings(), client="local", dns=None, address=None) == {
+        "enabled": True,
+        "client": "local",
+        "authority": None,
+        "problem": "SSH の接続先が決まりません（ssh_host を設定するか Tailscale を動かしてください）",
+    }
+
+
+@pytest.mark.parametrize("problem", [None, "vscode.enabled must be true or false"])
+def test_disabled_target_retains_its_problem_without_authority(problem: str | None) -> None:
+    from spec_dock.runtime.domain.vscode import VsCodeSettings, vscode_target
+
+    settings = VsCodeSettings(False, ssh_host="dev@ssh-alias", problem=problem)
+    assert vscode_target(settings, client="remote", dns="host.example.ts.net", address="192.0.2.10") == {
+        "enabled": False,
+        "client": "remote",
+        "authority": None,
+        "problem": problem,
+    }
