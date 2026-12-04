@@ -24,6 +24,7 @@ from spec_dock.runtime.domain.dashboard_model import STALE_AFTER, build_model
 from spec_dock.runtime.domain.dashboard_snapshot import structure_confirmed_at
 from spec_dock.runtime.domain.dashboard_visibility import REPOSITORY_FILE, ConfigProblem, Visibility, resolve_config
 from spec_dock.runtime.domain.orca_web import OrcaWebSettings
+from spec_dock.runtime.domain.vscode import VsCodeSettings
 from spec_dock.runtime.infra.canonical_registry import RegistryUnreadable, read_registry, registry_path
 from spec_dock.runtime.infra.canonical_state import STATE_FILE, catalog_state_dir
 from spec_dock.runtime.infra.dashboard_files import (
@@ -39,6 +40,7 @@ from spec_dock.runtime.infra.user_config import (
     read_repository_dashboard,
     read_user_dashboard,
     read_user_orca_web,
+    read_user_vscode,
     user_config_path,
 )
 from spec_dock.runtime.infra.worktree_signature import worktree_signature
@@ -132,6 +134,7 @@ class _Listing:
     visibility: dict[str, Visibility] = field(default_factory=dict)
     problems: tuple[ConfigProblem, ...] = ()
     orca_web: OrcaWebSettings = field(default_factory=OrcaWebSettings)
+    vscode: VsCodeSettings = field(default_factory=VsCodeSettings)
     nesting: dict[str, str | None] = field(default_factory=dict)  # each listed repository's parent (iss-00613)
 
 
@@ -214,6 +217,7 @@ class DashboardSite:
         settings = self._settings_signatures(entries)
         user = read_user_dashboard(self.user_config)
         orca_web = read_user_orca_web(self.user_config)
+        vscode = read_user_vscode(self.user_config)
         visibility: dict[str, Visibility] = {}
         problems: list[ConfigProblem] = []
         for key, items in groups.items():
@@ -225,6 +229,8 @@ class DashboardSite:
             problems.extend(resolve_config(user, (), "").problems)
         if orca_web.section_problem:
             problems.append(ConfigProblem("user", str(self.user_config), orca_web.problem or ""))
+        if vscode.section_problem:
+            problems.append(ConfigProblem("user", str(self.user_config), vscode.problem or ""))
         problems.sort(key=lambda problem: (problem.layer != "user", problem.path))
         self._listing = _Listing(
             (*files, settings),
@@ -238,6 +244,7 @@ class DashboardSite:
             visibility,
             tuple(problems),
             orca_web,
+            vscode,
             _listing_nesting(served, visibility),
         )
         return self._listing
@@ -277,6 +284,10 @@ class DashboardSite:
     def orca_web(self) -> OrcaWebSettings:
         with self._lock:
             return self._refresh_listing().orca_web
+
+    def vscode(self) -> VsCodeSettings:
+        with self._lock:
+            return self._refresh_listing().vscode
 
     def config_problems(self) -> tuple[ConfigProblem, ...]:
         """The unreadable settings layers and disagreeing clones, the user's file first."""
