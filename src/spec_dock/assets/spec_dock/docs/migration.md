@@ -345,6 +345,17 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 - 常駐のダッシュボードは、パッケージの版の更新の後に、自動で起動し直します（0.9.12 のサーバーは版を15秒ごとに読み直します。`dashboard service install` のやり直しは要りません）。前面の `serve` は自分で起動し直します。開いているページは読み込み直すと新しい画面になります。
 - 戻し方：0.9.13 に問題があれば、パッケージを 0.9.12 に戻します。行は1段の並びに戻ります。ブラウザーの保存のキーは変わらないので、範囲と形の選択は残ります。配布資産を 0.9.13 に上げた後なら、その更新の PR（版のファイル `spec-dock/system/spec-dock-version` を含む）を `git revert` して、配布資産を前のバイトに戻します。版のファイルだけを戻すと、0.9.12 の `canonical check` が 0.9.13 の資産を知らない変更として CI を止めます。
 
+## 0.9.14 への更新
+
+0.9.14 は、ダッシュボードの Scope の横の欄に「VS Code で開く」（VS Code のロゴと `Open`）を足す版です（#710）。押した端末の VS Code で、その Scope の worktree を開きます。コマンドの数（71）、カタログの形式（format 1）、`workspace.json` の版（4）、コマンドの引数、CLI の JSON、ダッシュボードの JSON の版（`specdock.dashboard/v1`）、画面の道、ブラウザーの保存のキーとその形は変わりません。ダッシュボードの `GET /api/v1/repositories` の `server` に `server.vscode`（`{enabled, client, authority, problem}`）が増えるだけで、ほかの鍵は変わりません（ほかの契約の変更はありません）。変わる配布資産は、`docs/reference_cli.md`（「VS Code で開く」の節）、この `docs/migration.md`、版のファイル `spec-dock/system/spec-dock-version`（0.9.14）の3つです。
+
+- 各リポジトリの `installation update` は必須ではありません。ボタンと判定はパッケージが配るので、パッケージを 0.9.14 に上げるだけで届きます。0.9.13 以前（0.9.0 から）の配布資産のままでも動き、`canonical check` も通ります。参照文書と版のファイルをそろえたいときだけ、パッケージを上げた後に各リポジトリで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、通常の PR でコミットします。
+- VS Code で開く（#710）：横の欄の見出しの「Orca で開く」の隣に出ます（orca-web の有無によりません）。使える worktree のない Scope、`?embed=1` の画面、幅 390px 以下の画面には出ません。ホストの画面（接続元が loopback かホスト自身の Tailscale のアドレス）では `vscode://file/<worktree のパス>/` でホストの VS Code が開き、ほかの端末では `vscode://vscode-remote/ssh-remote+<接続先>/<worktree のパス>/` で Remote-SSH がホストの worktree を開きます。接続先は、設定の `ssh_host`、画面を開いた `Host` の名前（ホストの Tailscale の IPv4 か MagicDNS の名前のとき）、MagicDNS の名前、Tailscale の IPv4 の順です。
+- 設定：利用者の `config.json` の最上位の節 `vscode`（`{"vscode": {"enabled": true, "ssh_host": null}}`、どちらも省けます）。既定は有効です。壊れた節はボタンを出さない側に倒し、理由は `dashboard list` の `config_problems` に出ます。ほかの節には影響しません。
+- 端末の側の前提：押す端末に VS Code、別の端末から開くには Remote-SSH 拡張と、Tailscale 経由のホストへの SSH の接続が要ります。ブラウザーと VS Code が開く前に確認を出します。作業中の窓を置き換えたくないときは、VS Code の `window.openFoldersInNewWindow` を `on` にします。
+- 常駐のダッシュボードは、パッケージの版の更新の後に、自動で起動し直します（`dashboard service install` のやり直しは要りません）。前面の `serve` は自分で起動し直します。開いているページは読み込み直すと新しい画面になります。
+- 戻し方：0.9.14 に問題があれば、パッケージを 0.9.13 に戻します。ボタンは消え、設定の節 `vscode` は読まれなくなります（消さなくてかまいません）。配布資産を 0.9.14 に上げた後なら、その更新の PR（版のファイル `spec-dock/system/spec-dock-version` を含む）を `git revert` して、配布資産を前のバイトに戻します。版のファイルだけを戻すと、0.9.13 の `canonical check` が 0.9.14 の資産を知らない変更として CI を止めます。
+
 ## 新規導入
 
 ```sh
