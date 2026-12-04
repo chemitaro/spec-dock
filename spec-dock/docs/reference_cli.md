@@ -194,7 +194,7 @@ ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象
 Scope の横の欄の「Open（VS Code で開く）」を押すと、使える最初の worktree が、押した端末の VS Code で開きます。このボタンは orca-web の設定にかかわらず使えます。
 
 - **設定**：利用者の `config.json` の最上位に `"vscode": {"enabled": true, "ssh_host": null}` を書けます。節と各項目は省けます。既定は有効で、SSH の接続先は自動で決まります。設定の変更は次の要求から効きます。節の形や値に誤りがあるとボタンは消え、理由は `dashboard list` の `config_problems` と API の `server.vscode.problem` に出ます。
-- **開き方**：サーバーは接続元の TCP アドレスを見て、ループバックまたはホスト自身の Tailscale アドレスならホストの VS Code で、それ以外なら Remote-SSH で開くリンクを返します。リモートの接続先は `ssh_host` → MagicDNS → Tailscale の IPv4 の順で選びます（例 `dev@ssh-alias`、`host.example.ts.net`、`192.0.2.10`）。`ssh_host` にはホスト名、SSH の設定の別名、IPv4 を指定でき、必要なら `user@` を付けます。
+- **開き方**：サーバーは接続元の TCP アドレスを見て、ループバックまたはホスト自身の Tailscale アドレスならホストの VS Code で、それ以外なら Remote-SSH で開くリンクを返します。リモートの接続先は `ssh_host` → ダッシュボードを開いた `Host` の名前 → MagicDNS → Tailscale の IPv4 の順で選びます。`Host` の名前はポート番号を除き、ホストの Tailscale の IPv4 か MagicDNS と一致する場合に使います。たとえば `192.0.2.10` で開くとその IP を、`host.example.ts.net` で開くとその名前を使います。`ssh_host` にはホスト名、SSH の設定の別名、IPv4 を指定でき、必要なら `user@` を付けます。
 - **表示されない場合**：`enabled: false`、使える worktree がない、worktree の記録を読めない、幅 390px 以下、埋め込み画面（`?embed=1`）、リモートで接続先が決まらない場合は、ボタンが出ません。接続先が決まらない場合もホストではローカルの worktree を開けます。
 - **端末の準備**：押す端末に VS Code を入れます。別の端末から開くには Remote-SSH 拡張を入れ、Tailscale 経由でホストへ SSH 接続できるようにしておきます。初回の接続でプラットフォームを聞かれたらホストの OS を選びます。作業中のウィンドウを保ちたいときは `window.openFoldersInNewWindow` を有効にすることを勧めます。ブラウザーや VS Code の確認が出たら、接続先を確かめてから開きます。
 

@@ -66,12 +66,21 @@ def test_dashboard_vscode_has_a_problem_for_an_unreadable_file(tmp_path: Path) -
     assert (problem.layer, problem.path, problem.reason) == ("user", str(config), "is a directory")
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "host.example.ts.net"])
+@pytest.mark.parametrize(
+    ("host", "authority"),
+    [
+        ("127.0.0.1", "host.example.ts.net"),
+        ("HOST.EXAMPLE.TS.NET", "host.example.ts.net"),
+        ("192.0.2.10", "192.0.2.10"),
+    ],
+)
 @pytest.mark.parametrize(
     ("peer", "client"),
     [(None, "remote"), ("127.0.0.1", "local"), ("::ffff:192.0.2.10", "local"), ("192.0.2.11", "remote")],
 )
-def test_dashboard_vscode_uses_peer_not_host(tmp_path: Path, host: str, peer: str | None, client: str) -> None:
+def test_dashboard_vscode_uses_peer_for_client_and_host_for_authority(
+    tmp_path: Path, host: str, authority: str, peer: str | None, client: str
+) -> None:
     http = _http(tmp_path, tailscale_address="192.0.2.10", tailscale_dns="host.example.ts.net")
     response = http.handle(
         Request(
@@ -85,7 +94,7 @@ def test_dashboard_vscode_uses_peer_not_host(tmp_path: Path, host: str, peer: st
     assert json.loads(response.body)["server"]["vscode"] == {
         "enabled": True,
         "client": client,
-        "authority": "host.example.ts.net",
+        "authority": authority,
         "problem": None,
     }
 

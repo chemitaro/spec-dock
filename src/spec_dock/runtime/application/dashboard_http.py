@@ -119,6 +119,10 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _split_host(value: str | None) -> tuple[str, str, str]:
+    return (value or "").strip().lower().rpartition(":")
+
+
 class DashboardHttp:
     def __init__(
         self,
@@ -222,9 +226,7 @@ class DashboardHttp:
         return self._get(request, parts)
 
     def _host_allowed(self, value: str | None) -> bool:
-        if not value:
-            return False
-        name, separator, port = value.strip().lower().rpartition(":")
+        name, separator, port = _split_host(value)
         return bool(separator) and port == str(self.port) and name in self.hosts
 
     def _get(self, request: Request, parts: list[str]) -> Response:
@@ -258,7 +260,7 @@ class DashboardHttp:
     # --- Screens -----------------------------------------------------------------------------------------------
 
     def _orca(self, request: Request) -> OrcaWebOrigin:
-        host = (request.header("host") or "").strip().lower().rpartition(":")[0]
+        host, _, _ = _split_host(request.header("host"))
         return orca_web_origin(self.site.orca_web(), host, self.port)
 
     def _shell(self, request: Request, embed: bool) -> Response:
@@ -434,6 +436,7 @@ class DashboardHttp:
                 "parent": parent,  # the nearest listed ancestor's key, never a path (iss-00613 D-03)
             })
         address = self.tailscale_address
+        host, _, _ = _split_host(request.header("host"))
         return {
             "schema": API_SCHEMA,
             "repositories": items,
@@ -446,6 +449,7 @@ class DashboardHttp:
                     client=classify_client(request.peer, (address,)),
                     dns=self.tailscale_dns,
                     address=address,
+                    host=host,
                 ),
                 "version": self.version,
                 "started_at": self.started_at,

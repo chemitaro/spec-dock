@@ -83,19 +83,21 @@ def test_classify_client_by_peer_address(peer: str | None, expected: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("ssh_host", "dns", "address", "expected"),
+    ("ssh_host", "dns", "address", "host", "expected"),
     [
-        ("dev@ssh-alias", "host.example.ts.net", "192.0.2.10", "dev@ssh-alias"),
-        (None, "host.example.ts.net", "192.0.2.10", "host.example.ts.net"),
-        (None, None, "192.0.2.10", "192.0.2.10"),
+        ("dev@ssh-alias", "host.example.ts.net", "192.0.2.10", "192.0.2.10", "dev@ssh-alias"),
+        (None, "host.example.ts.net", "192.0.2.10", "192.0.2.10", "192.0.2.10"),
+        (None, "host.example.ts.net", "192.0.2.10", "host.example.ts.net", "host.example.ts.net"),
+        (None, "host.example.ts.net", "192.0.2.10", "localhost", "host.example.ts.net"),
+        (None, None, "192.0.2.10", "127.0.0.1", "192.0.2.10"),
     ],
 )
-def test_enabled_target_chooses_ssh_host_then_dns_then_address(
-    ssh_host: str | None, dns: str | None, address: str | None, expected: str
+def test_enabled_target_prefers_explicit_ssh_host_then_admitted_tailscale_host(
+    ssh_host: str | None, dns: str | None, address: str | None, host: str, expected: str
 ) -> None:
     from spec_dock.runtime.domain.vscode import VsCodeSettings, vscode_target
 
-    assert vscode_target(VsCodeSettings(ssh_host=ssh_host), client="remote", dns=dns, address=address) == {
+    assert vscode_target(VsCodeSettings(ssh_host=ssh_host), client="remote", dns=dns, address=address, host=host) == {
         "enabled": True,
         "client": "remote",
         "authority": expected,
@@ -119,7 +121,9 @@ def test_disabled_target_retains_its_problem_without_authority(problem: str | No
     from spec_dock.runtime.domain.vscode import VsCodeSettings, vscode_target
 
     settings = VsCodeSettings(False, ssh_host="dev@ssh-alias", problem=problem)
-    assert vscode_target(settings, client="remote", dns="host.example.ts.net", address="192.0.2.10") == {
+    assert vscode_target(
+        settings, client="remote", dns="host.example.ts.net", address="192.0.2.10", host="192.0.2.10"
+    ) == {
         "enabled": False,
         "client": "remote",
         "authority": None,

@@ -83,10 +83,11 @@ class VsCodeTarget(TypedDict):
 
 
 def vscode_target(
-    settings: VsCodeSettings, *, client: ClientLocation, dns: str | None, address: str | None
+    settings: VsCodeSettings, *, client: ClientLocation, dns: str | None, address: str | None, host: str | None = None
 ) -> VsCodeTarget:
     if not settings.enabled:
         return {"enabled": False, "client": client, "authority": None, "problem": settings.problem}
-    authority = settings.ssh_host or dns or address
+    tailscale_host = host if host in (address, dns) else None
+    authority = settings.ssh_host or tailscale_host or dns or address
     problem = None if authority else "SSH の接続先が決まりません（ssh_host を設定するか Tailscale を動かしてください）"
     return {"enabled": True, "client": client, "authority": authority, "problem": problem}
