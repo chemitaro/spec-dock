@@ -47,6 +47,7 @@ from spec_dock.runtime.domain.dashboard_model import seen_scopes
 from spec_dock.runtime.domain.dashboard_visibility import REPOSITORY_FILE
 from spec_dock.runtime.domain.orca_web import OrcaWebOrigin, orca_web_origin
 from spec_dock.runtime.domain.todo_record import TodoError
+from spec_dock.runtime.domain.vscode import classify_client, vscode_target
 from spec_dock.runtime.infra.dashboard_assets import (
     AssetFile,
     content_type,
@@ -94,6 +95,7 @@ class Request:
     query: Mapping[str, Sequence[str]] = field(default_factory=dict)
     headers: Mapping[str, str] = field(default_factory=dict)  # lower-case names
     body: bytes = b""
+    peer: str | None = None
 
     def header(self, name: str) -> str | None:
         return self.headers.get(name.lower())
@@ -117,6 +119,10 @@ def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _split_host(value: str | None) -> tuple[str, str, str]:
+    return (value or "").strip().lower().rpartition(":")
+
+
 class DashboardHttp:
     def __init__(
         self,
@@ -129,6 +135,8 @@ class DashboardHttp:
         version: str,
         started_at: str,
         now: Callable[[], datetime] = _utc_now,
+        tailscale_address: str | None = None,
+        tailscale_dns: str | None = None,
     ) -> None:
         self.site = site
         self.hosts = tuple(hosts)
@@ -139,6 +147,8 @@ class DashboardHttp:
         self.installed_version: str | None = version  # None after the server confirms the package is missing
         self.started_at = started_at
         self.now = now
+        self.tailscale_address = tailscale_address
+        self.tailscale_dns = tailscale_dns
         self.facts = StructureFactsCache()  # iss-00544 D-02: assurance levels remembered across requests
         self.progress = PlanProgressCache()  # iss-00574 D-07: plan counts remembered across requests
         self.documents = ScopeDocuments()  # iss-00535 D-01: drawings remembered by their files' times
@@ -216,9 +226,7 @@ class DashboardHttp:
         return self._get(request, parts)
 
     def _host_allowed(self, value: str | None) -> bool:
-        if not value:
-            return False
-        name, separator, port = value.strip().lower().rpartition(":")
+        name, separator, port = _split_host(value)
         return bool(separator) and port == str(self.port) and name in self.hosts
 
     def _get(self, request: Request, parts: list[str]) -> Response:
@@ -252,7 +260,7 @@ class DashboardHttp:
     # --- Screens -----------------------------------------------------------------------------------------------
 
     def _orca(self, request: Request) -> OrcaWebOrigin:
-        host = (request.header("host") or "").strip().lower().rpartition(":")[0]
+        host, _, _ = _split_host(request.header("host"))
         return orca_web_origin(self.site.orca_web(), host, self.port)
 
     def _shell(self, request: Request, embed: bool) -> Response:
@@ -427,6 +435,8 @@ class DashboardHttp:
                 "problem": site.problem,
                 "parent": parent,  # the nearest listed ancestor's key, never a path (iss-00613 D-03)
             })
+        address = self.tailscale_address
+        host, _, _ = _split_host(request.header("host"))
         return {
             "schema": API_SCHEMA,
             "repositories": items,
@@ -434,6 +444,13 @@ class DashboardHttp:
             "marks_unreadable": self.site.marks_unreadable(),
             "server": {
                 "orca_web": self._orca(request),
+                "vscode": vscode_target(
+                    self.site.vscode(),
+                    client=classify_client(request.peer, (address,)),
+                    dns=self.tailscale_dns,
+                    address=address,
+                    host=host,
+                ),
                 "version": self.version,
                 "started_at": self.started_at,
                 "embed_hosts": list(self.embed_hosts),

@@ -226,9 +226,10 @@ def test_the_service_starts_locally_and_adds_the_tailscale_address_later(
     monkeypatch.setattr(dashboard_server, "_Listener", FakeListener)
     FakeListener.bound = []
     servers: list[DashboardServer] = []
+    probe = Probe(None)
 
     def factory(*args: Any, **kwargs: Any) -> DashboardServer:
-        server = DashboardServer(*args, probe=Probe(None, None, "100.64.0.7"), **kwargs)
+        server = DashboardServer(*args, probe=probe, **kwargs)
         servers.append(server)
         return server
 
@@ -238,12 +239,18 @@ def test_the_service_starts_locally_and_adds_the_tailscale_address_later(
     def drive() -> None:
         _until(lambda: read_server_record(state) is not None)
         seen["first"] = read_server_record(state)
-        seen["added"] = _until(lambda: _tailnet(state) is not None)
-        seen["record"] = read_server_record(state)
         app = servers[0].app
         assert app is not None
+        request = Request("GET", "/api/v1/repositories", headers={"host": "127.0.0.1:47999"}, peer="100.64.0.7")
+        response = app.handle(request)
+        seen["before_vscode"] = json.loads(response.body)["server"]["vscode"]
+        probe.answers = ["100.64.0.7"]
+        seen["added"] = _until(lambda: _tailnet(state) is not None)
+        seen["record"] = read_server_record(state)
         headers = {"host": "100.64.0.7:47999"}
         seen["status"] = app.handle(Request("GET", "/api/v1/repositories", {}, headers, b"")).status
+        response = app.handle(request)
+        seen["after_vscode"] = json.loads(response.body)["server"]["vscode"]
         seen["hosts"], seen["embed"] = app.hosts, app.embed_hosts
         stop.set()
 
@@ -257,6 +264,14 @@ def test_the_service_starts_locally_and_adds_the_tailscale_address_later(
         stop=stop,
     )
     assert seen["first"]["urls"] == {"local": "http://127.0.0.1:47999/", "tailscale": None}
+    assert seen["before_vscode"]["client"] == "remote"
+    assert seen["before_vscode"]["authority"] is None and seen["before_vscode"]["problem"]
+    assert seen["after_vscode"] == {
+        "enabled": True,
+        "client": "local",
+        "authority": "mac.tail1.ts.net",
+        "problem": None,
+    }
     assert seen["added"] is True
     assert seen["record"]["urls"]["tailscale"] == "http://100.64.0.7:47999/"
     assert FakeListener.bound == [("127.0.0.1", 0), ("100.64.0.7", 47999)]

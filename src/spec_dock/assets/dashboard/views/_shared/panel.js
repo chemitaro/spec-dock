@@ -8,6 +8,7 @@ import { ancestors, withoutEmbed, withParam } from "./logic.js";
 import { esc, icon, idleText, kindLabel, orcaSlot, stateChip, STATES } from "./parts.js";
 import { themeOf } from "./orca_logic.js";
 import { createOpenButton, markAgentAt, paintOrcaMarks } from "./orca_marks.js";
+import { createVsCodeButton } from "./vscode_button.js";
 import { headerBand, headOverflows, nextOnTap, pickTab, settleSheet, sheetHeights } from "./panel_logic.js";
 import { panelEnv, SCOPE_TABS, TAB_KEYS, tabOpenLink, visibleTabs } from "./scope_tabs.js";
 import { mem, paintAgentList } from "./agents_tab.js";
@@ -45,6 +46,7 @@ export function createScopePanel(aside, { onSelect = () => {}, onClose = () => {
   let shownCover = null;
   let shownCrumb = null; // the crumb (ancestors and the Scope's ID), the same way (iss-00656 D-02)
   let openButton = null; // orca-web's "open in Orca" in the heading row (D-04)
+  let vscodeButton = null; // "open in VS Code" right after it (iss-00709 D-06)
   let followed = null; // the ctx.orca whose summaries redraw the panel
   let unfollow = null;
   // The first row measures again when its width changes after a drawing: orca-web's button and marks arrive late
@@ -78,10 +80,10 @@ export function createScopePanel(aside, { onSelect = () => {}, onClose = () => {
     const q = (sel) => aside.querySelector(sel);
     const top = q(".pn-top");
     top.innerHTML =
-      `<div class="pn-head"><span class="pn-crumb"></span><span class="pn-hl"></span><span class="pn-orca"></span>` +
+      `<div class="pn-head"><span class="pn-crumb"></span><span class="pn-hl"></span><span class="pn-orca"></span><span class="pn-vscode"></span>` +
       `<button type="button" class="iconbtn pn-close" data-pn-act="close" aria-label="閉じる">${icon("x")}</button></div><div class="pn-cover"></div>`;
     parts = {
-      top, head: q(".pn-head"), crumb: q(".pn-crumb"), hl: q(".pn-hl"), orca: q(".pn-orca"), cover: q(".pn-cover"),
+      top, head: q(".pn-head"), crumb: q(".pn-crumb"), hl: q(".pn-hl"), orca: q(".pn-orca"), vscode: q(".pn-vscode"), cover: q(".pn-cover"),
       tabs: q(".pn-tabs"), tabopen: q(".pn-tabopen"), body: q(".pn-body"), foot: q(".pn-foot"),
     };
     shownHtml = null;
@@ -92,6 +94,7 @@ export function createScopePanel(aside, { onSelect = () => {}, onClose = () => {
     headWatch?.disconnect();
     for (const element of [parts.head, parts.crumb]) if (element) headWatch?.observe(element);
     openButton = createOpenButton(parts.orca, { doc: document }); // a new slot forgets the last button (D-04)
+    vscodeButton = createVsCodeButton(parts.vscode, { doc: document });
   }
 
   // The heading (iss-00656 D-02): the first row's crumb (the ancestors, then the Scope's ID, number and kind, the only
@@ -133,7 +136,8 @@ export function createScopePanel(aside, { onSelect = () => {}, onClose = () => {
     const { ctx, scope } = current;
     paintOrcaMarks(parts.top, ctx, ctx.data);
     openButton.update({ orca: ctx.orca, structure: ctx.data, scopeId: scope.id, embed: ctx.embed, theme: themeOf(document, (query) => matchMedia(query)) });
-    fitHead(); // the marks and the button change the first row's width
+    vscodeButton.update({ vscode: ctx.vscode, structure: ctx.data, scopeId: scope.id, embed: ctx.embed });
+    fitHead(); // the marks and the buttons change the first row's width
   }
 
   // F-01: the header comes from the structure; the contents say the detail could not be read.
@@ -395,6 +399,7 @@ export function createScopePanel(aside, { onSelect = () => {}, onClose = () => {
       aside.classList.remove("is-open", "is-dragging");
       aside.setAttribute("aria-hidden", "true");
       openButton?.reset();
+      vscodeButton?.reset();
     },
     preferTab,
     openAgent,

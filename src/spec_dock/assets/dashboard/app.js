@@ -96,6 +96,7 @@ function viewCtx() {
     embed: state.route.embed,
     orca: state.orca,
     orcaProblem: state.server?.orca_web?.problem ?? null, // iss-00593 D-06
+    vscode: state.server?.vscode ?? null, // iss-00709 D-06: {enabled, client, authority, problem}
     current: () => (state.moving ? null : viewCtx()),
     baseline: state.baseline, // the panels read a Scope against the same seen_id as the structure (iss-00587)
     navigate,
@@ -212,6 +213,8 @@ function interceptLinks(event) {
   const anchor = event.target.closest("a[href]");
   if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download")) return;
   const url = new URL(anchor.href, location.href);
+  // iss-00709 D-07: another protocol (vscode:, mailto:) is the browser's own, with its confirmation
+  if (url.protocol !== "http:" && url.protocol !== "https:") return;
   if (url.origin !== location.origin) {
     // Outside links always open a new tab (Epic D-15), never inside the frame.
     event.preventDefault();

@@ -1,7 +1,7 @@
 """The user's SpecDock settings file `$XDG_CONFIG_HOME/spec-dock/config.json` (epic-00547 D-10) and a catalog's
 `dashboard.json` (iss-00552 D-02).
 
-SpecDock only reads them and never creates them. The file holds the `todo` and `dashboard` sections.
+SpecDock only reads them and never creates them. The user file holds independent settings sections.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from spec_dock.runtime.domain.dashboard_visibility import (
 )
 from spec_dock.runtime.domain.orca_web import OrcaWebSettings, parse_orca_web
 from spec_dock.runtime.domain.todo_settings import Layer, parse_layer
+from spec_dock.runtime.domain.vscode import VsCodeSettings, parse_vscode
 from spec_dock.runtime.infra.github_structure import GithubRepository
 
 if TYPE_CHECKING:
@@ -79,3 +80,10 @@ def read_user_orca_web(path: Path | None = None) -> OrcaWebSettings:
     target = path if path is not None else user_config_path()
     payload, error = read_optional(target)
     return parse_orca_web(payload, read_error=error)
+
+
+def read_user_vscode(path: Path | None = None) -> VsCodeSettings:
+    """Read the independent vscode section, using the same optional-file boundary."""
+    target = path if path is not None else user_config_path()
+    payload, error = read_optional(target)
+    return parse_vscode(payload, read_error=error)

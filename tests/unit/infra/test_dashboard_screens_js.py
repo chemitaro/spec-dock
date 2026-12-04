@@ -51,7 +51,8 @@ def test_no_screen_reads_outside_the_server() -> None:
         if path.stem in ("graph", "timeline", "slot", "index"):
             continue
         text = path.read_text()
-        assert not re.search(r"https?://(?!x\")", text), path  # "http://x" is URL() parsing only
+        # "http://x" is URL() parsing only; the SVG namespace names inline icons (iss-00709) and reads nothing
+        assert not re.search(r"https?://(?!x\"|www\.w3\.org/2000/svg\")", text), path
         assert "@import" not in text and "cdn" not in text.lower(), path
 
 
