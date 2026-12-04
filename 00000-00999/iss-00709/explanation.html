@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>説明資料</title>
+<link rel="stylesheet" href="../../../design-system/ds.css">
+<!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
+<script type="text/markdown" id="ds-source">
+---
+title: Issue の横の欄から worktree を VS Code で開く
+lead: ダッシュボードの Scope の横の欄に「VS Code で開く」を足し、ホストの画面ならホストの VS Code、Tailscale でつながる別の端末なら Remote-SSH で、その worktree を1回の押しで開けるようにします。
+category: 説明資料
+audience: 本日チームに加わった新メンバー
+status: 仕様
+---
+
+## この資料で分かること
+
+:::summary
+- ボタンが、どの画面に、どの条件で出るか。
+- 押した端末がホスト自身かどうかを、サーバーがどう見分けるか。
+- ホストでは `vscode://file/…`、ほかの端末では `vscode://vscode-remote/ssh-remote+…` を使う理由。
+:::
+
+## 背景と目的
+
+横の欄には orca-web の「Orca で開く」がありますが、エディターで worktree を開くには、パスを写して `code` を打つか、Remote-SSH で接続してフォルダを選ぶ必要がありました。
+ダッシュボードは 127.0.0.1 と、ホストの Tailscale のアドレスでだけ受けます。画面が見えている端末は Tailscale でホストとつながっていて、SSH で入れる、というのが利用者の決めた前提です。
+
+## 仕組み
+
+VS Code は、OS の URL の扱いから、フォルダを開く URL を受け取れます。ボタンは普通のリンクで、押すと**押した端末の** VS Code が URL を受けます。サーバーはプロセスを起動しません。
+
+| 押した端末 | リンク |
+|---|---|
+| ホスト自身 | `vscode://file/<worktree のパス>/` |
+| ほかの端末 | `vscode://vscode-remote/ssh-remote+<接続先>/<worktree のパス>/` |
+
+接続先は、設定の `ssh_host`、なければホストの MagicDNS の名前、なければ Tailscale の IPv4 のアドレスです。
+
+```plantuml id=overview
+@startuml
+title VS Code で開くの流れ
+actor "利用者" as User
+participant "ブラウザー" as Browser
+participant "ダッシュボードのサーバー" as Server
+participant "押した端末の VS Code" as Code
+Browser -> Server : GET /api/v1/repositories
+Server -> Server : 接続元の TCP のアドレスで local / remote を決める
+Server --> Browser : server.vscode {enabled, client, authority}
+Browser -> Browser : 構造の worktree のパスから URL を作り、ボタンに置く
+User -> Browser : 「Open」を押す
+Browser -> Code : vscode:// の URL（確認のあと）
+Code -> Code : ローカルで開くか、Remote-SSH でホストに入って開く
+@enduml
+```
+
+## 見分け方
+
+サーバーは、要求の接続元のアドレスが loopback か、ホストが待ち受ける Tailscale のアドレスなら「ホスト自身」とします。`Host` の頭やブラウザーの `location.hostname` は使いません。ホストが自分の MagicDNS の名前で画面を開くと、名前だけでは別の端末と区別できないからです。分からないときは「ほかの端末」とします。ホストが SSH で自分に入っても開けるので、誤っても害が小さいです。
+
+## 出ないとき
+
+- 設定で `"vscode": {"enabled": false}` にしたとき、節が壊れているとき（理由は `dashboard list` の `config_problems`）。
+- Scope に使える worktree がないとき、`?embed=1` の画面、幅 390px 以下の画面。
+- ほかの端末で、SSH の接続先が決まらないとき。
+
+## 確認方法
+
+```sh
+spec-dock scope check iss-00709
+uv run pytest tests/unit/domain/test_vscode.py tests/unit/infra/test_dashboard_vscode_logic_js.py
+```
+
+最後に、ホストの実ブラウザーでボタンを押し、VS Code でその worktree が開くことを確かめます。
+</script>
+<script src="../../../design-system/ds.js"></script>
+</head>
+<body></body>
+</html>
