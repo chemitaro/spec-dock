@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>説明資料</title>
+<link rel="stylesheet" href="../../../design-system/ds.css">
+<!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
+<script type="text/markdown" id="ds-source">
+---
+title: ダッシュボードから worktree を VS Code で開く
+lead: Scope の横の欄から、その worktree を押した端末の VS Code で開けるようにする Epic です。ホストではローカルで、Tailscale でつながる別の端末では Remote-SSH で開きます。
+category: 説明資料
+audience: 本日チームに加わった新メンバー
+status: 仕様
+---
+
+## この資料で分かること
+
+:::summary
+- この Epic が何を足し、何を後に回すか。
+- なぜサーバーではなく、押した端末の VS Code に URL を渡すのか。
+:::
+
+## 背景と目的
+
+ダッシュボードの横の欄には「Orca で開く」がありますが、エディターで worktree を開く手段がありませんでした。ダッシュボードは Tailscale で見られ、見えている端末はホストに SSH で入れる、というのが利用者の決めた前提です。
+
+## 方式
+
+VS Code は `vscode://file/<パス>/` でローカルのフォルダを、`vscode://vscode-remote/ssh-remote+<接続先>/<パス>/` で SSH の先のフォルダを開けます。ボタンは普通のリンクにし、サーバーは押した端末がホスト自身かどうか（接続元の TCP のアドレス）と、SSH の接続先（設定か MagicDNS の名前）を返すだけにします。
+
+| 切り分け | 内容 |
+|---|---|
+| iss-00709 | 横の欄のボタン、判定、設定の節 `vscode`、参照文書 |
+| 後の Issue（必要なら） | Remote Tunnels で iPad・iPhone から開く |
+
+## 確認方法
+
+```sh
+spec-dock scope check epic-00708
+spec-dock scope check iss-00709
+```
+</script>
+<script src="../../../design-system/ds.js"></script>
+</head>
+<body></body>
+</html>
