@@ -5,8 +5,8 @@ package spec
 goal: "SpecDock 0.9.14 が出て、この環境の道具と常駐のダッシュボードで「VS Code で開く」が動く。"
 
 steps: {
-	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）。確かめ：T-01〜T-03。`uv run --python 3.12 pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03"], status: "todo", session: "impl"}
-	"S-02": {title: "マージの後の配布と実画面の確かめ（D-04）：タグ、wheel、uv tool install、常駐の確かめ、47800 の実画面で押して VS Code が開く。確かめ：T-04", realizes: ["R-04", "F-01", "F-02"], status: "todo", after: ["S-01"], session: "impl"}
+	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）。確かめ：T-01〜T-03。`uv run --python 3.12 pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし", realizes: ["R-01", "R-02", "R-03"], status: "done", session: "impl"}
+	"S-02": {title: "マージの後の配布と実画面の確かめ（D-04）：タグ、wheel、uv tool install、常駐の確かめ、47800 の実画面で押して VS Code が開く。確かめ：T-04", realizes: ["R-04", "F-01", "F-02"], status: "done", after: ["S-01"], session: "impl"}
 }
 
 tests: {
