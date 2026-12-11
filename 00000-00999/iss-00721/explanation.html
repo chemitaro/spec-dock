@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>説明資料</title>
+<link rel="stylesheet" href="../../../design-system/ds.css">
+<!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
+<script type="text/markdown" id="ds-source">
+---
+title: 高負荷でも指揮の線が消えないようにする
+lead: 構造の図と横断の構造で、Orca の指揮の線（黄色い線）が PC の負荷が高いときに消える理由と、それを防ぐ2つの直しを説明します。
+category: 説明資料
+audience: ダッシュボードを直す開発者
+status: 下書き
+---
+
+## この資料で分かること
+
+:::summary
+- 流れる線は点の絵を12枚切り替えるだけで描かれていて、描画が遅れると線が無になること。
+- Orca を一瞬読めないだけで、画面が線を全部外していたこと。
+- 直したあとは実線が必ず残り、Orca を読めない間も5分は最後の要約で線を描くこと。
+:::
+
+## 背景と目的
+
+調査（`docs/dashboard-graph-rendering-load-investigation.md`）で、負荷が高いときに線が消える理由を2つ確かめました。利用者は「数秒、数十秒遅れても構わないが、表示が出ないのは困る」と述べています。遅れは許し、消えないことを目的にします。
+
+## 全体の構成
+
+1. `views/graph/command_motion.js`：流れる線の止まった SVG に実線（`.cl-base`）を描きます。点の12枚の絵は、その上に重ねる飾りです。
+2. `core/orca.js`：最後に ok だった要約を覚え、`commandSummary()` で5分まで返します。`status()` と `summary()` は変えません。
+3. `views/graph.js`、`views/allgraph.js`：線と帯の入力を `commandSummary()` にします。
+
+## 失敗したときの動き
+
+- Orca を一度も読めていないとき、または Orca を使わない設定のときは、今と同じく線を出しません。
+- Orca を読めない状態が5分を過ぎて続いたら、今と同じく線と帯を外します。
+
+## 確認方法
+
+node のテスト（command_motion、createOrca、画面の偽の DOM）と、実ブラウザーで点の絵を消しても実線が残ることを確かめます。
+</script>
+<script src="../../../design-system/ds.js"></script>
+</head>
+<body></body>
+</html>
