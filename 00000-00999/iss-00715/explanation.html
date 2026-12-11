@@ -20,7 +20,7 @@ status: 仕様
 
 :::summary
 - 実験のworktreeは `spec-dock/.agent/experiment.json` の有無で見分けます。中身が壊れていても、あれば実験です。
-- 実験の中では、状態を変えるSpecDockのコマンド（`MUTATING_LEAF_PATHS` 全部）とリンクを要する読み取りが `CANONICAL_EXPERIMENT_CHECKOUT` で止まり、何も書きません。
+- 実験の中では、許可の一覧（`canonical status`・`workspace doctor`・`worktree list`・`worktree show`）以外のSpecDockのコマンドが、`CANONICAL_EXPERIMENT_CHECKOUT` で止まり、GitHubにも正本にも触れません。
 - `canonical status` などは、実験の中で `canonical link` を案内せず、統括に返すよう示します。
 - `worktree remove`・`bootstrap` は実験のworktreeを `CANONICAL_EXPERIMENT_PROTECTED` で守ります。印がなければ動作は変わりません。
 :::
@@ -42,7 +42,7 @@ component "link_checkout / link_after_command" as Link
 component "require_linked" as Req
 component "canonical status / doctor" as Status
 file "spec-dock/.agent/experiment.json" as Marker
-User -> Gate : 書込のコマンド
+User -> Gate : コマンド（許可の一覧以外は拒否）
 Gate --> Marker : 有無を見る
 Gate -> Write
 Write --> Marker

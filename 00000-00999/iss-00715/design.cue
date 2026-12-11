@@ -78,7 +78,10 @@ design: {
 			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する
 			（既存の `except CanonicalCommandError` が `failed`・exit 3・`effects` 空にする）。
 			さらに、`resolve_context` の後と `installation_context` の後に、解決した根で同じ判定をもう一度行う（明示の値とGitの根の解決が違う場合の補い）。
-			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前で `redirect_link_guidance` をかける（D-07）。
+			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
+			(a) 結果の `warnings`（と `workspace doctor` の `findings`）に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
+			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
+			(b) `redirect_link_guidance` をかける（D-07）。実行元だけが実験で `--project` が印のないcheckoutを指すときも、これで実験が示される。
 			印がなければ、判定のほかに何もしない。
 			"""
 		satisfies: ["R-03", "R-06", "F-03", "F-04"]
@@ -98,10 +101,12 @@ design: {
 			- `link_checkout`：`require_git` と `resolve_layout` の直後、`observe_catalog` の前に `refuse_experiment(*layout.checkouts)` を呼ぶ。
 			  mainと実行したcheckoutのどちらかに印があれば、`dry_run` でも観測・計画・書込をせずに送出する（F-02）。
 			  mainや別のworktreeで実行したとき、`layout.checkouts` は実験を含まないので、今の動作のまま（回帰のテストで固定）。
-			- `link_after_command`：`resolve_context`・`link_checkout` を囲む `except CanonicalCommandError` の中で、
-			  `error.code == CANONICAL_EXPERIMENT_CHECKOUT` のときは `failed()` を通さず、
-			  `LinkFollowUp((), (Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<message>; next: " + EXPERIMENT_RECOVERY, error.details),), {"path": str(link_path), "state": "skipped"})`
-			  を返す。`failed()` が `Then run spec-dock canonical link in ...` を足すのを避ける。呼び出し側（`worktree create`・`work start`）の結果は変えない（R-B4）。
+			- `link_after_command`：最初の文（`os.path.lexists(checkout)` と `declares_schema_4` の検査の前）で `read_experiment_marker(checkout)` を呼び、
+			  印があれば `failed()` を通さず、
+			  `LinkFollowUp((), (Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY}),), {"path": str(link_path), "state": "skipped"})`
+			  を返す。宣言のない実験で `CHECKOUT_NOT_MIGRATED_NEXT_STEP`（`spec-dock canonical link` を含む）を返すことと、`failed()` が `Then run spec-dock canonical link in ...` を足すことを避ける。
+			  さらに、`link_checkout` が（mainの印などで）`CANONICAL_EXPERIMENT_CHECKOUT` を送出したときも、`except CanonicalCommandError` の中で同じ形の `skipped` を返す。
+			  呼び出し側（`worktree create`・`work start`）の結果は変えない（R-B4）。
 			"""
 		satisfies: ["R-02", "F-02", "F-05"]
 	}
@@ -130,6 +135,10 @@ design: {
 			  `dispatch` が、実験の中の許可したコマンド（`workspace doctor --raw` の早い戻りを含む）の結果に、`_render_result` の直前で一度だけかける。
 			  JSONと文字の出力の両方が、この結果から描かれる。
 			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見になり、`canonical` は `status_of` の結果を使う。
+			  それが起きない経路（`--project` が印のないcheckoutを指す、`--raw` の早い戻り）は、D-03 の (a) が警告を足す。
+			- 許可した4つのコマンドは、今の実装どおり `load_canonical_scopes(link=False)` で構造のsnapshotを表示の新しさに保ち、state rootのcacheを書きうる。
+			  正本のカタログ・GitHub・選択・リンク・worktreeは変えない（`decisions` の3）。この Issue では変えない。
+			- `help`・`completion` の出力は変えない（`R-04` の対象外）。
 			- `work finish`・`active show`・`scope show` は入口（D-03）で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
 			"""
 		satisfies: ["R-04", "R-06"]
