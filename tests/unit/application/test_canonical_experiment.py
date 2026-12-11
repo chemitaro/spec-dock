@@ -74,10 +74,11 @@ def test_redirect_link_guidance_preserves_result_shape_and_deduplicates_recovery
 def test_dispatch_checks_marker_before_context_repository_independent_and_write_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from spec_dock.runtime.application import canonical_scopes, direct_installation, project_context
+    from spec_dock.runtime.application import direct_installation, project_context
     from spec_dock.runtime.cli.options import parse_vnext
     from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
     from spec_dock.runtime.infra.catalog_lock import CatalogLock
+    from spec_dock.runtime.infra.github_snapshot import StructureSnapshotService
     from spec_dock.runtime.infra.start_lock import StartLock
     from tests.support.canonical_repo import bare_remote, clone, isolate_user_state
 
@@ -95,7 +96,7 @@ def test_dispatch_checks_marker_before_context_repository_independent_and_write_
     monkeypatch.setattr(direct_installation, "installation_context", unexpected)
     monkeypatch.setattr(StartLock, "__enter__", unexpected)
     monkeypatch.setattr(CatalogLock, "__enter__", unexpected)
-    monkeypatch.setattr(canonical_scopes, "default_service", unexpected)
+    monkeypatch.setattr(StructureSnapshotService, "__init__", unexpected)
     for argv in (
         ("work", "start", "iss-1"),
         ("canonical", "sync", "--registered"),

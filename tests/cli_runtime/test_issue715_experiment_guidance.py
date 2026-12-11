@@ -153,3 +153,36 @@ def test_the_four_diagnostics_only_observe_the_experiment_and_raw_doctor_warns_w
     code, text = _run(world, experiment, "workspace", "doctor", "--raw", json_output=False)
     assert code == 7 and f"warning [{_CODE}]" in text
     assert fingerprint() == before
+
+
+def test_unmarked_main_and_worktree_keep_their_diagnostics_payload_keys(world: CanonicalWorld) -> None:
+    status_keys = {
+        "kind",
+        "catalog",
+        "link",
+        "exclude",
+        "access",
+        "tools",
+        "sync",
+        "changes",
+        "format",
+        "git",
+        "snapshot",
+        "structure",
+    }
+    link_keys = {"status", "next_step", "links"}
+    observed_link_keys = {"checkout", "path", "expected", "actual", "state", "entries"}
+    doctor_keys = {"kind", "findings", "unverified", "canonical"}
+    for root in (world.main, world.worktree("unmarked")):
+        code, status = world.run("canonical", "status", checkout=root)
+        assert code == 0, status
+        code, doctor = world.run("workspace", "doctor", checkout=root)
+        assert code == 0, doctor
+        assert set(doctor["data"]) == doctor_keys
+        for data in (status["data"], doctor["data"]["canonical"]):
+            assert set(data) == status_keys
+            assert set(data["link"]) == link_keys
+            assert data["link"]["links"]
+            assert all(set(link) == observed_link_keys for link in data["link"]["links"])
+        for result in (status, doctor):
+            assert _CODE not in {warning["code"] for warning in result["warnings"]}

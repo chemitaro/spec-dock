@@ -7,14 +7,6 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.application.canonical_errors import CANONICAL_EXPERIMENT_CHECKOUT
-from spec_dock.runtime.application.canonical_experiment import (
-    EXPERIMENT_ALLOWED_PATHS,
-    experiment_error,
-    experiment_warning,
-    find_experiment,
-    redirect_link_guidance,
-)
 from spec_dock.runtime.cli.catalog import MUTATING_LEAF_PATHS
 from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, OperationResult, render_json_v2, render_text
@@ -33,10 +25,12 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             failure(command, "UNSUPPORTED_PLATFORM", "business commands support Linux and macOS", 3),
         )
     from spec_dock.runtime.application.canonical_errors import (
+        CANONICAL_EXPERIMENT_CHECKOUT,
         CanonicalCommandError,
         canonical_not_migrated,
         github_error_result,
     )
+    from spec_dock.runtime.application.canonical_experiment import experiment_warning, redirect_link_guidance
     from spec_dock.runtime.application.project_context import (
         WorkspaceNotMigrated,
         git_checkout_root,
@@ -49,12 +43,22 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
 
     result: OperationResult[object]
     marker: ExperimentMarker | None = None
+
+    def render(result: OperationResult[object]) -> tuple[int, str, str]:
+        if marker is not None:
+            if not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
+                result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
+            result = redirect_link_guidance(result)
+        elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT:
+            result = redirect_link_guidance(result)
+        return _render_result(namespace, result)
+
     try:
         cwd_root = git_checkout_root(cwd, timeout=namespace.timeout)
         marker = _entry_experiment(namespace, cwd, cwd_root)
         independent = dispatch_repository_independent(namespace, cwd)
         if independent is not None:
-            return _render_result(namespace, independent, marker=marker)
+            return render(independent)
         if command.startswith("installation "):
             from spec_dock.runtime.application.direct_installation import install_static_assets, installation_context
 
@@ -67,7 +71,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
                 result = install_with_expectation(namespace, target)
             else:
                 result = install_static_assets(namespace, target)
-            return _render_result(namespace, result, marker=marker)
+            return render(result)
         if command == "workspace doctor" and namespace.raw:
             from spec_dock.runtime.application.project_context import declares_schema_4, resolve_git_context
 
@@ -77,7 +81,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             if not declares_schema_4(git.root):
                 from spec_dock.runtime.application.direct_diagnostics import diagnose_raw_workspace
 
-                return _render_result(namespace, diagnose_raw_workspace(namespace, git), marker=marker)
+                return render(diagnose_raw_workspace(namespace, git))
         try:
             context = resolve_context(namespace.project, cwd, timeout=namespace.timeout)
         except WorkspaceNotMigrated:
@@ -110,10 +114,16 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         result = failure(command, "PRECONDITION_FAILED", str(error), 3)
     except (OSError, RuntimeError) as error:
         result = failure(command, "LOCAL_IO_FAILED", str(error), 5)
-    return _render_result(namespace, result, marker=marker)
+    return render(result)
 
 
 def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path | None) -> ExperimentMarker | None:
+    from spec_dock.runtime.application.canonical_experiment import (
+        EXPERIMENT_ALLOWED_PATHS,
+        experiment_error,
+        find_experiment,
+    )
+
     command = namespace.command_path
     project = _explicit_root(namespace.project, cwd)
     installation = None
@@ -134,6 +144,12 @@ def _explicit_root(value: str | None, cwd: Path) -> Path | None:
 
 
 def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Path) -> ExperimentMarker | None:
+    from spec_dock.runtime.application.canonical_experiment import (
+        EXPERIMENT_ALLOWED_PATHS,
+        experiment_error,
+        find_experiment,
+    )
+
     target = find_experiment(root)
     observed = marker or target
     if observed is not None and (command not in EXPERIMENT_ALLOWED_PATHS or target is None):
@@ -141,16 +157,8 @@ def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Pat
     return observed
 
 
-def _render_result(
-    namespace: argparse.Namespace, result: OperationResult[object], *, marker: ExperimentMarker | None = None
-) -> tuple[int, str, str]:
+def _render_result(namespace: argparse.Namespace, result: OperationResult[object]) -> tuple[int, str, str]:
     command = namespace.command_path
-    if marker is not None:
-        if not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
-            result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
-        result = redirect_link_guidance(result)
-    elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT:
-        result = redirect_link_guidance(result)
     if namespace.dry_run and command not in MUTATING_LEAF_PATHS:
         if isinstance(result.data, FamilyData):
             result = replace(
