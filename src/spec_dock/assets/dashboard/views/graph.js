@@ -205,7 +205,14 @@ function slotIds(world) {
   return out;
 }
 const spotsFor = (node, ids) => (V.marks[node.id] && ids[node.id] ? markSpots(node, { ...V.marks[node.id], ids: ids[node.id] }) : null);
-const summaryNow = () => (V.ctx?.orca?.status?.() === "ok" ? V.ctx.orca.summary?.() ?? null : null);
+// The summary for the lines, the bands and the panels read from it: the reader's kept one while Orca is not ok for a
+// while (iss-00721 R-02); a reader without commandSummary gives it only while ok (F-04).
+const summaryNow = () => {
+  const o = V.ctx?.orca;
+  if (!o) return null;
+  if (typeof o.commandSummary === "function") return o.commandSummary() ?? null;
+  return o.status?.() === "ok" ? o.summary?.() ?? null : null;
+};
 const hasClass = (el, c) => !!el?.classList?.contains(c);
 
 // After the marks: the lines and the band from the current summary. The same inputs draw nothing again (R-08); a

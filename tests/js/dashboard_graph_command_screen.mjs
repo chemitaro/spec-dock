@@ -3,6 +3,8 @@
 // request: {doc: structure document, runs: [{name, orca: false | {summary, order}, styled?, steps: [step]}], legend: bool}
 // styled: the screen's CSS is already there at the first render (a return to the screen: the first view at once)
 // step: {summary, order?} (orca-web's news with this summary), {news: true} (news with the same summary),
+//       {orcaStatus: "unreachable" | "ok" | …} (the reader's status, then news), {expire: true} (the kept summary expires,
+//       then news; iss-00721: run.orca.command gives the fake reader commandSummary),
 //       {render: true} (the shell renders again), {revision: "r2"} (a new structure revision rendered),
 //       {styled: true} (the screen's CSS applies: the first view is placed), {act: "fit"} (a toolbar button),
 //       {tap: selector} (a pointer tap), {key: "Enter" | " " | "Escape", on: selector?}, {click: selector},
@@ -183,7 +185,13 @@ async function step(root, s, orca, ctx) {
     orca.set({ summary: s.summary, order: s.order });
     orca.news();
   } else if (s.news) orca.news();
-  else if (s.render) graph.render(root, ctx);
+  else if (s.orcaStatus) {
+    orca.setStatus(s.orcaStatus);
+    orca.news();
+  } else if (s.expire) {
+    orca.expire();
+    orca.news();
+  } else if (s.render) graph.render(root, ctx);
   else if (s.revision) {
     ctx.data = { ...ctx.data, revision: s.revision };
     graph.render(root, ctx);
@@ -263,7 +271,7 @@ for (const run of request.runs || []) {
   motion.reset();
   motion.useObserver(!!run.io);
   const root = new Element("main");
-  const orca = run.orca === false ? null : fakeOrca({});
+  const orca = run.orca === false ? null : fakeOrca({}, { command: !!run.orca?.command });
   if (orca && run.orca?.summary) orca.set({ summary: run.orca.summary, order: run.orca.order });
   if (orca && run.orca?.names) giveAgentNames(orca); // iss-00674
   // iss-00668: a run's own structure (with the git worktree list), range and embedding

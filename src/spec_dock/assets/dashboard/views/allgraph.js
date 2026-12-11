@@ -254,7 +254,14 @@ function onMarksResize() {
 // (allgraph/command.js); the DOM is never measured for them.
 
 const bandMarks = new WeakMap(); // a band slot -> the key of the marks drawn in it
-const summaryNow = () => (A.ctx?.orca?.status?.() === "ok" ? A.ctx.orca.summary?.() ?? null : null);
+// The summary for the lines, the bands and the panels read from it: the reader's kept one while Orca is not ok for a
+// while (iss-00721 R-02); a reader without commandSummary gives it only while ok (F-04).
+const summaryNow = () => {
+  const o = A.ctx?.orca;
+  if (!o) return null;
+  if (typeof o.commandSummary === "function") return o.commandSummary() ?? null;
+  return o.status?.() === "ok" ? o.summary?.() ?? null : null;
+};
 
 // The recorded agent ids of a repository's mark slots, {Scope id: [id, …]} (iss-00621 markIds).
 function slotIds(body) {
