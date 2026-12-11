@@ -29,13 +29,28 @@ ID: "iss-00721"
 - テストの偽物：`tests/js/fake_dom.mjs` の `fakeOrca` に、`opts.command`（`commandSummary` を持つ）、`setStatus`、`expire` を足した。既定（status ok、commandSummary なし）の動きは今と同じ。`summary()`・`forScope` は status が ok でないとき null・[]（本物と同じ）。2つの画面のテストの手順に `{orcaStatus}`・`{expire: true}` を足した。
 - 判断（逸脱ではないが要件の受け入れ「線と帯を外さない」の読みに関わる）：保つ間、同じ箱の中の2人のエージェントを結ぶ弧（例 `a-own21>a-impl21`）は描かれない。弧は両方の印の位置が要る（iss-00648 F-01、`views/graph/command.js`）が、Orca が ok でない間は印を出さない（requirement の excludes、Orca の印は今のまま）ため。箱と箱、帯と箱を結ぶ線と帯は残る。design の risks「線の端は印ではなく箱の上辺につく」の延長と判断し、テストでこの1本だけが待つことを固定した。直すには command.js の弧の作り方か印の表示を変える必要があり、この Issue の範囲の外（Residual Risks に記録）。
 
+### S-04 実ブラウザーの確かめ（T-05）
+
+- 環境：HEAD `fde059fff7df5b03c038425deb95c21bb27c94c1` から `uv build --wheel`（spec_dock-0.9.14、worktree の外の一時の場所）、一時の venv に入れ、`dashboard serve --port 51844 --state-root <一時の状態の場所>` で起動（状態の場所には、本番の登録から spec-dock と company-os の2行と、その2つの構造のスナップショットの写しだけを置いた。本番のサービス :47800、本番の状態の記録、利用者の環境の spec-dock は使っていない・変えていない）。ブラウザーは `--disable-features=MacAppCodeSignClone` で自分で起動した headless の Chrome 159（一時のプロファイル、CDP で操作、終わりに `Browser.close`）。
+- orca-web は別の番号を許さない：`/api/worktrees/summary` も `/embed/agent-marks.js` も、Origin `http://127.0.0.1:51844` には 403 `forbidden_origin`。そこで plan の代わりの道に従い、CDP の `Fetch` で 8791 への要求を横取りし、`/embed/*` は orca-web の本物のファイル（Origin なしで読んだもの）を、要約はテスト用の合成の要約（spec-dock の main・iss-00721・iss-00715 の2つの worktree に4人のエージェント。flow 2本・wait 1本）を返した。dashboard の createOrca と orca-web の本物の watchWorktreeSummary（10秒ごと）がそのまま動く。
+- (a) 横断の構造で、flow の線は実線（`.cl-base`、計算値 stroke-width 1.5px、opacity .55、dasharray none、animation none、ライト `rgb(138,129,0)`・ダーク `rgb(255,240,77)`）の上を点（12枚の絵 × 2本 = 24枚）が流れて見える。点の頭と尾は実線より太く明るく、流れの向きは見分けられる。ライト・ダークとも確かめた。→ 太さ・不透明度は decisions の初期値（1.5px、.55）のまま決めた。
+- (b) CDP の `Animation.setPlaybackRate 0` でアニメーションを止め、ページに `.cl-ph { opacity: 0 !important; animation: none !important; }` を足して12枚の絵を全部見えなくしても（見える `.cl-ph` 0）、flow の2本は実線として残った（ライト・ダーク）。
+- (c) 要約の要求を接続の拒否（`Fetch.failRequest ConnectionRefused`）にして 25 秒（読み 3 回の失敗）、続けて 403 `forbidden_origin` を 22 秒（2 回）返しても、3本の線（flow 2・wait 1）と帯は残った。Orca の印は消え（印 4 → 1。要件の excludes のとおり今の動き）、線の端は箱の上辺につく（design の risks のとおり）。要約を戻すと印が戻り、線はそのまま。
+- 端の短い線（stubs）は、この配置では出なかった（`.gx-cmd-top .cl-base` 0）。stubs の実線は node のテスト（S-01）で確かめている。構造の図（リポジトリごと）は同じ command_motion.js・同じ summaryNow の形で、画面のテスト（S-01、S-03）で確かめ、実ブラウザーでは横断の構造だけを見た（plan のとおり）。
+- 写し（`artifacts/`）：`20261211t180208z--iss-00721-s04-a-light-line.png`、`20261211t180210z--iss-00721-s04-a-dark-line.png`、`20261211t180214z--iss-00721-s04-b-light-phases-hidden.png`、`20261211t180219z--iss-00721-s04-b-dark-phases-hidden.png`、`20261211t180223z--iss-00721-s04-c-unreachable-line.png`（`spec-dock artifact import file` で保存）。
+
 ## Verification
 
+- 基準（開始コミット `a7d90989a`、一時の別のチェックアウトで実行し、後で消した）：`make lint` → 合格。`uv run pytest`（全体）は負荷平均 約225 のため 約5% で止めた（そこまで失敗なし）。既存の失敗として `test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms` を開始コミットで確かめた（時間に敏感なテスト）。全体のテストは最終品質ゲートで行う。
+- S-04：上の「S-04 実ブラウザーの確かめ」のとおり (a)(b)(c) を確かめた（合成の要約による。orca-web が別の番号を許さないため）。
 - S-03：先に足した画面のテスト（hold の run）が、実装の前に構造の図と横断の構造の両方で失敗し、holdless（F-04）は今のままで通ることを確かめた（Red）。実装の後 `uv run pytest tests/unit/presentation -k "command"` → 187 passed、`uv run pytest tests/unit/infra -k "orca"` → 56 passed。fakeOrca を使う他のテスト（15 ファイル）と `test_dashboard_orca_views_js.py` → 368 passed、1 failed（`test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms`。開始コミットの別のチェックアウトでも同じく失敗する既存の失敗。負荷平均 約225 の下）。`node --check`（graph.js、allgraph.js、fake_dom.mjs）、触ったテストの ruff・mypy → 問題なし。1回目に `test_the_other_places_band_sits_above_every_frame` が1回だけ失敗し、そのファイルだけの再実行で通った（同時に開始コミットの全体のテストを走らせていた負荷の下。基準の結果と比べる）。
 - S-02：先に足した T-03 のテスト 7 件が、実装の前に失敗することを確かめた（Red）。実装の後、既存のテスト1件が偽の setTimer の例外で失敗し（上の逸脱）、偽物を狭めて `uv run pytest tests/unit/infra/test_dashboard_orca_js.py` → 12 passed。`uv run pytest tests/unit/infra -k orca` → 56 passed、`uv run pytest tests/unit/application/test_dashboard_orca_web.py` → 3 passed。触ったテストの ruff・mypy → 問題なし。
 - S-01：先に足したテスト（flow の body・ends の `.cl-base`、2本の stub と印のある flow、wait・done に base がないこと、CSS の `.cl-base` の規則）が、実装の前に 4 件失敗することを確かめた（Red）。実装の後 `uv run pytest tests/unit/presentation/test_dashboard_graph_command_motion.py tests/unit/presentation/test_dashboard_graph_command_screen.py tests/unit/presentation/test_dashboard_allgraph_command_screen.py tests/unit/presentation/test_dashboard_next_command_screen.py` → 96 passed。触ったテストの `ruff check`・`ruff format --check`・`mypy` → 問題なし。
 
 ## Residual Risks / Follow-ups
+
+- S-04 は orca-web が一時の番号を許さないため、要約を合成して確かめた。本物の orca-web の要約で、高負荷・orca-web の再起動のときに線が残ることは、マージ後に本番のダッシュボードで見て確かめたい。
+- `test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms` は開始コミットでも失敗する既存の失敗（高負荷の下。この Issue の変更とは関係しない）。
 
 - Orca が ok でない保つ間、同じ箱の中のエージェントどうしの弧は出ない（印の位置が要るため。S-03 の判断）。消さずに出すには、印を出さない間の弧の端の決め方（例：箱の上辺の2点）を command.js に足す別の Issue が要る。
 
