@@ -4,7 +4,7 @@ package spec
 
 goals: [
 	"実験の判定を1か所（印の読み取り）にまとめ、入口・書込の共通入口・リンクの張り直し・リンクの検査・状態の表示が同じ判定を使う",
-	"入口で一度に拒み、内側の共通入口でも拒む（多重の防御）。どちらも副作用の前",
+	"入口で、許可の一覧以外を一度に拒み（fail closed）、内側の共通入口でも拒む（多重の防御）。どちらも副作用と正本の読み取りの前",
 	"印のないcheckoutでは、分岐に入らず、出力も副作用も今と同じ",
 ]
 
@@ -24,8 +24,9 @@ current: """
 	"""
 
 target: """
-	`infra/experiment_marker.py` が印を読み、`application/canonical_experiment.py` がエラーを作る。入口（`dispatch`）、
-	`open_write_session`、`link_checkout`、`link_after_command`、`require_linked`、`status_of`、`worktree remove/bootstrap` が、それを使う。
+	`infra/experiment_marker.py` が印を読み、`application/canonical_experiment.py` がエラー・許可の一覧・案内の置き換えを持つ。
+	入口（`dispatch`）が実験の中で許可の一覧以外を拒み、`open_write_session`、`link_checkout`、`link_after_command`、`require_linked` が多重に拒む。
+	`status_of` が実験を示し、`worktree remove/bootstrap` が実験を対象にしない。
 	"""
 
 design: {
@@ -33,13 +34,15 @@ design: {
 		title: "印の読み取り（`infra/experiment_marker.py`）"
 		text: """
 			- 定数 `EXPERIMENT_MARKER_RELATIVE = PurePosixPath("spec-dock/.agent/experiment.json")`。
-			- `@dataclass(frozen=True) class ExperimentMarker`：`checkout: Path`、`path: Path`、`state: Literal["valid", "unreadable"]`、
+			- `@dataclass(frozen=True) class ExperimentMarker`：`checkout: Path`、`path: Path`、`state: Literal["valid", "unreadable", "unknown"]`、
 			  `experiment_id: str | None`、`base: str | None`、`sidecar: str | None`。`details()` は
 			  `{"checkout", "marker", "marker_state"}` と、`None` でない `experiment_id`・`base`・`sidecar` を返す。
-			- `read_experiment_marker(checkout: Path) -> ExperimentMarker | None`：`os.path.lexists(checkout / EXPERIMENT_MARKER_RELATIVE)` が偽なら `None`。
-			  真なら、通常のファイルで64 KiB以下、UTF-8のJSONのオブジェクトのときだけ `valid` とし、3つのキーのうち文字列の値だけを写す。
-			  それ以外（ディレクトリ、壊れたリンク、読めない、大きすぎる、JSONでない、オブジェクトでない）は `unreadable` で、3つは `None`。
-			  例外を外に出さない（`OSError`・`UnicodeDecodeError`・`ValueError` を `unreadable` にする）。
+			- `read_experiment_marker(checkout: Path) -> ExperimentMarker | None`：
+			  1. `os.lstat(checkout / EXPERIMENT_MARKER_RELATIVE)`。`FileNotFoundError`・`NotADirectoryError` なら `None`（印なし）。
+			     それ以外の `OSError`（`spec-dock/`・`.agent/` の探索の権限がないなど）は、印ありで `state="unknown"`（F-01）。
+			  2. 通常のファイル（`S_ISREG`）で64 KiB以下、UTF-8のJSONのオブジェクトのときだけ `valid` とし、3つのキーのうち文字列の値だけを写す。
+			     それ以外（ディレクトリ、リンク（壊れたものを含む）、読めない、大きすぎる、JSONでない、オブジェクトでない）は `unreadable` で、3つは `None`。
+			  例外を外に出さない。
 			- 印を書く関数は作らない（`iss-00716`）。テストは印をファイルとして直接置く。
 			"""
 		satisfies: ["R-01", "F-01"]
@@ -51,10 +54,14 @@ design: {
 			  `EXPERIMENT_RECOVERY = "This checkout is a SpecDock experiment worktree (marked by spec-dock/.agent/experiment.json). Do not repair its links or write through SpecDock here; stop and report to the coordinator that owns the experiment, who works from a normal checkout."`、
 			  `EXPERIMENT_PROTECTED_RECOVERY = "This worktree is a SpecDock experiment; its coordinator removes it with the experiment procedure, not with worktree remove or bootstrap."`。
 			  どちらの文も `spec-dock canonical link` を含めない（`decisions` の6）。
-			- `experiment_error(marker) -> CanonicalCommandError`：`CANONICAL_EXPERIMENT_CHECKOUT`、exit 3、`recovery=(EXPERIMENT_RECOVERY,)`、
-			  `details={**marker.details(), "next_step": EXPERIMENT_RECOVERY}`、メッセージ `"<checkout> is an experiment worktree; SpecDock does not link it or write from it"`。
-			- `protected_error(marker)`：`CANONICAL_EXPERIMENT_PROTECTED`、exit 3、`recovery=(EXPERIMENT_PROTECTED_RECOVERY,)`、同じ `details`。
-			- `refuse_experiment(*checkouts: Path | None) -> None`：重複と `None` を除いた順に `read_experiment_marker` を呼び、最初に見つかった印で `experiment_error` を送出する。
+			- `canonical_experiment.py`：
+			  - `EXPERIMENT_ALLOWED_PATHS: Final = frozenset({"canonical status", "workspace doctor", "worktree list", "worktree show"})`。
+			  - `experiment_error(marker) -> CanonicalCommandError`：`CANONICAL_EXPERIMENT_CHECKOUT`、exit 3、`recovery=(EXPERIMENT_RECOVERY,)`、
+			    `details={**marker.details(), "next_step": EXPERIMENT_RECOVERY}`、メッセージ `"<checkout> is an experiment worktree; SpecDock does not link it, read the shared catalog from it or write from it"`。
+			  - `protected_error(marker)`：`CANONICAL_EXPERIMENT_PROTECTED`、exit 3、`recovery=(EXPERIMENT_PROTECTED_RECOVERY,)`、同じ `details`。
+			  - `find_experiment(*checkouts: Path | None) -> ExperimentMarker | None`：重複と `None` を除いた順に `read_experiment_marker` を呼び、最初の印を返す。
+			  - `refuse_experiment(*checkouts)`：`find_experiment` が印を返せば `experiment_error` を送出する。
+			  - `redirect_link_guidance(result: OperationResult) -> OperationResult`（D-07）。
 			- `CanonicalCommandError` は今の `dispatch` で `error.result(command)` になり、`status: failed`・`effects` 空・`recovery.instructions` を返す。
 			"""
 		satisfies: ["R-01", "R-03", "R-04", "R-05", "F-01"]
@@ -62,16 +69,19 @@ design: {
 	"D-03": {
 		title: "入口の拒否（`commands/runtime_dispatch.py` の `dispatch`）"
 		text: """
-			`command in MUTATING_LEAF_PATHS` のときだけ、次を行う（それ以外のコマンドは何も足さない）。
-			1. `dispatch_repository_independent` より前：作業ディレクトリ `cwd` のGitの根（`git rev-parse --show-toplevel`、`project_context` の
-			   既存の手段で解決。Gitの中でなければ飛ばす）に `refuse_experiment` をかける。
-			2. `installation` の分岐：`installation_context` で解決した対象の根に `refuse_experiment` をかけてから、導入の処理へ進む。
-			3. `resolve_context` の後、`dispatch_canonical` の前：`context.root` に `refuse_experiment` をかける。
-			1は、書込のコマンドごとに `git rev-parse --show-toplevel` を1回だけ足す（`canonical sync --registered` のように `resolve_context` を通らないコマンドも守るため）。
-			`--project` がないとき、1と3は同じ根になり、3はファイルの存在の確かめだけになる。読み取りのコマンドには何も足さない。
-			送出は既存の `except CanonicalCommandError` が受け、`effects` 空の `failed`・exit 3 になる。
+			`dispatch` の始め（プラットフォームの検査の直後、`dispatch_repository_independent`・`installation`・`workspace doctor --raw`・`resolve_context` のどれよりも前）に、
+			`marker = find_experiment(cwdのGitの根, 明示した根...)` を求める。
+			- cwdのGitの根：`git rev-parse --show-toplevel` を `cwd` で1回（`project_context` の既存の手段を使う）。Gitの中でなければ `None`。
+			- 明示した根：`namespace.project`、`installation init` の `namespace.path`、ほかの `installation` の `namespace.target` のうち値のあるもの。
+			  `Path(value).expanduser()` を（相対なら `cwd` から）絶対にしたパスにそのまま `read_experiment_marker` をかける（Gitも宣言も読まない）。
+			  存在しないパスは `None` になり、その後の既存の検査が今までどおり失敗を返す。
+			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する
+			（既存の `except CanonicalCommandError` が `failed`・exit 3・`effects` 空にする）。
+			さらに、`resolve_context` の後と `installation_context` の後に、解決した根で同じ判定をもう一度行う（明示の値とGitの根の解決が違う場合の補い）。
+			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前で `redirect_link_guidance` をかける（D-07）。
+			印がなければ、判定のほかに何もしない。
 			"""
-		satisfies: ["R-03", "F-03", "F-04"]
+		satisfies: ["R-03", "R-06", "F-03", "F-04"]
 	}
 	"D-04": {
 		title: "書込の共通入口（`application/canonical_writes.py` の `open_write_session`）"
@@ -98,48 +108,49 @@ design: {
 	"D-06": {
 		title: "リンクの検査（`application/canonical_catalog.py` の `require_linked`）"
 		text: """
-			`resolve_layout(context)` の直後、`observe_catalog` の前に `refuse_experiment(layout.checkout)` を呼ぶ。
-			リンクの状態によらず `CANONICAL_EXPERIMENT_CHECKOUT` で止まる（`decisions` の4）。これで `active show`・`scope show`・`todo`・
-			`canonical sync`（checkoutの）・`canonical accept/restore/resume`・`dashboard summary`（checkoutの）・`workspace sync` のリンクの検査と、
-			`canonical status --structure` の `structure` 項目（`structure_item` が `error.recovery[0]` を `next_step` にする）が、同じ案内になる。
-			`link=False` で失敗を握りつぶす読み取り（`load_canonical_scopes(link=False)`）は、今の `CANONICAL_NOT_LINKED` と同じく `catalog=None` で続く（読み取りだけ）。
+			`resolve_layout(context)` の直後、`observe_catalog` の前に `refuse_experiment(layout.checkout)` を呼ぶ。リンクの状態によらず止まる（`decisions` の4）。
+			入口（D-03）が許可の一覧以外を先に止めるので、これは多重の防御である。許可した `workspace doctor` では、この失敗が所見
+			`CANONICAL_EXPERIMENT_CHECKOUT` になり、`canonical status --structure` の `structure` 項目（`structure_item`）は `error.recovery[0]`、
+			すなわち `EXPERIMENT_RECOVERY` を `next_step` にする。
+			`link=False` で失敗を握りつぶす呼び出し（`load_canonical_scopes(link=False)`、`dashboard_summary.summarize_checkout`）は変えない。
+			実験の中では入口で止まるか（`dashboard summary`）、許可した `workspace doctor` の読み取りだけで、正本のファイルを読まない（`catalog=None`）。
 			"""
 		satisfies: ["R-04", "F-05"]
 	}
 	"D-07": {
-		title: "状態の表示（`application/canonical_status.py` の `status_of`）と `workspace doctor`"
+		title: "状態の表示（`canonical status`）と、許可したコマンドの案内の置き換え"
 		text: """
-			- `status_of` の始めに `marker = read_experiment_marker(layout.checkout)`。`None` なら今と同じ処理（分岐に入らない）。
-			- 印があるとき：
-			  1. `problem()` の内側で、渡された `next_step` が `spec-dock canonical link` を含めば `EXPERIMENT_RECOVERY` に置き換えてから、
-			     警告のメッセージ（`; next: ...`）と `details.next_step` と戻り値を作る。カタログ・リンク・除外・同期など全項目に効く。
-			  2. 最初に警告 `Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {"item": "link", **marker.details(), "next_step": EXPERIMENT_RECOVERY})` を足す。
-			  3. `link` の項目に `experiment: marker.details()` を足し、`status` を `problem` にし、`next_step` を `EXPERIMENT_RECOVERY` にする。
-			  4. `problem()` を通らない `next_step`（`_changes_item` の `_CONFLICT_NEXT_STEP`・`_JUNK_NEXT_STEP`、`structure` 項目）にも、
-			     同じ置き換え（`spec-dock canonical link` を含むときだけ）を最後に一度かける。
-			- `CanonicalStatusData` の型は変えない（`link` は `dict`）。印がないときは `experiment` のキーを作らない（`R-06`）。
-			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見 `CANONICAL_EXPERIMENT_CHECKOUT` になり、
-			  `canonical` は `status_of` の結果をそのまま使う。所見の `details.next_step` は `EXPERIMENT_RECOVERY`。
-			- `work finish` は入口（D-03）と `open_write_session`（D-04）で止まり、案内は `EXPERIMENT_RECOVERY`。
+			- `status_of`（`application/canonical_status.py`）の始めに `marker = read_experiment_marker(layout.checkout)`。`None` なら今と同じ処理。
+			  印があるとき：最初に警告 `Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {"item": "link", **marker.details(), "next_step": EXPERIMENT_RECOVERY})` を足し、
+			  `link` の項目に `experiment: marker.details()` を足し、`status` を `problem`、`next_step` を `EXPERIMENT_RECOVERY` にする。
+			  `CanonicalStatusData` の型は変えない（`link` は `dict`）。印がないときは `experiment` のキーを作らない（`R-06`）。
+			- `redirect_link_guidance(result)`（D-02）：結果の `error`・`warnings`・`recovery`・`data` の中の文字列を再帰的にたどり
+			  （`dict`・`list`・`tuple`・dataclass。dataclassは `dataclasses.replace` で作り直す）、`spec-dock canonical link` を含む文字列を、
+			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。`recovery.instructions` は置き換えの後で重複を除く。
+			  `dispatch` が、実験の中の許可したコマンド（`workspace doctor --raw` の早い戻りを含む）の結果に、`_render_result` の直前で一度だけかける。
+			  JSONと文字の出力の両方が、この結果から描かれる。
+			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見になり、`canonical` は `status_of` の結果を使う。
+			- `work finish`・`active show`・`scope show` は入口（D-03）で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
 			"""
 		satisfies: ["R-04", "R-06"]
 	}
 	"D-08": {
 		title: "実験のworktreeの保護（`application/canonical_worktrees.py`）"
 		text: """
-			`_refuse_catalog` の隣に `_refuse_experiment_target(namespace, context)` を足す：`resolve_native_target(namespace.worktree_ref, ...)` の
-			`entry.path` に `read_experiment_marker` をかけ、印があれば `protected_error` を送出する。
-			`remove_worktree` と `bootstrap_worktree` の最初（`_refuse_catalog` の直後、`require_writer`・選択の取得・`--yes` の検査の前）で呼ぶ。
-			`--dry-run`・`--discard-ignored`・`--unlock` でも止まる。実行したcheckoutが実験なら、その前に入口（D-03）で止まる。
+			`_refuse_catalog` を、解決済みの `entry`（`resolve_native_target` の結果。今もこの関数が1回呼ぶ）で、カタログの検査の後に
+			`read_experiment_marker(entry.path)` をかけ、印があれば `protected_error` を送出するように広げる（Gitの呼び出しを増やさない）。
+			`remove_worktree` と `bootstrap_worktree` は、今と同じく最初にこの関数を呼ぶので、`require_writer`・選択の取得・`--yes` の検査の前に止まる。
+			`--dry-run`・`--discard-ignored`・`--unlock` でも止まる。実行したcheckoutが実験なら、その前に入口（D-03）で `CANONICAL_EXPERIMENT_CHECKOUT` になる（`R-05` の優先順）。
 			"""
 		satisfies: ["R-05", "F-04"]
 	}
 	"D-09": {
 		title: "非実験の不変の固定"
 		text: """
-			- 印のないとき、D-03〜D-08の追加の処理は `read_experiment_marker` の `None`（`lexists` の偽）だけで、出力・効果を変えない。
+			- 印のないとき、D-03〜D-08の追加の処理は、印のパスの `lstat`（`None`）と、D-03のcwdの `git rev-parse --show-toplevel` 1回だけで、出力・効果を変えない。
 			- `canonical status --json` と `workspace doctor --json` の `data` のキーの集合を、印のないworktreeとmainで固定するテストを足す（`link` の項目のキーを含む）。
-			- `uv run pytest` の全テストと `make lint` を通す。既存のテストの期待値は変えない（変える必要が出たら、仕様の変更として統括に返す）。
+			- `uv run --python 3.12 pytest` の全テストと `make lint` を通す。既存のテストの期待値は、配る資産（D-10）の inventory と内容の期待値を除き変えない
+			  （変える必要が出たら、仕様の変更として統括に返す）。
 			"""
 		satisfies: ["R-06"]
 	}
@@ -147,7 +158,7 @@ design: {
 		title: "配る文書とskill"
 		text: """
 			- `src/spec_dock/assets/spec_dock/docs/canonical.md`：「エラーと次の1手」の表に2つの番号の行を足し、「同期が止まったとき」の後に節「実験のworktree」を足す。印の場所と最小の中身（`R-01`）、
-			  拒むコマンド（`MUTATING_LEAF_PATHS` 全部とリンクを要する読み取り）、2つのエラーの番号、受けたらリンクを直さず統括に返すこと、
+			  拒むコマンド（許可の一覧の4つ以外の全部）と許可の一覧、2つのエラーの番号、受けたらリンクを直さず統括に返すこと、
 			  `worktree remove` では消さないこと、印は手運用の統括が置くこと（CLIのコマンドは後のIssue）を書く。
 			- `src/spec_dock/assets/install_root/.agents/skills/spec-dock/SKILL.md`：リンクの異常の扱いの所に、
 			  「`CANONICAL_EXPERIMENT_CHECKOUT`・`CANONICAL_EXPERIMENT_PROTECTED` はリンクの異常ではない。リンクを直さず、書込を試さず、統括に返す」を1〜2文で足す。
@@ -166,7 +177,7 @@ compatibility: """
 	"""
 
 risks: [
-	"書込のコマンドが `MUTATING_LEAF_PATHS` に入らずに足されると、入口の拒否を通る。`open_write_session`（D-04）と `require_linked`（D-06）が多くを止めるが、完全ではない。`R-03` の一覧から生成するテストが、一覧の中のものを守る",
+	"許可の一覧に、状態を変えるコマンドを誤って足すと、入口の拒否を通る。許可の一覧は4つに固定し、足すときは仕様の変更として扱う。`R-03` の `LEAF_PATHS` から生成するテストが、それ以外のすべてを守る",
 	"`status_of` の置き換えは文字列 `spec-dock canonical link` の検出に頼る。将来、別の言い回しで `canonical link` を案内する文が足されると漏れる。テストは、実験の中の出力の全文に `spec-dock canonical link` が現れないことで確かめ、同じ文字列を含む案内の定数を足すときに落ちる",
 	"CLIを通らない操作（正本への直接の書込、`gh`、リンクの手での付け替え）は止まらない。ハーネスの権限と統括の事後の確かめに残る（`iss-00718`）",
 ]

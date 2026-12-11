@@ -38,10 +38,10 @@ background: """
 
 includes: [
 	"実験の印（`spec-dock/.agent/experiment.json`）による、checkoutの識別",
-	"実験の中で実行した、SpecDockの状態を変えるコマンドの拒否（`work start/finish`、`scope create/edit/close/reopen/move/delete`、`dependency add/remove`、`active set/clear`、`artifact` の書込、`todo` の書込、`canonical link/sync/accept/restore/resume/remove`、`branch create/switch`、`worktree create/remove/bootstrap`、`installation init/update/uninstall`）",
+	"実験の中（実行したcheckout・明示した対象のどれかが実験）では、許可の一覧（`canonical status`・`workspace doctor`・`worktree list`・`worktree show`）以外のSpecDockのコマンドを拒むこと。状態を変えるコマンド（`work start/finish`、`scope`・`dependency`・`active`・`artifact`・`todo` の書込、`canonical link/sync/accept/restore/resume/remove`、`branch create/switch`、`worktree create/remove/bootstrap`、`installation`、`dashboard service install/uninstall` など）と、正本を読むコマンド（`active show`・`scope show`・`dashboard summary` など）の両方を含む",
 	"`link_checkout`（`canonical link`）と `link_after_command`（`work start`・`worktree create` の後追い）が、実験のリンクを変えないこと",
-	"書込の共通入口 `open_write_session` が、`link` の値にかかわらず、実験の中で拒むこと",
-	"`canonical status`・`active show`（とリンクを要する読み取り）・`work finish`・`workspace doctor` の案内の修正",
+	"書込の共通入口 `open_write_session` と、リンクの検査 `require_linked` が、実験の中で拒むこと（多重の防御）",
+	"許可の一覧のコマンドが、実験の中で `spec-dock canonical link` を案内しないこと",
 	"`worktree remove`・`worktree bootstrap` による実験のworktreeの保護",
 	"配る文書（`canonical.md`）と導入する `spec-dock` skillへの、実験の拒否の説明の追記",
 ]
@@ -87,63 +87,72 @@ requirements: {
 		]
 	}
 	"R-03": {
-		title: "実験の中で実行した、SpecDockの状態を変えるコマンドを、専用のエラーで拒む"
+		title: "実験の中では、許可の一覧以外のSpecDockのコマンドを、副作用と正本の読み取りの前に、専用のエラーで拒む"
 		text: """
-			`cli/catalog.py` の `MUTATING_LEAF_PATHS` にあるコマンド（`includes` の2つ目の一覧。`--dry-run` を含む）を、
-			実行したcheckout（作業ディレクトリのGitの根）か、コマンドの対象のcheckout（`--project` で解決した根、`installation` の対象の根）が
-			実験なら、`CANONICAL_EXPERIMENT_CHECKOUT`（exit 3、`status: failed`、`effects` は空）で拒む。
-			拒否は、GitHubへの問合せ、Start lockの取得、ファイル・Git・GitHubへの書込のどれよりも前に行う。
+			「実験の中」とは、次のどれかのcheckoutに印があること：(1) 作業ディレクトリのGitの根、(2) `--project` で明示した根、
+			(3) `installation init` の `path`・ほかの `installation` の `--target` で明示した根、(4) コマンドが解決した `context.root`。
+			実験の中では、`help`・`completion`（CLIの入口が先に処理する）と、許可の一覧 `EXPERIMENT_ALLOWED_PATHS`
+			（`canonical status`・`workspace doctor`・`worktree list`・`worktree show`）を除く、`cli/catalog.py` の `LEAF_PATHS` の
+			すべてのコマンド（`--dry-run` を含む）を、`CANONICAL_EXPERIMENT_CHECKOUT`（exit 3、`status: failed`、`effects` は空）で拒む。
+			拒否は、`gh` の呼び出し（読み取りを含む）、構造のsnapshotの読み書き、Start lock・カタログのlockの取得、`resolve_context`、
+			ファイル・Git・GitHubへの書込のどれよりも前に行う。対象の宣言が古い・壊れているときも、印があれば専用のエラーになる。
 			さらに、書込の共通入口 `open_write_session` は、`link` の値にかかわらず、`context.root` が実験なら同じエラーで止まる（多重の防御）。
 			"""
 		acceptance: [
-			"実験の中で、`work start`・`work finish`・`scope close`・`scope reopen`・`scope edit`・`scope move`・`scope create issue`・`dependency add`・`dependency remove`・`active set`・`active clear`・`artifact create`・`todo add`・`branch create`・`canonical sync`・`installation update` を `--json` で実行すると、それぞれ exit 3、`error.code` が `CANONICAL_EXPERIMENT_CHECKOUT`、`effects` が空",
-			"上の実行の前後で、代役のGitHub（テストの `gh` の代役）の要求の記録に変更の要求（ラベル・担当者・状態・本文・依存）がなく、`spec-dock/.agent/work-target/`・`spec-dock/active`・カタログの作業ツリー・実験のリンクが変わらない",
+			"実験の中で、`work start`・`work finish`・`scope close`・`scope reopen`・`scope edit`・`scope move`・`scope create issue`・`dependency add`・`dependency remove`・`active set`・`active clear`・`artifact create`・`todo add`・`branch create`・`canonical sync`・`installation update`・`dashboard service install`・`dashboard summary` を `--json` で実行すると、それぞれ exit 3、`error.code` が `CANONICAL_EXPERIMENT_CHECKOUT`、`effects` が空",
+			"上の実行で、`gh` の代役の呼び出しの記録が空（読み取りの要求もない）。state root・`<common>`・カタログ・実験のworktreeの、ファイルの一覧と各ディレクトリの更新時刻が前後で同じ（lockのファイルを作って消すことも起きない）",
+			"入口の拒否の単体テストで、`resolve_context`・`dispatch_repository_independent`・`StartLock`・`CatalogLock`・構造の取得のサービスを呼ばれたら失敗する代役に替えても、拒否が返る",
 			"`open_write_session` を `link=False` と `link=True` で、実験のcheckoutの `ProjectContext` に呼ぶと、どちらも `CANONICAL_EXPERIMENT_CHECKOUT` を送出し、渡した `service_factory` は呼ばれない",
-			"実験の中から `--project <mainの根>` を付けて `scope close` を実行しても、同じエラーで止まる。mainから `--project <実験の根>` を付けて実行しても止まる",
-			"`MUTATING_LEAF_PATHS` のすべての要素について、実験の中での実行が `CANONICAL_EXPERIMENT_CHECKOUT` で止まることを、一覧から生成したテストで確かめる",
+			"実験の中から `--project <mainの根>` で、mainから `--project <実験の根>` で `scope close` を実行しても止まる。mainから `canonical sync --registered --project <実験の根>` と、宣言のない（版の古い）実験の根を `--project` で指したコマンドも、同じエラーで止まる",
+			"`LEAF_PATHS` から `help`・`completion`・`EXPERIMENT_ALLOWED_PATHS` を除いたすべての要素について、実験の中での実行が `CANONICAL_EXPERIMENT_CHECKOUT` で止まることを、一覧から生成したテストで確かめる",
 		]
 	}
 	"R-04": {
-		title: "実験の中の `canonical status`・`active show`・`work finish`・`workspace doctor` が、`canonical link` を案内せず、実験であることと統括に返すことを示す"
+		title: "実験の中で許可したコマンドは、`canonical link` を案内せず、実験であることと統括に返すことを示す。拒否のエラーも同じ"
 		text: """
-			実験の中では、どのコマンドの出力（`error`・`warnings`・`recovery`・各項目の `next_step`）にも `spec-dock canonical link` を含めない。
+			実験の中では、どのコマンドの出力（`error`・`warnings`・`recovery`・`data` の中の文字列）にも `spec-dock canonical link` を含めない。
 			代わりに、印のパスと、統括に返す手順（`EXPERIMENT_RECOVERY`）を示す。
 			- `canonical status`：今までどおり `succeeded`・exit 0 で全項目を返す。`link` の項目に `experiment`（印の情報）を足し、
-			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` を出す。`canonical link` を案内するはずだった `next_step` は `EXPERIMENT_RECOVERY` に置き換える。
-			- リンクを要する読み取り（`active show`・`scope show` など、`require_linked` を通るもの）：リンクの状態にかかわらず、
-			  `CANONICAL_EXPERIMENT_CHECKOUT`（exit 3）で止まる。実験の中から正本を実験の仕様と取り違えて読まないため。
-			- `work finish`：`R-03` で止まり、案内は `EXPERIMENT_RECOVERY`。
-			- `workspace doctor`：所見に `CANONICAL_EXPERIMENT_CHECKOUT` を出し、`canonical` の項目は `canonical status` と同じ置き換えを受ける。
+			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` を出す。
+			- `workspace doctor`（`--raw` を含む）：所見に `CANONICAL_EXPERIMENT_CHECKOUT` を出す。
+			- `worktree list`・`worktree show`：今の出力のまま（案内を含む文字列があれば置き換える）。
+			- 許可した4つのコマンドの結果は、描画の直前に一度、`spec-dock canonical link` を含む文字列を置き換える（`D-07`）。
+			- `active show`・`work finish`・`scope show` などは `R-03` で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
 			"""
 		acceptance: [
-			"実験の中（リンクが `wrong_link`・`absent`・`correct` の3通り）で `canonical status --json` が exit 0、`data.link.experiment.marker` が印の絶対パス、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
-			"実験の中（同じ3通り）で `active show --json` と `scope show <ID> --json` が exit 3、`error.code` が `CANONICAL_EXPERIMENT_CHECKOUT`、`recovery.instructions` が `EXPERIMENT_RECOVERY` で、出力の全文に `spec-dock canonical link` が現れない",
-			"実験の中で `work finish <ID> --yes --json` が exit 3、`CANONICAL_EXPERIMENT_CHECKOUT` で、出力の全文に `spec-dock canonical link` が現れない",
-			"実験の中で `workspace doctor --json` の `findings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
+			"実験の中（リンクが `wrong_link`・`absent`・`correct` の3通り）で `canonical status --json`（`--structure` あり・なし）が exit 0、`data.link.experiment.marker` が印の絶対パス、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
+			"実験の中（同じ3通り）で `active show --json`・`scope show <ID> --json`・`work finish <ID> --yes --json` が exit 3、`error.code` が `CANONICAL_EXPERIMENT_CHECKOUT`、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけで、出力の全文に `spec-dock canonical link` が現れない",
+			"実験の中で `workspace doctor --json`（`--raw` あり・なし）の `findings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない。同じことを、`--json` のない文字の出力でも確かめる",
+			"実験の中で `worktree list --json`・`worktree show <実験の根> --json` が exit 0 で、出力の全文に `spec-dock canonical link` が現れない",
 		]
 	}
 	"R-05": {
 		title: "`worktree remove`・`worktree bootstrap` が、実験のworktreeを通常の手順で消さない・書き換えない"
 		text: """
-			対象のworktreeに印があれば、`--yes`・`--discard-ignored`・`--unlock`・`--dry-run` の有無にかかわらず、
+			実験でないcheckoutから実行し、対象のworktreeに印があれば、`--yes`・`--discard-ignored`・`--unlock`・`--dry-run` の有無にかかわらず、
 			`CANONICAL_EXPERIMENT_PROTECTED`（exit 3）で止まり、ディレクトリ・ブランチ・印・リンクを変えない。
+			実行したcheckoutも実験のとき（実験の中から別の実験を対象にしたときを含む）は、入口の `R-03` が先に効き、`CANONICAL_EXPERIMENT_CHECKOUT` になる。
+			対象の印の検査は、既存の対象の解決（`_refuse_catalog` が使う `resolve_native_target` の結果）を使い、Gitの呼び出しを増やさない。
 			実験のworktreeの片付けは、統括の手運用（`iss-00719`）か、`iss-00716` のコマンドで行う。
 			"""
 		acceptance: [
 			"mainから `worktree remove <実験の絶対パス> --yes --discard-ignored --json` を実行すると exit 3、`error.code` が `CANONICAL_EXPERIMENT_PROTECTED`、`effects` が空で、ディレクトリ・ブランチ・印・`git worktree list` が前後で同じ",
-			"mainから `worktree bootstrap <実験の絶対パス> --json` を実行すると、同じエラーで止まり、対象のworktreeの中身が変わらない",
+			"mainから `worktree bootstrap <実験の絶対パス> --yes --json` を実行すると、同じエラーで止まり、対象のworktreeの中身が変わらない",
+			"実験の中から別の実験を対象に `worktree remove --yes` を実行すると、exit 3、`CANONICAL_EXPERIMENT_CHECKOUT`（`R-03` が優先）",
 			"印のないworktreeの `worktree remove`・`worktree bootstrap` は、今までどおり動く（既存のテスト）",
 		]
 	}
 	"R-06": {
-		title: "実験がない限り、既存の動作と出力を変えない"
+		title: "実験がない限り、コマンドの動作と出力を変えない"
 		text: """
 			印のないcheckoutでは、どのコマンドも、この Issue の前と同じ結果・JSON（キーの追加もない）・副作用を返す。
-			新しいキー（`link.experiment`）とエラー・警告の番号は、実験のときにだけ現れる。印の有無を調べる追加のコストは、
-			ファイルの存在の確かめ数回と、書込のコマンド（`MUTATING_LEAF_PATHS`）での `git rev-parse --show-toplevel` 1回に限る。
+			新しいキー（`link.experiment`）とエラー・警告の番号は、実験のときにだけ現れる。
+			例外は、`R-07` で配る文書とskillの中身が変わることだけである。これは配る資産の版の違いとして、今までの資産の更新と同じく
+			`installation show` の分類（導入済みの古い資産が `current` でなくなる）と `installation update` に現れる。
+			印の検査で増える処理は、コマンドごとに、印のパスの `lstat` 数回と `git rev-parse --show-toplevel` 1回（作業ディレクトリがGitの中のとき）に限る。
 			"""
 		acceptance: [
-			"`uv run pytest` の全テストと `make lint` が通る",
+			"`uv run --python 3.12 pytest` の全テストと `make lint` が通る（配る資産の変更に伴う inventory と資産の期待値の更新を除き、既存のテストの期待値を変えない）",
 			"印のないworktreeとmainでの `canonical status --json` と `workspace doctor --json` の `data` のキーの集合が、この Issue の前と同じ（キーを固定するテスト）",
 		]
 	}
@@ -162,28 +171,28 @@ requirements: {
 
 failures: {
 	"F-01": {
-		title: "印が読めない・JSONでない・ディレクトリ・壊れたリンクのときも、実験とみなす（fail closed）"
-		text: "`os.path.lexists` で存在を見る。中身を読めないとき（権限・大きさ・形式）は `marker_state: \"unreadable\"` とし、`experiment_id`・`base`・`sidecar` を出さない。"
+		title: "印の有無を確かめられない・印が読めない・JSONでない・ディレクトリ・壊れたリンクのときも、実験とみなす（fail closed）"
+		text: "印のパスに `os.lstat` をかけ、`FileNotFoundError`・`NotADirectoryError` のときだけ印なしとする。それ以外の `OSError`（`spec-dock/` や `.agent/` の探索の権限がないなど）は印ありで `marker_state: \"unknown\"`。中身を読めないとき（権限・大きさ・形式）は `marker_state: \"unreadable\"`。どちらも `experiment_id`・`base`・`sidecar` を出さない。"
 		impact:   "中身の誤りで実験を普通のworktreeと誤認すると、`R-02`・`R-03` の防御が外れ、正本とGitHubへ漏れる"
 		recovery: "利用者（統括）が、エラーの `details.marker` のパスを確かめ、実験でなければその1つのファイルを手で消す。実験なら印を直す"
 	}
 	"F-02": {
 		title: "mainのcheckoutに印があるときは、mainも実験とみなし、どのcheckoutからの `canonical link` もmainのリンクを張り直さない"
-		text: "`CatalogLayout.checkouts` はmainを含むので、`link_checkout` はmainの印も調べる。mainでの書込のコマンドも `R-03` で止まる。"
-		impact:   "誤ってmainに印を置くと、そのcloneのSpecDockの書込と `canonical link` がすべて止まる（正本は変わらない）"
+		text: "`CatalogLayout.checkouts` はmainを含むので、`link_checkout` はmainの印も調べる。mainで実行したコマンドも `R-03` で止まる。"
+		impact:   "誤ってmainに印を置くと、mainでのSpecDockのコマンド（許可の一覧を除く）と、どのcheckoutからの `canonical link`・後追いの張り直しが止まる。印のない別のworktreeでの書込のコマンドは、そのworktreeのリンクが正しい限り続けられる（正本は変わらない）"
 		recovery: "エラーの `details.checkout` がmainであることを見て、統括が印を消す"
 	}
 	"F-03": {
 		title: "実行したcheckoutとコマンドの対象のcheckoutが違うときは、どちらかが実験なら拒む"
-		text: "`--project` で別のcheckoutを指したとき、作業ディレクトリのGitの根と、解決した根の両方を調べる。作業ディレクトリがGitの中にないときは、解決した根だけを調べる。"
+		text: "作業ディレクトリのGitの根、`--project` の値、`installation` の `path`・`--target` の値、解決した `context.root` のすべてを調べる。明示した値は、`resolve_context` より前に、その値のパスの印で調べる（宣言の古い対象でも専用のエラーにするため）。作業ディレクトリがGitの中にないときは、明示した値と解決した根だけを調べる。"
 		impact:   "`--project` で印の検査を迂回できると、実験の中の誤操作が正本を変える"
 		recovery: "拒否されたら、統括が普通のcheckoutから対象を明示して実行する"
 	}
 	"F-04": {
 		title: "拒否は副作用の前に起き、拒否の後に何も書かない"
-		text: "入口の拒否はGitHubへの問合せ（構造のsnapshotの更新を含む）、Start lock、カタログのlock、state rootへの書込より前。`open_write_session` の検査は、構造のsnapshotの読み込みより前。"
+		text: "入口の拒否は `gh` の呼び出し（読み取りを含む）、構造のsnapshotの読み書き、Start lock、カタログのlock、`resolve_context`、state rootへの書込より前。`open_write_session` の検査は、構造のsnapshotの読み込みより前。"
 		impact:   "拒否の前に一部が書かれると、`partial` の状態から人が回復しなければならない"
-		recovery: "拒否の結果は `effects` が空で、回復は要らない。テストが前後の状態の一致で確かめる"
+		recovery: "拒否の結果は `effects` が空で、回復は要らない。テストが、呼ばれたら失敗する代役と、前後のファイルの一覧・更新時刻の一致で確かめる"
 	}
 	"F-05": {
 		title: "印の検査が入口とコマンドの途中の間で変わる競合は、`open_write_session`・`link_checkout`・`require_linked` での再検査で狭め、残りは許容する"
@@ -195,7 +204,7 @@ failures: {
 
 constraints: [
 	"Python 3.10以上。層の構成（`cli`・`commands`・`application`・`domain`・`infra`・`presentation`）に従い、新しい判定を既存のコマンドの関数に埋め込まない",
-	"新しいsubcommandとオプションを足さない。`MUTATING_LEAF_PATHS` の中身を変えない",
+	"新しいsubcommandとオプションを足さない。`LEAF_PATHS`・`MUTATING_LEAF_PATHS` の中身を変えない",
 	"JSONの `schema_version`（`specdock.cli/v2`）を変えない。新しいキーとエラーの番号は、実験のときにだけ現れる",
 	"印の読み取りは、印の場所の外のファイルを読まず、印を書き換えない。秘密を読まない",
 	"テストは一時のGitと一時の `HOME`・`XDG_STATE_HOME`・`XDG_CONFIG_HOME`、テストの `gh` の代役で行い、本物のGitHubとstate rootに触れない",
@@ -205,8 +214,8 @@ constraints: [
 decisions: [
 	"1. 印は `spec-dock/.agent/experiment.json` に置く。`.agent/` は配る `.gitignore` で無視され、`work-target/` は `target-<32桁>.json` 以外を無効とする（`infra/work_target_store.py`）ので、その外の直下に置く。識別は存在だけで決め、中身は表示だけに使う。印の完全な型と、印を書くコマンドは `iss-00716` に任せる（`iss-00718` の推奨と、統括の依頼書「`iss-00716` と食い違わない最小」。2026-12-12、仕様担当が決定）",
 	"2. `work start --dry-run` に後追いの効果を出す修正は、この Issue に入れず、別のIssueにする。理由：(a) 実験の中では `work start` 自体を `R-03` で拒むので、この Issue の漏れ止めには要らない。(b) dry-runの出力は普通のworktreeでも変わり、`R-06`（実験がない限り変えない）と食い違う。(c) `link_after_command(dry_run=True)` と、選択・GitHubの予定の効果を足す設計が別に要る。統括に別のIssueの作成を頼む（2026-12-12、仕様担当が判断。統括の依頼書が設計での判断を許した）",
-	"3. 拒むコマンドの集合は、`MUTATING_LEAF_PATHS` 全部とする。`iss-00718` の禁止の一覧（`canonical link`、`work`、`scope`、`dependency`、`active`、`artifact`、`todo`、`installation`・`worktree` の操作）を含み、さらに `canonical sync/accept/restore/resume/remove`、`scope delete`、`branch create/switch` も止める。新しい書込のコマンドが足されたとき、一覧に入れれば自動で拒否の対象になる（fail closed）。`dashboard hide/show` は一覧になく、state rootの表示の設定だけを書くので対象外",
-	"4. リンクを要する読み取り（`require_linked`）は、実験の中ではリンクが正しくても拒む。実験の中から正本を読めると、実験の仕様と取り違える（`iss-00718` の「読むときも、実験の仕様と取り違えない」）。sidecarの仕様をCLIで読む機能は `iss-00716`",
+	"3. 実験の中で拒むコマンドの集合は、許可の一覧 `EXPERIMENT_ALLOWED_PATHS`（`canonical status`・`workspace doctor`・`worktree list`・`worktree show`）以外の全部とする（許可の一覧の方式）。`iss-00718` の禁止の一覧を含み、`MUTATING_LEAF_PATHS` にない状態を変えるコマンド（`dashboard service install/uninstall`、`dashboard hide/show`）と、正本を読むコマンド（`active show`・`scope show`・`dashboard summary` など。失敗を握りつぶして登録簿の正本を読む経路を含む）も止める。新しいコマンドは、許可の一覧に足さない限り拒否の対象になる（fail closed）。許可の4つは、状態を変えず、実験の状態を調べるのに要るもの（統括の事前・事後の確かめを含む）。`help`・`completion` はCLIの入口が先に処理し、対象外（2026-12-12、仕様担当。仕様レビューの1回目の指摘で、書込の一覧の方式から改めた）",
+	"4. リンクを要する読み取り（`require_linked`）も、実験の中ではリンクが正しくても拒む（入口の拒否に加えた多重の防御）。実験の中から正本を読めると、実験の仕様と取り違える（`iss-00718` の「読むときも、実験の仕様と取り違えない」）。sidecarの仕様をCLIで読む機能は `iss-00716`",
 	"5. エラーの番号は2つ：`CANONICAL_EXPERIMENT_CHECKOUT`（実験の中での拒否と、`canonical status` の警告）と `CANONICAL_EXPERIMENT_PROTECTED`（`worktree remove/bootstrap` の対象が実験）。どちらもexit 3（`CANONICAL_NOT_LINKED`・`CANONICAL_CATALOG_PROTECTED` と同じ前提条件の失敗）",
 	"6. 案内の文（`EXPERIMENT_RECOVERY`）は、`spec-dock canonical link` の文字列を含めない（禁止を書くときも、コマンドの名前を出さない）。エージェントが文字列で検索して実行することを避ける",
 ]
