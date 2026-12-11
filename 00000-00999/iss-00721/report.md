@@ -23,12 +23,21 @@ ID: "iss-00721"
 - 逸脱と判断：既存のテスト `test_one_watcher_notifies_caches_matches_and_discards_failed_reads` の偽の `setTimer` は、どんな呼び出しでも例外を投げていた（「読み込みに成功したら再試行を予約しない」の確かめ）。D-02 で ok から ok でなくなると期限の予約に setTimer を使うため、偽の setTimer を「再試行の 10000ms のときだけ例外」に狭め、`clearTimer` の偽物を足した。status・summary・forScope の確かめ（assert）は1つも変えていない。
 - 期限の知らせは購読者すべてに届くため、`views/scope.js` の redraw と board の paintOrca も、Orca が5分以上読めないときに1回だけ余分に呼ばれる（status は変わらないので見た目は変わらない）。
 
+### S-03 構造の図と横断の構造の summaryNow（D-03）
+
+- `views/graph.js`、`views/allgraph.js`：`summaryNow` を design の形にした（`commandSummary` があればそれ、なければ status が ok のときだけ `summary()`。F-04）。使い先（paintCommand、エージェントのパネル、Unscoped の項目のワークツリーのパネル）は変えていない。
+- テストの偽物：`tests/js/fake_dom.mjs` の `fakeOrca` に、`opts.command`（`commandSummary` を持つ）、`setStatus`、`expire` を足した。既定（status ok、commandSummary なし）の動きは今と同じ。`summary()`・`forScope` は status が ok でないとき null・[]（本物と同じ）。2つの画面のテストの手順に `{orcaStatus}`・`{expire: true}` を足した。
+- 判断（逸脱ではないが要件の受け入れ「線と帯を外さない」の読みに関わる）：保つ間、同じ箱の中の2人のエージェントを結ぶ弧（例 `a-own21>a-impl21`）は描かれない。弧は両方の印の位置が要る（iss-00648 F-01、`views/graph/command.js`）が、Orca が ok でない間は印を出さない（requirement の excludes、Orca の印は今のまま）ため。箱と箱、帯と箱を結ぶ線と帯は残る。design の risks「線の端は印ではなく箱の上辺につく」の延長と判断し、テストでこの1本だけが待つことを固定した。直すには command.js の弧の作り方か印の表示を変える必要があり、この Issue の範囲の外（Residual Risks に記録）。
+
 ## Verification
 
+- S-03：先に足した画面のテスト（hold の run）が、実装の前に構造の図と横断の構造の両方で失敗し、holdless（F-04）は今のままで通ることを確かめた（Red）。実装の後 `uv run pytest tests/unit/presentation -k "command"` → 187 passed、`uv run pytest tests/unit/infra -k "orca"` → 56 passed。fakeOrca を使う他のテスト（15 ファイル）と `test_dashboard_orca_views_js.py` → 368 passed、1 failed（`test_dashboard_allgraph_arrange_screen.py::test_the_frames_and_boxes_move_from_their_old_places_and_settle_in_200ms`。開始コミットの別のチェックアウトでも同じく失敗する既存の失敗。負荷平均 約225 の下）。`node --check`（graph.js、allgraph.js、fake_dom.mjs）、触ったテストの ruff・mypy → 問題なし。1回目に `test_the_other_places_band_sits_above_every_frame` が1回だけ失敗し、そのファイルだけの再実行で通った（同時に開始コミットの全体のテストを走らせていた負荷の下。基準の結果と比べる）。
 - S-02：先に足した T-03 のテスト 7 件が、実装の前に失敗することを確かめた（Red）。実装の後、既存のテスト1件が偽の setTimer の例外で失敗し（上の逸脱）、偽物を狭めて `uv run pytest tests/unit/infra/test_dashboard_orca_js.py` → 12 passed。`uv run pytest tests/unit/infra -k orca` → 56 passed、`uv run pytest tests/unit/application/test_dashboard_orca_web.py` → 3 passed。触ったテストの ruff・mypy → 問題なし。
 - S-01：先に足したテスト（flow の body・ends の `.cl-base`、2本の stub と印のある flow、wait・done に base がないこと、CSS の `.cl-base` の規則）が、実装の前に 4 件失敗することを確かめた（Red）。実装の後 `uv run pytest tests/unit/presentation/test_dashboard_graph_command_motion.py tests/unit/presentation/test_dashboard_graph_command_screen.py tests/unit/presentation/test_dashboard_allgraph_command_screen.py tests/unit/presentation/test_dashboard_next_command_screen.py` → 96 passed。触ったテストの `ruff check`・`ruff format --check`・`mypy` → 問題なし。
 
 ## Residual Risks / Follow-ups
+
+- Orca が ok でない保つ間、同じ箱の中のエージェントどうしの弧は出ない（印の位置が要るため。S-03 の判断）。消さずに出すには、印を出さない間の弧の端の決め方（例：箱の上辺の2点）を command.js に足す別の Issue が要る。
 
 ## レビュー記録
 
