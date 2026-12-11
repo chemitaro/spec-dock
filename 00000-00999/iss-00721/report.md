@@ -12,7 +12,21 @@ ID: "iss-00721"
 
 ## Outcome
 
+### S-01 流れる線の止まった実線（.cl-base）（D-01）
+
+- `views/graph/command_motion.js`：flow の線の `bodyHtml` の止まった SVG に、glow の後に道の全体の `<path class="cl-base">` を描く（wait・done は今の `cl-line` のまま）。`endsHtml` は flow で stubs があるとき、止まった SVG に stub ごとの `cl-base` を、受けた印の縁と矢じりの前（今の wait の stubs と同じ位置）に描く。12枚の絵、boxOf、MOTION は変えない。
+- `views/graph.css` 8節：`.gx .cl-base { fill: none; stroke: var(--sd-cmd); stroke-width: 1.5; stroke-linecap: round; opacity: .55; }`、`.gx .cl.is-cmd-hl .cl-base { stroke-width: 2.25; }`。流れる線の注釈に、実線を描くことと理由（iss-00721）を足した。太さ・不透明度は decisions の初期値のまま（S-04 で画面を見て判断）。
+
+### S-02 createOrca の commandSummary と保つ時間（D-02）
+
+- `core/orca.js`：`HOLD_MS = 300000` を export。deps に `now`（既定 `Date.now`）と `holdMs` を足した。内部に `held`・`heldAt`・`expiry` を持ち、`update` の後に、ok なら held を最新にして期限の予約を取り消し、ok でなく held があって予約がなければ `heldAt + holdMs - now()`（0 以上）で予約する。期限の処理は、まだ時間が残れば残りで予約し直し、過ぎていれば held を消して購読者に1回知らせる（各購読者の例外は他を止めない。今の update と同じ `notify` を共有）。`commandSummary()` を足し、off にも `commandSummary: () => null`。`stop()` は期限の予約も取り消す。status・summary・forScope は変えていない。
+- 逸脱と判断：既存のテスト `test_one_watcher_notifies_caches_matches_and_discards_failed_reads` の偽の `setTimer` は、どんな呼び出しでも例外を投げていた（「読み込みに成功したら再試行を予約しない」の確かめ）。D-02 で ok から ok でなくなると期限の予約に setTimer を使うため、偽の setTimer を「再試行の 10000ms のときだけ例外」に狭め、`clearTimer` の偽物を足した。status・summary・forScope の確かめ（assert）は1つも変えていない。
+- 期限の知らせは購読者すべてに届くため、`views/scope.js` の redraw と board の paintOrca も、Orca が5分以上読めないときに1回だけ余分に呼ばれる（status は変わらないので見た目は変わらない）。
+
 ## Verification
+
+- S-02：先に足した T-03 のテスト 7 件が、実装の前に失敗することを確かめた（Red）。実装の後、既存のテスト1件が偽の setTimer の例外で失敗し（上の逸脱）、偽物を狭めて `uv run pytest tests/unit/infra/test_dashboard_orca_js.py` → 12 passed。`uv run pytest tests/unit/infra -k orca` → 56 passed、`uv run pytest tests/unit/application/test_dashboard_orca_web.py` → 3 passed。触ったテストの ruff・mypy → 問題なし。
+- S-01：先に足したテスト（flow の body・ends の `.cl-base`、2本の stub と印のある flow、wait・done に base がないこと、CSS の `.cl-base` の規則）が、実装の前に 4 件失敗することを確かめた（Red）。実装の後 `uv run pytest tests/unit/presentation/test_dashboard_graph_command_motion.py tests/unit/presentation/test_dashboard_graph_command_screen.py tests/unit/presentation/test_dashboard_allgraph_command_screen.py tests/unit/presentation/test_dashboard_next_command_screen.py` → 96 passed。触ったテストの `ruff check`・`ruff format --check`・`mypy` → 問題なし。
 
 ## Residual Risks / Follow-ups
 
