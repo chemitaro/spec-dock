@@ -85,6 +85,8 @@ design: {
 			- 明示した根：`namespace.project`、`installation init` の `namespace.path`、ほかの `installation` の `namespace.target` のうち値のあるもの。
 			  `Path(value).expanduser()` を（相対なら `cwd` から）絶対にしたパスにそのまま `read_experiment_marker` をかける（Gitも宣言も読まない）。
 			  存在しないパスは `None` になり、その後の既存の検査が今までどおり失敗を返す。
+			  `expanduser()` が `RuntimeError` を送出する値（存在しない利用者の `~name/...`）は、どのcheckoutも指さないので、明示した根から外す
+			  （ここでの印の検査にも、F-06 の祖先の検査にも使わない）。その値は、その後の既存の処理が基準と同じく扱う（`R-06`。`run_registered_sync` は `--project` を読まない）。
 			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する。
 			`marker` があり、許可の一覧のコマンドでも、実行の対象の根（明示した値があればそのパス、なければcwdのGitの根）に印がなければ、同じく送出する
 			（実験の中から `--project <印のないcheckout>` で正本を読ませない。`decisions` の4）
@@ -93,7 +95,8 @@ design: {
 			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
 			(a) 結果の `warnings` に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
 			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
-			(b) `redirect_link_guidance` をかける（D-07）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
+			(b) `redirect_link_guidance` をかける（D-07）。`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果にも、描画の直前に同じく `redirect_link_guidance` をかける
+			（印から写した値やパスが `spec-dock canonical link` を含むとき、R-04 を R-01 の表示より優先する）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
 			`require_linked` の拒否（D-06）は、いつも実行の対象の実験について働く。
 			印がなければ、判定のほかに何もしない。
 			根の取り違えの範囲：Gitが根を答えたときは、その根を (1) とし、祖先を調べない。`resolve_context`・`resolve_git_context`・`installation_context` も
@@ -147,7 +150,8 @@ design: {
 			  `CanonicalStatusData` の型は変えない（`link` は `dict`）。印がないときは `experiment` のキーを作らない（`R-06`）。
 			- `redirect_link_guidance(result)`（D-02）：結果の `error`・`warnings`・`recovery`・`data` の中の文字列を再帰的にたどり
 			  （`dict`・`list`・`tuple`・dataclass。dataclassは `dataclasses.replace` で作り直す）、`spec-dock canonical link` を含む文字列を、
-			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。`recovery.instructions` は置き換えの後で重複を除く。
+			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。印から写した値（`experiment_id`・`base`・`sidecar`）と
+			  `checkout`・`marker` のパスも区別せず置き換える（R-04 を R-01 の表示より優先。識別と拒否は変わらない）。`recovery.instructions` は置き換えの後で重複を除く。
 			  `dispatch` が、実験の中の許可したコマンド（`workspace doctor --raw` の早い戻りを含む）の結果に、`_render_result` の直前で一度だけかける。
 			  JSONと文字の出力の両方が、この結果から描かれる。
 			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見になり、`canonical` は `status_of` の結果を使う。

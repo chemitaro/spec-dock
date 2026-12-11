@@ -64,7 +64,8 @@ requirements: {
 		text: """
 			checkoutの根の下の `spec-dock/.agent/experiment.json` が（リンクを含めて）存在すれば、そのcheckoutを実験とみなす。
 			中身の正しさは識別に使わない（`F-01`）。中身がJSONのオブジェクトなら、文字列の値の `experiment_id`・`base`・`sidecar` だけを、
-			拒否のエラーと `canonical status` に表示のため写す。それ以外のキーは読まない。印は `spec-dock/.agent/work-target/` に置かない。
+			拒否のエラーと `canonical status` に表示のため写す。それ以外のキーは読まない。
+			写した値と、checkout・印のパスも、`R-04` の置き換えを受ける：`spec-dock canonical link` を含む文字列は `EXPERIMENT_RECOVERY` に置き換わって表示される（`R-04` を優先する。識別と拒否は変わらない）。印は `spec-dock/.agent/work-target/` に置かない。
 			この Issue のコマンドは印を書かない（作るのは手運用の統括か、`iss-00716` のコマンド）。
 			"""
 		acceptance: [
@@ -127,15 +128,16 @@ requirements: {
 			実行元だけが実験で `--project` が印のないcheckoutを指すときは、`R-03` で拒む。
 			- `canonical status`：今までどおり `succeeded`・exit 0 で全項目を返す。`link` の項目に `experiment`（印の情報）を足し、
 			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` を出す。
-			- `workspace doctor`（`--raw` を含む）：警告に `CANONICAL_EXPERIMENT_CHECKOUT` を出す（宣言のある実験では、`require_linked` の失敗による同じ番号の所見も `findings` に出る）。
+			- `workspace doctor`（`--raw` を含む）：警告に `CANONICAL_EXPERIMENT_CHECKOUT` を出す（宣言が版4で `resolve_context` が受理する実験では、`require_linked` の失敗による同じ番号の所見も `findings` に出る。宣言のない・古い・壊れた実験では `resolve_context` で止まるので、`findings` は求めない）。
 			- `worktree list`・`worktree show`：今の出力のまま（案内を含む文字列があれば置き換える）。
-			- 許可した4つのコマンドの結果は、描画の直前に一度、`spec-dock canonical link` を含む文字列を置き換える（`D-07`）。
+			- 許可した4つのコマンドの結果と、`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果は、描画の直前に一度、`spec-dock canonical link` を含む文字列を置き換える（`D-07`）。
+			  印から写した値とパスも置き換えの対象で、この規則は `R-01` の表示より優先する。
 			- `active show`・`work finish`・`scope show` などは `R-03` で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
 			"""
 		acceptance: [
 			"実験の中（リンクが `wrong_link`・`absent`・`correct` の3通り）で `canonical status --json`（`--structure` あり・なし）が exit 0、`data.link.experiment.marker` が印の絶対パス、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
 			"実験の中（同じ3通り）で `active show --json`・`scope show <ID> --json`・`work finish <ID> --yes --json` が exit 3、`error.code` が `CANONICAL_EXPERIMENT_CHECKOUT`、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけで、出力の全文に `spec-dock canonical link` が現れない",
-			"実験の中で `workspace doctor --json`（`--raw` あり・なし）の `warnings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、宣言のある実験での `--raw` なしでは `findings` にも同じ番号があり、出力の全文に `spec-dock canonical link` が現れない。同じことを、`--json` のない文字の出力でも確かめる",
+			"実験の中で `workspace doctor --json`（`--raw` あり・なし）の `warnings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、宣言が版4で `resolve_context` が受理する実験での `--raw` なしでは `findings` にも同じ番号があり、出力の全文に `spec-dock canonical link` が現れない。同じことを、`--json` のない文字の出力でも確かめる",
 			"実験の中で `worktree list --json`・`worktree show <実験の根> --json` が exit 0、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
 			"宣言のない実験の中で `workspace doctor --raw --json` を実行すると、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT`（`details.marker` が入口で見つけた印）があり、出力の全文に `spec-dock canonical link` が現れない。実験の中から `--project <印のないmainの根>` を付けた `canonical status`・`workspace doctor` は、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で拒まれ、`gh` の代役の呼び出しの記録が空",
 			"許可した4つのコマンドを実験の中で実行した前後で、カタログの作業ツリー（`git status --porcelain` と `HEAD`）、`gh` の代役の変更の要求の記録、`work-target/`・`spec-dock/active`、実験と main のリンクが同じ（state rootの構造のsnapshotの読み取りのcacheの更新は許す）",
@@ -170,6 +172,7 @@ requirements: {
 		acceptance: [
 			"`uv run --python 3.12 pytest` の全テストと `make lint` が通る（配る資産の変更に伴う inventory と資産の期待値の更新を除き、既存のテストの期待値を変えない）",
 			"印のないworktreeとmainでの `canonical status --json` と `workspace doctor --json` の `data` のキーの集合が、この Issue の前と同じ（キーを固定するテスト）",
+			"印のない環境で、`~` の展開に失敗する値を渡した `canonical sync --registered --project '~<存在しない利用者>/x'` が、この Issue の前と同じく `dispatch_repository_independent` に進む",
 		]
 	}
 	"R-07": {
@@ -200,7 +203,7 @@ failures: {
 	}
 	"F-03": {
 		title: "実行したcheckoutとコマンドの対象のcheckoutが違うときは、どちらかが実験なら拒む"
-		text: "作業ディレクトリのGitの根、`--project` の値、`installation` の `path`・`--target` の値、解決した `context.root` のすべてを調べる。明示した値は、`resolve_context` より前に、その値のパスの印で調べる（宣言の古い対象でも専用のエラーにするため）。実行元が実験で、明示した対象に印がなければ、許可の一覧のコマンドも拒む。作業ディレクトリのGitの根を調べられないとき（Gitの外を含む）は、`F-06` に従う。"
+		text: "作業ディレクトリのGitの根、`--project` の値、`installation` の `path`・`--target` の値、解決した `context.root` のすべてを調べる。明示した値は、`resolve_context` より前に、その値のパスの印で調べる（宣言の古い対象でも専用のエラーにするため）。実行元が実験で、明示した対象に印がなければ、許可の一覧のコマンドも拒む。作業ディレクトリのGitの根を調べられないとき（Gitの外を含む）は、`F-06` に従う。`~` の展開に失敗する明示の値（存在しない利用者の `~name/...`）は、どのcheckoutも指さないので印の検査（`F-06` の祖先の検査を含む）から外し、その値の扱いはこの Issue の前と同じ処理に任せる（`R-06`）。"
 		impact:   "`--project` で印の検査を迂回できると、実験の中の誤操作が正本を変える"
 		recovery: "拒否されたら、統括が普通のcheckoutから対象を明示して実行する"
 	}
