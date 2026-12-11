@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from spec_dock.runtime.presentation.envelope import OperationResult
 
 EXPERIMENT_ALLOWED_PATHS: Final = frozenset({"canonical status", "workspace doctor", "worktree list", "worktree show"})
+_LINK_GUIDANCE: Final = "spec-dock canonical link"
 T = TypeVar("T")
 
 
@@ -77,9 +78,11 @@ def redirect_link_guidance(result: OperationResult[T]) -> OperationResult[T]:
 
 
 def _redirect(value: T) -> T:
-    if isinstance(value, str) and "spec-dock canonical link" in value:
+    if isinstance(value, str) and _LINK_GUIDANCE in value:
         prefix, separator, _ = value.partition("; next: ")
-        return cast("T", f"{prefix}{separator}{EXPERIMENT_RECOVERY}" if separator else EXPERIMENT_RECOVERY)
+        if separator and _LINK_GUIDANCE not in prefix:
+            return cast("T", f"{prefix}{separator}{EXPERIMENT_RECOVERY}")
+        return cast("T", EXPERIMENT_RECOVERY)
     if isinstance(value, dict):
         return cast("T", {key: _redirect(item) for key, item in value.items()})
     if isinstance(value, list):

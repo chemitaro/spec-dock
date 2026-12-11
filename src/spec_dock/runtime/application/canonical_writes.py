@@ -19,7 +19,7 @@ from spec_dock.runtime.application.canonical_catalog import (
     require_linked,
     require_writable_format,
 )
-from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.canonical_errors import CANONICAL_EXPERIMENT_CHECKOUT, CanonicalCommandError
 from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.canonical_scopes import (
     OFFLINE_MESSAGE,
@@ -325,7 +325,9 @@ def open_write_session(
     else:
         try:  # a command that writes no file still shows directories through a correct link
             catalog = require_linked(context, timeout=namespace.timeout)
-        except (CanonicalCommandError, GitProcessError, OSError):
+        except (CanonicalCommandError, GitProcessError, OSError) as error:
+            if isinstance(error, CanonicalCommandError) and error.code == CANONICAL_EXPERIMENT_CHECKOUT:
+                raise
             catalog = None
     repository = repository_for_checkout(context.root, timeout=namespace.timeout)
     service = (service_factory or writing_service)(repository, context.root, namespace.timeout)

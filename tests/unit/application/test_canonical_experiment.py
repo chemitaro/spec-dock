@@ -58,7 +58,7 @@ def test_redirect_link_guidance_preserves_result_shape_and_deduplicates_recovery
         "failed",
         FamilyData("example", {"nested": [{"next_step": old}, ("unchanged", old)]}),
         3,
-        error=Diagnostic("ERROR", old, {}),
+        error=Diagnostic("ERROR", old, {"user_text": f"{old}; next: old step"}),
         warnings=(Diagnostic("WARNING", f"link broken; next: {old}", {}),),
         recovery=RecoveryInstructions((old, EXPERIMENT_RECOVERY, "Keep this.")),
     )
@@ -66,7 +66,7 @@ def test_redirect_link_guidance_preserves_result_shape_and_deduplicates_recovery
     assert redirected.data == FamilyData(
         "example", {"nested": [{"next_step": EXPERIMENT_RECOVERY}, ("unchanged", EXPERIMENT_RECOVERY)]}
     )
-    assert redirected.error == Diagnostic("ERROR", EXPERIMENT_RECOVERY, {})
+    assert redirected.error == Diagnostic("ERROR", EXPERIMENT_RECOVERY, {"user_text": EXPERIMENT_RECOVERY})
     assert redirected.warnings == (Diagnostic("WARNING", f"link broken; next: {EXPERIMENT_RECOVERY}", {}),)
     assert redirected.recovery == RecoveryInstructions((EXPERIMENT_RECOVERY, "Keep this."))
 
@@ -169,5 +169,40 @@ def test_open_write_session_checks_a_late_marker_before_reading(
     with pytest.raises(CanonicalCommandError) as caught:
         canonical_writes.open_write_session(
             context, Namespace(offline=False, timeout=30), link=link, service_factory=unexpected
+        )
+    assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
+
+
+def test_open_write_session_keeps_a_refusal_from_the_link_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from argparse import Namespace
+
+    from spec_dock.runtime.application import canonical_catalog, canonical_writes
+    from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+    from spec_dock.runtime.application.project_context import ProjectContext
+    from spec_dock.runtime.domain.work_target import PhysicalIdentity
+    from tests.support.canonical_repo import environment
+
+    common = tmp_path / ".git"
+    common.mkdir()
+    identity = PhysicalIdentity("posix", "1", "2")
+    context = ProjectContext(tmp_path, common, identity, identity, None, None, {})
+    marker = tmp_path / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+
+    def mark_then_require_linked(context: ProjectContext, *, timeout: float):
+        marker.write_text("{}", encoding="utf-8")
+        return canonical_catalog.require_linked(context, environment=environment(), timeout=timeout)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("a late experiment refusal must stop before the catalog or structure is read")
+
+    monkeypatch.setattr(canonical_writes, "require_linked", mark_then_require_linked)
+    monkeypatch.setattr(canonical_writes, "repository_for_checkout", unexpected)
+    monkeypatch.setattr(canonical_catalog, "observe_catalog", unexpected)
+    with pytest.raises(CanonicalCommandError) as caught:
+        canonical_writes.open_write_session(
+            context, Namespace(offline=False, timeout=30), link=False, service_factory=unexpected
         )
     assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"

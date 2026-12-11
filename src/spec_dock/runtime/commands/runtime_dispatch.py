@@ -7,10 +7,13 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.canonical_errors import CANONICAL_EXPERIMENT_CHECKOUT
 from spec_dock.runtime.application.canonical_experiment import (
     EXPERIMENT_ALLOWED_PATHS,
     experiment_error,
+    experiment_warning,
     find_experiment,
+    redirect_link_guidance,
 )
 from spec_dock.runtime.cli.catalog import MUTATING_LEAF_PATHS
 from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
@@ -45,17 +48,18 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     from spec_dock.runtime.infra.github_structure import GithubStructureError
 
     result: OperationResult[object]
+    marker: ExperimentMarker | None = None
     try:
         cwd_root = git_checkout_root(cwd, timeout=namespace.timeout)
         marker = _entry_experiment(namespace, cwd, cwd_root)
         independent = dispatch_repository_independent(namespace, cwd)
         if independent is not None:
-            return _render_result(namespace, independent)
+            return _render_result(namespace, independent, marker=marker)
         if command.startswith("installation "):
             from spec_dock.runtime.application.direct_installation import install_static_assets, installation_context
 
             target = installation_context(namespace, cwd)
-            _recheck_experiment(command, marker, target.root)
+            marker = _recheck_experiment(command, marker, target.root)
             require_migrated(target.root)
             if namespace.expect_current is not None:
                 from spec_dock.runtime.application.canonical_worktrees import install_with_expectation
@@ -63,17 +67,17 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
                 result = install_with_expectation(namespace, target)
             else:
                 result = install_static_assets(namespace, target)
-            return _render_result(namespace, result)
+            return _render_result(namespace, result, marker=marker)
         if command == "workspace doctor" and namespace.raw:
             from spec_dock.runtime.application.project_context import declares_schema_4, resolve_git_context
 
             git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
-            _recheck_experiment(command, marker, git.root)
+            marker = _recheck_experiment(command, marker, git.root)
             require_migrated(git.root)
             if not declares_schema_4(git.root):
                 from spec_dock.runtime.application.direct_diagnostics import diagnose_raw_workspace
 
-                return _render_result(namespace, diagnose_raw_workspace(namespace, git))
+                return _render_result(namespace, diagnose_raw_workspace(namespace, git), marker=marker)
         try:
             context = resolve_context(namespace.project, cwd, timeout=namespace.timeout)
         except WorkspaceNotMigrated:
@@ -86,7 +90,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             if catalog is not None:
                 raise inside_catalog_error(catalog) from None
             raise
-        _recheck_experiment(command, marker, context.root)
+        marker = _recheck_experiment(command, marker, context.root)
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:
         result = canonical_not_migrated(command)
@@ -106,7 +110,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         result = failure(command, "PRECONDITION_FAILED", str(error), 3)
     except (OSError, RuntimeError) as error:
         result = failure(command, "LOCAL_IO_FAILED", str(error), 5)
-    return _render_result(namespace, result)
+    return _render_result(namespace, result, marker=marker)
 
 
 def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path | None) -> ExperimentMarker | None:
@@ -137,8 +141,16 @@ def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Pat
     return observed
 
 
-def _render_result(namespace: argparse.Namespace, result: OperationResult[object]) -> tuple[int, str, str]:
+def _render_result(
+    namespace: argparse.Namespace, result: OperationResult[object], *, marker: ExperimentMarker | None = None
+) -> tuple[int, str, str]:
     command = namespace.command_path
+    if marker is not None:
+        if not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
+            result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
+        result = redirect_link_guidance(result)
+    elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT:
+        result = redirect_link_guidance(result)
     if namespace.dry_run and command not in MUTATING_LEAF_PATHS:
         if isinstance(result.data, FamilyData):
             result = replace(

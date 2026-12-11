@@ -31,6 +31,7 @@ from spec_dock.runtime.application.canonical_errors import (
     CANONICAL_NOT_LINKED,
     CANONICAL_NOT_LINKED_RECOVERY,
     CANONICAL_PATH_OCCUPIED,
+    EXPERIMENT_RECOVERY,
     FOREIGN_CHECKOUT_RECOVERY,
     FORMAT_MISSING_RECOVERY,
     FORMAT_UNSUPPORTED_RECOVERY,
@@ -38,6 +39,7 @@ from spec_dock.runtime.application.canonical_errors import (
     MAIN_NOT_MIGRATED_NEXT_STEP,
     OS_ACCESS_DENIED,
 )
+from spec_dock.runtime.application.canonical_experiment import experiment_warning
 from spec_dock.runtime.application.canonical_link import (
     elsewhere_next_step,
     link_occupied_next_step,
@@ -48,6 +50,7 @@ from spec_dock.runtime.application.project_context import declares_schema_4
 from spec_dock.runtime.domain.canonical_content import CANONICAL_FORMAT, FORMAT_FILE, format_writable, read_format
 from spec_dock.runtime.domain.canonical_layout import GITIGNORE_PATH, MINIMUM_GIT_VERSION
 from spec_dock.runtime.infra import canonical_git, runtime_environment
+from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
 from spec_dock.runtime.infra.git_process import GitProcessError
 from spec_dock.runtime.presentation.command_data import CanonicalStatusData
 from spec_dock.runtime.presentation.envelope import Diagnostic, OperationResult
@@ -95,7 +98,10 @@ def status_of(
     offline: bool = False,
 ) -> OperationResult[object]:
     layout = resolve_layout(context)
+    marker = read_experiment_marker(layout.checkout)
     warnings: list[Diagnostic] = []
+    if marker is not None:
+        warnings.append(experiment_warning({"item": "link", **marker.details()}))
 
     def problem(item: str, code: str, message: str, next_step: str, **details: object) -> str:
         warnings.append(
@@ -129,6 +135,8 @@ def status_of(
     catalog_item = _catalog_item(layout, observation, problem)
     main_migrated = layout.is_main or declares_schema_4(layout.main_checkout)
     link_item = _link_item(observation, problem, main_migrated=main_migrated)
+    if marker is not None:
+        link_item.update(status="problem", next_step=EXPERIMENT_RECOVERY, experiment=marker.details())
     exclude_item = _exclude_item(layout, observation, problem)
     access_item = _access_item(layout, observation, problem, sandboxed=environment.codex_sandbox and not layout.is_main)
     if inspect_error is not None:
