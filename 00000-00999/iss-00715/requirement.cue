@@ -54,6 +54,8 @@ excludes: [
 	"正本のカタログへの直接の書込、`gh` によるGitHubの直接の操作、リンクの手での付け替えを止めること（CLIを通らないので、ハーネスの権限と統括の事後の確かめで扱う。`iss-00718`）",
 	"`worktree list/show` の出力に実験の印を出すこと",
 	"このrepositoryの `AGENTS.md`、Company OSの文書、global設定の変更",
+	"Gitの内部の個々の異常（gitfileの中身、`core.worktree`、Gitの環境変数、無効なgitdir、入れ子のrepositoryなど）を1つずつ見分けて守ること。Gitが根を答えたときはその根を使い、答えられないときは、異常の種類によらず `F-06` で一律に fail closed にする",
+	"UTF-8で表せないcheckoutのパス（Linuxで成立しうる）でも、拒否のJSONを正しい UTF-8 で出すこと。パスを含むすべての診断（基準 `a7d90989` の `inside_catalog_error` など）に共通の、描画の層の既存の制約で、別のIssueで扱う。この場合も拒否は副作用の前に起き、`effects` は起きない（`FQG-715-010`）",
 ]
 
 requirements: {
@@ -92,6 +94,8 @@ requirements: {
 		text: """
 			「実験の中」とは、次のどれかのcheckoutに印があること：(1) 作業ディレクトリのGitの根、(2) `--project` で明示した根、
 			(3) `installation init` の `path`・ほかの `installation` の `--target` で明示した根、(4) コマンドが解決した `context.root`。
+			(1) を求める `git rev-parse --show-toplevel` が失敗したとき（Gitの外での実行、時間切れ、所有者の疑い、無効なgitdirなど、理由によらない）は、
+			(1) の代わりに、作業ディレクトリと (2)(3) の値のそれぞれから `/` までのすべての祖先の印を調べ、どれかに印があれば、許可の一覧のコマンドも含めて拒む（`F-06`）。
 			実験の中では、`help`・`completion`（CLIの入口が先に処理する）と、許可の一覧 `EXPERIMENT_ALLOWED_PATHS`
 			（`canonical status`・`workspace doctor`・`worktree list`・`worktree show`）を除く、`cli/catalog.py` の `LEAF_PATHS` の
 			すべてのコマンド（`--dry-run` を含む）を、`CANONICAL_EXPERIMENT_CHECKOUT`（exit 3、`status: failed`、`effects` は空）で拒む。
@@ -108,6 +112,7 @@ requirements: {
 			"`open_write_session` を `link=False` と `link=True` で、実験のcheckoutの `ProjectContext` に呼ぶと、どちらも `CANONICAL_EXPERIMENT_CHECKOUT` を送出し、渡した `service_factory` は呼ばれない",
 			"実験の中から `--project <mainの根>` で `scope close`・`canonical status`・`workspace doctor` を実行しても、mainから `--project <実験の根>` で `scope close` を実行しても止まる。mainから `canonical sync --registered --project <実験の根>` と、宣言のない（版の古い）実験の根を `--project` で指したコマンドも、同じエラーで止まる",
 			"`LEAF_PATHS` から `help`・`completion`・`EXPERIMENT_ALLOWED_PATHS` を除いたすべての要素について、実験の中での実行（`--dry-run` を受け付けるコマンドは、付けた実行も。受け付けるかは既存の `accepts_common_option(path, \"--dry-run\")` で決める）が `CANONICAL_EXPERIMENT_CHECKOUT` で止まることを、一覧から生成したテストで確かめる",
+			"`git rev-parse --show-toplevel` が失敗するとき（時間切れ、`dubious ownership` の exit 128、`not a git repository` の exit 128 を代役で起こす）、印のある根と作業ディレクトリの間に空の `.git` ディレクトリがあっても、`dashboard hide <名前>`・`dashboard service install`・`canonical status` が `CANONICAL_EXPERIMENT_CHECKOUT`（`details.checkout` が印のある根）で止まり、`dispatch_repository_independent`・`resolve_context` が呼ばれない。どの祖先にも印がなければ、この Issue の前と同じく処理が進む",
 		]
 	}
 	"R-04": {
@@ -159,7 +164,8 @@ requirements: {
 			新しいキー（`link.experiment`）とエラー・警告の番号は、実験のときにだけ現れる。
 			例外は、`R-07` で配る文書とskillの中身が変わることだけである。これは配る資産の版の違いとして、今までの資産の更新と同じく
 			`installation show` の分類（導入済みの古い資産が `current` でなくなる）と `installation update` に現れる。
-			印の検査で増える処理は、コマンドごとに、印のパスの `lstat` 数回と `git rev-parse --show-toplevel` 1回（作業ディレクトリがGitの中のとき）に限る。
+			印の検査で増える処理は、コマンドごとに、印のパスの `lstat` 数回と `git rev-parse --show-toplevel` 1回に限る。
+			その調べが失敗したとき（Gitの外での実行を含む）だけ、作業ディレクトリと明示した値のパスの解決と、祖先ごとの印のパスの `lstat` 1回が加わる（`F-06`）。
 			"""
 		acceptance: [
 			"`uv run --python 3.12 pytest` の全テストと `make lint` が通る（配る資産の変更に伴う inventory と資産の期待値の更新を除き、既存のテストの期待値を変えない）",
@@ -194,7 +200,7 @@ failures: {
 	}
 	"F-03": {
 		title: "実行したcheckoutとコマンドの対象のcheckoutが違うときは、どちらかが実験なら拒む"
-		text: "作業ディレクトリのGitの根、`--project` の値、`installation` の `path`・`--target` の値、解決した `context.root` のすべてを調べる。明示した値は、`resolve_context` より前に、その値のパスの印で調べる（宣言の古い対象でも専用のエラーにするため）。実行元が実験で、明示した対象に印がなければ、許可の一覧のコマンドも拒む。作業ディレクトリがGitの中にないときは、明示した値と解決した根だけを調べる。"
+		text: "作業ディレクトリのGitの根、`--project` の値、`installation` の `path`・`--target` の値、解決した `context.root` のすべてを調べる。明示した値は、`resolve_context` より前に、その値のパスの印で調べる（宣言の古い対象でも専用のエラーにするため）。実行元が実験で、明示した対象に印がなければ、許可の一覧のコマンドも拒む。作業ディレクトリのGitの根を調べられないとき（Gitの外を含む）は、`F-06` に従う。"
 		impact:   "`--project` で印の検査を迂回できると、実験の中の誤操作が正本を変える"
 		recovery: "拒否されたら、統括が普通のcheckoutから対象を明示して実行する"
 	}
@@ -209,6 +215,19 @@ failures: {
 		text: "入口の検査の後に統括が印を置いたとき、その後の `open_write_session`・`link_checkout`・`require_linked` が止める。それより後（書込の最中）に置かれた印は見ない。"
 		impact:   "実験を作る操作と、同じworktreeでの書込のコマンドが重なると、その1回の書込は通りうる"
 		recovery: "実験の作成は、統括がそのworktreeでSpecDockのコマンドが動いていないときに行う（手運用の手順。`iss-00719`）"
+	}
+	"F-06": {
+		title: "作業ディレクトリのGitの根を調べられないときは、すべての祖先の印を調べ、どれかに印があれば止める（fail closed）"
+		text: """
+			`git rev-parse --show-toplevel` の失敗（終了コードとstderrによらない。Gitの外の `not a git repository`、時間切れ、所有者の疑い、無効なgitdirを含む）では、
+			根を推測しない（`.git` の有無や中身から根を選ばない）。代わりに、作業ディレクトリと明示した値（`--project`、`installation` の `path`・`--target`）の
+			それぞれについて、そのパス自身から `/` までのすべての祖先の印を `F-01` の規則で調べる（`unreadable`・`unknown` も印あり）。
+			どれかに印があれば、許可の一覧のコマンドも含めて、`CANONICAL_EXPERIMENT_CHECKOUT` で、`R-03` と同じ位置（副作用と正本の読み取りの前）で止まる。
+			どこにも印がなければ、この Issue の前と同じ処理に進む（`R-06`）。
+			Gitの内部の異常で根が取り違えられる場合は、Gitが根を答えられない限り、すべてこの経路で扱い、異常の種類ごとの判定を作らない。
+			"""
+		impact:   "失敗の経路で近くの `.git` を根とみなすと、Gitが飛ばす無効な（空の）`.git` が本当の根の印を隠し、`dashboard hide` などのリポジトリによらない書込が実験の中から進む（`FQG-715-001`）。この規則では、実験の中で一時的な時間切れが起きる間、許可の一覧のコマンドも止まる"
+		recovery: "エラーの `details.checkout` と `details.marker` を見る。実験の中なら統括に返す。実験でなければ、Gitの失敗の原因（時間切れ、所有者の設定）を直して再実行するか、誤った印を消す"
 	}
 }
 
@@ -228,6 +247,7 @@ decisions: [
 	"4. リンクを要する読み取り（`require_linked`）も、実験の中ではリンクが正しくても拒む（入口の拒否に加えた多重の防御）。実験の中から正本を読めると、実験の仕様と取り違える（`iss-00718` の「読むときも、実験の仕様と取り違えない」）。sidecarの仕様をCLIで読む機能は `iss-00716`",
 	"5. エラーの番号は2つ：`CANONICAL_EXPERIMENT_CHECKOUT`（実験の中での拒否と、`canonical status` の警告）と `CANONICAL_EXPERIMENT_PROTECTED`（`worktree remove/bootstrap` の対象が実験）。どちらもexit 3（`CANONICAL_NOT_LINKED`・`CANONICAL_CATALOG_PROTECTED` と同じ前提条件の失敗）",
 	"6. 案内の文（`EXPERIMENT_RECOVERY`）は、`spec-dock canonical link` の文字列を含めない（禁止を書くときも、コマンドの名前を出さない）。エージェントが文字列で検索して実行することを避ける",
+	"7. 作業ディレクトリのGitの根の調べが失敗したときは、根を推測せず、作業ディレクトリと明示した値の全祖先の印を調べ、どれかに印があれば止める（`F-06`）。最終品質ゲート `iss-00715-c01` の `FQG-715-001`（attempt 1 の「`.git` のある最も近い祖先を根とする」代替は、Gitが飛ばす無効なgitdirで本当の根の印を見落とす）を受けた、統括の方針（2026-12-12、統括の依頼書「Phase A の見直し」）。Gitの内部の個々の異常は列挙して守らない",
 ]
 
 questions: [

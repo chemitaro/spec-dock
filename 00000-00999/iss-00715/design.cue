@@ -77,7 +77,7 @@ design: {
 			`marker = find_experiment(cwdのGitの根, 明示した根...)` を求める。
 			- cwdのGitの根：`project_context.git_checkout_root(cwd, *, timeout) -> Path | None`。`git rev-parse --show-toplevel` を `cwd` で1回
 			  （`project_context` の既存の手段を使う）。成功すればその根、`GitProcessError` なら終了コード・stderrによらず `None`
-			  （Gitの外と、調べの失敗を区別しない）。`.git` の有無・中身から根を推測しない（最終品質ゲート `iss-00715-c01` の attempt 1 で入れた
+			  （Gitの外と、調べの失敗を区別しない）。`.git` の有無・中身から根を推測しない（基準にはない新しい関数。実装のブランチ `chemitaro/iss-00715-impl` `39b9cf33c` で、最終品質ゲート `iss-00715-c01` の attempt 1 が入れた
 			  「`.git` のある最も近い祖先を根とする」代替は取り除く。Gitは無効なgitdirを飛ばすので、近くの空の `.git` が本当の根の印を隠す。`FQG-715-001`）。
 			- 根の調べの失敗の経路（F-06）：cwdのGitの根が `None` のときは、`find_experiment(...)` の代わりに
 			  `marker = find_experiment_in_ancestors(cwd, 明示した根...)`（D-02）を求め、`marker` があれば、許可の一覧のコマンドも含めて `experiment_error(marker)` を送出する。
