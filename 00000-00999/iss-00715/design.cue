@@ -60,18 +60,28 @@ design: {
 			    `details={**marker.details(), "next_step": EXPERIMENT_RECOVERY}`、メッセージ `"<checkout> is an experiment worktree; SpecDock does not link it, read the shared catalog from it or write from it"`。
 			  - `protected_error(marker)`：`CANONICAL_EXPERIMENT_PROTECTED`、exit 3、`recovery=(EXPERIMENT_PROTECTED_RECOVERY,)`、同じ `details`。
 			  - `find_experiment(*checkouts: Path | None) -> ExperimentMarker | None`：重複と `None` を除いた順に `read_experiment_marker` を呼び、最初の印を返す。
+			  - `find_experiment_in_ancestors(*paths: Path | None) -> ExperimentMarker | None`（F-06）：`None` を除いた各パス `p` について、
+			    `Path(os.path.abspath(p))` と `p.resolve(strict=False)` の、それぞれ自身から `/` までのすべての祖先を（重複を除き、渡した順・近い順に）
+			    `read_experiment_marker` にかけ、最初の印を返す。`resolve` が `OSError`・`RuntimeError` を送出したら、`checkout=Path(os.path.abspath(p))`・
+			    `state="unknown"` の印を返す（fail closed）。Gitも宣言も読まない。
 			  - `refuse_experiment(*checkouts)`：`find_experiment` が印を返せば `experiment_error` を送出する。
 			  - `redirect_link_guidance(result: OperationResult) -> OperationResult`（D-07）。
 			- `CanonicalCommandError` は今の `dispatch` で `error.result(command)` になり、`status: failed`・`effects` 空・`recovery.instructions` を返す。
 			"""
-		satisfies: ["R-01", "R-03", "R-04", "R-05", "F-01"]
+		satisfies: ["R-01", "R-03", "R-04", "R-05", "F-01", "F-06"]
 	}
 	"D-03": {
 		title: "入口の拒否（`commands/runtime_dispatch.py` の `dispatch`）"
 		text: """
 			`dispatch` の始め（プラットフォームの検査の直後、`dispatch_repository_independent`・`installation`・`workspace doctor --raw`・`resolve_context` のどれよりも前）に、
 			`marker = find_experiment(cwdのGitの根, 明示した根...)` を求める。
-			- cwdのGitの根：`git rev-parse --show-toplevel` を `cwd` で1回（`project_context` の既存の手段を使う）。Gitの中でなければ `None`。
+			- cwdのGitの根：`project_context.git_checkout_root(cwd, *, timeout) -> Path | None`。`git rev-parse --show-toplevel` を `cwd` で1回
+			  （`project_context` の既存の手段を使う）。成功すればその根、`GitProcessError` なら終了コード・stderrによらず `None`
+			  （Gitの外と、調べの失敗を区別しない）。`.git` の有無・中身から根を推測しない（最終品質ゲート `iss-00715-c01` の attempt 1 で入れた
+			  「`.git` のある最も近い祖先を根とする」代替は取り除く。Gitは無効なgitdirを飛ばすので、近くの空の `.git` が本当の根の印を隠す。`FQG-715-001`）。
+			- 根の調べの失敗の経路（F-06）：cwdのGitの根が `None` のときは、`find_experiment(...)` の代わりに
+			  `marker = find_experiment_in_ancestors(cwd, 明示した根...)`（D-02）を求め、`marker` があれば、許可の一覧のコマンドも含めて `experiment_error(marker)` を送出する。
+			  印がなければ `marker = None` で、この後の処理は今と同じ（Gitの外の `--project` などは、既存の検査が今までどおり失敗を返す）。
 			- 明示した根：`namespace.project`、`installation init` の `namespace.path`、ほかの `installation` の `namespace.target` のうち値のあるもの。
 			  `Path(value).expanduser()` を（相対なら `cwd` から）絶対にしたパスにそのまま `read_experiment_marker` をかける（Gitも宣言も読まない）。
 			  存在しないパスは `None` になり、その後の既存の検査が今までどおり失敗を返す。
@@ -86,8 +96,11 @@ design: {
 			(b) `redirect_link_guidance` をかける（D-07）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
 			`require_linked` の拒否（D-06）は、いつも実行の対象の実験について働く。
 			印がなければ、判定のほかに何もしない。
+			根の取り違えの範囲：Gitが根を答えたときは、その根を (1) とし、祖先を調べない。`resolve_context`・`resolve_git_context`・`installation_context` も
+			同じGitの答えから根を決め、その根で再検査する（上の「もう一度」）。Gitの内部の個々の異常（gitfileの中身、`core.worktree`、Gitの環境変数、
+			無効なgitdir、入れ子のrepository）を1つずつ見分ける処理は作らない。それらでGitが根を答えられないときは、異常の種類によらず上の失敗の経路で一律に止まる。
 			"""
-		satisfies: ["R-03", "R-06", "F-03", "F-04"]
+		satisfies: ["R-03", "R-06", "F-03", "F-04", "F-06"]
 	}
 	"D-04": {
 		title: "書込の共通入口（`application/canonical_writes.py` の `open_write_session`）"
@@ -160,6 +173,7 @@ design: {
 		title: "非実験の不変の固定"
 		text: """
 			- 印のないとき、D-03〜D-08の追加の処理は、印のパスの `lstat`（`None`）と、D-03のcwdの `git rev-parse --show-toplevel` 1回だけで、出力・効果を変えない。
+			  その調べが失敗したとき（Gitの外を含む）だけ、D-02 の `find_experiment_in_ancestors` のパスの解決と祖先ごとの `lstat` が加わり、印がなければ出力・効果を変えない。
 			- `canonical status --json` と `workspace doctor --json` の `data` のキーの集合を、印のないworktreeとmainで固定するテストを足す（`link` の項目のキーを含む）。
 			- `uv run --python 3.12 pytest` の全テストと `make lint` を通す。既存のテストの期待値は、配る資産（D-10）の inventory と内容の期待値を除き変えない
 			  （変える必要が出たら、仕様の変更として統括に返す）。
@@ -192,5 +206,6 @@ compatibility: """
 risks: [
 	"許可の一覧に、状態を変えるコマンドを誤って足すと、入口の拒否を通る。許可の一覧は4つに固定し、足すときは仕様の変更として扱う。`R-03` の `LEAF_PATHS` から生成するテストが、それ以外のすべてを守る",
 	"`status_of` の置き換えは文字列 `spec-dock canonical link` の検出に頼る。将来、別の言い回しで `canonical link` を案内する文が足されると漏れる。テストは、実験の中の出力の全文に `spec-dock canonical link` が現れないことで確かめ、同じ文字列を含む案内の定数を足すときに落ちる",
+	"実験の中でGitの根の調べが一時的に失敗する（時間切れ）と、許可の一覧のコマンド（`canonical status` など）も止まる。fail closed を優先し（`F-06`）、再実行で戻る",
 	"CLIを通らない操作（正本への直接の書込、`gh`、リンクの手での付け替え）は止まらない。ハーネスの権限と統括の事後の確かめに残る（`iss-00718`）",
 ]
