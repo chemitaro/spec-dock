@@ -503,10 +503,15 @@ export function giveAgentNames(orca) {
   });
 }
 
-export function fakeOrca(byRepo) {
+// opts.command (iss-00721): the reader has commandSummary, the last ok summary kept while not ok until expire().
+// setStatus(s) makes status() s (summary() and forScope are null and [] while not ok, like the real reader).
+export function fakeOrca(byRepo, opts = {}) {
   const subs = new Set();
   let doc = null;
   let order = null;
+  let stat = "ok";
+  let kept = null;
+  let expired = false;
   const module = {
     buildMarks: (wt) => {
       const built = { w: wt.agents.map((a) => a.w) };
@@ -519,12 +524,13 @@ export function fakeOrca(byRepo) {
     },
     orderAgents: (agents) => (order ? order.map((id) => agents.find((a) => a.id === id)).filter(Boolean) : agents.slice()),
   };
-  return {
+  const reader = {
     origin: "http://192.0.2.1:8791",
-    status: () => "ok",
+    status: () => stat,
     marks: () => module,
-    summary: () => doc,
+    summary: () => (stat === "ok" ? doc : null),
     forScope: (data, id) => {
+      if (stat !== "ok") return [];
       if (doc) {
         const paths = (data?.scopes?.find((s) => s.id === id)?.worktrees || []).map((r) => r.path);
         return doc.worktrees.filter((w) => paths.includes(w.path));
@@ -540,5 +546,15 @@ export function fakeOrca(byRepo) {
         order = next.order ?? order;
       } else byRepo = next;
     },
+    setStatus(next) {
+      if (stat === "ok") kept = doc;
+      stat = next;
+      if (next === "ok") expired = false;
+    },
+    expire() {
+      expired = true;
+    },
   };
+  if (opts.command) reader.commandSummary = () => (stat === "ok" ? doc : expired ? null : kept);
+  return reader;
 }

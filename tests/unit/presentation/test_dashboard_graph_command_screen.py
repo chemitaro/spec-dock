@@ -205,6 +205,27 @@ def test_a_pair_is_a_large_head_and_a_small_faint_tail() -> None:
     assert "stroke-width: 3" in _rule(".gx .cl.is-cmd-hl .cl-line")  # the stubs' chosen width, unchanged
 
 
+def test_a_flowing_line_has_a_still_solid_base_under_its_dots() -> None:
+    """iss-00721 T-02 / R-01: the base is a solid --sd-cmd line, thinner and fainter than the dots (head 3.5, tail 2),
+    never dashed and never animated; a chosen line's base is wider, and the faded lines fade it with their group."""
+    base = _rule(".gx .cl-base")
+    for part in ("fill: none", "stroke: var(--sd-cmd)", "stroke-width: 1.5", "stroke-linecap: round", "opacity: .55"):
+        assert part in base, part
+    assert "dasharray" not in base and "animation" not in base
+    width = re.search(r"stroke-width: ([\d.]+)", base)
+    assert width and float(width.group(1)) < 2  # under the tail's 2 and the head's 3.5
+    assert "stroke-width: 2.25" in _rule(".gx .cl.is-cmd-hl .cl-base")
+    every = [(sel, body) for sel, body in _rules(GRAPH_CSS) if "cl-base" in sel]
+    assert {sel for sel, _ in every} == {".gx .cl-base", ".gx .cl.is-cmd-hl .cl-base"}
+    assert not any("dasharray" in body or "animation" in body for _, body in every)
+    # not in the dashed rule of the flowing line, so it stays solid
+    assert "cl-base" not in '.gx .cl[data-state="flow"] :is(.cl-line, .cl-stub)'
+    order = [sel for sel, _ in _rules(GRAPH_CSS)]
+    assert order.index(".gx .cl-base") < order.index(".gx .cl.is-cmd-hl .cl-base")
+    # the faded lines fade the whole group (the base with it)
+    assert "opacity: .15" in _rule(".gx .has-cmd-sel .cl.is-cmd-off, .gx .has-cmd-sel .cr.is-cmd-off")
+
+
 def _motion() -> dict[str, Any]:
     """MOTION as command_motion.js exports it, read in node."""
     url = (ASSETS / "views" / "graph" / "command_motion.js").as_uri()
@@ -535,6 +556,27 @@ RUNS += [
             {"viewHidden": False},  # 16
             {"key": "Escape"},  # 17: Escape is not the graph's
         ],
+    },
+]
+
+
+# iss-00721 T-04: the reader keeps the last ok summary for the lines and the band while Orca is not ok
+RUNS += [
+    {
+        "name": "hold",
+        "orca": {"summary": FIVE, "command": True},
+        "steps": [
+            {"orcaStatus": "unreachable"},  # 1: a failed read: the lines and the band stay
+            {"orcaStatus": "orca-starting"},  # 2: still kept
+            {"expire": True},  # 3: the hold is over: the layers go
+            {"orcaStatus": "ok"},  # 4: back
+        ],
+    },
+    {
+        # F-04: a reader without commandSummary: today's behaviour, the layers go at once
+        "name": "holdless",
+        "orca": {"summary": FIVE},
+        "steps": [{"orcaStatus": "unreachable"}, {"orcaStatus": "ok"}],
     },
 ]
 
@@ -974,3 +1016,35 @@ def test_the_wide_panel_does_not_move(runs: dict[str, list[dict[str, Any]]]) -> 
     for shot in pc[1:]:
         assert shot["panel"]["open"] and shot["panel"]["agent"] == "a-coord"
         assert shot["panel"]["snap"] is None and shot["panel"]["pnH"] is None
+
+
+def test_the_lines_and_the_band_stay_while_the_reader_keeps_the_summary(runs: dict[str, list[dict[str, Any]]]) -> None:
+    """iss-00721 T-04 / R-02, R-03: while Orca is not ok the kept summary keeps every line and the band; when the hold
+    is over the layers go as today, and an ok summary draws them again."""
+    hold = runs["hold"]
+    first = hold[0]
+    assert first["band"] is not None and first["lines"]
+    # the arc inside one box needs both agents' marks (iss-00648 F-01), and the marks are not shown while Orca is not
+    # ok (out of iss-00721's scope): it alone waits for Orca; every line between two places stays
+    same_box = "a-own21>a-impl21"
+    assert same_box in first["lines"]
+    kept = {k: v for k, v in first["states"].items() if k != same_box}
+    for shot in hold[1:3]:
+        assert shot["band"] is not None
+        assert shot["lines"].keys() == kept.keys()
+        assert shot["states"] == kept
+        assert [c.split()[0] for c in shot["layers"] if c.split()[0] in LAYERS] == list(LAYERS)
+    assert hold[2]["cmd"] == hold[1]["cmd"]  # the same kept summary draws nothing again
+    gone = hold[3]
+    assert gone["layers"] == _plain(gone["layers"]) and gone["cmd"] is None and gone["band"] is None
+    back = hold[4]
+    assert back["band"] is not None and back["lines"].keys() == first["lines"].keys()
+
+
+def test_a_reader_without_command_summary_drops_the_lines_at_once(runs: dict[str, list[dict[str, Any]]]) -> None:
+    """iss-00721 T-04 / F-04: without commandSummary only an ok status gives the summary (today's behaviour)."""
+    holdless = runs["holdless"]
+    assert holdless[0]["band"] is not None and holdless[0]["lines"]
+    off = holdless[1]
+    assert off["layers"] == _plain(off["layers"]) and off["cmd"] is None and off["band"] is None
+    assert holdless[2]["band"] is not None and holdless[2]["lines"].keys() == holdless[0]["lines"].keys()

@@ -328,6 +328,30 @@ for _run_def in RUNS:
     _run_def.setdefault("range", "all")
 
 
+# iss-00721 T-04: the kept summary keeps the lines and the band while Orca is not ok
+RUNS += [
+    {
+        "name": "hold",
+        "orca": {"summary": CROSS, "command": True},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"orcaStatus": "unreachable"},
+            {"orcaStatus": "orca-unreachable"},
+            {"expire": True},
+            {"orcaStatus": "ok"},
+        ],
+    },
+    {
+        "name": "holdless",  # F-04
+        "orca": {"summary": CROSS},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [{"orcaStatus": "unreachable"}, {"orcaStatus": "ok"}],
+    },
+]
+
+
 @pytest.fixture(scope="module")
 def drawn(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, Any]]]:
     path = tmp_path_factory.mktemp("allcmdscreen") / "request.json"
@@ -573,3 +597,27 @@ def test_the_band_and_cleanup_panels_move_on_a_phone(runs: dict[str, Any]) -> No
         (True, "full", "844px"),
     ]  # the last sheet's height is reset
     assert not shots[7]["panel"]["open"]
+
+
+def test_the_lines_and_the_band_stay_while_the_reader_keeps_the_summary(runs: dict[str, Any]) -> None:
+    """iss-00721 T-04 / R-02, R-03: the kept summary keeps the line and the band while Orca is not ok; past the hold
+    the layers go as today, and an ok summary draws them again."""
+    hold = runs["hold"]
+    first = hold[0]
+    assert first["layers"] == ["gx-cmd", "gx-cmd-top", "gx-band"] and first["lines"] and first["bandItems"]
+    for shot in hold[1:3]:
+        assert shot["layers"] == first["layers"]
+        assert shot["lines"].keys() == first["lines"].keys()
+        assert [i["label"] for i in shot["bandItems"]] == [i["label"] for i in first["bandItems"]]
+    assert hold[2]["cmd"] == hold[1]["cmd"]  # the same kept summary draws nothing again
+    gone = hold[3]
+    assert gone["layers"] == [] and gone["bandItems"] == [] and "gx-cmd" not in gone["html"]
+    assert hold[4]["layers"] == first["layers"] and hold[4]["lines"].keys() == first["lines"].keys()
+
+
+def test_a_reader_without_command_summary_drops_the_lines_at_once(runs: dict[str, Any]) -> None:
+    """iss-00721 T-04 / F-04: without commandSummary only an ok status gives the summary (today's behaviour)."""
+    holdless = runs["holdless"]
+    assert holdless[0]["layers"] == ["gx-cmd", "gx-cmd-top", "gx-band"]
+    assert holdless[1]["layers"] == [] and holdless[1]["bandItems"] == []
+    assert holdless[2]["layers"] == holdless[0]["layers"]

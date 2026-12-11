@@ -58,13 +58,16 @@ export function dotsHtml(d, off) {
 const phases = (box, g, inner) =>
   Array.from({ length: MOTION.phases }, (_, i) => `${svgOpen(box, "cl-svg cl-ph", `;animation-delay:${phaseDelay(i)}s`, ` data-ph="${i}"`)}${g}${inner(phaseOffset(i))}</g></svg>`).join("");
 
-/** The line's body layer (.gx-cmd): its glow and, unless it flows, its still line; a flowing line's twelve pictures. */
+/**
+ * The line's body layer (.gx-cmd): its glow and its still line, a flowing line's a solid base (.cl-base, iss-00721
+ * R-01: the line shows even when no picture is painted in time) under its twelve pictures.
+ */
 export function bodyHtml(link) {
   const box = boxOf([link.d]);
   if (!box) return "";
   const g = `<g class="cl" data-id="${esc(link.id)}" data-parent="${esc(link.parent)}" data-child="${esc(link.child)}" data-state="${esc(link.state)}">`;
   const flow = link.state === "flow";
-  const still = `${svgOpen(box, "cl-svg")}${g}<path class="cl-glow" d="${esc(link.d)}"/>${flow ? "" : `<path class="cl-line" d="${esc(link.d)}"/>`}</g></svg>`;
+  const still = `${svgOpen(box, "cl-svg")}${g}<path class="cl-glow" d="${esc(link.d)}"/><path class="${flow ? "cl-base" : "cl-line"}" d="${esc(link.d)}"/></g></svg>`;
   return flow ? still + phases(box, g, (off) => dotsHtml(link.d, off)) : still;
 }
 
@@ -92,7 +95,8 @@ const ringPath = (m) => {
 
 /**
  * The line's ends layer (.gx-cmd-top): its stubs, the arrowhead at its end and the ring of the child's mark in a box or
- * a frame's heading (a band child's ring is bandMarkHtml's); a flowing line's stubs (one cl-stub each) in the pictures.
+ * a frame's heading (a band child's ring is bandMarkHtml's); a flowing line's stubs as solid bases (.cl-base, iss-00721
+ * R-01) in the still picture and one cl-stub each in the pictures.
  */
 export function endsHtml(link) {
   const stubs = Array.isArray(link.stubs) ? link.stubs : [];
@@ -104,7 +108,8 @@ export function endsHtml(link) {
   const flow = link.state === "flow";
   const lines = (off) => stubs.map((d) => `<path class="cl-stub" d="${esc(d)}"${off === null ? "" : ` style="stroke-dashoffset:${off}px"`}/>`).join("");
   const end = `${mark ? markRect(mark) : ""}${arrow ? `<path class="cl-arrow" d="${arrow}"/>` : ""}`;
-  const still = `${svgOpen(box, "cl-svg")}${g}${flow ? "" : lines(null)}${end}</g></svg>`;
+  const bases = stubs.map((d) => `<path class="cl-base" d="${esc(d)}"/>`).join("");
+  const still = `${svgOpen(box, "cl-svg")}${g}${flow ? bases : lines(null)}${end}</g></svg>`;
   return flow && stubs.length ? still + phases(box, g, lines) : still;
 }
 

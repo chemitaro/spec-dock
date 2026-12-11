@@ -4,6 +4,8 @@
 // request: {runs: [{name, repos: [list API repository], docs: {key: structure document}, range?,
 //           orca: false | {summary, order}, steps: [step]}]}
 // step: {summary, order?} (orca-web's news with this summary), {news: true} (news with the same summary),
+//       {orcaStatus: "unreachable" | "ok" | …} (the reader's status, then news), {expire: true} (the kept summary expires,
+//       then news; iss-00721: run.orca.command gives the fake reader commandSummary),
 //       {flip: {summary?, worktree, paths: [a, b]}} (the summary given, then from now on each read of it moves that
 //       worktree to the other path: the same summary object whose places differ each time, F-05), {tap: selector}, {click: selector},
 //       {key: "Escape" | "Enter" | " ", on: selector?}, {wheel: {dx, dy}} (the reader pans: A.moved), {range: name},
@@ -176,7 +178,13 @@ async function step(root, s, orca) {
     orca.set({ summary: s.summary, order: s.order });
     orca.news();
   } else if (s.news) orca.news();
-  else if (s.flip) {
+  else if (s.orcaStatus) {
+    orca.setStatus(s.orcaStatus);
+    orca.news();
+  } else if (s.expire) {
+    orca.expire();
+    orca.news();
+  } else if (s.flip) {
     orca.summary = orca.plainSummary;
     if (s.flip.summary) orca.set({ summary: s.flip.summary });
     const doc = orca.plainSummary();
@@ -248,7 +256,7 @@ for (const r of request.runs) {
   root.setAttribute("data-view", "allgraph");
   let orca = null;
   if (run.orca !== false) {
-    orca = fakeOrca({});
+    orca = fakeOrca({}, { command: !!run.orca?.command });
     orca.plainSummary = orca.summary;
     if (run.orca?.summary) orca.set({ summary: run.orca.summary, order: run.orca.order });
     if (run.orca?.names) giveAgentNames(orca); // iss-00674
