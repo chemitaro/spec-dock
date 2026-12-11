@@ -205,6 +205,27 @@ def test_a_pair_is_a_large_head_and_a_small_faint_tail() -> None:
     assert "stroke-width: 3" in _rule(".gx .cl.is-cmd-hl .cl-line")  # the stubs' chosen width, unchanged
 
 
+def test_a_flowing_line_has_a_still_solid_base_under_its_dots() -> None:
+    """iss-00721 T-02 / R-01: the base is a solid --sd-cmd line, thinner and fainter than the dots (head 3.5, tail 2),
+    never dashed and never animated; a chosen line's base is wider, and the faded lines fade it with their group."""
+    base = _rule(".gx .cl-base")
+    for part in ("fill: none", "stroke: var(--sd-cmd)", "stroke-width: 1.5", "stroke-linecap: round", "opacity: .55"):
+        assert part in base, part
+    assert "dasharray" not in base and "animation" not in base
+    width = re.search(r"stroke-width: ([\d.]+)", base)
+    assert width and float(width.group(1)) < 2  # under the tail's 2 and the head's 3.5
+    assert "stroke-width: 2.25" in _rule(".gx .cl.is-cmd-hl .cl-base")
+    every = [(sel, body) for sel, body in _rules(GRAPH_CSS) if "cl-base" in sel]
+    assert {sel for sel, _ in every} == {".gx .cl-base", ".gx .cl.is-cmd-hl .cl-base"}
+    assert not any("dasharray" in body or "animation" in body for _, body in every)
+    # not in the dashed rule of the flowing line, so it stays solid
+    assert "cl-base" not in '.gx .cl[data-state="flow"] :is(.cl-line, .cl-stub)'
+    order = [sel for sel, _ in _rules(GRAPH_CSS)]
+    assert order.index(".gx .cl-base") < order.index(".gx .cl.is-cmd-hl .cl-base")
+    # the faded lines fade the whole group (the base with it)
+    assert "opacity: .15" in _rule(".gx .has-cmd-sel .cl.is-cmd-off, .gx .has-cmd-sel .cr.is-cmd-off")
+
+
 def _motion() -> dict[str, Any]:
     """MOTION as command_motion.js exports it, read in node."""
     url = (ASSETS / "views" / "graph" / "command_motion.js").as_uri()

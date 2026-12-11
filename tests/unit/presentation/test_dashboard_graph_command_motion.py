@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 CHECK = ROOT / "tests" / "js" / "dashboard_graph_command_motion.mjs"
 CURVE = "M 10 20 C 10 80 200 40 200 120"
 STUB = "M 200 120 L 200 134"
+STUB2 = "M 200 110 L 200 120"
 ARROW = "M 196.5 128 L 200 134 L 203.5 128 Z"  # iss-00648 D-04: the arrowhead at `to` (200, 134)
 MARK = {"x": 182, "y": 140, "w": 36, "h": 16, "band": False}  # a box's mark below the edge
 SLOT = {"x": 174, "y": 134, "w": 52, "h": 28, "band": True}  # a band slot
@@ -116,6 +117,7 @@ def motion(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
                 link("flow", mark=MARK),  # 5: a box's mark, no stub
                 link("wait", mark=SLOT),  # 6: a band slot
                 link("done", mark=MARK),  # 7
+                link("flow", (STUB, STUB2), mark=MARK),  # 8: two stubs and a box's mark (iss-00721)
             ],
             "arrow": [{"x": 200, "y": 134}, {"x": 12.5, "y": -16}],
             "markRect": [MARK, SLOT],
@@ -184,15 +186,19 @@ def test_dots_html_is_a_head_and_a_tail_6px_behind(motion: dict[str, Any]) -> No
     assert "-0px" not in "".join(motion["dots"])
 
 
-def test_a_flowing_line_is_its_glow_and_twelve_phases(motion: dict[str, Any]) -> None:
+def test_a_flowing_line_is_its_glow_its_still_base_and_twelve_phases(motion: dict[str, Any]) -> None:
+    """iss-00721 R-01: the still picture draws the whole path as a solid line (.cl-base) after the glow, so the line
+    shows even when no phase is painted; the twelve pictures are unchanged."""
     body = svgs(motion["links"][0]["body"])
     assert len(body) == 13
     (first, inner), phases = body[0], body[1:]
     assert first["class"] == "cl-svg"
-    assert re.fullmatch(
-        r'<g class="cl" data-id="p-a\nc-b" data-parent="p-a" data-child="c-b" data-state="flow"><path class="cl-glow" d="[^"]+"/></g>',
-        inner,
+    assert "data-ph" not in first
+    assert (
+        inner == '<g class="cl" data-id="p-a\nc-b" data-parent="p-a" data-child="c-b" data-state="flow">'
+        f'<path class="cl-glow" d="{CURVE}"/><path class="cl-base" d="{CURVE}"/></g>'
     )
+    assert "cl-base" not in "".join(i for _, i in phases)
     box = box_of(first)
     assert inside(box, points([CURVE]), 4)
     for i, (a, inner) in enumerate(phases):
@@ -230,15 +236,18 @@ def test_a_waiting_or_done_line_is_one_still_picture(motion: dict[str, Any]) -> 
             rf'<g class="cl" [^>]*data-state="{state}"><path class="cl-glow" d="{re.escape(CURVE)}"/><path class="cl-line" d="{re.escape(CURVE)}"/></g>',
             inner,
         )
+    # iss-00721 R-01: the waiting and done lines draw no base
+    assert not any("cl-base" in motion["links"][i][part] for i in (2, 3, 6, 7) for part in ("body", "ends", "band"))
 
 
 def test_the_ends_of_a_flowing_line_with_stubs(motion: dict[str, Any]) -> None:
     ends = svgs(motion["links"][1]["ends"])
     assert len(ends) == 13  # the stubs keep one cl-stub a picture (iss-00657 D-01)
     (first, inner), phases = ends[0], ends[1:]
-    assert re.fullmatch(
-        rf'<g class="cl" data-id="p-a\nc-b" data-state="flow"><path class="cl-arrow" d="{re.escape(ARROW)}"/></g>',
-        inner,
+    # iss-00721 R-01: the still picture draws the stubs as solid lines (.cl-base) before the arrowhead
+    assert (
+        inner
+        == f'<g class="cl" data-id="p-a\nc-b" data-state="flow"><path class="cl-base" d="{STUB}"/><path class="cl-arrow" d="{ARROW}"/></g>'
     )
     box = box_of(first)
     assert inside(box, points([STUB, ARROW]), 4)
@@ -252,10 +261,27 @@ def test_the_ends_of_a_flowing_line_with_stubs(motion: dict[str, Any]) -> None:
         )
 
 
+def test_the_ends_of_a_flowing_line_with_two_stubs_and_a_mark(motion: dict[str, Any]) -> None:
+    """iss-00721 R-01: one .cl-base a stub in the still picture, then the ring and the arrowhead in today's order;
+    each picture keeps its two cl-stub."""
+    ends = svgs(motion["links"][8]["ends"])
+    assert len(ends) == 13
+    first, inner = ends[0]
+    assert first["class"] == "cl-svg" and "data-ph" not in first
+    assert inner == (
+        f'<g class="cl" data-id="p-a\nc-b" data-state="flow"><path class="cl-base" d="{STUB}"/>'
+        f'<path class="cl-base" d="{STUB2}"/>{IN_MARK}<path class="cl-arrow" d="{ARROW}"/></g>'
+    )
+    for i, (_, picture) in enumerate(ends[1:]):
+        assert picture.count('class="cl-stub"') == 2 and "cl-base" not in picture
+        assert f'style="stroke-dashoffset:{-2 * i}px"' in picture
+
+
 def test_the_ends_without_stubs_and_of_a_waiting_line(motion: dict[str, Any]) -> None:
     plain = svgs(motion["links"][0]["ends"])
     assert len(plain) == 1  # no phases without stubs
     assert plain[0][1] == f'<g class="cl" data-id="p-a\nc-b" data-state="flow"><path class="cl-arrow" d="{ARROW}"/></g>'
+    assert "cl-base" not in motion["links"][0]["ends"] + motion["links"][5]["ends"]  # no stub, no base (iss-00721)
     waiting = svgs(motion["links"][2]["ends"])
     assert len(waiting) == 1
     assert (
