@@ -20,6 +20,7 @@ from spec_dock.runtime.application.canonical_catalog import (
     require_writable_format,
 )
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.canonical_scopes import (
     OFFLINE_MESSAGE,
     build_canonical_scopes,
@@ -314,6 +315,7 @@ def open_write_session(
     With `link`, the command writes catalog files and needs a correct link and a writable format. `refresh`
     refetches the whole structure instead of a change check (for decisions over every relation).
     """
+    refuse_experiment(context.root)
     if namespace.offline:
         raise ValueError(OFFLINE_MESSAGE)
     catalog: LinkedCatalog | None

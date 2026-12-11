@@ -142,3 +142,32 @@ def test_dispatch_rechecks_the_resolved_root(
     error = json.loads(stdout)["error"]
     assert error["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
     assert error["details"]["marker"] == str(marker)
+
+
+@pytest.mark.parametrize("link", [False, True])
+def test_open_write_session_checks_a_late_marker_before_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link: bool
+) -> None:
+    from argparse import Namespace
+
+    from spec_dock.runtime.application import canonical_writes
+    from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+    from spec_dock.runtime.application.project_context import ProjectContext
+    from spec_dock.runtime.domain.work_target import PhysicalIdentity
+
+    identity = PhysicalIdentity("posix", "1", "2")
+    context = ProjectContext(tmp_path, tmp_path / ".git", identity, identity, "a" * 40, "experiment", {})
+    marker = tmp_path / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("a marked worktree must be refused before the link or structure is read")
+
+    monkeypatch.setattr(canonical_writes, "require_linked", unexpected)
+    monkeypatch.setattr(canonical_writes, "repository_for_checkout", unexpected)
+    with pytest.raises(CanonicalCommandError) as caught:
+        canonical_writes.open_write_session(
+            context, Namespace(offline=False, timeout=30), link=link, service_factory=unexpected
+        )
+    assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
