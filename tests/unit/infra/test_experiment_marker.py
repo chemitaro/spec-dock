@@ -70,7 +70,19 @@ def test_marker_permissions_are_fail_closed(tmp_path: Path, monkeypatch: pytest.
     assert marker.details() == {"checkout": str(tmp_path), "marker": str(path), "marker_state": "unreadable"}
 
 
-@pytest.mark.parametrize("contents", [b"invalid JSON", b"[]", b" " * (64 * 1024 + 1), b'{"experiment_id":"\xff"}'])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"invalid JSON",
+        b"[]",
+        b" " * (64 * 1024 + 1),
+        b'{"experiment_id":"\xff"}',
+        b'{"base":"fixture","other":NaN}',
+        b'{"experiment_id":"exp-a","base":Infinity}',
+        b'{"experiment_id":"\\ud800"}',
+        b'{"sidecar":"/x","other":"\\udfff"}',
+    ],
+)
 def test_invalid_payload_still_marks_an_experiment(tmp_path: Path, contents: bytes) -> None:
     path = tmp_path / MARKER
     path.parent.mkdir(parents=True)
@@ -80,7 +92,7 @@ def test_invalid_payload_still_marks_an_experiment(tmp_path: Path, contents: byt
     assert marker.details() == {"checkout": str(tmp_path), "marker": str(path), "marker_state": "unreadable"}
 
 
-@pytest.mark.parametrize("kind", ["directory", "broken-link", "link"])
+@pytest.mark.parametrize("kind", ["directory", "broken-link", "link", "hardlink"])
 def test_nonregular_path_still_marks_an_experiment(tmp_path: Path, kind: str) -> None:
     path = tmp_path / MARKER
     path.parent.mkdir(parents=True)
@@ -88,9 +100,12 @@ def test_nonregular_path_still_marks_an_experiment(tmp_path: Path, kind: str) ->
         path.mkdir()
     else:
         other = tmp_path / "other"
-        if kind == "link":
+        if kind != "broken-link":
             other.write_text('{"experiment_id": "outside"}', encoding="utf-8")
-        path.symlink_to(other)
+        if kind == "hardlink":
+            os.link(other, path)
+        else:
+            path.symlink_to(other)
     marker = read_experiment_marker(tmp_path)
     assert marker is not None
     assert marker.details() == {"checkout": str(tmp_path), "marker": str(path), "marker_state": "unreadable"}

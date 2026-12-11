@@ -78,11 +78,18 @@ def _read_payload(checkout: Path, path: Path) -> object:
         descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         with os.fdopen(descriptor, "rb") as stream:
             metadata = os.fstat(stream.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > _MAX_BYTES:
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1 or metadata.st_size > _MAX_BYTES:
                 return None
             contents = stream.read(_MAX_BYTES + 1)
     finally:
         os.close(parent)
     if len(contents) > _MAX_BYTES:
         return None
-    return json.loads(contents.decode("utf-8"))
+    payload = json.loads(contents.decode("utf-8"), parse_constant=_reject_constant)
+    # A lone surrogate decodes from a JSON escape but cannot be written as UTF-8 output.
+    json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return payload
+
+
+def _reject_constant(name: str) -> object:
+    raise ValueError(f"not a JSON value: {name}")

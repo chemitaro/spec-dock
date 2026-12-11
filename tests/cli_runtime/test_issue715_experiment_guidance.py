@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -119,14 +120,23 @@ def test_the_four_diagnostics_only_observe_the_experiment_and_raw_doctor_warns_w
     active = experiment / "spec-dock/active"
     active.symlink_to("system/active-none", target_is_directory=True)
     link = experiment / _LINK
+    main_link = world.main / _LINK
+
+    def catalog_git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(world.catalog), *args], check=True, capture_output=True, text=True
+        ).stdout
 
     def fingerprint() -> tuple[object, ...]:
         return (
             tree_digest(world.catalog),
+            catalog_git("status", "--porcelain", "--ignored"),
+            catalog_git("rev-parse", "HEAD"),
             world.fake().writes(),
             tree_digest(targets),
             active.readlink(),
             link.readlink(),
+            main_link.readlink(),
         )
 
     before = fingerprint()

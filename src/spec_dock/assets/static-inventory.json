@@ -35,7 +35,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "5377d29969013f84084e2d42939b6357f185a85a77ec0a21fc754144ecf12a1c",
+      "sha256": "f676b580e682201dda3ef83f26c6a2b09a8c0fbca1fc46dfc1c3c62e6b8234a2",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -49,7 +49,8 @@
         "66f2cdf90516f628dc5e3da0b0b8ddfc2b7dfd3cb4173833beaf131f5bf605ab",
         "dc2ef101d896dad3d679b1ba79526459d64724b0b40ca52df81a12b7c6169780",
         "8cd5c9799a1815f5c5f0b552097b5be8e0d0364f451a6913942b5cb804eb6f23",
-        "15d98858572f976a35e893cc573f9ddd8e8e72400fc32ee5dc86b336bb453635"
+        "15d98858572f976a35e893cc573f9ddd8e8e72400fc32ee5dc86b336bb453635",
+        "c7e4fdb1f6bfd4d66a0586c19b35dce3abd46723b5742ba0401ae2c182bd3235"
       ]
     },
     {
@@ -274,7 +275,8 @@
         "a7d54206fb0da46b74b25ff0e1b75c366270d88ac0cd5d8a92ac7416967d763f",
         "5af6ae7a2fd4e9bac3269f2184fcf7013591f5cba616c0ef44302e8c361a0751",
         "a5c88cd4d24774390f276d17fc5f6a9b8bfdabd4a5468004bb45094cfaa7acad",
-        "dd91f171c43e7532c5e608148a22e7c1d4e18f63ee46c2cc55a242d52db71df6"
+        "dd91f171c43e7532c5e608148a22e7c1d4e18f63ee46c2cc55a242d52db71df6",
+        "603ee725ddde137e2b5a4facf2a8670f7f7046cdda6a73161bf2e8ad7d9a08ef"
       ]
     },
     {

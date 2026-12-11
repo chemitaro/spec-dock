@@ -55,11 +55,17 @@ def physical_identity(path: Path) -> PhysicalIdentity:
 
 
 def git_checkout_root(cwd: Path, *, timeout: float) -> Path | None:
-    """Probe the current Git root without admitting a workspace or requiring a repository."""
+    """Probe the current Git root without admitting a workspace or requiring a repository.
+
+    When the probe fails, the nearest directory holding a `.git` entry stands in for the root, so that
+    a failed probe (a timeout, a refused repository) never hides an experiment marker. Only a cwd with
+    no `.git` entry in it or any parent is outside Git.
+    """
     try:
         return Path(_git(cwd, "rev-parse", "--show-toplevel", timeout=timeout).removesuffix("\n"))
     except GitProcessError:
-        return None
+        absolute = cwd.absolute()
+        return next((path for path in (absolute, *absolute.parents) if os.path.lexists(path / ".git")), None)
 
 
 def resolve_context(project: str | None, cwd: Path, *, timeout: float = 30) -> ProjectContext:

@@ -207,3 +207,48 @@ def test_open_write_session_keeps_a_refusal_from_the_link_check(
             context, Namespace(offline=False, timeout=30), link=False, service_factory=unexpected
         )
     assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
+
+
+@pytest.mark.parametrize("returncode", [None, 128])
+def test_dispatch_checks_the_marker_when_the_root_probe_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int | None
+) -> None:
+    from spec_dock.runtime.application import project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
+    from spec_dock.runtime.infra.git_process import GitProcessError
+    from tests.support.canonical_repo import bare_remote, clone, isolate_user_state
+
+    isolate_user_state(monkeypatch, tmp_path)
+    root = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
+    cwd = root / "src"
+    cwd.mkdir()
+    stderr = b"" if returncode is None else b"fatal: detected dubious ownership in repository\n"
+    independent: list[str] = []
+
+    def failed_probe(directory, *args, **kwargs):
+        raise GitProcessError(("git", *args), stderr, returncode, timed_out=returncode is None)
+
+    def record(namespace, _cwd):
+        independent.append(namespace.command_path)
+        raise RuntimeError("stop after the boundary")
+
+    monkeypatch.setattr(project_context, "_git", failed_probe)
+    monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", record)
+    argv = ("dashboard", "service", "install", "--json")
+    runtime_dispatch.dispatch(parse_vnext(list(argv)), cwd)
+    assert independent == ["dashboard service install"]
+
+    marker = root / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir()
+    marker.write_text("{}", encoding="utf-8")
+    code, stdout, _ = runtime_dispatch.dispatch(parse_vnext(list(argv)), cwd)
+    assert code == 3
+    assert json.loads(stdout)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert independent == ["dashboard service install"]
+
+
+def test_git_checkout_root_is_none_only_outside_git(tmp_path: Path) -> None:
+    from spec_dock.runtime.application.project_context import git_checkout_root
+
+    assert git_checkout_root(tmp_path, timeout=30) is None
