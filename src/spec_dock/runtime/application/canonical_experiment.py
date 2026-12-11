@@ -13,7 +13,7 @@ from spec_dock.runtime.application.canonical_errors import (
     CanonicalCommandError,
 )
 from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
-from spec_dock.runtime.presentation.envelope import RecoveryInstructions
+from spec_dock.runtime.presentation.envelope import Diagnostic, RecoveryInstructions
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -53,6 +53,14 @@ def find_experiment(*checkouts: Path | None) -> ExperimentMarker | None:
 def refuse_experiment(*checkouts: Path | None) -> None:
     if (marker := find_experiment(*checkouts)) is not None:
         raise experiment_error(marker)
+
+
+def experiment_warning(details: dict[str, object]) -> Diagnostic:
+    return Diagnostic(
+        CANONICAL_EXPERIMENT_CHECKOUT,
+        f"{details['checkout']} is an experiment worktree; next: {EXPERIMENT_RECOVERY}",
+        {**details, "next_step": EXPERIMENT_RECOVERY},
+    )
 
 
 def redirect_link_guidance(result: OperationResult[T]) -> OperationResult[T]:
