@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.domain.writer_admission import require_workspace_write
-from spec_dock.runtime.infra.git_process import run_git
+from spec_dock.runtime.infra.git_process import GitProcessError, run_git
 from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.json_store import read_guarded_json_bytes
 
@@ -52,6 +52,14 @@ class ProjectContext(GitContext):
 def physical_identity(path: Path) -> PhysicalIdentity:
     with DirectoryIdentity(path) as opened:
         return opened.identity
+
+
+def git_checkout_root(cwd: Path, *, timeout: float) -> Path | None:
+    """Probe the current Git root without admitting a workspace or requiring a repository."""
+    try:
+        return Path(_git(cwd, "rev-parse", "--show-toplevel", timeout=timeout).removesuffix("\n"))
+    except GitProcessError:
+        return None
 
 
 def resolve_context(project: str | None, cwd: Path, *, timeout: float = 30) -> ProjectContext:

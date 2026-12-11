@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import pytest
@@ -68,3 +69,76 @@ def test_redirect_link_guidance_preserves_result_shape_and_deduplicates_recovery
     assert redirected.error == Diagnostic("ERROR", EXPERIMENT_RECOVERY, {})
     assert redirected.warnings == (Diagnostic("WARNING", f"link broken; next: {EXPERIMENT_RECOVERY}", {}),)
     assert redirected.recovery == RecoveryInstructions((EXPERIMENT_RECOVERY, "Keep this."))
+
+
+def test_dispatch_checks_marker_before_context_repository_independent_and_write_boundaries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.runtime.application import canonical_scopes, direct_installation, project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
+    from spec_dock.runtime.infra.catalog_lock import CatalogLock
+    from spec_dock.runtime.infra.start_lock import StartLock
+    from tests.support.canonical_repo import bare_remote, clone, isolate_user_state
+
+    isolate_user_state(monkeypatch, tmp_path)
+    root = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
+    marker = root / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir()
+    marker.write_text("{}", encoding="utf-8")
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("the command entered a boundary before checking the experiment marker")
+
+    monkeypatch.setattr(project_context, "resolve_context", unexpected)
+    monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", unexpected)
+    monkeypatch.setattr(direct_installation, "installation_context", unexpected)
+    monkeypatch.setattr(StartLock, "__enter__", unexpected)
+    monkeypatch.setattr(CatalogLock, "__enter__", unexpected)
+    monkeypatch.setattr(canonical_scopes, "default_service", unexpected)
+    for argv in (
+        ("work", "start", "iss-1"),
+        ("canonical", "sync", "--registered"),
+        ("dashboard", "summary"),
+        ("installation", "update"),
+    ):
+        namespace = parse_vnext([*argv, "--json"])
+        code, stdout, stderr = runtime_dispatch.dispatch(namespace, root)
+        assert code == 3
+        assert stderr == ""
+        assert json.loads(stdout)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+
+
+@pytest.mark.parametrize("installation", [False, True])
+def test_dispatch_rechecks_the_resolved_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, installation: bool
+) -> None:
+    from spec_dock.runtime.application import direct_installation, project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
+    from spec_dock.runtime.domain.work_target import PhysicalIdentity
+
+    root = tmp_path / "resolved"
+    marker = root / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    identity = PhysicalIdentity("posix", "1", "2")
+    context = project_context.ProjectContext(root, root / ".git", identity, identity, None, None, {})
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("dispatch reached a handler after the resolved root was marked")
+
+    if installation:
+        monkeypatch.setattr(direct_installation, "installation_context", lambda *_: context)
+        monkeypatch.setattr(direct_installation, "install_static_assets", unexpected)
+        argv = ["installation", "update"]
+    else:
+        monkeypatch.setattr(project_context, "resolve_context", lambda *args, **kwargs: context)
+        monkeypatch.setattr(canonical_dispatch, "dispatch_canonical", unexpected)
+        argv = ["work", "start", "iss-1"]
+
+    code, stdout, _ = runtime_dispatch.dispatch(parse_vnext([*argv, "--json"]), tmp_path)
+    assert code == 3
+    error = json.loads(stdout)["error"]
+    assert error["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert error["details"]["marker"] == str(marker)

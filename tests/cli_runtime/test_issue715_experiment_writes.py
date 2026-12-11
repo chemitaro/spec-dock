@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import json
+from typing import TYPE_CHECKING
+
+import pytest
+
+from spec_dock import cli
+from spec_dock.runtime.cli.catalog import LEAF_ARGUMENTS, LEAF_PATHS
+from spec_dock.runtime.cli.options import accepts_common_option
+from tests.support.canonical_scopes import CanonicalWorld
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_ALLOWED = {"canonical status", "workspace doctor", "worktree list", "worktree show", "help", "completion"}
+_WRITES = (
+    "work start",
+    "work finish",
+    "scope close",
+    "scope reopen",
+    "scope edit",
+    "scope move",
+    "scope create issue",
+    "dependency add",
+    "dependency remove",
+    "active set",
+    "active clear",
+    "artifact create",
+    "todo add",
+    "branch create",
+    "canonical sync",
+    "installation update",
+    "dashboard service install",
+    "dashboard summary",
+)
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> CanonicalWorld:
+    return CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+
+
+@pytest.fixture
+def experiment(world: CanonicalWorld) -> Path:
+    checkout = world.worktree("experiment")
+    marker = checkout / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text('{"experiment_id":"exp-a","base":"fixture","sidecar":"/fixture/sidecar"}', encoding="utf-8")
+    return checkout
+
+
+def _args(path: str, experiment: Path) -> list[str]:
+    args = path.split()
+    for argument in LEAF_ARGUMENTS.get(path, ()):
+        name = argument.names[0]
+        options = argument.options
+        if name.startswith("-"):
+            if not options.get("required"):
+                continue
+            args.append(name)
+        elif options.get("nargs") in ("?", "*"):
+            continue
+        choices = options.get("choices")
+        if choices:
+            value = next(iter(choices))
+        elif name in {"--parent", "--from", "--to", "--scope", "target"}:
+            value = "iss-00001"
+        elif name in {"path", "worktree_ref"}:
+            value = str(experiment)
+        else:
+            value = "fixture"
+        args.append(value)
+
+    if path == "active clear":
+        args.append("--all")
+    if path == "canonical accept":
+        args.append("--deletions")
+    if path == "branch create":
+        args += ["--base", "HEAD"]
+    return args
+
+
+def _assert_refused(world: CanonicalWorld, *args: str) -> None:
+    code = cli.main([*args, "--json"])
+    output = world.capsys.readouterr()
+    payload = json.loads(output.out)
+    assert code == payload["exit_code"] == 3, payload
+    assert payload["status"] == "failed"
+    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert payload["effects"] == []
+
+
+def _inventory(root: Path) -> dict[str, tuple[int, str | int | bytes]]:
+    entries = {}
+    for path in (root, *root.rglob("*")):
+        info = path.lstat()
+        if path.is_symlink():
+            state: str | int | bytes = str(path.readlink())
+        elif path.is_dir():
+            state = info.st_mtime_ns
+        else:
+            state = path.read_bytes()
+        entries[str(path)] = (info.st_mode, state)
+    return entries
+
+
+def test_dispatch_blocks_the_18_commands_without_side_effects(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.select("iss-00001", 1, checkout=experiment)
+    active = experiment / "spec-dock/active"
+    active.symlink_to("system/active-none", target_is_directory=True)
+    roots = (world.state, world.main / ".git", world.catalog, experiment)
+    before = [_inventory(root) for root in roots]
+    assert not world.requests()
+    monkeypatch.chdir(experiment)
+    for path in _WRITES:
+        _assert_refused(world, *_args(path, experiment))
+    assert not world.requests()
+    assert [_inventory(root) for root in roots] == before
+
+
+def test_dispatch_defaults_to_refusing_every_other_leaf(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(experiment)
+    for path in LEAF_PATHS:
+        if path in _ALLOWED:
+            continue
+        args = _args(path, experiment)
+        _assert_refused(world, *args)
+        if accepts_common_option(path, "--dry-run"):
+            _assert_refused(world, *args, "--dry-run")
+    assert not world.requests()
+
+
+def test_dispatch_checks_execution_and_explicit_roots(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(experiment / "spec-dock")
+    for args in (("scope", "close", "iss-1"), ("canonical", "status"), ("workspace", "doctor")):
+        _assert_refused(world, "--project", str(world.main), *args)
+
+    monkeypatch.chdir(world.main)
+    _assert_refused(world, "--project", str(experiment), "scope", "close", "iss-1")
+    _assert_refused(world, "--project", str(experiment), "canonical", "sync", "--registered")
+    _assert_refused(world, "installation", "update", "--target", str(experiment))
+    _assert_refused(world, "installation", "init", str(experiment))
+    (experiment / "spec-dock/workspace.json").unlink()
+    _assert_refused(world, "--project", str(experiment), "scope", "list")
+    monkeypatch.chdir(world.tmp_path)
+    _assert_refused(world, "--project", str(experiment), "scope", "close", "iss-1")
+    assert not world.requests()
