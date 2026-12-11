@@ -75,13 +75,16 @@ design: {
 			- 明示した根：`namespace.project`、`installation init` の `namespace.path`、ほかの `installation` の `namespace.target` のうち値のあるもの。
 			  `Path(value).expanduser()` を（相対なら `cwd` から）絶対にしたパスにそのまま `read_experiment_marker` をかける（Gitも宣言も読まない）。
 			  存在しないパスは `None` になり、その後の既存の検査が今までどおり失敗を返す。
-			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する
+			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する。
+			`marker` があり、許可の一覧のコマンドでも、実行の対象の根（明示した値があればそのパス、なければcwdのGitの根）に印がなければ、同じく送出する
+			（実験の中から `--project <印のないcheckout>` で正本を読ませない。`decisions` の4）
 			（既存の `except CanonicalCommandError` が `failed`・exit 3・`effects` 空にする）。
 			さらに、`resolve_context` の後と `installation_context` の後に、解決した根で同じ判定をもう一度行う（明示の値とGitの根の解決が違う場合の補い）。
 			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
-			(a) 結果の `warnings`（と `workspace doctor` の `findings`）に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
+			(a) 結果の `warnings` に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
 			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
-			(b) `redirect_link_guidance` をかける（D-07）。実行元だけが実験で `--project` が印のないcheckoutを指すときも、これで実験が示される。
+			(b) `redirect_link_guidance` をかける（D-07）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
+			`require_linked` の拒否（D-06）は、いつも実行の対象の実験について働く。
 			印がなければ、判定のほかに何もしない。
 			"""
 		satisfies: ["R-03", "R-06", "F-03", "F-04"]
@@ -135,7 +138,7 @@ design: {
 			  `dispatch` が、実験の中の許可したコマンド（`workspace doctor --raw` の早い戻りを含む）の結果に、`_render_result` の直前で一度だけかける。
 			  JSONと文字の出力の両方が、この結果から描かれる。
 			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見になり、`canonical` は `status_of` の結果を使う。
-			  それが起きない経路（`--project` が印のないcheckoutを指す、`--raw` の早い戻り）は、D-03 の (a) が警告を足す。
+			  `require_linked` を通らない `--raw` の早い戻りでは、D-03 の (a) が `warnings` に警告を足す（`findings` には足さない）。
 			- 許可した4つのコマンドは、今の実装どおり `load_canonical_scopes(link=False)` で構造のsnapshotを表示の新しさに保ち、state rootのcacheを書きうる。
 			  正本のカタログ・GitHub・選択・リンク・worktreeは変えない（`decisions` の3）。この Issue では変えない。
 			- `help`・`completion` の出力は変えない（`R-04` の対象外）。
@@ -168,9 +171,10 @@ design: {
 		text: """
 			- `src/spec_dock/assets/spec_dock/docs/canonical.md`：「エラーと次の1手」の表に2つの番号の行を足し、「同期が止まったとき」の後に節「実験のworktree」を足す。印の場所と最小の中身（`R-01`）、
 			  拒むコマンド（許可の一覧の4つ以外の全部）と許可の一覧、2つのエラーの番号、受けたらリンクを直さず統括に返すこと、
+			  `help` が示す一般の復旧の手順（`canonical link` を含むもの）に実験の中では従わないこと、
 			  `worktree remove` では消さないこと、印は手運用の統括が置くこと（CLIのコマンドは後のIssue）を書く。
 			- `src/spec_dock/assets/install_root/.agents/skills/spec-dock/SKILL.md`：リンクの異常の扱いの所に、
-			  「`CANONICAL_EXPERIMENT_CHECKOUT`・`CANONICAL_EXPERIMENT_PROTECTED` はリンクの異常ではない。リンクを直さず、書込を試さず、統括に返す」を1〜2文で足す。
+			  「`CANONICAL_EXPERIMENT_CHECKOUT`・`CANONICAL_EXPERIMENT_PROTECTED` はリンクの異常ではない。リンクを直さず、書込を試さず、`help` の一般の復旧の手順にも従わず、統括に返す」を1〜2文で足す。
 			- `src/spec_dock/assets/static-inventory.json` の該当の項目を、既存の手順で更新する。
 			- このrepositoryの `AGENTS.md` の「仕様の扱い」はskillと同じ文を手で持つが、この Issue では変えない（統括への申し送り）。
 			- 日本語の書き方は既存の文書に合わせる。このrepositoryの `spec-dock/`（dogfooding）の写しは、承認された導入の手順で更新し、ここでは手で直さない。
