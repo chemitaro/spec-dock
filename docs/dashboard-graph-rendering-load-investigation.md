@@ -3,7 +3,7 @@
 - 観測日: 2026-12-12（JST 01:55〜02:10）
 - 対象: `spec-dock dashboard serve`（:47800）の「横断の構造」`/graph`。配布元のコードは `src/spec_dock/assets/dashboard/`（`main` の `a7d90989a`）
 - 関連: orca-web（:8791）の `/api/worktrees/summary` と `web/embed/agent-marks.js`（`tools/orca-web` の `3babc40`）
-- 状態: 調査のみ。コードは変えていない
+- 状態: 調査の時点ではコードを変えていない。その後、§5の案1と案2を Issue #721・PR #722 で入れた（2026-12-12マージ、`950f5fdf4`）。ただし案2の「古い」の表示は入れていない。案3〜5は未着手
 
 ## 1. 結論
 
