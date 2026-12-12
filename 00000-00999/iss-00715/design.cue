@@ -154,6 +154,9 @@ design: {
 			  印があるとき：最初に警告 `Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {"item": "link", **marker.details(), "next_step": EXPERIMENT_RECOVERY})` を足し、
 			  `link` の項目に `experiment: marker.details()` を足し、`status` を `problem`、`next_step` を `EXPERIMENT_RECOVERY` にする。
 			  `CanonicalStatusData` の型は変えない（`link` は `dict`）。印がないときは `experiment` のキーを作らない（`R-06`）。
+			  印があるときは `canonical_tools_check.tool_findings` を呼ばず、`tools` の項目を `{"status": "skipped", "next_step": EXPERIMENT_RECOVERY, "experiment": True}` にし、
+			  道具の設定の警告（`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`）を足さない（R-04。正本への読み書きを広げる設定の1行を案内しない）。
+			  `workspace doctor` の `canonical` は `status_of` の結果を使うので、同じく案内しない。`tool_findings` のもう1つの呼び出し元 `link_checkout` は、実験では D-05 で観測の前に止まる。
 			- `redirect_link_guidance(result)`（D-02）：結果の `error`・`warnings`・`recovery`・`data` の中の文字列を再帰的にたどり
 			  （`dict`・`list`・`tuple`・dataclass。dataclassは `dataclasses.replace` で作り直す）、`spec-dock canonical link` を含む文字列を、
 			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。印から写した値（`experiment_id`・`base`・`sidecar`）と
@@ -254,6 +257,7 @@ design: {
 			- `dispatch` の `render` は、`admission.marker` があるとき、警告の追加（D-03 の (a)）→ `redirect_link_guidance`（(b)）→ `redirect_failure_recovery`（(c)）の順にかける。
 			  `CANONICAL_EXPERIMENT_CHECKOUT` の拒否は、案内が既に `EXPERIMENT_RECOVERY` なので、(c) をかけても同じ結果になる。
 			- 成功した結果（`canonical status` の各項目の `next_step` など）は (c) の対象にしない。印のないときは何もしない（`R-06`）。
+			- `tools` の項目の判定の省き（D-07）は成功・失敗によらず `status_of` で行い、(c) は失敗の `recovery` と `error.details.next_step` だけを扱う。
 			- 宣言が版3の実験の中の許可の4つのコマンドは、`CANONICAL_NOT_MIGRATED`・exit 3 のまま、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけになる
 			  （`57be69ae` での実測では `NOT_MIGRATED_RECOVERY` が残っていた）。
 			"""

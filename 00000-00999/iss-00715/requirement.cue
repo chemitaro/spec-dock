@@ -66,7 +66,7 @@ excludes: [
 	"このrepositoryの `AGENTS.md`、Company OSの文書、global設定の変更",
 	"Gitの内部の個々の異常（gitfileの中身、`core.worktree`、Gitの環境変数、無効なgitdir、入れ子のrepositoryなど）を1つずつ見分けて守ること。Gitが根を答えたときはその根を使い、答えられないときは、異常の種類によらず `F-06` で一律に fail closed にする",
 	"UTF-8で表せないcheckoutのパス（Linuxで成立しうる）でも、拒否のJSONを正しい UTF-8 で出すこと。パスを含むすべての診断（基準 `a7d90989` の `inside_catalog_error` など）に共通の、描画の層の既存の制約で、別のIssueで扱う。この場合も拒否は副作用の前に起き、`effects` は起きない（`FQG-715-010`）",
-	"変わった書き方の明示のパス（`存在しない/../実験`、`ファイル/../実験` など、字面のパスとOS・Pythonの解決が食い違いうるもの）が、PythonやOSの違いによらず同じ根に解決されること、そのときに許可の一覧のコマンドが成功すること。印を検出して拒むときは exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT`、印を検出せず対象の解決そのものが失敗したときは、既存のエラーの扱い（`LOCAL_TARGET_NOT_FOUND` exit 4、`LOCAL_IO_FAILED` exit 5 など）に従い、どちらになるかは環境によってよい。どちらでも副作用と正本の読み取りは起きない（`F-04`）。正しい書き方で実験を指したときの専用のエラー（`R-03`）と、印のない環境での従来の終了コード（`R-06`）は、この除外に含めない（`decisions` の8）",
+	"変わった書き方の明示のパス（`存在しない/../実験`、`ファイル/../実験` など、字面のパスとOS・Pythonの解決が食い違いうるもの）が、PythonやOSの違いによらず同じ根に解決されること、そのときに許可の一覧のコマンドが成功すること。印を検出して拒むときは exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT`、印を検出せず対象の解決そのものが失敗したときは、既存のエラーの扱い（`LOCAL_TARGET_NOT_FOUND` exit 4、`LOCAL_IO_FAILED` exit 5 など）に従い、どちらになるかは環境によってよい。印を検出しなかったときは、印のない環境の扱い（`R-06`）がそのまま適用され、値を解決できないときに `--project` をないものとして続く既存のリポジトリによらない処理（`dashboard` の `stop_on_schema_three` の「checkoutの外」としての続行、`todo settings` の利用者の層への切り替え）も、基準と同じく続く。どちらでも、実験のcheckoutの中身・リンク・印・宣言・選択の記録には触れず、実験の宣言を読まず、実験を通して正本のカタログ・GitHubを変えない（実行したのは実験でないcheckoutで、対象は解決されていない）。正しい書き方で実験を指したときの専用のエラー（`R-03`）と、印のない環境での従来の終了コード（`R-06`）は、この除外に含めない（`decisions` の8）",
 ]
 
 requirements: {
@@ -160,6 +160,8 @@ requirements: {
 			  診断の情報（`error` の番号・メッセージ・`next_step` 以外の `details`、終了コード、`status`）を残し、復旧の案内を置き換える：
 			  `recovery.instructions` を `EXPERIMENT_RECOVERY` の1つだけにし（`recovery` がなければ作る）、`error.details` に `next_step` があればそれも `EXPERIMENT_RECOVERY` にする。
 			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` は上と同じく足す。成功した結果の項目ごとの `next_step`（`canonical status` の各項目）は、この置き換えの対象にしない（`spec-dock canonical link` の置き換えだけを受ける）。
+			- 実験の中では、道具の設定の項目（`canonical status`・`workspace doctor` の `tools`）を判定せず、正本のカタログへの読み書きを広げる道具の設定の1行（Codex の `writable_roots`、Claude Code の `permissions.additionalDirectories`、Antigravity の設定）を、`warnings`・`data`・`next_step` のどこにも出さない。
+			  正本への直接の書込はハーネスの権限で止める前提（`iss-00718`、`background` の本人の採用済みの決定の3）なので、実験の中からその権限を広げる案内は危険な案内である。`tools` の項目は `status: "skipped"`・`next_step: EXPERIMENT_RECOVERY` になり、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN` の警告は出ない。印のないときは今のまま（`R-06`）。
 			"""
 		acceptance: [
 			"実験の中（リンクが `wrong_link`・`absent`・`correct` の3通り）で `canonical status --json`（`--structure` あり・なし）が exit 0、`data.link.experiment.marker` が印の絶対パス、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
@@ -169,6 +171,7 @@ requirements: {
 			"宣言のない実験の中で `workspace doctor --raw --json` を実行すると、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT`（`details.marker` が入口で見つけた印）があり、出力の全文に `spec-dock canonical link` が現れない。実験の中から `--project <印のないmainの根>` を付けた `canonical status`・`workspace doctor` は、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で拒まれ、`gh` の代役の呼び出しの記録が空",
 			"許可した4つのコマンドを実験の中で実行した前後で、カタログの作業ツリー（`git status --porcelain` と `HEAD`）、`gh` の代役の変更の要求の記録、`work-target/`・`spec-dock/active`、実験と main のリンクが同じ（state rootの構造のsnapshotの読み取りのcacheの更新は許す）",
 			"宣言が版3の実験の中で、`canonical status`・`workspace doctor`（`--raw` あり・なし）・`worktree list`・`worktree show <実験の根>` を `--json` で実行すると、どれも `error.code` が `CANONICAL_NOT_MIGRATED`・exit 3（この Issue の前と同じ診断）、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけ、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、`--json` の出力と文字の出力の全文に `NOT_MIGRATED_RECOVERY` の文（`reinstall SpecDock 0.4.2`）と `spec-dock canonical link` が現れない。宣言のない実験での `canonical status --json` も、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけ",
+			"Codex のサンドボックス（`CODEX_SANDBOX` などの既存の判定）で正本のカタログに書き込めず、Claude Code の設定にもカタログがない環境で、印のある linked worktree の `canonical status --json`・`workspace doctor --json` を実行すると、`data.link.experiment` と警告 `CANONICAL_EXPERIMENT_CHECKOUT` があり、`tools` の項目が `status: \"skipped\"`・`next_step` が `EXPERIMENT_RECOVERY` で、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN` の警告がなく、出力の全文に `writable_roots` と `additionalDirectories` が現れない。印のない同じ環境では、今までどおりこれらの案内が出る",
 			"印のない checkout で宣言が版3のとき、同じ4つのコマンドの出力（`recovery` の `NOT_MIGRATED_RECOVERY` を含む）は、この Issue の前と同じ（`R-06`）",
 		]
 	}
@@ -204,7 +207,7 @@ requirements: {
 		acceptance: [
 			"`uv run --python 3.12 pytest` の全テストと `make lint` が通る（配る資産の変更に伴う inventory と資産の期待値の更新を除き、基準 `a7d90989` にある既存のテストの期待値を変えない。この Issue のブランチで足したテストは、仕様の変更に合わせて変えてよい）",
 			"印のない環境で、`scope list`・`canonical status`・`todo settings` の `git` の呼び出しの列（引数と順序）と `Path.resolve` の呼び出しの回数が、基準 `a7d90989` と同じ（入口の `git rev-parse --show-toplevel` の1回を除く）",
-			"印のない環境で、宣言がない・版3・読めない（権限なし）checkoutを指した `todo settings`・`dashboard service status`・`scope close iss-1` の `status`・終了コード・`error.code`・`recovery` が、基準 `a7d90989` と同じ",
+			"印のない環境で、宣言がない・版3・読めない（`spec-dock/workspace.json` のファイルだけ読む権限を外す。`spec-dock/` と `.agent/` は探索できる）checkoutを指した `todo settings`・`dashboard service status`・`scope close iss-1` の `status`・終了コード・`error.code`・`recovery` が、基準 `a7d90989` と同じ",
 			"印のないworktreeとmainでの `canonical status --json` と `workspace doctor --json` の `data` のキーの集合が、この Issue の前と同じ（キーを固定するテスト）",
 			"印のない環境で、`~` の展開に失敗する値を渡した `canonical sync --registered --project '~<存在しない利用者>/x'` が、この Issue の前と同じく `dispatch_repository_independent` に進む",
 		]
