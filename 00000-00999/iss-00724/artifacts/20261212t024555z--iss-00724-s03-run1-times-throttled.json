@@ -1,0 +1,130 @@
+{
+ "started": "2026-12-12T02:33:36.418Z",
+ "a": {
+  "counts": {
+   "busy": false,
+   "ph": 72,
+   "phShown": 72,
+   "flow": 78,
+   "lines": 83,
+   "rings": 3
+  },
+  "window": {
+   "longtasks": 1,
+   "longMs": 204,
+   "maxMs": 204,
+   "busySamples": 0,
+   "samples": 120,
+   "swaps": 18
+  },
+  "layers": null,
+  "served": 4
+ },
+ "c": {
+  "timesServed": 3,
+  "timesSwaps": 0,
+  "sinceServed": 2,
+  "sinceSwaps": 18,
+  "log": [
+   [
+    80803.10000002384,
+    "gx-cmd",
+    "-"
+   ],
+   [
+    80803.10000002384,
+    "gx-cmd-top",
+    "-"
+   ],
+   [
+    80803.10000002384,
+    "gx-band",
+    "-"
+   ],
+   [
+    80803.10000002384,
+    "gx-cmd",
+    "+"
+   ],
+   [
+    80803.10000002384,
+    "gx-cmd-top",
+    "+"
+   ],
+   [
+    80803.10000002384,
+    "gx-band",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-cmd",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-cmd-top",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-band",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-cmd",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-cmd-top",
+    "+"
+   ],
+   [
+    85752.89999997616,
+    "gx-band",
+    "+"
+   ]
+  ]
+ },
+ "b": {
+  "before": {
+   "busy": false,
+   "ph": 72,
+   "phShown": 72,
+   "flow": 78,
+   "lines": 83,
+   "rings": 3
+  },
+  "layersBefore": null,
+  "busyAt": null,
+  "during": {
+   "busy": false,
+   "ph": 72,
+   "phShown": 72,
+   "flow": 78,
+   "lines": 83,
+   "rings": 3
+  },
+  "layersBusy": null,
+  "window": {
+   "longtasks": 2,
+   "longMs": 126,
+   "maxMs": 76,
+   "busySamples": 0,
+   "samples": 261,
+   "swaps": 42
+  },
+  "leftAt": 1019,
+  "after": {
+   "busy": false,
+   "ph": 72,
+   "phShown": 72,
+   "flow": 78,
+   "lines": 83,
+   "rings": 3
+  },
+  "layersAfter": null
+ }
+}
