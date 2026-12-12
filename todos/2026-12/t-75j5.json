@@ -1,0 +1,57 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-75j5",
+  "title": "iss-00715：明示のパスの書き方の境界（../・存在しない成分・権限なし）をどう扱い、ゲートをどう閉じるか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-12T04:26:14Z",
+  "updated_at": "2026-12-12T04:26:14Z",
+  "origin": {
+    "by": "agent",
+    "role": "Company OSの統括"
+  },
+  "body": "最終品質ゲートが3キャンペーン連続で上限停止。主レーン（Opus）は毎回P0〜P3 0件、2人目（GPT-6.2 Astra）が --project の書き方の境界でP1を出し、直すたびに直し方が新しいP1を生む。記録：worktree iss-00715-impl の .workbench/final-quality-gate/iss-00715-c03/stop.md・review-response.md。",
+  "options": [
+    {
+      "key": "close",
+      "text": "仕様で閉じる：実験の中では印を読めない書き方の明示のパスは一律に拒む（物理的な比較はしない）、書き方の異常での終了コードの違いは契約に含めない、と書き、resolve_contextを根の解決と宣言の読み取りに分けてその間で印を確かめる。短い見直し→実装→4回目のゲート"
+    },
+    {
+      "key": "fix-only",
+      "text": "仕様は変えず、resolve_contextの分割だけ入れて4回目のゲート"
+    },
+    {
+      "key": "pause",
+      "text": "iss-00715を今の状態で止める"
+    }
+  ],
+  "recommendation": {
+    "key": "close",
+    "reason": "指摘は同じ根（明示のパスの書き方）から続き、範囲を仕様で決めない限り同じ形が続く。fail closedで安全側、正常な使い方は変わらない"
+  },
+  "reply_to": "Company OSの統括のsession（Claude Code）",
+  "effort": "10m",
+  "due": "2026-12-12T08:26:14Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [
+      "iss-00715"
+    ],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-12T04:26:14Z",
+      "by": "agent",
+      "role": "Company OSの統括",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
