@@ -44,3 +44,14 @@ ID: "iss-00715"
 - 回の経過：8回目 主 fail（P1×2）・副 pass（P3×1）／9回目 主 fail（P1×2）・副 fail（P1×1）／統括が不変条件の案と追加の1回を承認（2026-12-12、Orcaのメール msg_c0ddcfa6792b）／10回目 主 fail（P1×1）・副 pass。
 - 残った P1：D-12 の `"; next: "` の置き換えが、その文字列を含むcheckoutのパス（`details.marker` など）まで書き換える。修正の案は `.workbench/spec-review/iss-00715/review-response.md`（作成時のworktree `iss-00715-specify`）の「Round 10 の結果」。
 - 10回目に固定した文書の `sha256`（合格ではない）：`requirement.cue` `49ad01c0c84ec07518d2841df331055fdc03dd131237d63eb657af720c61a387`、`design.cue` `a30d443aa7c1763a933de42b12e5254e241905902239aaa2d902a9a2e8385de2`、`plan.cue` `1bc4496a107719521a66fbb224ca62569f0efae0ee69630efe7aec694bfddee3`。判断の文書に統括の依頼書の抜粋 `coordinator-brief-20261212-close.md` `fe4357285f0d588d1a176e7c9334b81155ceff6a1fb198867afba51d0408adf4` を足した。結果は主 `round-10.json`・副 `secondary/round-10.json`。
+
+- 仕様の見直し2（続き）：**合格**（2026-12-13、11回目）。本人が10回目の P1 の修正の案の適用と追加の1回を承認（2026-12-13、統括の依頼 task_5d80cbe49874）。主レーン `review-run` openai `gpt-6.2-sol` / high、副レーン anthropic `claude-opus-5-5` / high。どちらも前の回からの `--resume`。11回目 主 pass・副 pass。
+- 変えた内容（見直し2の全体）：background（c01〜c03 の経緯と、版3の宣言の実験での `NOT_MIGRATED_RECOVERY` の実測）、excludes（変わった書き方の明示のパスを狭く外す）、R-03（確定した根の直後の判定、字面だけの許可の比較、実験の中の `~` の失敗の拒否、受入の8〜10つ目）、R-04（許可したコマンドの案内の不変条件、`tools`・`access` を判定しない、受入の7〜9つ目）、R-06（パスの再解決とGitの呼び出しの不変、受入の2・3つ目）、F-03・F-04、decisions の8〜12、D-02・D-03・D-07・D-09、D-11（`admit_root`・`ExperimentAdmission`）、D-12（`redirect_experiment_guidance`。`"; next: "` の置き換えは `details.next_step` で終わる本文の末尾だけ）、risks、S-09 を `done`、S-10・S-11（session `fix2`、Codex `gpt-6.3-astra` / medium）、T-20〜T-25、verification と `test_commands` に Python 3.10〜3.13 の重点のテスト、`gates.final_quality_gate` の範囲を S-11 まで・`triage`。
+- 合格した文書の `sha256`（カタログの実パス `spec-dock/.canonical/00000-00999/iss-00715/`）：
+  - `requirement.cue`：`542a768b67511e306a852a68471ec29be96d6d7927976b3ca4db940901fb745f`
+  - `design.cue`：`71fba85a870bf53fa9018cc7eae637315e1311e57a9dc7ff050e5df79153b97f`
+  - `plan.cue`：`6b27af999052a680b74ee791e417d9421bd1a49b740722e50689e877d1b237a1`
+  - 判断の文書：`iss-00718/report.md` `726711ae…`、Company OS の決定 `6b2332ca…`、統括の依頼書の抜粋 `coordinator-brief-20261212-fqg.md` `b258d21b…` と `coordinator-brief-20261212-close.md` `fe435728…`
+- 結果：主 `round-11.json`・`round-11.check.json`、副 `secondary/round-11.json`（作成時のworktree `iss-00715-specify` の `.workbench/spec-review/iss-00715/`）。指摘への対応は同じ所の `review-response.md` の「Series 4」以降。
+- 合格の回のP2/P3：0。
+- S-10・S-11 の担当の識別子：`gpt-6.3-astra` は Codex の利用できるモデルの一覧（`~/.codex/models_cache.json`、codex-cli 0.177.3）にあり、推論レベル low〜max（既定 medium）。`policy.md` §2 の表は名前「GPT-6.3 Astra」で書き、`~/.agents/libexec/codex-model-effort/README.md` の識別子の表にはまだない（2026-12-13 に確認）。
