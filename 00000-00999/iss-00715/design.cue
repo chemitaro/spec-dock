@@ -66,7 +66,7 @@ design: {
 			    `state="unknown"` の印を返す（fail closed）。Gitも宣言も読まない。
 			  - `refuse_experiment(*checkouts)`：`find_experiment` が印を返せば `experiment_error` を送出する。
 			  - `redirect_link_guidance(result: OperationResult) -> OperationResult`（D-07）。
-			  - `ExperimentAdmission` と `check_root`（D-11）、`redirect_failure_recovery(result)`（D-12）。
+			  - `ExperimentAdmission` と `check_root`（D-11）、`redirect_experiment_guidance(result)`（D-12）。
 			  - 確定した根を別に解決し直す関数（実装 `57be69ae` の `find_resolved_experiment`）は置かない（D-11 で取り除く）。
 			- `CanonicalCommandError` は今の `dispatch` で `error.result(command)` になり、`status: failed`・`effects` 空・`recovery.instructions` を返す。
 			"""
@@ -101,7 +101,7 @@ design: {
 			`marker`（D-11 の `admission.marker`。確定した根で見つかった印を含む）があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
 			(a) 結果の `warnings` に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
 			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
-			(b) `redirect_link_guidance` をかけ（D-07）、(c) 結果に `error` があれば `redirect_failure_recovery` をかける（D-12）。`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果にも、描画の直前に同じく `redirect_link_guidance` をかける
+			(b) `redirect_link_guidance` をかけ（D-07）、(c) `redirect_experiment_guidance` をかける（D-12）。`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果にも、描画の直前に同じく `redirect_link_guidance` をかける
 			（印から写した値やパスが `spec-dock canonical link` を含むとき、R-04 を R-01 の表示より優先する）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
 			`require_linked` の拒否（D-06）は、いつも実行の対象の実験について働く。
 			印がなければ、判定のほかに何もしない。
@@ -155,8 +155,11 @@ design: {
 			  `link` の項目に `experiment: marker.details()` を足し、`status` を `problem`、`next_step` を `EXPERIMENT_RECOVERY` にする。
 			  `CanonicalStatusData` の型は変えない（`link` は `dict`）。印がないときは `experiment` のキーを作らない（`R-06`）。
 			  印があるときは `canonical_tools_check.tool_findings` を呼ばず、`tools` の項目を `{"status": "skipped", "next_step": EXPERIMENT_RECOVERY, "experiment": True}` にし、
-			  道具の設定の警告（`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`）を足さない（R-04。正本への読み書きを広げる設定の1行を案内しない）。
-			  `workspace doctor` の `canonical` は `status_of` の結果を使うので、同じく案内しない。`tool_findings` のもう1つの呼び出し元 `link_checkout` は、実験では D-05 で観測の前に止まる。
+			  道具の設定の警告（`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`）を足さない。
+			  同じく `_access_item` と、カタログの観測の `OSError`（`inspect_error`）による `access` の上書きを行わず、`access` の項目を
+			  `{"status": "skipped", "next_step": EXPERIMENT_RECOVERY, "readable": None, "writable": None, "experiment": True}` にし、`access` の `OS_ACCESS_DENIED` の警告を足さない
+			  （R-04。正本への読み書きの権限を広げる案内（設定の1行、「Codex の設定に1行を足す」「カタログの権限を確かめる」）を出さない）。
+			  `workspace doctor` の `canonical` は `status_of` の結果を使うので（`data.canonical`）、同じく案内しない。`tool_findings` のもう1つの呼び出し元 `link_checkout` は、実験では D-05 で観測の前に止まる。
 			- `redirect_link_guidance(result)`（D-02）：結果の `error`・`warnings`・`recovery`・`data` の中の文字列を再帰的にたどり
 			  （`dict`・`list`・`tuple`・dataclass。dataclassは `dataclasses.replace` で作り直す）、`spec-dock canonical link` を含む文字列を、
 			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。印から写した値（`experiment_id`・`base`・`sidecar`）と
@@ -247,18 +250,21 @@ design: {
 		satisfies: ["R-03", "R-06", "F-03", "F-04"]
 	}
 	"D-12": {
-		title: "実験と分かった後の失敗の案内（`application/canonical_experiment.py`・`commands/runtime_dispatch.py`）"
+		title: "実験の中の許可したコマンドの案内の不変条件（`application/canonical_experiment.py`・`commands/runtime_dispatch.py`）"
 		text: """
-			`decisions` の11。
-			- `redirect_failure_recovery(result: OperationResult) -> OperationResult`：`result.error` が `None` ならそのまま返す。
-			  あれば、`recovery` を `RecoveryInstructions((EXPERIMENT_RECOVERY,))` に置き換え（`recovery` がなくても作る。`can_resume`・`can_rollback` は型どおり `False`）、
-			  `error.details` に `next_step` のキーがあれば、その値を `EXPERIMENT_RECOVERY` にする。`error` の `code`・`message`・ほかの `details`、`exit_code`・`status`・
-			  `effects`・`warnings`・`data` は変えない（診断の情報を残す）。
-			- `dispatch` の `render` は、`admission.marker` があるとき、警告の追加（D-03 の (a)）→ `redirect_link_guidance`（(b)）→ `redirect_failure_recovery`（(c)）の順にかける。
-			  `CANONICAL_EXPERIMENT_CHECKOUT` の拒否は、案内が既に `EXPERIMENT_RECOVERY` なので、(c) をかけても同じ結果になる。
-			- 成功した結果（`canonical status` の各項目の `next_step` など）は (c) の対象にしない。印のないときは何もしない（`R-06`）。
-			- `tools` の項目の判定の省き（D-07）は成功・失敗によらず `status_of` で行い、(c) は失敗の `recovery` と `error.details.next_step` だけを扱う。
-			- 宣言が版3の実験の中の許可の4つのコマンドは、`CANONICAL_NOT_MIGRATED`・exit 3 のまま、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけになる
+			`decisions` の11（統括の承認、2026-12-12）。項目ごとに案内を塞がず、描画の直前の1か所で不変条件を作る。
+			- `redirect_experiment_guidance(result: OperationResult) -> OperationResult`：結果の `error`・`warnings`・`recovery`・`data` を再帰的にたどり
+			  （`dict`・`list`・`tuple`・dataclass。`redirect_link_guidance` と同じたどり方）、
+			  (1) `dict` のキーか dataclass のフィールドの名前が `next_step` で、値が `None` でないものを `EXPERIMENT_RECOVERY` にする。
+			  (2) `"; next: "` を含む文字列は、最初の `"; next: "` の後ろを `EXPERIMENT_RECOVERY` にする（前の本文、すなわち診断の事実は残す）。
+			  (3) `recovery` があれば `RecoveryInstructions((EXPERIMENT_RECOVERY,))` にし、`error` があって `recovery` がなければ、それを作る（`can_resume`・`can_rollback` は型どおり `False`）。
+			  `status`・`exit_code`・`effects`・`error`・警告・所見の番号、ほかの値は変えない（診断の情報を残す）。成功・失敗によらずかける。
+			- `dispatch` の `render` は、`admission.marker` があるとき、警告の追加（D-03 の (a)）→ `redirect_link_guidance`（(b)）→ `redirect_experiment_guidance`（(c)）の順にかける。
+			  (b) の後に (c) をかけるので、`spec-dock canonical link` を含む本文の前半の置き換え（D-07）も保たれる。
+			  `CANONICAL_EXPERIMENT_CHECKOUT` の拒否（`marker` のない経路を含む）にも (c) をかける（案内は既に `EXPERIMENT_RECOVERY` なので、結果は変わらない）。
+			- 印のないときは何もしない（`R-06`）。
+			- `tools`・`access` の項目は `status_of` で判定しない（D-07）。案内が本文や値（設定の1行）に埋まり、(1)〜(3) では消せないためである。
+			- 例：宣言が版3の実験の中の許可の4つのコマンドは、`CANONICAL_NOT_MIGRATED`・exit 3 のまま、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけになる
 			  （`57be69ae` での実測では `NOT_MIGRATED_RECOVERY` が残っていた）。
 			"""
 		satisfies: ["R-04", "R-06"]

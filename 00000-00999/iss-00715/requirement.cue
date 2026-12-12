@@ -155,13 +155,18 @@ requirements: {
 			- 許可した4つのコマンドの結果と、`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果は、描画の直前に一度、`spec-dock canonical link` を含む文字列を置き換える（`D-07`）。
 			  印から写した値とパスも置き換えの対象で、この規則は `R-01` の表示より優先する。
 			- `active show`・`work finish`・`scope show` などは `R-03` で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
-			- 実験と分かった後（入口の印か、`R-03` の (4) で確定した根の印で、許可したコマンドの対象が実験と分かった後）に、後続の処理が失敗したとき
-			  （`error` のある結果。例：宣言が版3の `CANONICAL_NOT_MIGRATED` と、その「SpecDock 0.4.2 を入れ直す」案内 `NOT_MIGRATED_RECOVERY`、宣言がない・壊れたときの `PRECONDITION_FAILED`）は、
-			  診断の情報（`error` の番号・メッセージ・`next_step` 以外の `details`、終了コード、`status`）を残し、復旧の案内を置き換える：
-			  `recovery.instructions` を `EXPERIMENT_RECOVERY` の1つだけにし（`recovery` がなければ作る）、`error.details` に `next_step` があればそれも `EXPERIMENT_RECOVERY` にする。
-			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` は上と同じく足す。成功した結果の項目ごとの `next_step`（`canonical status` の各項目）は、この置き換えの対象にしない（`spec-dock canonical link` の置き換えだけを受ける）。
-			- 実験の中では、道具の設定の項目（`canonical status`・`workspace doctor` の `tools`）を判定せず、正本のカタログへの読み書きを広げる道具の設定の1行（Codex の `writable_roots`、Claude Code の `permissions.additionalDirectories`、Antigravity の設定）を、`warnings`・`data`・`next_step` のどこにも出さない。
-			  正本への直接の書込はハーネスの権限で止める前提（`iss-00718`、`background` の本人の採用済みの決定の3）なので、実験の中からその権限を広げる案内は危険な案内である。`tools` の項目は `status: "skipped"`・`next_step: EXPERIMENT_RECOVERY` になり、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN` の警告は出ない。印のないときは今のまま（`R-06`）。
+			- 実験と分かった後（入口の印か、`R-03` の (4) で確定した根の印で、許可したコマンドの対象が実験と分かった後）の許可したコマンドの出力では、
+			  成功・失敗によらず、**復旧の案内は `EXPERIMENT_RECOVERY` だけ**にする（不変条件）。すなわち、結果（`error`・`warnings`・`recovery`・`data`）の中で
+			  キーまたはフィールドの名前が `next_step` の値（`None` を除く。各項目・所見・警告・`error` の `details` の中を含む）は、すべて `EXPERIMENT_RECOVERY` にし、
+			  `"; next: "` を含む文字列（`problem()` が作る警告・所見の本文）は、その後ろを `EXPERIMENT_RECOVERY` にし、
+			  `recovery` があれば `instructions` を `EXPERIMENT_RECOVERY` の1つだけにし、`error` のある結果で `recovery` がなければ、そのように作る。
+			  診断の情報（`status`・終了コード・`error` と警告・所見の番号、`"; next: "` より前の本文、`next_step` 以外の値。例：宣言が版3の `CANONICAL_NOT_MIGRATED`・exit 3）は残す。
+			  例：宣言が版3の実験の中の許可のコマンドは、`CANONICAL_NOT_MIGRATED` のまま、`NOT_MIGRATED_RECOVERY`（SpecDock 0.4.2 を入れ直す）を案内しない。
+			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` は上と同じく足す。印のないときは何も変えない（`R-06`）。
+			- 実験の中では、`canonical status`・`workspace doctor` が使う状態の項目のうち、道具の設定の項目（`tools`）と、カタログへの読み書きの可否の項目（`access`）を判定しない。
+			  どちらも案内を本文や値（Codex の `writable_roots` の1行、Claude Code の `permissions.additionalDirectories`、Antigravity の設定、「Codex の設定に1行を足す」「カタログの権限を確かめる」）に埋め、
+			  実験の中から正本のカタログへの読み書きの権限を広げるよう促す。正本への直接の書込はハーネスの権限で止める前提（`iss-00718`、`background` の本人の採用済みの決定の3）なので、
+			  これは危険な案内である。2つの項目は `status: "skipped"`・`next_step: EXPERIMENT_RECOVERY` になり、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`・`OS_ACCESS_DENIED`（`access` の項目の）の警告は出ない。
 			"""
 		acceptance: [
 			"実験の中（リンクが `wrong_link`・`absent`・`correct` の3通り）で `canonical status --json`（`--structure` あり・なし）が exit 0、`data.link.experiment.marker` が印の絶対パス、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
@@ -170,9 +175,9 @@ requirements: {
 			"実験の中で `worktree list --json`・`worktree show <実験の根> --json` が exit 0、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
 			"宣言のない実験の中で `workspace doctor --raw --json` を実行すると、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT`（`details.marker` が入口で見つけた印）があり、出力の全文に `spec-dock canonical link` が現れない。実験の中から `--project <印のないmainの根>` を付けた `canonical status`・`workspace doctor` は、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で拒まれ、`gh` の代役の呼び出しの記録が空",
 			"許可した4つのコマンドを実験の中で実行した前後で、カタログの作業ツリー（`git status --porcelain` と `HEAD`）、`gh` の代役の変更の要求の記録、`work-target/`・`spec-dock/active`、実験と main のリンクが同じ（state rootの構造のsnapshotの読み取りのcacheの更新は許す）",
-			"宣言が版3の実験の中で、`canonical status`・`workspace doctor`（`--raw` あり・なし）・`worktree list`・`worktree show <実験の根>` を `--json` で実行すると、どれも `error.code` が `CANONICAL_NOT_MIGRATED`・exit 3（この Issue の前と同じ診断）、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけ、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT` があり、`--json` の出力と文字の出力の全文に `NOT_MIGRATED_RECOVERY` の文（`reinstall SpecDock 0.4.2`）と `spec-dock canonical link` が現れない。宣言のない実験での `canonical status --json` も、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけ",
-			"Codex のサンドボックス（`CODEX_SANDBOX` などの既存の判定）で正本のカタログに書き込めず、Claude Code の設定にもカタログがない環境で、印のある linked worktree の `canonical status --json`・`workspace doctor --json` を実行すると、`data.link.experiment` と警告 `CANONICAL_EXPERIMENT_CHECKOUT` があり、`tools` の項目が `status: \"skipped\"`・`next_step` が `EXPERIMENT_RECOVERY` で、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN` の警告がなく、出力の全文に `writable_roots` と `additionalDirectories` が現れない。印のない同じ環境では、今までどおりこれらの案内が出る",
-			"印のない checkout で宣言が版3のとき、同じ4つのコマンドの出力（`recovery` の `NOT_MIGRATED_RECOVERY` を含む）は、この Issue の前と同じ（`R-06`）",
+			"宣言が版4・版3・なしの3通りの実験の中で、許可の4つのコマンド（`canonical status`（`--structure` あり・なし）、`workspace doctor`（`--raw` あり・なし）、`worktree list`、`worktree show <実験の根>`）を `--json` で実行し、出力のJSONを再帰的にたどると、名前が `next_step` の値はすべて `null` か `EXPERIMENT_RECOVERY`、`recovery` があれば `instructions` は `[EXPERIMENT_RECOVERY]`、`\"; next: \"` を含む文字列はすべて `EXPERIMENT_RECOVERY` で終わる。宣言が版3では `error.code` が `CANONICAL_NOT_MIGRATED`・exit 3（この Issue の前と同じ診断）で、`--json` の出力と文字の出力の全文に `reinstall SpecDock 0.4.2` と `spec-dock canonical link` が現れない",
+			"Codex のサンドボックス（環境変数 `CODEX_SANDBOX` の有無による既存の判定）で正本のカタログに書き込めず、Claude Code の設定にもカタログがない環境で、印のある linked worktree の `canonical status --json` の `data.link.experiment`・`data.tools`・`data.access` と、`workspace doctor --json` の `data.canonical.link.experiment`・`data.canonical.tools`・`data.canonical.access` について、印の情報があり、`tools`・`access` の `status` が `skipped`・`next_step` が `EXPERIMENT_RECOVERY` で、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`・`OS_ACCESS_DENIED` の警告がなく、出力の全文に `writable_roots`・`additionalDirectories`・`Codex configuration`・`Check the permissions of` が現れない。印のない同じ環境では、今までどおりこれらの案内が出る",
+			"印のない checkout で宣言が版3のとき、同じ4つのコマンドの出力（`recovery` の `NOT_MIGRATED_RECOVERY` を含む）は、この Issue の前と同じ。印のない checkout での `canonical status --json` の各項目の `next_step` も、この Issue の前と同じ（`R-06`）",
 		]
 	}
 	"R-05": {
@@ -291,7 +296,7 @@ decisions: [
 	"8. 範囲の外にするのは狭く：変わった書き方の明示のパスが、PythonやOSの違いによらず同じ根に解決されること・そのときに診断のコマンドが成功することの保証だけを外す（`excludes`）。印を検出して拒むときは exit 3、印を検出せず対象の解決そのものが失敗したときは既存のエラーの扱いに従う。正しい書き方で実験を指したときの専用のエラーと、印のない環境の従来の終了コードの約束は保つ（本人、todo `t-75j5`「仕様で閉じる」、2026-12-12。統括の依頼書「Phase A の見直し2」で伝達。ChatGPT Use Strict の分析 §4.1・§4.2 を照合して採用）",
 	"9. `iss-00715-c03` で足した物理的な比較での許可（`_marked_target` の `resolve(strict=False)`、`FQG-715-C03-02` の是正）をやめる。実験の中の許可の一覧のコマンドの明示の値は字面のまま印を調べ、`F-01` で印ありと判定できなければ拒む。`~` の展開に失敗した値も、実験の中では拒む。印のない環境の従来の動作は保つ（本人、todo `t-75j5`、2026-12-12）",
 	"10. 構造：対象のGitの根を確定した直後に印を確かめる（`R-03` の (4)、`D-03`）。`resolve_context` を「対象のGitの根を確定する」と「共通ディレクトリ・宣言・残りのGitの情報を読む」に分け、その間で共通の判定を行う。拒否の例外を、宣言の読み取りの失敗やリポジトリによらない処理への代替として扱わない。印のない環境の処理の順序とGitの呼び出しの回数は保つ（既存の `resolve_git_context` をそのまま前に移さない）。これで `_recheck_unresolved`・`find_resolved_experiment`・`todo settings` の個別のやり直し・`_marked_target` の物理解決を取り除き、`open_write_session`・`require_linked`・`link_checkout` の多重の防御（`F-05`）は残す（本人、todo `t-75j5`、2026-12-12。ChatGPTの §4.3）",
-	"11. 実験と分かった後に後続の処理が失敗したときは、診断の情報を残し、復旧の案内を `EXPERIMENT_RECOVERY` に置き換える（`R-04`）。経路の実在は、`57be69ae` の実装で、宣言が版3の実験の中の許可の4つのコマンドが `NOT_MIGRATED_RECOVERY`（SpecDock 0.4.2 を入れ直す）を案内することで確かめた（`background`。本人、todo `t-75j5`、2026-12-12。ChatGPTの §6.1）",
+	"11. 実験と分かった後に後続の処理が失敗したときは、診断の情報を残し、復旧の案内を `EXPERIMENT_RECOVERY` に置き換える（`R-04`）。spec-review の round 9 の後、統括が、成功の結果を含めて許可したコマンドの出力のすべての `next_step`・`recovery.instructions` を `EXPERIMENT_RECOVERY` だけにする不変条件と、実験の中で `tools`・`access` の項目を判定しないことを承認した（2026-12-12、Orcaのメール msg_c0ddcfa6792b。本人の方針「実験の中では安全側の案内だけを出す」の範囲内との判断）。経路の実在は、`57be69ae` の実装で、宣言が版3の実験の中の許可の4つのコマンドが `NOT_MIGRATED_RECOVERY`（SpecDock 0.4.2 を入れ直す）を案内することで確かめた（`background`。本人、todo `t-75j5`、2026-12-12。ChatGPTの §6.1）",
 	"12. 最終品質ゲートは、指摘を3つに分けて扱う：(a) 保護の突破（実験のリンクの変更、GitHub・正本・選択の記録への書込、正本の読み取り）と危険な案内（実験の中でリンクの修復、保護のない版への入れ替え、保護の迂回を促す）は必ず直す。(b) 明示の約束（要件・受入条件・失敗の条件・`R-06` の制約）への違反は、直すか、本人の承認で仕様を変える。(c) 範囲の外（`excludes`）の挙動は、安全（副作用と正本の読み取りがないこと）を確かめて記録し、直さない。レビュアーの付けた重さ（P1など）だけで (a)〜(c) を決めない（本人、todo `t-75j5`、2026-12-12。ChatGPTの §5.1。`plan.cue` の `gates.final_quality_gate.triage`）",
 ]
 
