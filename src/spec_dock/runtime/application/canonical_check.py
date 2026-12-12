@@ -14,6 +14,7 @@ from spec_dock.runtime.application.canonical_errors import (
     CanonicalCommandError,
     ignore_rules_next_step,
 )
+from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.project_context import (
     CANONICAL_WORKSPACE_SCHEMA,
     NEW_WRITER_PROTOCOL,
@@ -103,6 +104,8 @@ def check_canonical_commit(namespace: argparse.Namespace, cwd: Path) -> Operatio
             ),
         )
     git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
+    # The root this handler resolved can differ from the entry's lexical path (`file/..`), so check it too (R-03 (4)).
+    refuse_experiment(git.root)
     commit = resolve_commit(git.root, namespace.commit, timeout=namespace.timeout)
     if commit is None:
         raise CanonicalCommandError(

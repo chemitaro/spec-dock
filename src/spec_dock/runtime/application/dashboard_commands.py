@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.dashboard_site import DashboardSite, read_visibility
 from spec_dock.runtime.application.dashboard_summary import parse_repository
 from spec_dock.runtime.application.project_context import require_migrated, resolve_git_context
@@ -60,6 +61,8 @@ def stop_on_schema_three(namespace: argparse.Namespace, cwd: Path) -> None:
         root = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout).root
     except (OSError, ValueError, GitProcessError):
         return  # outside any checkout: nothing to admit
+    # The root resolved from --project can differ from the entry's lexical path (`file/..`) (R-03 (4)).
+    refuse_experiment(root)
     require_migrated(root)
 
 

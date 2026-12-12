@@ -461,9 +461,14 @@ def test_require_linked_names_the_experiment_before_the_git_version(
     assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
 
 
+@pytest.mark.parametrize("realpath", ["native", "python-3.13"])
 def test_dispatch_checks_the_marker_at_the_root_an_explicit_project_resolves_to(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], realpath: str
 ) -> None:
+    """`file/../experiment`: the handler refuses at the root it resolves; where `realpath` raises
+    (CPython 3.13 raises NotADirectoryError, 3.10-3.12 collapse), it fails before reading anything."""
+    from pathlib import Path as RealPath
+
     from spec_dock import cli
     from tests.support.canonical_scopes import CanonicalWorld
 
@@ -474,13 +479,111 @@ def test_dispatch_checks_the_marker_at_the_root_an_explicit_project_resolves_to(
     marker.write_text("{}", encoding="utf-8")
     (tmp_path / "plain-file").write_text("", encoding="utf-8")
     project = f"{tmp_path}/plain-file/../experiment"
+    if realpath == "python-3.13":
+        resolve = RealPath.resolve
+
+        def raising(self: RealPath, strict: bool = False) -> RealPath:
+            if strict and "plain-file/.." in str(self):
+                raise NotADirectoryError(20, "Not a directory", str(self))
+            return resolve(self, strict=strict)
+
+        monkeypatch.setattr(RealPath, "resolve", raising)
+    try:
+        RealPath(project).resolve(strict=True)
+        collapses = True
+    except OSError:
+        collapses = False
     monkeypatch.chdir(world.main)
     for argv in (["canonical", "check"], ["canonical", "status"]):
         code = cli.main([*argv, "--project", project, "--json"])
         payload = json.loads(capsys.readouterr().out)
-        if argv == ["canonical", "status"] and code == 0:
-            assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
-            continue
-        assert code == 3, payload
-        assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
         assert payload["effects"] == []
+        if not collapses:
+            assert code == 5, payload
+            assert payload["error"]["code"] == "LOCAL_IO_FAILED"
+        elif argv == ["canonical", "status"]:
+            assert code == 0, payload
+            assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
+        else:
+            assert code == 3, payload
+            assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["canonical", "check", "--project", "{project}"],
+        ["scope", "close", "iss-1", "--project", "{project}"],
+        ["installation", "update", "--target", "{project}"],
+    ],
+)
+def test_entry_resolves_no_explicit_path_on_the_normal_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]
+) -> None:
+    """R-06 / D-09: without a marker the entry reads marker `lstat`s only; resolving paths is F-06's failure path."""
+    from pathlib import Path as RealPath
+
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import runtime_dispatch
+
+    main = tmp_path / "main"
+    project = tmp_path / "other"
+    main.mkdir()
+    project.mkdir()
+
+    def forbidden(self: RealPath, strict: bool = False) -> RealPath:
+        raise AssertionError(f"the entry resolved {self}")
+
+    namespace = parse_vnext([*(item.format(project=project) for item in argv), "--json"])
+    monkeypatch.setattr(RealPath, "resolve", forbidden)
+    assert runtime_dispatch._entry_experiment(namespace, main, main) is None
+
+
+@pytest.mark.parametrize("argv", [["canonical", "check"], ["canonical", "status"], ["scope", "close", "iss-1"]])
+def test_explicit_project_through_a_missing_component_keeps_the_not_found_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    """`missing/../experiment` fails like before this Issue (exit 4), even with a marked checkout at the collapsed path."""
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment = world.worktree("experiment")
+    marker = experiment / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(world.main)
+    code = cli.main([*argv, "--project", f"{tmp_path}/missing/../experiment", "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 4, payload
+    assert payload["error"]["code"] == "LOCAL_TARGET_NOT_FOUND"
+    assert payload["effects"] == []
+
+
+@pytest.mark.parametrize("argv", [["dashboard", "list"], ["dashboard", "service", "status"], ["todo", "settings"]])
+def test_repository_independent_handlers_refuse_at_the_root_they_resolve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
+) -> None:
+    """R-03 (4): a root resolved from `--project` (`file/..` collapses on 3.10-3.12) is checked before it is read."""
+    from pathlib import Path as RealPath
+
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment = world.worktree("experiment")
+    marker = experiment / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    (tmp_path / "plain-file").write_text("", encoding="utf-8")
+    project = f"{tmp_path}/plain-file/../experiment"
+    try:
+        RealPath(project).resolve(strict=True)
+    except OSError:
+        pytest.skip("this Python's realpath does not collapse `file/..`; the root never resolves to the experiment")
+    monkeypatch.chdir(world.main)
+    code = cli.main([*argv, "--project", project, "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 3, payload
+    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert payload["effects"] == []
