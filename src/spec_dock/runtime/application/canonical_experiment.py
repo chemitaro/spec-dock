@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import fields, is_dataclass, replace
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeVar, cast
 
 from spec_dock.runtime.application.canonical_errors import (
@@ -12,13 +14,14 @@ from spec_dock.runtime.application.canonical_errors import (
     EXPERIMENT_RECOVERY,
     CanonicalCommandError,
 )
-from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
+from spec_dock.runtime.infra.experiment_marker import (
+    EXPERIMENT_MARKER_RELATIVE,
+    ExperimentMarker,
+    read_experiment_marker,
+)
 from spec_dock.runtime.presentation.envelope import Diagnostic, RecoveryInstructions
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
-    from spec_dock.runtime.infra.experiment_marker import ExperimentMarker
     from spec_dock.runtime.presentation.envelope import OperationResult
 
 EXPERIMENT_ALLOWED_PATHS: Final = frozenset({"canonical status", "workspace doctor", "worktree list", "worktree show"})
@@ -48,6 +51,28 @@ def find_experiment(*checkouts: Path | None) -> ExperimentMarker | None:
     for checkout in dict.fromkeys(checkouts):
         if checkout is not None and (marker := read_experiment_marker(checkout)) is not None:
             return marker
+    return None
+
+
+def find_experiment_in_ancestors(*paths: Path | None) -> ExperimentMarker | None:
+    """Check both the supplied path and its physical location when no Git root is known."""
+    seen: set[Path] = set()
+    for path in paths:
+        if path is None:
+            continue
+        # The lexical ancestors matter even when a symlink leads to a different tree.
+        absolute = Path(os.path.abspath(path))  # noqa: PTH100
+        try:
+            physical = path.resolve(strict=False)
+        except (OSError, RuntimeError):
+            return ExperimentMarker(absolute, absolute / EXPERIMENT_MARKER_RELATIVE, "unknown")
+        for candidate in (absolute, physical):
+            for checkout in (candidate, *candidate.parents):
+                if checkout in seen:
+                    continue
+                seen.add(checkout)
+                if (marker := read_experiment_marker(checkout)) is not None:
+                    return marker
     return None
 
 

@@ -122,6 +122,7 @@ def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path |
         EXPERIMENT_ALLOWED_PATHS,
         experiment_error,
         find_experiment,
+        find_experiment_in_ancestors,
     )
 
     command = namespace.command_path
@@ -129,6 +130,10 @@ def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path |
     installation = None
     if command.startswith("installation "):
         installation = _explicit_root(namespace.path if command == "installation init" else namespace.target, cwd)
+    if cwd_root is None:
+        if (marker := find_experiment_in_ancestors(cwd, project, installation)) is not None:
+            raise experiment_error(marker)
+        return None
     marker = find_experiment(cwd_root, project, installation)
     if marker is not None:
         target = installation or project or cwd_root
@@ -140,7 +145,10 @@ def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path |
 def _explicit_root(value: str | None, cwd: Path) -> Path | None:
     if value is None:
         return None
-    return cwd / Path(value).expanduser()
+    try:
+        return cwd / Path(value).expanduser()
+    except RuntimeError:
+        return None
 
 
 def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Path) -> ExperimentMarker | None:

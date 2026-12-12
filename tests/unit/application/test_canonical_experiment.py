@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -209,9 +210,16 @@ def test_open_write_session_keeps_a_refusal_from_the_link_check(
     assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
 
 
-@pytest.mark.parametrize("returncode", [None, 128])
+@pytest.mark.parametrize(
+    ("returncode", "stderr"),
+    [(None, b""), (128, b"fatal: detected dubious ownership"), (128, b"fatal: not a git repository")],
+)
+@pytest.mark.parametrize(
+    "argv",
+    [("dashboard", "hide", "example"), ("dashboard", "service", "install"), ("canonical", "status")],
+)
 def test_dispatch_checks_the_marker_when_the_root_probe_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int | None, stderr: bytes, argv: tuple[str, ...]
 ) -> None:
     from spec_dock.runtime.application import project_context
     from spec_dock.runtime.cli.options import parse_vnext
@@ -221,9 +229,10 @@ def test_dispatch_checks_the_marker_when_the_root_probe_fails(
 
     isolate_user_state(monkeypatch, tmp_path)
     root = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
-    cwd = root / "src"
+    cwd = root / "sub/deeper"
+    (root / "sub/.git").mkdir(parents=True)
     cwd.mkdir()
-    stderr = b"" if returncode is None else b"fatal: detected dubious ownership in repository\n"
+    assert project_context.git_checkout_root(cwd, timeout=30) == root
     independent: list[str] = []
 
     def failed_probe(directory, *args, **kwargs):
@@ -233,22 +242,198 @@ def test_dispatch_checks_the_marker_when_the_root_probe_fails(
         independent.append(namespace.command_path)
         raise RuntimeError("stop after the boundary")
 
+    def unexpected(*args, **kwargs):
+        pytest.fail("dispatch resolved context after finding an experiment")
+
     monkeypatch.setattr(project_context, "_git", failed_probe)
     monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", record)
-    argv = ("dashboard", "service", "install", "--json")
-    runtime_dispatch.dispatch(parse_vnext(list(argv)), cwd)
-    assert independent == ["dashboard service install"]
+    monkeypatch.setattr(project_context, "resolve_context", unexpected)
+    namespace = parse_vnext([*argv, "--json"])
+    runtime_dispatch.dispatch(namespace, cwd)
+    assert independent == [namespace.command_path]
 
     marker = root / "spec-dock/.agent/experiment.json"
     marker.parent.mkdir()
     marker.write_text("{}", encoding="utf-8")
-    code, stdout, _ = runtime_dispatch.dispatch(parse_vnext(list(argv)), cwd)
+    code, stdout, _ = runtime_dispatch.dispatch(namespace, cwd)
     assert code == 3
-    assert json.loads(stdout)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
-    assert independent == ["dashboard service install"]
+    payload = json.loads(stdout)
+    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert payload["error"]["details"]["checkout"] == str(root)
+    assert payload["effects"] == []
+    assert independent == [namespace.command_path]
 
 
-def test_git_checkout_root_is_none_only_outside_git(tmp_path: Path) -> None:
+@pytest.mark.parametrize("source", ["cwd", "project", "symlink", "installation-path", "installation-target"])
+def test_dispatch_checks_ancestors_outside_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
     from spec_dock.runtime.application.project_context import git_checkout_root
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
 
-    assert git_checkout_root(tmp_path, timeout=30) is None
+    root = tmp_path / "root"
+    nested = root / "sub/deeper"
+    nested.mkdir(parents=True)
+    cwd = nested
+    argv = ["dashboard", "hide", "example"]
+    if source == "symlink":
+        alias = tmp_path / "alias"
+        alias.symlink_to(nested, target_is_directory=True)
+        cwd = alias
+    elif source != "cwd":
+        cwd = tmp_path
+        if source == "project":
+            argv.extend(("--project", str(nested)))
+        elif source == "installation-path":
+            argv = ["installation", "init", str(nested)]
+        else:
+            argv = ["installation", "update", "--target", str(nested)]
+    assert git_checkout_root(cwd, timeout=30) is None
+
+    calls: list[str] = []
+
+    def independent(namespace, cwd):
+        calls.append(namespace.command_path)
+        return OperationResult(namespace.command_path, "succeeded", FamilyData("example", {}), 0)
+
+    monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", independent)
+    namespace = parse_vnext([*argv, "--json"])
+    assert runtime_dispatch.dispatch(namespace, cwd)[0] == 0
+    assert calls == [namespace.command_path]
+
+    marker = root / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    code, stdout, _ = runtime_dispatch.dispatch(namespace, cwd)
+    assert code == 3
+    error = json.loads(stdout)["error"]
+    assert error["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert error["details"]["checkout"] == str(root)
+    assert calls == [namespace.command_path]
+
+
+@pytest.mark.parametrize("state", ["unreadable", "unknown"])
+def test_dispatch_refuses_when_an_ancestor_marker_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    from spec_dock.runtime.application import project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
+    from spec_dock.runtime.infra.git_process import GitProcessError
+
+    cwd = tmp_path / "sub/deeper"
+    (tmp_path / "sub/.git").mkdir(parents=True)
+    cwd.mkdir()
+    marker = tmp_path / "spec-dock/.agent/experiment.json"
+    marker.mkdir(parents=True)
+    real_lstat = os.lstat
+
+    def deny_search(path, *args, **kwargs):
+        if path == marker:
+            raise PermissionError("cannot search .agent")
+        return real_lstat(path, *args, **kwargs)
+
+    def failed_probe(directory, *args, **kwargs):
+        raise GitProcessError(("git", *args), b"", None, timed_out=True)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("dispatch crossed an application boundary despite an ancestor marker")
+
+    monkeypatch.setattr(project_context, "_git", failed_probe)
+    monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", unexpected)
+    monkeypatch.setattr(project_context, "resolve_context", unexpected)
+    if state == "unknown":
+        monkeypatch.setattr(os, "lstat", deny_search)
+    code, stdout, _ = runtime_dispatch.dispatch(parse_vnext(["canonical", "status", "--json"]), cwd)
+    assert code == 3
+    error = json.loads(stdout)["error"]
+    assert error["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert error["details"]["checkout"] == str(tmp_path)
+    assert error["details"]["marker_state"] == state
+
+
+@pytest.mark.parametrize("git_root_available", [False, True])
+@pytest.mark.parametrize("marked", [False, True])
+def test_registered_sync_keeps_its_handling_of_an_unexpandable_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, git_root_available: bool, marked: bool
+) -> None:
+    from spec_dock.runtime.application import project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
+    from spec_dock.runtime.infra.git_process import GitProcessError
+
+    def probe(directory, *args, **kwargs):
+        if git_root_available:
+            return f"{tmp_path}\n"
+        raise GitProcessError(("git", *args), b"fatal: not a git repository", 128)
+
+    calls: list[str] = []
+
+    def independent(namespace, cwd):
+        calls.append(namespace.command_path)
+        return OperationResult(namespace.command_path, "succeeded", FamilyData("example", {}), 0)
+
+    monkeypatch.setattr(project_context, "_git", probe)
+    monkeypatch.setattr(canonical_dispatch, "dispatch_repository_independent", independent)
+    if marked:
+        marker = tmp_path / "spec-dock/.agent/experiment.json"
+        marker.parent.mkdir(parents=True)
+        marker.write_text("{}", encoding="utf-8")
+
+    project = "~specdock-test-missing-user-23896/x"
+    namespace = parse_vnext(["canonical", "sync", "--registered", "--project", project, "--json"])
+    code, stdout, _ = runtime_dispatch.dispatch(namespace, tmp_path)
+    if marked:
+        assert code == 3
+        assert json.loads(stdout)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+        assert calls == []
+    else:
+        assert code == 0
+        assert calls == ["canonical sync"]
+
+
+@pytest.mark.parametrize("guidance_in", ["sidecar", "checkout"])
+def test_experiment_output_removes_link_guidance_from_marker_values_and_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], guidance_in: str
+) -> None:
+    from spec_dock.runtime.application.canonical_errors import EXPERIMENT_RECOVERY
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands.runtime_dispatch import dispatch
+    from tests.support.canonical_repo import add_worktree
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    old_guidance = "spec-dock canonical link"
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    name = old_guidance if guidance_in == "checkout" else "experiment"
+    root = add_worktree(world.main, tmp_path / name, "experiment")
+    marker = root / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    fields = {
+        "experiment_id": "exp-a",
+        "base": "fixture",
+        "sidecar": f"/fixture/{old_guidance}" if guidance_in == "sidecar" else "/fixture/sidecar",
+    }
+    marker.write_text(json.dumps(fields), encoding="utf-8")
+
+    for argv, expected_code in [(["scope", "close", "iss-1"], 3), (["canonical", "status"], 0)]:
+        code, stdout, stderr = dispatch(parse_vnext([*argv, "--json"]), root)
+        assert code == expected_code, stdout
+        assert old_guidance not in stdout + stderr
+        payload = json.loads(stdout)
+        if expected_code == 3:
+            diagnostic = payload["error"]
+            assert payload["recovery"]["instructions"] == [EXPERIMENT_RECOVERY]
+        else:
+            (diagnostic,) = [item for item in payload["warnings"] if item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"]
+            assert payload["data"]["link"]["experiment"]["experiment_id"] == fields["experiment_id"]
+        assert diagnostic["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+        assert diagnostic["details"]["experiment_id"] == fields["experiment_id"]
+        assert diagnostic["details"]["base"] == fields["base"]
+        assert diagnostic["details"]["sidecar"] == (
+            EXPERIMENT_RECOVERY if guidance_in == "sidecar" else fields["sidecar"]
+        )
+        assert diagnostic["details"]["checkout"] == (EXPERIMENT_RECOVERY if guidance_in == "checkout" else str(root))
+        if guidance_in == "checkout":
+            assert diagnostic["message"] == EXPERIMENT_RECOVERY
+        code, stdout, stderr = dispatch(parse_vnext(argv), root)
+        assert code == expected_code
+        assert old_guidance not in stdout + stderr
