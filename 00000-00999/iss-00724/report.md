@@ -12,7 +12,13 @@ ID: "iss-00724"
 
 ## Outcome
 
+- S-01（c41169b40）：`views/graph/command.js` に `summaryKey`（最上位の generatedAt と connection.checkedAt だけを除いた JSON。WeakMap で覚える）を足し、`commandKey` と `views/allgraph/command.js` の `crossKey` の要約の部分をこれにした。時刻だけが違う新しい要約では、構造の図・横断の構造とも指揮の線・帯の層を作り直さない。
+  - 既存のテストの期待を3つ改めた（R-01 の意味どおり）：同じ中身の別オブジェクトの要約で鍵が同じ（graph と allgraph の key の検査）、next の画面の `copied` の線の層が同じ要素。横断の構造の F-05（帯の形の作り直しは同じ入力で2回まで）の「別の要約で数え直す」手順は、中身の違う要約（枝の名前が違う）にした。
+
 ## Verification
+
+- 基準（開始コミット 5951979f4）：`uv run pytest tests/unit/presentation -k "command or motion"` 191 passed、`make lint` 合格。全体の pytest は iss-00721 の FQG の結果を引用（tests/cli_runtime/test_os_support_retirement.py の9件が Python 3.15 で失敗、3.11 で合格）。
+- S-01：新しいテストが実装前に失敗することを確かめた（鍵の node の検査17件、画面の検査2件）。実装後 `uv run pytest tests/unit/presentation -k "command or motion"` 208 passed、`uv run pytest tests/unit/presentation` 735 passed、`make lint` 合格。
 
 ## Residual Risks / Follow-ups
 
