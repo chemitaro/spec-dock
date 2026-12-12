@@ -33,6 +33,7 @@ ID: "iss-00724"
 - S-01：新しいテストが実装前に失敗することを確かめた（鍵の node の検査17件、画面の検査2件）。実装後 `uv run pytest tests/unit/presentation -k "command or motion"` 208 passed、`uv run pytest tests/unit/presentation` 735 passed、`make lint` 合格。
 - S-02：新しいテストが実装前に失敗することを確かめた（単体7件、画面2件）。実装後 `uv run pytest tests/unit/presentation -k "command or motion"` 218 passed、`uv run pytest tests/unit/presentation` 745 passed、`make lint` 合格。
 - S-03：上の「S-03 実ブラウザーの確かめ」のとおり (a)(b)(c) を確かめた。
+- 最終品質ゲート（2026-12-12、キャンペーン iss-00724-fqg-1、attempt 1 で合格）：合格したコミット `74f23b388dd60964411bcebfb8ad9cbaacc152e4`（範囲 5951979f4..74f23b3）。quality-gate-reviewer（review-run、anthropic / claude-opus-5-5 / low、subscription）が pass、P0 0・P1 0・P2 0・P3 0、coverage complete（追加の観点：iss-00646 の方針、鍵から読まれる項目の漏れ、改めた既存のテストの期待）。`make lint` exit 0。`uv run pytest` は 9 failed・4842 passed・7 skipped で、失敗は tests/cli_runtime/test_os_support_retirement.py の9件だけ（Python 3.15 の環境による既存の失敗。同じ HEAD を 3.11 で 11 passed）。決めた扱いどおり合格とし、PR の Provider CI（3.11）を証拠にする。記録：worktree の `.workbench/final-quality-gate/iss-00724-fqg-1/closure.md`。
 
 ## Residual Risks / Follow-ups
 
