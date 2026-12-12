@@ -647,3 +647,36 @@ def test_unmarked_declaration_failures_keep_baseline_results(
         finally:
             if state == "denied":
                 declaration.chmod(0o644)
+
+
+def test_experiment_guidance_changes_only_next_steps_and_matching_diagnostic_suffixes() -> None:
+    from dataclasses import dataclass, replace
+
+    from spec_dock.runtime.application.canonical_errors import EXPERIMENT_RECOVERY
+    from spec_dock.runtime.application.canonical_experiment import redirect_experiment_guidance
+
+    @dataclass(frozen=True)
+    class Finding:
+        next_step: str
+
+    path = "/trial; next: archive"
+    finding = Diagnostic("CHECK", f"{path}; next: inspect", {"next_step": "inspect", "checkout": path})
+    warning = Diagnostic("WARN", path, {"next_step": "inspect"})
+    data = FamilyData("example", {"nested": [Finding("inspect"), (finding, {"next_step": None})]})
+    result = OperationResult("canonical status", "failed", data, 3, error=finding, warnings=(warning,))
+    redirected = redirect_experiment_guidance(result)
+    expected = Diagnostic(
+        "CHECK", f"{path}; next: {EXPERIMENT_RECOVERY}", {"next_step": EXPERIMENT_RECOVERY, "checkout": path}
+    )
+    assert redirected == replace(
+        result,
+        error=expected,
+        warnings=(Diagnostic("WARN", path, {"next_step": EXPERIMENT_RECOVERY}),),
+        data=FamilyData("example", {"nested": [Finding(EXPERIMENT_RECOVERY), (expected, {"next_step": None})]}),
+        recovery=RecoveryInstructions((EXPERIMENT_RECOVERY,)),
+    )
+    success = OperationResult("canonical status", "succeeded", FamilyData("example", {}), 0)
+    assert redirect_experiment_guidance(success) == success
+    assert redirect_experiment_guidance(
+        replace(success, recovery=RecoveryInstructions(("one", "two")))
+    ).recovery == RecoveryInstructions((EXPERIMENT_RECOVERY,))

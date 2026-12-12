@@ -120,18 +120,42 @@ def redirect_link_guidance(result: OperationResult[T]) -> OperationResult[T]:
     )
 
 
-def _redirect(value: T) -> T:
-    if isinstance(value, str) and _LINK_GUIDANCE in value:
+def redirect_experiment_guidance(result: OperationResult[T]) -> OperationResult[T]:
+    recovery = result.recovery
+    if result.error is not None or recovery is not None:
+        recovery = RecoveryInstructions((EXPERIMENT_RECOVERY,))
+    return replace(
+        result,
+        error=_redirect(result.error, steps=True),
+        warnings=_redirect(result.warnings, steps=True),
+        recovery=recovery,
+        data=_redirect(result.data, steps=True),
+    )
+
+
+def _redirect(value: T, *, steps: bool = False) -> T:
+    if steps and isinstance(value, Diagnostic):
+        step = value.details.get("next_step")
+        if isinstance(step, str) and value.message.endswith(f"; next: {step}"):
+            prefix = value.message.removesuffix(f"; next: {step}")
+            value = replace(value, message=f"{prefix}; next: {EXPERIMENT_RECOVERY}")
+    if not steps and isinstance(value, str) and _LINK_GUIDANCE in value:
         prefix, separator, _ = value.partition("; next: ")
         if separator and _LINK_GUIDANCE not in prefix:
             return cast("T", f"{prefix}{separator}{EXPERIMENT_RECOVERY}")
         return cast("T", EXPERIMENT_RECOVERY)
+
+    def child(item: object, key: object = None) -> object:
+        if steps and key == "next_step" and item is not None:
+            return EXPERIMENT_RECOVERY
+        return _redirect(item, steps=steps)
+
     if isinstance(value, dict):
-        return cast("T", {key: _redirect(item) for key, item in value.items()})
+        return cast("T", {key: child(item, key) for key, item in value.items()})
     if isinstance(value, list):
-        return cast("T", [_redirect(item) for item in value])
+        return cast("T", [child(item) for item in value])
     if isinstance(value, tuple):
-        return cast("T", tuple(_redirect(item) for item in value))
+        return cast("T", tuple(child(item) for item in value))
     if is_dataclass(value) and not isinstance(value, type):
-        return replace(value, **{field.name: _redirect(getattr(value, field.name)) for field in fields(value)})
+        return replace(value, **{field.name: child(getattr(value, field.name), field.name) for field in fields(value)})
     return value

@@ -191,8 +191,132 @@ def test_unmarked_main_and_worktree_keep_their_diagnostics_payload_keys(world: C
         assert set(doctor["data"]) == doctor_keys
         for data in (status["data"], doctor["data"]["canonical"]):
             assert set(data) == status_keys
+            for name in status_keys - {"kind"}:
+                step = data[name]["next_step"]
+                if name == "tools" and root != world.main:
+                    assert json.loads(step) == {"permissions": {"additionalDirectories": [str(world.catalog)]}}
+                else:
+                    assert step is None
             assert set(data["link"]) == link_keys
             assert data["link"]["links"]
             assert all(set(link) == observed_link_keys for link in data["link"]["links"])
         for result in (status, doctor):
             assert _CODE not in {warning["code"] for warning in result["warnings"]}
+
+
+def _check_steps(value: Any) -> None:
+    if isinstance(value, dict):
+        assert value.get("next_step") in (None, EXPERIMENT_RECOVERY)
+        if value.get("recovery") is not None:
+            assert value["recovery"]["instructions"] == [EXPERIMENT_RECOVERY]
+        if (
+            isinstance(value.get("details"), dict)
+            and "next_step" in value["details"]
+            and "; next: " in value.get("message", "")
+        ):
+            assert value["message"].endswith(f"; next: {EXPERIMENT_RECOVERY}")
+        for item in value.values():
+            _check_steps(item)
+    elif isinstance(value, list):
+        for item in value:
+            _check_steps(item)
+
+
+def _diagnostics(root: Path) -> tuple[tuple[str, ...], ...]:
+    return (
+        ("canonical", "status"),
+        ("canonical", "status", "--structure"),
+        ("workspace", "doctor"),
+        ("workspace", "doctor", "--raw"),
+        ("worktree", "list"),
+        ("worktree", "show", str(root)),
+    )
+
+
+@pytest.mark.parametrize("schema", ["old", "current", "absent"])
+def test_all_experiment_diagnostics_redirect_guidance_even_on_failure(
+    world: CanonicalWorld, experiment: Path, schema: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(experiment)
+    declaration = experiment / "spec-dock/workspace.json"
+    if schema == "old":
+        declaration.write_text('{"schema_version":3}', encoding="utf-8")
+    elif schema == "absent":
+        declaration.unlink()
+    for argv in _diagnostics(experiment):
+        code, report = _run(world, experiment, *argv)
+        payload = json.loads(report)
+        _assert_warning(payload, experiment)
+        _check_steps(payload)
+        if schema == "old":
+            assert code == 3 and payload["error"]["code"] == "CANONICAL_NOT_MIGRATED"
+            assert payload["recovery"]["instructions"] == [EXPERIMENT_RECOVERY]
+            text_code, text = _run(world, experiment, *argv, json_output=False)
+            assert text_code == code
+            assert "reinstall SpecDock 0.4.2" not in report + text
+
+
+def test_unmarked_diagnostics_keep_migration_guidance(world: CanonicalWorld) -> None:
+    from spec_dock.runtime.application.canonical_errors import NOT_MIGRATED_RECOVERY
+
+    root = world.worktree("unmarked")
+    (root / "spec-dock/workspace.json").write_text('{"schema_version":3}', encoding="utf-8")
+    for argv in _diagnostics(root):
+        code, payload = world.run(*argv, checkout=root)
+        assert code == 3 and payload["error"]["code"] == "CANONICAL_NOT_MIGRATED"
+        assert payload["recovery"]["instructions"] == [NOT_MIGRATED_RECOVERY]
+
+
+def test_experiment_never_suggests_expanding_catalog_access(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    normal = world.worktree("normal")
+    monkeypatch.setenv("CODEX_SANDBOX", "seatbelt")
+    mode = world.catalog.stat().st_mode
+    world.catalog.chmod(0o555)
+    try:
+        for argv in (("canonical", "status"), ("workspace", "doctor")):
+            code, report = _run(world, experiment, *argv)
+            payload = json.loads(report)
+            data = payload["data"] if argv[0] == "canonical" else payload["data"]["canonical"]
+            assert data["link"]["experiment"]["checkout"] == str(experiment)
+            skipped = {"status": "skipped", "next_step": EXPERIMENT_RECOVERY, "experiment": True}
+            assert data["tools"] == skipped
+            assert data["access"] == {**skipped, "readable": None, "writable": None}
+            text_code, text = _run(world, experiment, *argv, json_output=False)
+            assert text_code == code
+            for phrase in (
+                "CANONICAL_TOOL_SETTING_",
+                "OS_ACCESS_DENIED",
+                "writable_roots",
+                "additionalDirectories",
+                "Codex configuration",
+                "Check the permissions of",
+            ):
+                assert phrase not in report + text
+        code, normal_status = world.run("canonical", "status", checkout=normal)
+        assert code == 0
+        warnings = {(w["code"], w["details"].get("item")) for w in normal_status["warnings"]}
+        assert ("OS_ACCESS_DENIED", "access") in warnings
+        assert ("CANONICAL_TOOL_SETTING_MISSING", "tools") in warnings
+    finally:
+        world.catalog.chmod(mode)
+
+
+def test_next_separator_in_checkout_path_is_preserved(world: CanonicalWorld) -> None:
+    from tests.support.canonical_repo import add_worktree
+
+    root = add_worktree(world.main, world.tmp_path / "trial; next: archive", "trial")
+    marker = root / _MARKER
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    code, payload = world.run("canonical", "status", checkout=root)
+    assert code == 0
+    assert payload["data"]["link"]["experiment"]["marker"] == str(marker)
+    (warning,) = [w for w in payload["warnings"] if w["code"] == _CODE]
+    assert warning["message"] == f"{root} is an experiment worktree; next: {EXPERIMENT_RECOVERY}"
+    code, refusal = world.run("scope", "close", "iss-1", checkout=root)
+    assert code == 3 and refusal["error"]["code"] == _CODE
+    for diagnostic in (warning, refusal["error"]):
+        assert diagnostic["details"]["checkout"] == str(root)
+        assert diagnostic["details"]["marker"] == str(marker)

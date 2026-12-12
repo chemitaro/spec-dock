@@ -33,6 +33,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     from spec_dock.runtime.application.canonical_experiment import (
         ExperimentAdmission,
         experiment_warning,
+        redirect_experiment_guidance,
         redirect_link_guidance,
     )
     from spec_dock.runtime.application.project_context import (
@@ -49,12 +50,11 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     admission = ExperimentAdmission(command, None)
 
     def render(result: OperationResult[object]) -> tuple[int, str, str]:
-        if (marker := admission.marker) is not None:
-            if not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
-                result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
-            result = redirect_link_guidance(result)
-        elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT:
-            result = redirect_link_guidance(result)
+        marker = admission.marker
+        if marker is not None and not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
+            result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
+        if marker is not None or (result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT):
+            result = redirect_experiment_guidance(redirect_link_guidance(result))
         return _render_result(namespace, result)
 
     try:

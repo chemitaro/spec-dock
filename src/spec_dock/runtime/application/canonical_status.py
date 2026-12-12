@@ -138,19 +138,25 @@ def status_of(
     if marker is not None:
         link_item.update(status="problem", next_step=EXPERIMENT_RECOVERY, experiment=marker.details())
     exclude_item = _exclude_item(layout, observation, problem)
-    access_item = _access_item(layout, observation, problem, sandboxed=environment.codex_sandbox and not layout.is_main)
-    if inspect_error is not None:
-        denied = inspect_error.filename or layout.catalog
-        access_item["status"] = "problem"
-        access_item["next_step"] = problem(
-            "access",
-            OS_ACCESS_DENIED,
-            f"this process cannot inspect {denied}: {inspect_error.strerror or inspect_error}",
-            f"Check the permissions of {denied}.",
-            path=str(denied),
+    if marker is not None:
+        tools_item: dict[str, object] = {"status": "skipped", "next_step": EXPERIMENT_RECOVERY, "experiment": True}
+        access_item = {**tools_item, "readable": None, "writable": None}
+    else:
+        access_item = _access_item(
+            layout, observation, problem, sandboxed=environment.codex_sandbox and not layout.is_main
         )
-    tools_item, tool_warnings = tool_findings(layout, environment)
-    warnings.extend(tool_warnings)
+        if inspect_error is not None:
+            denied = inspect_error.filename or layout.catalog
+            access_item["status"] = "problem"
+            access_item["next_step"] = problem(
+                "access",
+                OS_ACCESS_DENIED,
+                f"this process cannot inspect {denied}: {inspect_error.strerror or inspect_error}",
+                f"Check the permissions of {denied}.",
+                path=str(denied),
+            )
+        tools_item, tool_warnings = tool_findings(layout, environment)
+        warnings.extend(tool_warnings)
     format_item = _format_item(layout, observation, problem)
     changes_item = _changes_item(layout, observation, timeout=timeout)
     from spec_dock.runtime.application.canonical_status_sync import SyncView
