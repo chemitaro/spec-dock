@@ -39,3 +39,8 @@ ID: "iss-00715"
   - 判断の文書：上の2つと、統括の依頼書の抜粋 `.workbench/spec-review/iss-00715/coordinator-brief-20261212-fqg.md` `b258d21b5f931660fc182cd44929fca2be21291340c6e4cf06ec4d34b3c52c68`
 - 結果：主 `round-7.json`・`round-7.check.json`、副 `secondary/round-7.json`（作成時のworktree `iss-00715-specify` の `.workbench/spec-review/iss-00715/`）。指摘への対応は同じ所の `review-response.md` の「Series 3」。
 - 合格の回のP2/P3：0。
+
+- 仕様の見直し2（本人の判断「仕様で閉じる」、todo `t-75j5`。`spec-review`、保証 `strict`）：**未合格**（2026-12-12、10回目で停止）。主レーン `review-run` openai `gpt-6.2-sol` / high、副レーン anthropic `claude-opus-5-5` / high。どちらも前の回からの `--resume`。
+- 回の経過：8回目 主 fail（P1×2）・副 pass（P3×1）／9回目 主 fail（P1×2）・副 fail（P1×1）／統括が不変条件の案と追加の1回を承認（2026-12-12、Orcaのメール msg_c0ddcfa6792b）／10回目 主 fail（P1×1）・副 pass。
+- 残った P1：D-12 の `"; next: "` の置き換えが、その文字列を含むcheckoutのパス（`details.marker` など）まで書き換える。修正の案は `.workbench/spec-review/iss-00715/review-response.md`（作成時のworktree `iss-00715-specify`）の「Round 10 の結果」。
+- 10回目に固定した文書の `sha256`（合格ではない）：`requirement.cue` `49ad01c0c84ec07518d2841df331055fdc03dd131237d63eb657af720c61a387`、`design.cue` `a30d443aa7c1763a933de42b12e5254e241905902239aaa2d902a9a2e8385de2`、`plan.cue` `1bc4496a107719521a66fbb224ca62569f0efae0ee69630efe7aec694bfddee3`。判断の文書に統括の依頼書の抜粋 `coordinator-brief-20261212-close.md` `fe4357285f0d588d1a176e7c9334b81155ceff6a1fb198867afba51d0408adf4` を足した。結果は主 `round-10.json`・副 `secondary/round-10.json`。
