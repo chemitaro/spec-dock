@@ -98,6 +98,7 @@ design: {
 			`Path.resolve`・`os.path.realpath` などの物理パスの解決で許可を補わない（`decisions` の9。実装 `57be69ae` の `_marked_target` の `resolve(strict=False)` は取り除く）。
 			`ファイル/../実験`・`存在しない/../実験` のように字面で印が見えない値は、実験の中では許可の一覧のコマンドも拒む（`lstat` の結果はOSが決め、Pythonの版によらない）。
 			さらに、コマンドが対象のGitの根を確定した直後に、その根で同じ判定を行う（D-11。明示の値の字面とGitの答えの根が違う場合の補い）。
+			入口で印が見えず、確定した根にだけ印があるときは、許可の一覧のコマンドも、そこで宣言を読む前に拒む（D-11 の `check_root`、`decisions` の13）。
 			`marker`（D-11 の `admission.marker`。確定した根で見つかった印を含む）があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
 			(a) 結果の `warnings` に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
 			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
@@ -231,10 +232,12 @@ design: {
 			  Gitの呼び出しの回数・引数・順序と `Path.resolve` の回数は変わらず、加わるのは `admit_root` の中の印のパスの `lstat` だけ（`R-06`）。
 			- `canonical_experiment.ExperimentAdmission`：`command: str` と `marker: ExperimentMarker | None`（入口の結果）を持つ小さな可変のobject。
 			  `check_root(root: Path) -> None`：`target = read_experiment_marker(root)`、`observed = self.marker or target`。
-			  `observed` があり、`command not in EXPERIMENT_ALLOWED_PATHS` か `target is None` なら `experiment_error(observed)` を送出する。そうでなければ `self.marker = observed`。
+			  `observed` があり、`command not in EXPERIMENT_ALLOWED_PATHS` か、`target is None` か、`self.marker is None`（入口で印が見えず、確定した根にだけ印がある）なら、
+			  `experiment_error(observed)` を送出する。そうでなければ（許可のコマンドで、入口の印と確定した根の印の両方がある）`self.marker = observed`。
+			  すなわち許可のコマンドが実験について進むのは、入口が印を見て、確定した根にも印があるときだけで、どちらかだけなら宣言を読む前に拒む（`decisions` の13）。
 			- `dispatch`：入口（D-03）の後に `admission = ExperimentAdmission(command, marker)` を作り、`installation_context`・`workspace doctor --raw` の
 			  `resolve_git_context`・`resolve_context` に `admit_root=admission.check_root` を渡す。描画（D-03 の (a)〜(c)）は `admission.marker` を使う
-			  （入口で見えず、確定した根で見つかった実験の許可のコマンドも、警告と案内の置き換えを受ける）。
+			  （入口で見えず確定した根にだけ印がある場合は `check_root` で拒むので、許可のコマンドが進むときの `admission.marker` は入口の印である）。
 			  実装 `57be69ae` の、解決の後の `_recheck_experiment` の呼び出し、`_recheck_unresolved`、`except WorkspaceNotMigrated`・`except ValueError` の中のやり直しは取り除く
 			  （`except ValueError` の中の `inside_catalog` の案内は今のまま）。
 			- 対象を解決するリポジトリによらない処理（`canonical check` の `check_canonical_commit`、`dashboard` の `stop_on_schema_three`、`todo settings` の `show_settings`）は

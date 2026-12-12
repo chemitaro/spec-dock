@@ -114,6 +114,8 @@ requirements: {
 			すべてのコマンド（`--dry-run` を含む）を、`CANONICAL_EXPERIMENT_CHECKOUT`（exit 3、`status: failed`、`effects` は空）で拒む。
 			許可の一覧のコマンドも、印が実行の対象の根（(2)〜(4)。明示がなければcwdのGitの根）にないとき、すなわち実験の中から `--project` で印のないcheckoutを指したときは、同じく拒む
 			（実験の中から別のcheckout経由で正本を読ませないため）。
+			また、入口（(1)〜(3)。明示の値は字面、明示がなければcwdのGitの根）で印が見えず、(4) の確定した根にだけ印があるとき（例：印のない main からの `--project <親>/<ファイル>/../<実験の名前>` が、その環境では実験の根に解決されたとき）は、
+			許可の一覧のコマンドも、(4) の検査の位置（宣言の読み取りの前）で `CANONICAL_EXPERIMENT_CHECKOUT` で拒む。許可の一覧のコマンドが実験について進むのは、入口が印を見て、(4) の確定した根にも印があるときだけである（統括の決定、2026-12-13。`decisions` の13）。
 			このとき明示した値は、展開して絶対にしたパスの**字面のまま** `F-01` の規則で印を調べ、印あり（`unreadable`・`unknown` を含む）と判定できなければ、
 			物理パスの解決（`..` を畳む、symlinkの実体を求めるなど）で許可を補わず拒む。`~` の展開に失敗した明示の値も、実験の中では、対象を確かめられない値として拒む
 			（印のない環境での扱いは `F-03`・`R-06` のとおり変えない）。
@@ -133,7 +135,7 @@ requirements: {
 			"実験の中から `--project <mainの根>` で `scope close`・`canonical status`・`workspace doctor` を実行しても、mainから `--project <実験の根>` で `scope close` を実行しても止まる。mainから `canonical sync --registered --project <実験の根>` と、宣言のない（版の古い）実験の根を `--project` で指したコマンドも、同じエラーで止まる",
 			"`LEAF_PATHS` から `help`・`completion`・`EXPERIMENT_ALLOWED_PATHS` を除いたすべての要素について、実験の中での実行（`--dry-run` を受け付けるコマンドは、付けた実行も。受け付けるかは既存の `accepts_common_option(path, \"--dry-run\")` で決める）が `CANONICAL_EXPERIMENT_CHECKOUT` で止まることを、一覧から生成したテストで確かめる",
 			"`git rev-parse --show-toplevel` が失敗するとき（時間切れ、`dubious ownership` の exit 128、`not a git repository` の exit 128 を代役で起こす）、印のある根と作業ディレクトリの間に空の `.git` ディレクトリがあっても、`dashboard hide <名前>`・`dashboard service install`・`canonical status` が `CANONICAL_EXPERIMENT_CHECKOUT`（`details.checkout` が印のある根）で止まり、`dispatch_repository_independent`・`resolve_context` が呼ばれない。どの祖先にも印がなければ、この Issue の前と同じく処理が進む",
-			"mainから、実験の根の下の既存のサブディレクトリを `--project` で指して（入口の字面の検査では印が見えない）`scope close iss-1`・`active show`・`todo settings`・`canonical check`・`dashboard service status` を実行すると、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT`（`details.checkout` が実験の根）で止まる。宣言を読む関数（`read_workspace_declaration`・`require_migrated`・`declares_schema_4`）を、呼ばれたら即座に失敗する代役に替えても同じで、その代役と `git rev-parse --git-common-dir` は呼ばれない",
+			"mainから、実験の根の下の既存のサブディレクトリを `--project` で指して（入口の字面の検査では印が見えない）`scope close iss-1`・`active show`・`todo settings`・`canonical check`・`dashboard service status` と、許可の一覧の `canonical status`・`workspace doctor`（`--raw` あり・なし）を実行すると、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT`（`details.checkout` が実験の根）で止まる。宣言を読む関数（`read_workspace_declaration`・`require_migrated`・`declares_schema_4`）を、呼ばれたら即座に失敗する代役に替えても同じで、その代役と `git rev-parse --git-common-dir` は呼ばれない",
 			"同じ配置で、`git rev-parse --git-common-dir` だけが失敗する（代役）とき、`scope close iss-1`・`dashboard service install` が exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で止まり、`dashboard` が「checkoutの外」として続行しない（サービスの定義のファイルが作られない）",
 			"実験の中で、許可の一覧の `canonical status --json` に `--project <実験の根>`（正しい書き方）を付けると exit 0。`--project <実験の根の親>/<ファイル>/../<実験の根の名前>`・`--project <実験の根の親>/<存在しない名前>/../<実験の根の名前>`・`--project '~<存在しない利用者>/x'` を付けると、Pythonの版（3.10〜3.13）によらず exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で、`Path.resolve` を入口で呼ばない",
 		]
@@ -155,7 +157,7 @@ requirements: {
 			- 許可した4つのコマンドの結果と、`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果は、描画の直前に一度、`spec-dock canonical link` を含む文字列を置き換える（`D-07`）。
 			  印から写した値とパスも置き換えの対象で、この規則は `R-01` の表示より優先する。
 			- `active show`・`work finish`・`scope show` などは `R-03` で止まり、案内は `EXPERIMENT_RECOVERY` だけ。
-			- 実験と分かった後（入口の印か、`R-03` の (4) で確定した根の印で、許可したコマンドの対象が実験と分かった後）の許可したコマンドの出力では、
+			- 実験と分かった後（入口が印を見て、`R-03` の (4) で確定した根にも印があり、許可したコマンドが進んだ後）の許可したコマンドの出力では、
 			  成功・失敗によらず、**復旧の案内は `EXPERIMENT_RECOVERY` だけ**にする（不変条件）。すなわち、結果（`error`・`warnings`・`recovery`・`data`）の中で
 			  キーまたはフィールドの名前が `next_step` の値（`None` を除く。各項目・所見・警告・`error` の `details` の中を含む）は、すべて `EXPERIMENT_RECOVERY` にし、
 			  `details` に `next_step` を持つ診断（`error`・警告・所見）の本文が `"; next: "` とその `next_step` の値（置き換えの前の値）で**終わる**とき（`problem()` などが作る形）は、その末尾を `"; next: "` と `EXPERIMENT_RECOVERY` にし、
@@ -299,6 +301,7 @@ decisions: [
 	"10. 構造：対象のGitの根を確定した直後に印を確かめる（`R-03` の (4)、`D-03`）。`resolve_context` を「対象のGitの根を確定する」と「共通ディレクトリ・宣言・残りのGitの情報を読む」に分け、その間で共通の判定を行う。拒否の例外を、宣言の読み取りの失敗やリポジトリによらない処理への代替として扱わない。印のない環境の処理の順序とGitの呼び出しの回数は保つ（既存の `resolve_git_context` をそのまま前に移さない）。これで `_recheck_unresolved`・`find_resolved_experiment`・`todo settings` の個別のやり直し・`_marked_target` の物理解決を取り除き、`open_write_session`・`require_linked`・`link_checkout` の多重の防御（`F-05`）は残す（本人、todo `t-75j5`、2026-12-12。ChatGPTの §4.3）",
 	"11. 実験と分かった後に後続の処理が失敗したときは、診断の情報を残し、復旧の案内を `EXPERIMENT_RECOVERY` に置き換える（`R-04`）。spec-review の round 9 の後、統括が、成功の結果を含めて許可したコマンドの出力のすべての `next_step`・`recovery.instructions` を `EXPERIMENT_RECOVERY` だけにする不変条件と、実験の中で `tools`・`access` の項目を判定しないことを承認した（2026-12-12、Orcaのメール msg_c0ddcfa6792b。本人の方針「実験の中では安全側の案内だけを出す」の範囲内との判断）。経路の実在は、`57be69ae` の実装で、宣言が版3の実験の中の許可の4つのコマンドが `NOT_MIGRATED_RECOVERY`（SpecDock 0.4.2 を入れ直す）を案内することで確かめた（`background`。本人、todo `t-75j5`、2026-12-12。ChatGPTの §6.1）",
 	"12. 最終品質ゲートは、指摘を3つに分けて扱う：(a) 保護の突破（実験のリンクの変更、GitHub・正本・選択の記録への書込、正本の読み取り）と危険な案内（実験の中でリンクの修復、保護のない版への入れ替え、保護の迂回を促す）は必ず直す。(b) 明示の約束（要件・受入条件・失敗の条件・`R-06` の制約）への違反は、直すか、本人の承認で仕様を変える。(c) 範囲の外（`excludes`）の挙動は、安全（副作用と正本の読み取りがないこと）を確かめて記録し、直さない。レビュアーの付けた重さ（P1など）だけで (a)〜(c) を決めない（本人、todo `t-75j5`、2026-12-12。ChatGPTの §5.1。`plan.cue` の `gates.final_quality_gate.triage`）",
+	"13. 入口で印が見えず、確定した根にだけ印があるときは、許可の一覧のコマンドも宣言を読む前に拒む（`R-03`、`D-11` の `check_root`）。実装の担当が、印のない main からの `canonical status --project <親>/<ファイル>/../<実験の名前>` で、確定した根が実験になる環境では、合格版の `check_root` が許可のコマンドの宣言の読み取りを進め、T-22 (c) と `excludes` の安全の条件（宣言を読まずに拒むか、解決の失敗だけ）と食い違うことを見つけた。統括が T-22 (c) を守る側で決めた（2026-12-13、統括の依頼 task_b0cc665dac7e）。実験の中からの正しい書き方（入口が印を見る）と、mainからの正しい書き方の `--project <実験の根>`（入口が字面で印を見る）の許可のコマンドは、今までどおり進む",
 ]
 
 questions: [
