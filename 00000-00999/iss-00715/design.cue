@@ -66,6 +66,8 @@ design: {
 			    `state="unknown"` の印を返す（fail closed）。Gitも宣言も読まない。
 			  - `refuse_experiment(*checkouts)`：`find_experiment` が印を返せば `experiment_error` を送出する。
 			  - `redirect_link_guidance(result: OperationResult) -> OperationResult`（D-07）。
+			  - `ExperimentAdmission` と `check_root`（D-11）、`redirect_failure_recovery(result)`（D-12）。
+			  - 確定した根を別に解決し直す関数（実装 `57be69ae` の `find_resolved_experiment`）は置かない（D-11 で取り除く）。
 			- `CanonicalCommandError` は今の `dispatch` で `error.result(command)` になり、`status: failed`・`effects` 空・`recovery.instructions` を返す。
 			"""
 		satisfies: ["R-01", "R-03", "R-04", "R-05", "F-01", "F-06"]
@@ -86,21 +88,25 @@ design: {
 			  `Path(value).expanduser()` を（相対なら `cwd` から）絶対にしたパスにそのまま `read_experiment_marker` をかける（Gitも宣言も読まない）。
 			  存在しないパスは `None` になり、その後の既存の検査が今までどおり失敗を返す。
 			  `expanduser()` が `RuntimeError` を送出する値（存在しない利用者の `~name/...`）は、どのcheckoutも指さないので、明示した根から外す
-			  （ここでの印の検査にも、F-06 の祖先の検査にも使わない）。その値は、その後の既存の処理が基準と同じく扱う（`R-06`。`run_registered_sync` は `--project` を読まない）。
+			  （ここでの印の検査にも、F-06 の祖先の検査にも使わない）。印がどこにもなければ、その値は、その後の既存の処理が基準と同じく扱う（`R-06`。`run_registered_sync` は `--project` を読まない）。
+			  外した値があり、ほかの調べ（cwdのGitの根、ほかの明示の値、F-06 の祖先）で `marker` が見つかったときは、許可の一覧のコマンドも含めて `experiment_error(marker)` を送出する（対象を確かめられない。`decisions` の9）。
 			`marker` があり、`command not in EXPERIMENT_ALLOWED_PATHS` なら、`experiment_error(marker)` を送出する。
 			`marker` があり、許可の一覧のコマンドでも、実行の対象の根（明示した値があればそのパス、なければcwdのGitの根）に印がなければ、同じく送出する
 			（実験の中から `--project <印のないcheckout>` で正本を読ませない。`decisions` の4）
 			（既存の `except CanonicalCommandError` が `failed`・exit 3・`effects` 空にする）。
-			さらに、`resolve_context` の後と `installation_context` の後に、解決した根で同じ判定をもう一度行う（明示の値とGitの根の解決が違う場合の補い）。
-			`marker` があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
+			対象の根の印は、明示した値を展開して絶対にしたパスの字面に `read_experiment_marker` をかけた結果（`None` でなければ印あり。`unreadable`・`unknown` を含む）だけで決め、
+			`Path.resolve`・`os.path.realpath` などの物理パスの解決で許可を補わない（`decisions` の9。実装 `57be69ae` の `_marked_target` の `resolve(strict=False)` は取り除く）。
+			`ファイル/../実験`・`存在しない/../実験` のように字面で印が見えない値は、実験の中では許可の一覧のコマンドも拒む（`lstat` の結果はOSが決め、Pythonの版によらない）。
+			さらに、コマンドが対象のGitの根を確定した直後に、その根で同じ判定を行う（D-11。明示の値の字面とGitの答えの根が違う場合の補い）。
+			`marker`（D-11 の `admission.marker`。確定した根で見つかった印を含む）があり、許可の一覧のコマンドのときは、処理を続け、`_render_result` の直前（`workspace doctor --raw` の早い戻りを含む、すべての戻りの経路）で、
 			(a) 結果の `warnings` に番号 `CANONICAL_EXPERIMENT_CHECKOUT` がなければ、入口で見つけた `marker` から
 			`Diagnostic(CANONICAL_EXPERIMENT_CHECKOUT, "<checkout> is an experiment worktree; next: " + EXPERIMENT_RECOVERY, {**marker.details(), "next_step": EXPERIMENT_RECOVERY})` を `warnings` に足し、
-			(b) `redirect_link_guidance` をかける（D-07）。`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果にも、描画の直前に同じく `redirect_link_guidance` をかける
+			(b) `redirect_link_guidance` をかけ（D-07）、(c) 結果に `error` があれば `redirect_failure_recovery` をかける（D-12）。`CANONICAL_EXPERIMENT_CHECKOUT` の拒否の結果にも、描画の直前に同じく `redirect_link_guidance` をかける
 			（印から写した値やパスが `spec-dock canonical link` を含むとき、R-04 を R-01 の表示より優先する）。許可したコマンドは対象の根に印があるときだけ実行するので、`canonical status` の `data.link.experiment` と
 			`require_linked` の拒否（D-06）は、いつも実行の対象の実験について働く。
 			印がなければ、判定のほかに何もしない。
 			根の取り違えの範囲：Gitが根を答えたときは、その根を (1) とし、祖先を調べない。`resolve_context`・`resolve_git_context`・`installation_context` も
-			同じGitの答えから根を決め、その根で再検査する（上の「もう一度」）。Gitの内部の個々の異常（gitfileの中身、`core.worktree`、Gitの環境変数、
+			同じGitの答えから根を決め、その根で D-11 の判定を行う。Gitの内部の個々の異常（gitfileの中身、`core.worktree`、Gitの環境変数、
 			無効なgitdir、入れ子のrepository）を1つずつ見分ける処理は作らない。それらでGitが根を答えられないときは、異常の種類によらず上の失敗の経路で一律に止まる。
 			"""
 		satisfies: ["R-03", "R-06", "F-03", "F-04", "F-06"]
@@ -179,6 +185,9 @@ design: {
 		text: """
 			- 印のないとき、D-03〜D-08の追加の処理は、印のパスの `lstat`（`None`）と、D-03のcwdの `git rev-parse --show-toplevel` 1回だけで、出力・効果を変えない。
 			  その調べが失敗したとき（Gitの外を含む）だけ、D-02 の `find_experiment_in_ancestors` のパスの解決と祖先ごとの `lstat` が加わり、印がなければ出力・効果を変えない。
+			  D-11 の `admit_root` が加えるのは、確定した根の印のパスの `lstat` だけで、パスの再解決・Gitの呼び出し・宣言の読み取りの失敗の扱いを変えない。
+			- 印のない環境の `scope list`・`canonical status`・`todo settings` で、`git` の呼び出しの列と `Path.resolve` の回数を基準と比べるテスト（T-23）と、
+			  宣言がない・版3・読めないときの結果を基準と比べるテスト（T-23）を足す。
 			- `canonical status --json` と `workspace doctor --json` の `data` のキーの集合を、印のないworktreeとmainで固定するテストを足す（`link` の項目のキーを含む）。
 			- `uv run --python 3.12 pytest` の全テストと `make lint` を通す。既存のテストの期待値は、配る資産（D-10）の inventory と内容の期待値を除き変えない
 			  （変える必要が出たら、仕様の変更として統括に返す）。
@@ -200,6 +209,56 @@ design: {
 			"""
 		satisfies: ["R-07"]
 	}
+	"D-11": {
+		title: "確定した根での判定（`application/project_context.py`・`commands/runtime_dispatch.py`・対象を解決するリポジトリによらない処理）"
+		text: """
+			`decisions` の10。判定の位置を、判定に要る情報（対象のGitの根）が確定する位置に置き、宣言の読み取りより前にする。新しい層は作らない。
+			- `project_context._resolve_git_paths(project, cwd, *, timeout, admit_root: Callable[[Path], None] | None = None)`：今の順序
+			  （明示の値の `resolve(strict=True)` → `git rev-parse --show-toplevel` → 根の `resolve(strict=True)`）で根を確定した**直後**、
+			  `--project` が根と一致するかの検査（`ValueError`）と `git rev-parse --git-common-dir` の前に、`admit_root` があれば `admit_root(root)` を呼ぶ。
+			- `resolve_context`・`resolve_git_context` に keyword-only の `admit_root`（既定 `None`）を足し、`_resolve_git_paths` に渡す。
+			  `direct_installation.installation_context(namespace, cwd, *, admit_root=None)` も、2つの `resolve_git_context` の呼び出しに渡す。
+			  `resolve_observed_context` には足さない（`worktree list/show`・`work start` が別のworktreeを観測するときは判定しない。今の動作）。
+			  既定値 `None` の呼び出し（`work_start`・`branch_operations`・`direct_*` の内側の再解決 `fresh = resolve_context(...)` など）は変えない。
+			- 既存の `resolve_git_context` を宣言の読み取りの前に呼び足すことはしない（ChatGPTの §4.3 の注意）：`resolve_context` は今と同じく
+			  「根と共通ディレクトリの解決 → 宣言の読み取り → HEAD・ブランチ・識別の読み取り」の順で、根の確定と `--project` の一致の検査の間に判定が入るだけである。
+			  Gitの呼び出しの回数・引数・順序と `Path.resolve` の回数は変わらず、加わるのは `admit_root` の中の印のパスの `lstat` だけ（`R-06`）。
+			- `canonical_experiment.ExperimentAdmission`：`command: str` と `marker: ExperimentMarker | None`（入口の結果）を持つ小さな可変のobject。
+			  `check_root(root: Path) -> None`：`target = read_experiment_marker(root)`、`observed = self.marker or target`。
+			  `observed` があり、`command not in EXPERIMENT_ALLOWED_PATHS` か `target is None` なら `experiment_error(observed)` を送出する。そうでなければ `self.marker = observed`。
+			- `dispatch`：入口（D-03）の後に `admission = ExperimentAdmission(command, marker)` を作り、`installation_context`・`workspace doctor --raw` の
+			  `resolve_git_context`・`resolve_context` に `admit_root=admission.check_root` を渡す。描画（D-03 の (a)〜(c)）は `admission.marker` を使う
+			  （入口で見えず、確定した根で見つかった実験の許可のコマンドも、警告と案内の置き換えを受ける）。
+			  実装 `57be69ae` の、解決の後の `_recheck_experiment` の呼び出し、`_recheck_unresolved`、`except WorkspaceNotMigrated`・`except ValueError` の中のやり直しは取り除く
+			  （`except ValueError` の中の `inside_catalog` の案内は今のまま）。
+			- 対象を解決するリポジトリによらない処理（`canonical check` の `check_canonical_commit`、`dashboard` の `stop_on_schema_three`、`todo settings` の `show_settings`）は
+			  `admit_root=refuse_experiment` を渡す。どれも許可の一覧にないので、確定した根に印があれば拒む。解決の後の `refuse_experiment(...)` の呼び出しと、
+			  `show_settings` の失敗の後のやり直し（`find_resolved_experiment`）は取り除き、`find_resolved_experiment` を消す。
+			- 拒否の例外は `CanonicalCommandError`（`Exception` の直接の子で、`ValueError`・`OSError`・`GitProcessError` の子でない）なので、
+			  `stop_on_schema_three` の `except (OSError, ValueError, GitProcessError)`（「checkoutの外」としての続行）、`show_settings` の `except`（利用者の層への切り替え）、
+			  `dispatch` の `except WorkspaceNotMigrated`・`except ValueError` に捕まらず、`dispatch` の `except CanonicalCommandError` で `failed`・exit 3・`effects` 空になる。
+			- ほかのリポジトリによらない処理（`canonical sync --registered`、名前を指す `dashboard summary/hide/show`、`todo list/show`）は対象の `--project` を解決しないので変えない。
+			  実験の中では入口（D-03）で止まり、印のない環境では今までどおり `--project` を解決しない（`R-06`）。
+			- 多重の防御（`open_write_session`・`require_linked`・`link_checkout`、D-04〜D-06）は残す（`F-05`）。
+			"""
+		satisfies: ["R-03", "R-06", "F-03", "F-04"]
+	}
+	"D-12": {
+		title: "実験と分かった後の失敗の案内（`application/canonical_experiment.py`・`commands/runtime_dispatch.py`）"
+		text: """
+			`decisions` の11。
+			- `redirect_failure_recovery(result: OperationResult) -> OperationResult`：`result.error` が `None` ならそのまま返す。
+			  あれば、`recovery` を `RecoveryInstructions((EXPERIMENT_RECOVERY,))` に置き換え（`recovery` がなくても作る。`can_resume`・`can_rollback` は型どおり `False`）、
+			  `error.details` に `next_step` のキーがあれば、その値を `EXPERIMENT_RECOVERY` にする。`error` の `code`・`message`・ほかの `details`、`exit_code`・`status`・
+			  `effects`・`warnings`・`data` は変えない（診断の情報を残す）。
+			- `dispatch` の `render` は、`admission.marker` があるとき、警告の追加（D-03 の (a)）→ `redirect_link_guidance`（(b)）→ `redirect_failure_recovery`（(c)）の順にかける。
+			  `CANONICAL_EXPERIMENT_CHECKOUT` の拒否は、案内が既に `EXPERIMENT_RECOVERY` なので、(c) をかけても同じ結果になる。
+			- 成功した結果（`canonical status` の各項目の `next_step` など）は (c) の対象にしない。印のないときは何もしない（`R-06`）。
+			- 宣言が版3の実験の中の許可の4つのコマンドは、`CANONICAL_NOT_MIGRATED`・exit 3 のまま、`recovery.instructions` が `EXPERIMENT_RECOVERY` だけになる
+			  （`57be69ae` での実測では `NOT_MIGRATED_RECOVERY` が残っていた）。
+			"""
+		satisfies: ["R-04", "R-06"]
+	}
 }
 
 compatibility: """
@@ -213,4 +272,6 @@ risks: [
 	"`status_of` の置き換えは文字列 `spec-dock canonical link` の検出に頼る。将来、別の言い回しで `canonical link` を案内する文が足されると漏れる。テストは、実験の中の出力の全文に `spec-dock canonical link` が現れないことで確かめ、同じ文字列を含む案内の定数を足すときに落ちる",
 	"実験の中でGitの根の調べが一時的に失敗する（時間切れ）と、許可の一覧のコマンド（`canonical status` など）も止まる。fail closed を優先し（`F-06`）、再実行で戻る",
 	"CLIを通らない操作（正本への直接の書込、`gh`、リンクの手での付け替え）は止まらない。ハーネスの権限と統括の事後の確かめに残る（`iss-00718`）",
+	"将来、対象の根を解決する新しい経路が `admit_root` を渡し忘れると、その経路は入口の字面の検査と多重の防御（D-04〜D-06）だけになる。T-20 は今の経路（`resolve_context`・`resolve_git_context`・`installation_context` を通る dispatch と、対象を解決するリポジトリによらない3つ）を固定する",
+	"変わった書き方の明示のパスでは、実験の中の許可のコマンドが拒まれ、mainからの実行は環境によって exit 3 か既存の解決の失敗になる（`excludes`、`decisions` の8）。どちらでも副作用と正本の読み取りはない（T-22）",
 ]
