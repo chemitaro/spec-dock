@@ -21,10 +21,10 @@ verification: """
 - 最終品質ゲート：S-01 の後、開始のコミットから S-01 の終わりまで。quality-gate-reviewer（Opus 5.5 / medium。standard の方針の値）。追加の観点：requirements-closure、test-adequacy、release-rollback。second_opinion: none。
 - test_commands：`make lint`、`uv run --python 3.12 pytest`（手元の既定の Python 3.15 では変更と関係のない test_os_support_retirement.py の9件が失敗するため、CI に近い 3.12 で全体を回す。iss-00711 と同じ）。
 - record_paths：なし（仕様と report.md は Git の外）。
-- merge：agent。merge_permission：利用者「私が については再度のツールであるため、ユーザーの権限は必要なく、あなたの方で判断し、あなたの方でマージすることが可能です」（2026-12-12、会話）と「もしアップデートの対応が必要なのであれば、アップデートを実施してほしいです」（2026-12-12、会話）。
+- merge：agent。merge_permission：このリポジトリの AGENTS.md は「Keep the repository's human PR merge gate」「a human performs the merge」と書くが、リポジトリの持ち主である利用者が 2026-12-12 の会話で、spec-dock についてはこのゲートを外し、エージェントの判断でのマージを明示に許した（下の言葉）。利用者の明示の指示はリポジトリの指示より優先する（利用者の全体の指示 ~/.claude/CLAUDE.md の冒頭）。この許可で #722・#725 をマージ済み。AGENTS.md の文言を今の運用に合わせる直しは、この Issue の範囲の外（report.md の Follow-ups に記録する）。利用者の言葉：利用者「私が については再度のツールであるため、ユーザーの権限は必要なく、あなたの方で判断し、あなたの方でマージすることが可能です」（2026-12-12、会話）と「もしアップデートの対応が必要なのであれば、アップデートを実施してほしいです」（2026-12-12、会話）。
 """
 
-rollback: "タグ前なら PR を revert。導入の後なら `uv tool install --force` で v0.9.14 の wheel に戻す（常駐は版の変化で起動し直す）。"
+rollback: "タグ前なら PR を revert。導入の後なら、(1) この PR を main で `git revert` する PR を作ってマージし、dogfood の `spec-dock/system/spec-dock-version` と `spec-dock/docs/migration.md` を 0.9.14 のバイトに戻す（0.9.14 の inventory は 0.9.15 のバイトを知らず、`canonical check` が `STATIC_ASSET_INVALID` で止まるため。iss-00711 の migration.md の戻し方と同じ）、(2) `uv tool install --force` で v0.9.14 の wheel に戻す（常駐は版の変化で起動し直す）。ほかのリポジトリで 0.9.15 の `installation update` をした後なら、その更新の PR を同じく revert する。"
 exit: "PR がマージされ、タグ・道具の環境・常駐が 0.9.15 で、47800 が新しい資産を配る。`spec-dock work finish iss-726` で閉じる。"
 
 execution: {
