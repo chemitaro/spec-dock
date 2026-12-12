@@ -42,6 +42,21 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Captur
 
 
 @pytest.fixture
+def gh_calls(world: CanonicalWorld) -> Path:
+    """Record every start of the `gh` executable, before the fake parses its arguments (T-03, T-05)."""
+    log = world.tmp_path / "gh-calls.log"
+    executable = world.gh.bin_dir / "gh"
+    script = executable.read_text(encoding="utf-8")
+    entry = f"open({str(log)!r}, 'a', encoding='utf-8').write(repr(sys.argv[1:]) + '\\n')\n"
+    executable.write_text(script.replace("import sys\n", "import sys\n" + entry, 1), encoding="utf-8")
+    return log
+
+
+def _no_gh_calls(log: Path) -> bool:
+    return not log.exists() or log.read_text(encoding="utf-8") == ""
+
+
+@pytest.fixture
 def experiment(world: CanonicalWorld) -> Path:
     checkout = world.worktree("experiment")
     marker = checkout / "spec-dock/.agent/experiment.json"
@@ -106,7 +121,7 @@ def _inventory(root: Path) -> dict[str, tuple[int, str | int | bytes]]:
 
 
 def test_dispatch_blocks_the_18_commands_without_side_effects(
-    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch, gh_calls: Path
 ) -> None:
     world.select("iss-00001", 1, checkout=experiment)
     active = experiment / "spec-dock/active"
@@ -114,15 +129,17 @@ def test_dispatch_blocks_the_18_commands_without_side_effects(
     roots = (world.state, world.main / ".git", world.catalog, experiment)
     before = [_inventory(root) for root in roots]
     assert not world.requests()
+    assert _no_gh_calls(gh_calls)
     monkeypatch.chdir(experiment)
     for path in _WRITES:
         _assert_refused(world, *_args(path, experiment))
     assert not world.requests()
+    assert _no_gh_calls(gh_calls)
     assert [_inventory(root) for root in roots] == before
 
 
 def test_dispatch_defaults_to_refusing_every_other_leaf(
-    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch, gh_calls: Path
 ) -> None:
     monkeypatch.chdir(experiment)
     for path in LEAF_PATHS:
@@ -133,10 +150,11 @@ def test_dispatch_defaults_to_refusing_every_other_leaf(
         if accepts_common_option(path, "--dry-run"):
             _assert_refused(world, *args, "--dry-run")
     assert not world.requests()
+    assert _no_gh_calls(gh_calls)
 
 
 def test_dispatch_checks_execution_and_explicit_roots(
-    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch, gh_calls: Path
 ) -> None:
     monkeypatch.chdir(experiment / "spec-dock")
     for args in (("scope", "close", "iss-1"), ("canonical", "status"), ("workspace", "doctor")):
@@ -152,3 +170,12 @@ def test_dispatch_checks_execution_and_explicit_roots(
     monkeypatch.chdir(world.tmp_path)
     _assert_refused(world, "--project", str(experiment), "scope", "close", "iss-1")
     assert not world.requests()
+    assert _no_gh_calls(gh_calls)
+
+
+def test_gh_calls_sees_a_start_that_the_fake_does_not_record(world: CanonicalWorld, gh_calls: Path) -> None:
+    import subprocess
+
+    subprocess.run(["gh", "--version"], capture_output=True, check=False)
+    assert not world.requests()
+    assert not _no_gh_calls(gh_calls)

@@ -437,3 +437,50 @@ def test_experiment_output_removes_link_guidance_from_marker_values_and_paths(
         code, stdout, stderr = dispatch(parse_vnext(argv), root)
         assert code == expected_code
         assert old_guidance not in stdout + stderr
+
+
+@pytest.mark.parametrize("git_version", [(2, 34, 0), (2, 54, 0)])
+def test_require_linked_names_the_experiment_before_the_git_version(
+    tmp_path: Path, git_version: tuple[int, int, int]
+) -> None:
+    from spec_dock.runtime.application import canonical_catalog
+    from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+    from spec_dock.runtime.application.project_context import ProjectContext
+    from spec_dock.runtime.domain.work_target import PhysicalIdentity
+    from tests.support.canonical_repo import environment
+
+    common = tmp_path / ".git"
+    common.mkdir()
+    identity = PhysicalIdentity("posix", "1", "2")
+    context = ProjectContext(tmp_path, common, identity, identity, None, None, {})
+    marker = tmp_path / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    with pytest.raises(CanonicalCommandError) as caught:
+        canonical_catalog.require_linked(context, environment=environment(git_version=git_version))
+    assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
+
+
+def test_dispatch_checks_the_marker_at_the_root_an_explicit_project_resolves_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment = world.worktree("experiment")
+    marker = experiment / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    (tmp_path / "plain-file").write_text("", encoding="utf-8")
+    project = f"{tmp_path}/plain-file/../experiment"
+    monkeypatch.chdir(world.main)
+    for argv in (["canonical", "check"], ["canonical", "status"]):
+        code = cli.main([*argv, "--project", project, "--json"])
+        payload = json.loads(capsys.readouterr().out)
+        if argv == ["canonical", "status"] and code == 0:
+            assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
+            continue
+        assert code == 3, payload
+        assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+        assert payload["effects"] == []

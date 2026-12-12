@@ -82,10 +82,13 @@ def refuse_experiment(*checkouts: Path | None) -> None:
 
 
 def experiment_warning(details: dict[str, object]) -> Diagnostic:
-    return Diagnostic(
-        CANONICAL_EXPERIMENT_CHECKOUT,
-        f"{details['checkout']} is an experiment worktree; next: {EXPERIMENT_RECOVERY}",
-        {**details, "next_step": EXPERIMENT_RECOVERY},
+    # Callers outside the experiment (link_after_command) render this as is, so redirect it here (R-02).
+    return _redirect(
+        Diagnostic(
+            CANONICAL_EXPERIMENT_CHECKOUT,
+            f"{details['checkout']} is an experiment worktree; next: {EXPERIMENT_RECOVERY}",
+            {**details, "next_step": EXPERIMENT_RECOVERY},
+        )
     )
 
 

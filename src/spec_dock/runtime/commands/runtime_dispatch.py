@@ -134,9 +134,11 @@ def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path |
         if (marker := find_experiment_in_ancestors(cwd, project, installation)) is not None:
             raise experiment_error(marker)
         return None
-    marker = find_experiment(cwd_root, project, installation)
+    # The handlers resolve explicit paths physically (`file/..` collapses), so check that root as well.
+    physical_project, physical_installation = _physical(project), _physical(installation)
+    marker = find_experiment(cwd_root, project, physical_project, installation, physical_installation)
     if marker is not None:
-        target = installation or project or cwd_root
+        target = physical_installation or physical_project or cwd_root
         if command not in EXPERIMENT_ALLOWED_PATHS or (target != marker.checkout and find_experiment(target) is None):
             raise experiment_error(marker)
     return marker
@@ -149,6 +151,15 @@ def _explicit_root(value: str | None, cwd: Path) -> Path | None:
         return cwd / Path(value).expanduser()
     except RuntimeError:
         return None
+
+
+def _physical(path: Path | None) -> Path | None:
+    if path is None:
+        return None
+    try:
+        return path.resolve(strict=False)
+    except (OSError, RuntimeError):
+        return path
 
 
 def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Path) -> ExperimentMarker | None:

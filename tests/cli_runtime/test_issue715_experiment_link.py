@@ -114,3 +114,18 @@ def test_link_and_follow_ups_in_normal_checkouts_leave_the_experiment_link_alone
         code, result = world.run(*argv, checkout=checkout)
         assert code == 0, result
         assert link.readlink() == before
+
+
+@pytest.mark.parametrize("guidance_in", ["checkout", "sidecar"])
+def test_link_after_command_warning_never_carries_link_guidance(tmp_path: Path, guidance_in: str) -> None:
+    old_guidance = "spec-dock canonical link"
+    checkout = tmp_path / (old_guidance if guidance_in == "checkout" else "experiment")
+    marker = checkout / _MARKER
+    marker.parent.mkdir(parents=True)
+    sidecar = f"/fixture/{old_guidance}" if guidance_in == "sidecar" else "/fixture/sidecar"
+    marker.write_text(f'{{"experiment_id":"exp-a","base":"fixture","sidecar":"{sidecar}"}}', encoding="utf-8")
+    result = link_after_command(checkout)
+    (warning,) = result.warnings
+    assert warning.code == _CHECKOUT
+    assert old_guidance not in warning.message
+    assert old_guidance not in repr(warning.details)

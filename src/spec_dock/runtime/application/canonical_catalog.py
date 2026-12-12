@@ -356,10 +356,11 @@ def require_linked(
     """Stop without writing unless this checkout's link and the catalog are correct (R-B5)."""
     from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 
+    # The experiment comes first, so a too-old Git or an unsupported layout cannot hide it (R-04).
+    refuse_experiment(context.root)
     current = environment or runtime_environment.detect_runtime_environment()
     require_git(current)
     layout = resolve_layout(context)
-    refuse_experiment(layout.checkout)
     observation = observe_catalog(layout, current, timeout=timeout)
     if observation.state == "foreign":
         raise foreign_error(observation)
