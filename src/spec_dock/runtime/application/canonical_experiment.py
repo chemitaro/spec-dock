@@ -140,7 +140,8 @@ def _redirect(value: T, *, steps: bool = False) -> T:
             prefix = value.message.removesuffix(f"; next: {step}")
             value = replace(value, message=f"{prefix}; next: {EXPERIMENT_RECOVERY}")
     if not steps and isinstance(value, str) and _LINK_GUIDANCE in value:
-        prefix, separator, _ = value.partition("; next: ")
+        # The guidance is the tail; a path in the body may itself contain the separator (R-04).
+        prefix, separator, _ = value.rpartition("; next: ")
         if separator and _LINK_GUIDANCE not in prefix:
             return cast("T", f"{prefix}{separator}{EXPERIMENT_RECOVERY}")
         return cast("T", EXPERIMENT_RECOVERY)

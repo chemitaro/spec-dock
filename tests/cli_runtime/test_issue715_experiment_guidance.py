@@ -315,6 +315,10 @@ def test_next_separator_in_checkout_path_is_preserved(world: CanonicalWorld) -> 
     assert payload["data"]["link"]["experiment"]["marker"] == str(marker)
     (warning,) = [w for w in payload["warnings"] if w["code"] == _CODE]
     assert warning["message"] == f"{root} is an experiment worktree; next: {EXPERIMENT_RECOVERY}"
+    (link_warning,) = [w for w in payload["warnings"] if w["code"] == "CANONICAL_NOT_LINKED"]
+    link = root / "spec-dock" / "initiatives"
+    assert link_warning["message"] == f"{link} is absent; next: {EXPERIMENT_RECOVERY}"
+    assert link_warning["details"]["path"] == str(link)
     code, refusal = world.run("scope", "close", "iss-1", checkout=root)
     assert code == 3 and refusal["error"]["code"] == _CODE
     for diagnostic in (warning, refusal["error"]):
