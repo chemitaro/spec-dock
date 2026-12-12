@@ -5,7 +5,7 @@ package spec
 goal: "SpecDock 0.9.15 が出て、この環境の道具と常駐のダッシュボードに #722 と #725 の直しが届く。"
 
 steps: {
-	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）", realizes: ["R-01", "R-02", "R-03"], status: "todo", session: "impl", text: "完了：T-01〜T-03 が通る。検証：`uv run --python 3.12 pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし。"}
+	"S-01": {title: "版・migration.md・inventory・fixture・統合テスト（D-01〜D-03）", realizes: ["R-01", "R-02", "R-03"], status: "done", session: "impl", text: "完了：T-01〜T-03 が通る。検証：`uv run --python 3.12 pytest tests/integration -k release`、`uv lock --check`、`make lint`。区切りのレビューなし。"}
 	"S-02": {title: "マージの後の配布と確かめ（D-04）：タグ、wheel、uv tool install、常駐の版、47800 の資産", realizes: ["R-04", "F-01", "F-02"], status: "todo", after: ["S-01"], session: "spec", text: "完了：T-04。マージの後に対話の進行担当（このセッション）が行う。"}
 }
 

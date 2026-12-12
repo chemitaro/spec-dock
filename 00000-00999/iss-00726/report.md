@@ -12,9 +12,20 @@ ID: "iss-00726"
 
 ## Outcome
 
+- S-01（`d983c39dc`）：版を 0.9.15 にした（pyproject.toml、uv.lock は `uv lock` で、`system/spec-dock-version` の提供側と dogfood）。migration.md（提供側と dogfood、バイト一致）の「## 0.9.14 への更新」の直後に「## 0.9.15 への更新」を足した（#722 の実線と最大5分の保持、#725 の作り直しの抑制と重い間の点の停止、公開の契約は変わらない、変わる配布資産は2つ、installation update は必須でない、常駐の自動の起動し直し、0.9.14 への戻し方）。0.9.14 以前の部分は変えていない。
+- `static-inventory.json` の migration.md と版のファイルの2行の sha256 を今のハッシュにし、v0.9.14 のバイトのハッシュを known_old_sha256 の末尾に足した。fixture `tests/fixtures/issue726/`（`git show v0.9.14:<path>` のバイト）、統合テスト `tests/integration/test_issue726_release_0_9_15.py`（T-01〜T-03）を足し、`test_issue711_release_0_9_14.py` の版固定の試験を外して見出しの検査を「0.9.13 の直後に 0.9.14」にした。
+- S-02（マージの後の配布と確かめ）は未実施（依頼元が行う）。
+
 ## Verification
 
+- 基準（開始のコミット `7355f9b44` の一時の detached worktree、Python 3.12）：`uv run --python 3.12 pytest tests/integration -k release` 98 passed、`make lint` 合格、`uv lock --check` 合格。
+- Red：新しい試験を開始のコミットの上で走らせ、5件すべて失敗。
+- Green（`d983c39dc` と同じ作業ツリー）：`uv run --python 3.12 pytest tests/integration -k release` 102 passed（0.9.14 の版固定の1件を外し、5件を足した）、`make lint`（ruff check・format・mypy）合格、`uv lock --check` 合格。
+- 版の文字列 0.9.14 がほかの場所（fixture・uv.lock・migration.md・仕様を除く）に残っていないことを `rg` で確かめた。
+
 ## Residual Risks / Follow-ups
+
+- AGENTS.md の人手のマージの文言（「Keep the repository's human PR merge gate」「a human performs the merge」）を、利用者が 2026-12-12 に許したエージェントのマージに合わせる。
 
 ## レビュー記録
 
