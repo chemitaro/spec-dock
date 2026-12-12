@@ -587,3 +587,80 @@ def test_repository_independent_handlers_refuse_at_the_root_they_resolve(
     assert code == 3, payload
     assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
     assert payload["effects"] == []
+
+
+def _experiment_behind_a_file(world: object, tmp_path: Path) -> tuple[Path, str]:
+    from pathlib import Path as RealPath
+
+    experiment = world.worktree("experiment")  # type: ignore[attr-defined]
+    marker = experiment / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}", encoding="utf-8")
+    (tmp_path / "plain-file").write_text("", encoding="utf-8")
+    project = f"{tmp_path}/plain-file/../experiment"
+    try:
+        RealPath(project).resolve(strict=True)
+    except OSError:
+        pytest.skip("this Python's realpath does not collapse `file/..`; the root never resolves to the experiment")
+    return experiment, project
+
+
+@pytest.mark.parametrize("declaration", ["missing", "schema-3"])
+@pytest.mark.parametrize("argv", [["todo", "settings"], ["scope", "close", "iss-1"], ["active", "show"]])
+def test_a_resolved_experiment_with_an_old_or_missing_declaration_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    argv: list[str],
+    declaration: str,
+) -> None:
+    """R-03: with a marker, an old or broken declaration still ends in the dedicated error, at the resolved root too."""
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment, project = _experiment_behind_a_file(world, tmp_path)
+    workspace = experiment / "spec-dock/workspace.json"
+    if declaration == "missing":
+        workspace.unlink()
+    else:
+        workspace.write_text('{"schema_version": 3}', encoding="utf-8")
+    monkeypatch.chdir(world.main)
+    code = cli.main([*argv, "--project", project, "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 3, payload
+    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert payload["effects"] == []
+
+
+def test_an_allowed_command_from_an_experiment_may_name_the_same_experiment_through_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """R-03: the allow-list check compares the root the explicit path resolves to, not its spelling."""
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment, project = _experiment_behind_a_file(world, tmp_path)
+    monkeypatch.chdir(experiment)
+    code = cli.main(["canonical", "status", "--project", project, "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 0, payload
+    assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
+
+
+def test_an_allowed_command_from_an_experiment_naming_main_through_a_file_is_still_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from spec_dock import cli
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment, _ = _experiment_behind_a_file(world, tmp_path)
+    project = f"{tmp_path}/plain-file/../{world.main.name}"
+    monkeypatch.chdir(experiment)
+    code = cli.main(["canonical", "status", "--project", project, "--json"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 3, payload
+    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert payload["effects"] == []

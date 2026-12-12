@@ -81,6 +81,17 @@ def refuse_experiment(*checkouts: Path | None) -> None:
         raise experiment_error(marker)
 
 
+def find_resolved_experiment(project: str | None, cwd: Path) -> ExperimentMarker | None:
+    """Only after resolving failed: the root an explicit `--project` resolves to can differ from its spelling."""
+    if not project:
+        return None
+    try:
+        root = (cwd / Path(project).expanduser()).resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None
+    return find_experiment(root)
+
+
 def experiment_warning(details: dict[str, object]) -> Diagnostic:
     # Callers outside the experiment (link_after_command) render this as is, so redirect it here (R-02).
     return _redirect(

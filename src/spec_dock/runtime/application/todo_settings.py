@@ -21,15 +21,19 @@ if TYPE_CHECKING:
 
 
 def show_settings(namespace: argparse.Namespace, cwd: Path) -> OperationResult[object]:
+    from spec_dock.runtime.application.canonical_experiment import experiment_error, find_resolved_experiment
     from spec_dock.runtime.application.project_context import WorkspaceNotMigrated, resolve_context
     from spec_dock.runtime.infra.git_process import GitProcessError
 
     try:
         context = resolve_context(namespace.project, cwd, timeout=namespace.timeout)
-    except WorkspaceNotMigrated:
-        raise
-    except (ValueError, OSError, GitProcessError):  # not a Git worktree or no workspace declaration
-        context = None
+    except (WorkspaceNotMigrated, ValueError, OSError, GitProcessError) as error:
+        # The entry saw only the spelling of --project; the root it resolves to may be an experiment (R-03).
+        if (marker := find_resolved_experiment(namespace.project, cwd)) is not None:
+            raise experiment_error(marker) from None
+        if isinstance(error, WorkspaceNotMigrated):
+            raise
+        context = None  # not a Git worktree or no workspace declaration
     try:
         if context is None:
             effective = resolve((read_user_todo_settings(), Layer("repository", None, "not_applicable", None, {})))
