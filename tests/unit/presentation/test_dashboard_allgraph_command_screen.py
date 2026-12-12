@@ -371,6 +371,15 @@ RUNS += [
         "docs": DOCS,
         "steps": [{"orcaStatus": "unreachable"}, {"orcaStatus": "ok"}],
     },
+    # iss-00724 T-03: the page's long tasks: 600ms (not busy), 600ms more (busy), the lines drawn again (still busy)
+    {
+        "name": "busy",
+        "longTasks": True,
+        "orca": {"summary": FLAT},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [{"summary": CROSS}, {"longTask": 600}, {"longTask": 600}, {"summary": OTHER}],
+    },
 ]
 
 
@@ -465,6 +474,21 @@ def test_a_summary_new_only_in_its_times_keeps_the_layers(runs: dict[str, Any]) 
     assert (times["cmd"], times["top"], times["band"]) == (first["cmd"], first["top"], first["band"])
     assert times["stats"]["composes"] == first["stats"]["composes"]
     assert branch["cmd"] != first["cmd"]
+
+
+def test_a_busy_page_marks_the_area_without_drawing_again(drawn: dict[str, Any]) -> None:
+    """iss-00724 T-03 / R-02: 1200ms of long tasks add is-busy and draw nothing again; drawn again it stays; F-02."""
+    _, cross, little, busy, other = drawn["busy"]["shots"]
+    assert [s["busy"] for s in (cross, little, busy, other)] == [False, False, True, True]
+    for shot in (little, busy):
+        assert (shot["cmd"], shot["top"], shot["band"], shot["stats"]) == (
+            cross["cmd"],
+            cross["top"],
+            cross["band"],
+            cross["stats"],
+        )
+    assert other["cmd"] != cross["cmd"]
+    assert drawn["busy"]["left"]["busy"] is False and drawn["busy"]["left"]["longWatching"] == 0
 
 
 def test_pressing_the_band_agent_opens_its_chat_and_highlights_its_lines(runs: dict[str, Any]) -> None:
@@ -567,11 +591,18 @@ def test_the_motion_stills_and_watches_on_the_cross_repository_structure(drawn: 
     assert first["phases"] > 0
     assert first["observed"]["live"] == 1 and first["observed"]["count"] == first["phases"] + 1
     assert first["observed"]["roots"][0].split()[0] == "gx-view"
-    assert first["motion"] == {"phases": first["phases"], "ripples": 1, "off": 0, "still": False}
+    assert first["motion"] == {"phases": first["phases"], "ripples": 1, "off": 0, "still": False, "busy": False}
     assert shots[5]["off"] == first["phases"] + 1 and shots[5]["motion"]["off"] == first["phases"] + 1
     gone = shots[9]
     assert gone["layers"] == [] and gone["observed"]["live"] == 0 and not gone["still"]
-    assert drawn["motion"]["left"] == {"observed": 0, "timers": 0, "listeners": 0, "still": False}
+    assert drawn["motion"]["left"] == {
+        "observed": 0,
+        "timers": 0,
+        "listeners": 0,
+        "still": False,
+        "busy": False,
+        "longWatching": 0,
+    }
     for name, run in drawn.items():
         assert run["left"]["observed"] == 0 and run["left"]["timers"] == 0, name
 

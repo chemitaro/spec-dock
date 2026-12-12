@@ -10,7 +10,8 @@
 //       {tap: selector} (a pointer tap), {key: "Enter" | " " | "Escape", on: selector?}, {click: selector},
 //       {sheet: {on: selector, dy}} (a finger on the panel moves dy px; up is positive), {grab: true} (a tap on the grab),
 //       {drag: true} (a drag on the graph area), {wheel: {dx, dy}}, {advance: ms} (the motion's clock, iss-00646),
-//       {hidden: bool} (the page goes to the back or comes back), {tell: {sel, hit}} (IntersectionObserver's answer)
+//       {hidden: bool} (the page goes to the back or comes back), {tell: {sel, hit}} (IntersectionObserver's answer),
+//       {longTask: ms} (iss-00724: a long task of the page, with run.longTasks)
 // iss-00655: wheel also takes {mode (deltaMode), wy (wheelDeltaY), shift, ctrl, x, y}; key takes shift, and on: "main"
 // (the screen's container) or "input" (an input in the graph area); {viewHidden: bool} hides the graph area.
 // run.io: the page has an IntersectionObserver (the fake one of fake_motion.mjs); without it, none (F-01).
@@ -103,6 +104,7 @@ function snap(root) {
     worldSvgs: world.children.filter((c) => c instanceof Element && c.tag === "svg").map((c) => c.getAttribute("class")),
     rings: world.querySelectorAll(".cr").map((c) => c.tag + ":" + c.children.filter((i) => i instanceof Element).map((i) => `${i.tag}.${i.getAttribute("class")}`).join(",")),
     still: q(".gx-view").classList.contains("is-still"),
+    busy: q(".gx-view").classList.contains("is-busy"), // iss-00724
     label: q(".gx-view").getAttribute("aria-label"),
     keyPrevented,
     off: world.querySelectorAll(".is-off").map((el) => (el.classList.contains("cr") ? "cr" : "ph")),
@@ -236,6 +238,7 @@ async function step(root, s, orca, ctx) {
     skew += s.advance;
     motion.advance(s.advance);
   }
+  else if (s.longTask) motion.longTask(s.longTask); // iss-00724: the page's long task of this many ms
   else if (s.hidden !== undefined) motion.setHidden(s.hidden);
   else if (s.tell) motion.tell(s.tell.sel, s.tell.hit);
   else if (s.key) {
@@ -270,6 +273,7 @@ for (const run of request.runs || []) {
   page.store.clear();
   motion.reset();
   motion.useObserver(!!run.io);
+  motion.useLongTasks(!!run.longTasks); // iss-00724
   const root = new Element("main");
   const orca = run.orca === false ? null : fakeOrca({}, { command: !!run.orca?.command });
   if (orca && run.orca?.summary) orca.set({ summary: run.orca.summary, order: run.orca.order });
@@ -301,6 +305,8 @@ for (const run of request.runs || []) {
     timers: motion.pending(),
     listeners: (page.docListeners.visibilitychange || []).length,
     still: view.classList.contains("is-still"),
+    busy: view.classList.contains("is-busy"),
+    longWatching: motion.longWatching(),
   };
   runs[run.name] = shots;
 }

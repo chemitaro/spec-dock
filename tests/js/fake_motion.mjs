@@ -2,6 +2,8 @@
 // fake_dom.mjs. setTimeout with a delay above 0 waits on a clock that only advance(ms) moves (0 stays the real one, so
 // settle() still runs the page's tasks); setHidden(bool) sets document.visibilityState and sends visibilitychange;
 // useObserver(true) gives the page a fake IntersectionObserver whose answers tell(selector, hit) sends.
+// iss-00724: useLongTasks(true) gives the page a PerformanceObserver that knows "longtask"; longTask(ms) reports one
+// long task of ms ending now to the live ones (false: none, as in node).
 const realSet = globalThis.setTimeout;
 const realClear = globalThis.clearTimeout;
 
@@ -39,7 +41,34 @@ export function installMotion(page) {
     }
   }
 
+  const longObservers = [];
+  const plainPO = globalThis.PerformanceObserver;
+  class FakePerformanceObserver {
+    static supportedEntryTypes = ["longtask"];
+    constructor(cb) {
+      this.cb = cb;
+      this.alive = false;
+      longObservers.push(this);
+    }
+    observe() {
+      this.alive = true;
+    }
+    disconnect() {
+      this.alive = false;
+    }
+  }
+
   return {
+    useLongTasks(on) {
+      if (on) globalThis.PerformanceObserver = FakePerformanceObserver;
+      else if (plainPO) globalThis.PerformanceObserver = plainPO;
+      else delete globalThis.PerformanceObserver;
+    },
+    longTask(ms) {
+      const entries = [{ entryType: "longtask", startTime: performance.now() - ms, duration: ms }];
+      for (const o of longObservers.filter((x) => x.alive)) o.cb({ getEntries: () => entries }, o);
+    },
+    longWatching: () => longObservers.filter((x) => x.alive).length,
     advance(ms) {
       now += ms;
       for (;;) {
@@ -82,6 +111,7 @@ export function installMotion(page) {
     reset() {
       timers.clear();
       observers.length = 0;
+      longObservers.length = 0;
       globalThis.document.visibilityState = "visible";
       globalThis.document.hidden = false;
     },

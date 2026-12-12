@@ -278,6 +278,22 @@ def test_the_motion_stops_while_the_graph_moves_off_the_screen_and_at_the_back()
     assert paused.strip() == "animation-play-state: paused;"
 
 
+def test_a_busy_page_shows_one_still_picture_and_still_rings() -> None:
+    """iss-00724 T-04 / R-02, F-03: is-busy hides the pictures but data-ph 0, shows that one unmoving, stills the rings.
+
+    The busy rules outrank the reduced motion's (.gx .cl-ph: opacity 0) by their selector, so with both data-ph 0 shows.
+    """
+    assert _rule('.gx .gx-view.is-busy .cl-ph:not([data-ph="0"])').strip() == "display: none;"
+    one = _rule(".gx .gx-view.is-busy .cl-ph")
+    assert "animation: none" in one and "opacity: 1" in one and "display" not in one
+    ring = _rule(".gx .gx-view.is-busy .cr > i")
+    assert "animation: none" in ring and "transform: scale(1.4)" in ring and "opacity: .6" in ring
+    assert _rule(".gx .gx-view.is-busy .cr-b").strip() == "display: none;"
+    # no rule moves a line's dashes (iss-00646): the busy rules only stop and hide
+    busy = " ".join(body for sel, body in _rules(GRAPH_CSS) if "is-busy" in sel)
+    assert "stroke-dash" not in busy and "@keyframes" not in busy
+
+
 def test_reduced_motion_stops_the_dots_and_the_ripples() -> None:
     """T-04 / R-04, iss-00646 T-02 / R-05: no switching, only the picture shifted by 0, and one still ring."""
     media = GRAPH_CSS[GRAPH_CSS.rindex("@media (prefers-reduced-motion: reduce)") :]
@@ -593,6 +609,14 @@ RUNS += [
         "orca": {"summary": FIVE},
         "steps": [{"orcaStatus": "unreachable"}, {"orcaStatus": "ok"}],
     },
+    # iss-00724 T-03: the page's long tasks: 600ms (not busy), 600ms more (busy), the lines drawn again (still busy)
+    {
+        "name": "busy",
+        "longTasks": True,
+        "orca": {"summary": FIVE},
+        "steps": [{"longTask": 600}, {"longTask": 600}, {"summary": WORKING}],
+    },
+    {"name": "busyless", "orca": {"summary": FIVE}, "steps": [{"longTask": 1200}]},  # F-01: no longtask type
 ]
 
 
@@ -896,11 +920,42 @@ def test_a_move_stills_the_motion_for_its_quiet_time(drawn: dict[str, Any]) -> N
     assert shots[0]["still"]  # the first view is placed: a move too
     expect = [True, False, True, True, True, True, False, True, False, True, True, True, False, True, True, True, False]
     assert [shot["still"] for shot in shots] == expect
-    assert shots[6]["audit"]["motion"] == {"phases": 0, "ripples": 0, "off": 0, "still": False}  # no observer (F-01)
+    assert shots[6]["audit"]["motion"] == {
+        "phases": 0,
+        "ripples": 0,
+        "off": 0,
+        "still": False,
+        "busy": False,
+    }  # no observer (F-01)
     assert shots[2]["audit"]["motion"]["still"] is True
     assert shots[16]["phases"] > 0 and shots[16]["off"] == []
     left = drawn["after"]["still"]
-    assert left == {"observed": left["observed"], "timers": 0, "listeners": 0, "still": False}
+    assert left == {
+        "observed": left["observed"],
+        "timers": 0,
+        "listeners": 0,
+        "still": False,
+        "busy": False,
+        "longWatching": 0,
+    }
+
+
+def test_a_busy_page_marks_the_area_without_drawing_again(drawn: dict[str, Any]) -> None:
+    """iss-00724 T-03 / R-02: 1200ms of long tasks add is-busy and draw nothing again; drawn again it stays; F-01, F-02."""
+    first, little, busy, working = drawn["runs"]["busy"]
+    assert [s["busy"] for s in (first, little, busy, working)] == [False, False, True, True]
+    for shot in (little, busy):
+        assert (shot["html"], shot["edges"], shot["cmd"], shot["top"], shot["band"]) == (
+            first["html"],
+            first["edges"],
+            first["cmd"],
+            first["top"],
+            first["band"],
+        )
+    assert busy["audit"]["motion"]["busy"] is True
+    assert working["cmd"] != first["cmd"] and working["edges"] == first["edges"]
+    assert drawn["after"]["busy"]["busy"] is False and drawn["after"]["busy"]["longWatching"] == 0  # F-02
+    assert [s["busy"] for s in drawn["runs"]["busyless"]] == [False, False]
 
 
 def test_the_watching_of_the_graph_area(drawn: dict[str, Any]) -> None:
@@ -910,7 +965,7 @@ def test_the_watching_of_the_graph_area(drawn: dict[str, Any]) -> None:
     assert first["phases"] > 0
     assert first["observed"]["live"] == 1 and first["observed"]["count"] == n and first["observed"]["gone"] == 0
     assert first["observed"]["roots"][0].split()[0] == "gx-view" and first["observed"]["threshold"] == [0]
-    assert first["audit"]["motion"] == {"phases": first["phases"], "ripples": 3, "off": 0, "still": True}
+    assert first["audit"]["motion"] == {"phases": first["phases"], "ripples": 3, "off": 0, "still": True, "busy": False}
     off = shots[1]
     assert sorted(off["off"]) == sorted(["ph"] * first["phases"] + ["cr"] * 3)
     assert off["audit"]["motion"]["off"] == n
@@ -922,7 +977,7 @@ def test_the_watching_of_the_graph_area(drawn: dict[str, Any]) -> None:
     gone = shots[5]  # the layers removed: no watching, the still mark and its clock gone (F-02)
     assert gone["layers"] == _plain(gone["layers"])
     assert gone["observed"]["live"] == 0 and not gone["still"]
-    assert gone["audit"]["motion"] == {"phases": 0, "ripples": 0, "off": 0, "still": False}
+    assert gone["audit"]["motion"] == {"phases": 0, "ripples": 0, "off": 0, "still": False, "busy": False}
     back = shots[6]
     assert back["observed"]["live"] == 1 and back["observed"]["gone"] == 0
     assert shots[7]["still"] and shots[8]["still"] and shots[8]["observed"]["live"] == 0
