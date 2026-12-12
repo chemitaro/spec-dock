@@ -1,0 +1,391 @@
+{
+ "note": "iss-00724 S-03: headless Chrome against a temporary dashboard serve (wheel of the iss-00724 branch at 74f23b388), cross-repository structure /graph, orca summary served through CDP Fetch from a frozen copy of the live orca-web summary (times: generatedAt and connection.checkedAt new at each read; since: one agent's since moves at each read)",
+ "run2_a_c_b": {
+  "started": "2026-12-12T02:37:27.766Z",
+  "a": {
+   "counts": {
+    "busy": false,
+    "ph": 60,
+    "phShown": 60,
+    "flow": 65,
+    "lines": 71,
+    "rings": 3
+   },
+   "window": {
+    "longtasks": 1,
+    "longMs": 176,
+    "maxMs": 176,
+    "busySamples": 0,
+    "samples": 120,
+    "swaps": 6
+   },
+   "layers": 234,
+   "served": 5,
+   "swapLog": [
+    [
+     9344,
+     "gx-cmd",
+     "-"
+    ],
+    [
+     9344,
+     "gx-cmd-top",
+     "-"
+    ],
+    [
+     9344,
+     "gx-band",
+     "-"
+    ],
+    [
+     9344,
+     "gx-cmd",
+     "+"
+    ],
+    [
+     9344,
+     "gx-cmd-top",
+     "+"
+    ],
+    [
+     9344,
+     "gx-band",
+     "+"
+    ]
+   ]
+  },
+  "a-since": {
+   "counts": {
+    "busy": false,
+    "ph": 60,
+    "phShown": 60,
+    "flow": 65,
+    "lines": 71,
+    "rings": 3
+   },
+   "window": {
+    "longtasks": 0,
+    "longMs": 0,
+    "maxMs": 0,
+    "busySamples": 0,
+    "samples": 120,
+    "swaps": 24
+   },
+   "layers": 234,
+   "served": 10,
+   "swapLog": [
+    [
+     81227,
+     "gx-cmd",
+     "-"
+    ],
+    [
+     81227,
+     "gx-cmd-top",
+     "-"
+    ],
+    [
+     81227,
+     "gx-band",
+     "-"
+    ],
+    [
+     81227,
+     "gx-cmd",
+     "+"
+    ],
+    [
+     81227,
+     "gx-cmd-top",
+     "+"
+    ],
+    [
+     81227,
+     "gx-band",
+     "+"
+    ],
+    [
+     96233,
+     "gx-cmd",
+     "-"
+    ],
+    [
+     96233,
+     "gx-cmd-top",
+     "-"
+    ],
+    [
+     96233,
+     "gx-band",
+     "-"
+    ],
+    [
+     96233,
+     "gx-cmd",
+     "+"
+    ],
+    [
+     96233,
+     "gx-cmd-top",
+     "+"
+    ],
+    [
+     96233,
+     "gx-band",
+     "+"
+    ]
+   ]
+  },
+  "c": {
+   "timesServed": 2,
+   "timesSwaps": 12,
+   "sinceServed": 3,
+   "sinceSwaps": 18,
+   "log": [
+    [
+     136402,
+     "gx-cmd",
+     "-"
+    ],
+    [
+     136402,
+     "gx-cmd-top",
+     "-"
+    ],
+    [
+     136402,
+     "gx-band",
+     "-"
+    ],
+    [
+     136402,
+     "gx-cmd",
+     "+"
+    ],
+    [
+     136402,
+     "gx-cmd-top",
+     "+"
+    ],
+    [
+     136402,
+     "gx-band",
+     "+"
+    ],
+    [
+     146432,
+     "gx-cmd",
+     "-"
+    ],
+    [
+     146432,
+     "gx-cmd-top",
+     "-"
+    ],
+    [
+     146432,
+     "gx-band",
+     "-"
+    ],
+    [
+     146432,
+     "gx-cmd",
+     "+"
+    ],
+    [
+     146432,
+     "gx-cmd-top",
+     "+"
+    ],
+    [
+     146432,
+     "gx-band",
+     "+"
+    ]
+   ]
+  },
+  "b": {
+   "rate": 6,
+   "before": {
+    "busy": false,
+    "ph": 60,
+    "phShown": 60,
+    "flow": 65,
+    "lines": 71,
+    "rings": 3
+   },
+   "layersBefore": 234,
+   "busyAt": 29634,
+   "during": {
+    "busy": true,
+    "ph": 60,
+    "phShown": 5,
+    "flow": 65,
+    "lines": 71,
+    "rings": 3
+   },
+   "layersBusy": 76,
+   "window": {
+    "longtasks": 7,
+    "longMs": 1665,
+    "maxMs": 1128,
+    "busySamples": 41,
+    "samples": 169,
+    "swaps": 102
+   },
+   "leftAt": 1002,
+   "after": {
+    "busy": false,
+    "ph": 60,
+    "phShown": 60,
+    "flow": 65,
+    "lines": 71,
+    "rings": 3
+   },
+   "layersAfter": 234
+  }
+ },
+ "run3_c2": {
+  "started": "2026-12-12T02:41:42.349Z",
+  "c2": {
+   "timesServed": 5,
+   "timesRedraws": 3,
+   "sinceServed": 2,
+   "sinceRedraws": 4,
+   "served": [
+    [
+     2228,
+     "times"
+    ],
+    [
+     12254,
+     "times"
+    ],
+    [
+     22276,
+     "times"
+    ],
+    [
+     32314,
+     "times"
+    ],
+    [
+     42338,
+     "times"
+    ],
+    [
+     52386,
+     "since"
+    ],
+    [
+     62422,
+     "since"
+    ]
+   ],
+   "redraws": [
+    22309,
+    27314,
+    42370,
+    47316,
+    52402,
+    62449,
+    67248
+   ]
+  }
+ },
+ "run4_diag": {
+  "started": "2026-12-12T02:43:35.883Z",
+  "diag": {
+   "served": [
+    [
+     2319,
+     "times"
+    ],
+    [
+     12346,
+     "times"
+    ],
+    [
+     22369,
+     "times"
+    ],
+    [
+     32450,
+     "times"
+    ]
+   ],
+   "redraws": [],
+   "markEvents": 11,
+   "marks": [
+    [
+     2330,
+     "sd-orca",
+     "childList",
+     "19m"
+    ],
+    [
+     2330,
+     "sd-orca",
+     "childList",
+     "8m"
+    ],
+    [
+     2330,
+     "sd-orca",
+     "childList",
+     "8m"
+    ],
+    [
+     2330,
+     "sd-orca",
+     "childList",
+     "33m"
+    ],
+    [
+     12356,
+     "sd-orca",
+     "childList",
+     "11m4h"
+    ],
+    [
+     22386,
+     "sd-orca",
+     "childList",
+     "12m"
+    ],
+    [
+     22386,
+     "sd-orca",
+     "childList",
+     "46m9h"
+    ]
+   ],
+   "slotEvents": [
+    [
+     2330,
+     "gx-band-slot",
+     "childList",
+     "2m"
+    ],
+    [
+     12356,
+     "gx-band-slot",
+     "childList",
+     "35m"
+    ],
+    [
+     12356,
+     "gx-band-slot",
+     "childList",
+     "9m"
+    ],
+    [
+     22386,
+     "gx-band-slot",
+     "childList",
+     "33m"
+    ]
+   ]
+  }
+ }
+}
