@@ -151,7 +151,8 @@ design: {
 			- `redirect_link_guidance(result)`（D-02）：結果の `error`・`warnings`・`recovery`・`data` の中の文字列を再帰的にたどり
 			  （`dict`・`list`・`tuple`・dataclass。dataclassは `dataclasses.replace` で作り直す）、`spec-dock canonical link` を含む文字列を、
 			  `"; next: "` を含めばその後ろを、含まなければ全体を `EXPERIMENT_RECOVERY` に置き換える。印から写した値（`experiment_id`・`base`・`sidecar`）と
-			  `checkout`・`marker` のパスも区別せず置き換える（R-04 を R-01 の表示より優先。識別と拒否は変わらない）。`recovery.instructions` は置き換えの後で重複を除く。
+			  `checkout`・`marker` のパスも区別せず置き換える（R-04 を R-01 の表示より優先。識別と拒否は変わらない）。
+			  `"; next: "` の後ろを置き換えた後も、文字列に `spec-dock canonical link` が残れば（`checkout` のパスを埋めた本文の前半など）、文字列の全体を `EXPERIMENT_RECOVERY` に置き換える。`recovery.instructions` は置き換えの後で重複を除く。
 			  `dispatch` が、実験の中の許可したコマンド（`workspace doctor --raw` の早い戻りを含む）の結果に、`_render_result` の直前で一度だけかける。
 			  JSONと文字の出力の両方が、この結果から描かれる。
 			- `workspace doctor`（`diagnose_workspace`）は変えない：`require_linked`（D-06）の失敗が所見になり、`canonical` は `status_of` の結果を使う。
