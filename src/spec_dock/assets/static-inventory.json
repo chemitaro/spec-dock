@@ -387,7 +387,7 @@
     {
       "path": "spec-dock/docs/migration.md",
       "source": "spec_dock/docs/migration.md",
-      "sha256": "0a71390704e6fe1dd8659294bb5d36de39cfa5d5494bf20f7b57c77b74a0044f",
+      "sha256": "5344d3d48b572232788e82d831008f961b2c6d676f9ba7be0a3c4ea0a84092b1",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -416,7 +416,8 @@
         "5a8a1108db0ff8e0f22dde8c794366989e7f095ebf8eb793cbd326b93eee0dec",
         "d4ed2d814160d290b6b8e7ec84c3d6a87140495195a2c73bbec3b15a09234e1f",
         "dcdc7f89dfd9b3ad37a4d58e952d501fc76016d2cf392b448aa94cd9d513974c",
-        "05d5e13e765f3a45576817b048cda3c56ee0ea178fc0b9bacac212dfd8403242"
+        "05d5e13e765f3a45576817b048cda3c56ee0ea178fc0b9bacac212dfd8403242",
+        "0a71390704e6fe1dd8659294bb5d36de39cfa5d5494bf20f7b57c77b74a0044f"
       ]
     },
     {
@@ -785,7 +786,7 @@
     {
       "path": "spec-dock/system/spec-dock-version",
       "source": "spec_dock/system/spec-dock-version",
-      "sha256": "0bbd754a956078db0f30b9046e487973e5a69cc7c2897332993386315f108d00",
+      "sha256": "38434c327552d062c85674f0be63c86d6c8f20acf1b59b0413d2be98e0047ee0",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -812,7 +813,8 @@
         "cd8f34a6873bdd24cb055e5d97d11fc0dac541a6939c13ef3b700c6bd28344e4",
         "afb95cbb6514aced3e091a5d8e7e017db52ed7b7faa4dbcdce9685a8f4365c09",
         "71e12a378ec002955b38b9bdfdbc8fda0fd6c2b34a505d24d6288f1e727f5911",
-        "23ad3c232d30069d96ab8ff4c17471070cfba644e9543588efe9c53692b5ce59"
+        "23ad3c232d30069d96ab8ff4c17471070cfba644e9543588efe9c53692b5ce59",
+        "0bbd754a956078db0f30b9046e487973e5a69cc7c2897332993386315f108d00"
       ]
     },
     {
