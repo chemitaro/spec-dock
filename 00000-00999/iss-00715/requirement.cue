@@ -158,9 +158,10 @@ requirements: {
 			- 実験と分かった後（入口の印か、`R-03` の (4) で確定した根の印で、許可したコマンドの対象が実験と分かった後）の許可したコマンドの出力では、
 			  成功・失敗によらず、**復旧の案内は `EXPERIMENT_RECOVERY` だけ**にする（不変条件）。すなわち、結果（`error`・`warnings`・`recovery`・`data`）の中で
 			  キーまたはフィールドの名前が `next_step` の値（`None` を除く。各項目・所見・警告・`error` の `details` の中を含む）は、すべて `EXPERIMENT_RECOVERY` にし、
-			  `"; next: "` を含む文字列（`problem()` が作る警告・所見の本文）は、その後ろを `EXPERIMENT_RECOVERY` にし、
+			  `details` に `next_step` を持つ診断（`error`・警告・所見）の本文が `"; next: "` とその `next_step` の値（置き換えの前の値）で**終わる**とき（`problem()` などが作る形）は、その末尾を `"; next: "` と `EXPERIMENT_RECOVERY` にし、
+			  それ以外の文字列（パス、印から写した値、その形で終わらない本文）は、`"; next: "` を含んでいても変えない（実験のパスが `"; next: "` を含んでも、印とcheckoutの絶対パスを返す）、
 			  `recovery` があれば `instructions` を `EXPERIMENT_RECOVERY` の1つだけにし、`error` のある結果で `recovery` がなければ、そのように作る。
-			  診断の情報（`status`・終了コード・`error` と警告・所見の番号、`"; next: "` より前の本文、`next_step` 以外の値。例：宣言が版3の `CANONICAL_NOT_MIGRATED`・exit 3）は残す。
+			  診断の情報（`status`・終了コード・`error` と警告・所見の番号、上の末尾より前の本文、`next_step` 以外の値。例：宣言が版3の `CANONICAL_NOT_MIGRATED`・exit 3）は残す。
 			  例：宣言が版3の実験の中の許可のコマンドは、`CANONICAL_NOT_MIGRATED` のまま、`NOT_MIGRATED_RECOVERY`（SpecDock 0.4.2 を入れ直す）を案内しない。
 			  警告 `CANONICAL_EXPERIMENT_CHECKOUT` は上と同じく足す。印のないときは何も変えない（`R-06`）。
 			- 実験の中では、`canonical status`・`workspace doctor` が使う状態の項目のうち、道具の設定の項目（`tools`）と、カタログへの読み書きの可否の項目（`access`）を判定しない。
@@ -175,7 +176,7 @@ requirements: {
 			"実験の中で `worktree list --json`・`worktree show <実験の根> --json` が exit 0、警告に `CANONICAL_EXPERIMENT_CHECKOUT` があり、出力の全文に `spec-dock canonical link` が現れない",
 			"宣言のない実験の中で `workspace doctor --raw --json` を実行すると、`warnings` に `CANONICAL_EXPERIMENT_CHECKOUT`（`details.marker` が入口で見つけた印）があり、出力の全文に `spec-dock canonical link` が現れない。実験の中から `--project <印のないmainの根>` を付けた `canonical status`・`workspace doctor` は、exit 3 の `CANONICAL_EXPERIMENT_CHECKOUT` で拒まれ、`gh` の代役の呼び出しの記録が空",
 			"許可した4つのコマンドを実験の中で実行した前後で、カタログの作業ツリー（`git status --porcelain` と `HEAD`）、`gh` の代役の変更の要求の記録、`work-target/`・`spec-dock/active`、実験と main のリンクが同じ（state rootの構造のsnapshotの読み取りのcacheの更新は許す）",
-			"宣言が版4・版3・なしの3通りの実験の中で、許可の4つのコマンド（`canonical status`（`--structure` あり・なし）、`workspace doctor`（`--raw` あり・なし）、`worktree list`、`worktree show <実験の根>`）を `--json` で実行し、出力のJSONを再帰的にたどると、名前が `next_step` の値はすべて `null` か `EXPERIMENT_RECOVERY`、`recovery` があれば `instructions` は `[EXPERIMENT_RECOVERY]`、`\"; next: \"` を含む文字列はすべて `EXPERIMENT_RECOVERY` で終わる。宣言が版3では `error.code` が `CANONICAL_NOT_MIGRATED`・exit 3（この Issue の前と同じ診断）で、`--json` の出力と文字の出力の全文に `reinstall SpecDock 0.4.2` と `spec-dock canonical link` が現れない",
+			"宣言が版4・版3・なしの3通りの実験の中で、許可の4つのコマンド（`canonical status`（`--structure` あり・なし）、`workspace doctor`（`--raw` あり・なし）、`worktree list`、`worktree show <実験の根>`）を `--json` で実行し、出力のJSONを再帰的にたどると、名前が `next_step` の値はすべて `null` か `EXPERIMENT_RECOVERY`、`recovery` があれば `instructions` は `[EXPERIMENT_RECOVERY]`、`details.next_step` を持つ診断の本文は、`\"; next: \"` を含むなら `\"; next: \"` と `EXPERIMENT_RECOVERY` で終わる（実験のパスが `\"; next: \"` を含まない配置で）。実験のcheckoutのパスが `\"; next: \"` を含む配置（例 `<一時>/trial; next: archive`）では、`canonical status --json` の `data.link.experiment.marker`・警告 `CANONICAL_EXPERIMENT_CHECKOUT` の `details.checkout`・`details.marker` と、`scope close iss-1 --json` の拒否の `error.details.checkout`・`error.details.marker` が実際の絶対パスのままで、警告の本文が `<実際の根> is an experiment worktree; next: ` と `EXPERIMENT_RECOVERY` をつないだ文字列になる。宣言が版3では `error.code` が `CANONICAL_NOT_MIGRATED`・exit 3（この Issue の前と同じ診断）で、`--json` の出力と文字の出力の全文に `reinstall SpecDock 0.4.2` と `spec-dock canonical link` が現れない",
 			"Codex のサンドボックス（環境変数 `CODEX_SANDBOX` の有無による既存の判定）で正本のカタログに書き込めず、Claude Code の設定にもカタログがない環境で、印のある linked worktree の `canonical status --json` の `data.link.experiment`・`data.tools`・`data.access` と、`workspace doctor --json` の `data.canonical.link.experiment`・`data.canonical.tools`・`data.canonical.access` について、印の情報があり、`tools`・`access` の `status` が `skipped`・`next_step` が `EXPERIMENT_RECOVERY` で、`CANONICAL_TOOL_SETTING_MISSING`・`CANONICAL_TOOL_SETTING_UNKNOWN`・`OS_ACCESS_DENIED` の警告がなく、出力の全文に `writable_roots`・`additionalDirectories`・`Codex configuration`・`Check the permissions of` が現れない。印のない同じ環境では、今までどおりこれらの案内が出る",
 			"印のない checkout で宣言が版3のとき、同じ4つのコマンドの出力（`recovery` の `NOT_MIGRATED_RECOVERY` を含む）は、この Issue の前と同じ。印のない checkout での `canonical status --json` の各項目の `next_step` も、この Issue の前と同じ（`R-06`）",
 		]

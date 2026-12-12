@@ -256,7 +256,12 @@ design: {
 			- `redirect_experiment_guidance(result: OperationResult) -> OperationResult`：結果の `error`・`warnings`・`recovery`・`data` を再帰的にたどり
 			  （`dict`・`list`・`tuple`・dataclass。`redirect_link_guidance` と同じたどり方）、
 			  (1) `dict` のキーか dataclass のフィールドの名前が `next_step` で、値が `None` でないものを `EXPERIMENT_RECOVERY` にする。
-			  (2) `"; next: "` を含む文字列は、最初の `"; next: "` の後ろを `EXPERIMENT_RECOVERY` にする（前の本文、すなわち診断の事実は残す）。
+			  (2) `Diagnostic`（`error`・`warnings` と、`data` の中の所見）で、`details` の `next_step` が文字列 `s` で、`message` が `"; next: " + s` で**終わる**ときだけ、
+			  その末尾を `"; next: " + EXPERIMENT_RECOVERY` にする（`s` は (1) で置き換える前の値。前の本文、すなわち診断の事実は残す）。
+			  ほかの文字列（`checkout`・`marker` などのパス、印から写した値、その形で終わらない本文）は、`"; next: "` を含んでいても (2) で変えない。
+			  基準 `a7d90989` で本文に `"; next: "` を埋める箇所（`canonical_status.status_of` の `problem()`、`canonical_link.py` の772・829・841行、
+			  `canonical_schedule.py` の387〜429行、`canonical_scope_change.py` の252行）は、どれも同じ値を `details.next_step` に持つので、この形で漏れなく扱える。
+			  入口の警告（`experiment_warning`）も同じ形である。(1)・(2) は1つの `Diagnostic` について、(2) の照合を先に、(1) の置き換えを後に行う。
 			  (3) `recovery` があれば `RecoveryInstructions((EXPERIMENT_RECOVERY,))` にし、`error` があって `recovery` がなければ、それを作る（`can_resume`・`can_rollback` は型どおり `False`）。
 			  `status`・`exit_code`・`effects`・`error`・警告・所見の番号、ほかの値は変えない（診断の情報を残す）。成功・失敗によらずかける。
 			- `dispatch` の `render` は、`admission.marker` があるとき、警告の追加（D-03 の (a)）→ `redirect_link_guidance`（(b)）→ `redirect_experiment_guidance`（(c)）の順にかける。
