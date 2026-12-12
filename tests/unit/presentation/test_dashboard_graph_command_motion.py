@@ -354,3 +354,84 @@ def test_the_values_are_escaped_and_no_length_is_written(motion: dict[str, Any])
     every = "".join(v["body"] + v["ends"] + v["band"] for v in motion["links"])
     assert "--cl-len" not in every
     assert "<animate" not in every
+
+
+# --- iss-00724 T-03: createMotion's busy mark from the page's long tasks ------------------------------------------
+
+BUSY_CHECK = ROOT / "tests" / "js" / "dashboard_graph_command_busy.mjs"
+B = {"window": 5000, "enter": 1000, "calm": 10000, "leave": 250}
+# 1100ms of long tasks within 5s: the mark comes at 1.3s
+INTO = [{"advance": 1000}, {"tasks": [[0, 600]]}, {"advance": 300}, {"tasks": [[700, 500]]}]
+BUSY_CASES: dict[str, dict[str, Any]] = {
+    "enter": {"busy": B, "steps": INTO},
+    "old": {"busy": B, "steps": [{"advance": 600}, {"tasks": [[0, 600]]}, {"advance": 5400}, {"tasks": [[5500, 500]]}]},
+    "leave": {"busy": B, "steps": [*INTO, {"advance": 9999}, {"advance": 1}]},
+    "stays": {
+        "busy": B,
+        "steps": [*INTO, {"advance": 7700}, {"tasks": [[8700, 300]]}, {"advance": 300}, {"advance": 12000}],
+    },
+    "defaults": {"busy": None, "steps": INTO},
+    "none": {"busy": B, "observe": "none", "steps": INTO},
+    "throws": {"busy": B, "observe": "throws", "steps": INTO},
+    "noPO": {"busy": B, "observe": "default", "steps": INTO},
+    "noLongtask": {"busy": B, "observe": "default", "po": "nolongtask", "steps": INTO},
+    "PO": {"busy": B, "observe": "default", "po": "ok", "steps": INTO},
+    "stop": {"busy": B, "steps": [*INTO, {"stop": True}, {"advance": 20000}]},
+}
+
+
+@pytest.fixture(scope="module")
+def busy(tmp_path_factory: pytest.TempPathFactory) -> dict[str, list[dict[str, Any]]]:
+    path = tmp_path_factory.mktemp("busy") / "request.json"
+    path.write_text(json.dumps({"cases": BUSY_CASES}), encoding="utf-8")
+    result = subprocess.run(
+        [_node(), str(BUSY_CHECK), str(ASSETS), str(path)], capture_output=True, text=True, timeout=600, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["cases"]
+
+
+def test_long_tasks_over_the_limit_mark_the_area_busy(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """R-02: 1000ms or more of long tasks within 5s add is-busy; 600ms does not; the defaults are the same numbers."""
+    for name in ("enter", "defaults", "PO"):
+        shots = busy[name]
+        assert [s["busy"] for s in shots] == [False, False, False, True], name
+        assert shots[-1]["class"] is True and shots[-1]["timers"] == 1, name
+
+
+def test_long_tasks_out_of_the_window_do_not_count(busy: dict[str, list[dict[str, Any]]]) -> None:
+    assert [s["busy"] for s in busy["old"]] == [False, False, False, False]
+
+
+def test_a_quiet_time_takes_the_mark_away(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """R-02: 10s after the mark with under 250ms of long tasks in the last 10s, is-busy goes; the clock stops."""
+    shots = busy["leave"]
+    assert [s["busy"] for s in shots] == [False, False, False, True, True, False]
+    assert shots[-1]["timers"] == 0 and shots[-1]["watching"] is True
+
+
+def test_the_mark_stays_until_a_quiet_time(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """R-02: 300ms of long tasks in the first 10s keep is-busy at the check; the next quiet 10s take it away."""
+    shots = busy["stays"]
+    assert [s["busy"] for s in shots] == [False, False, False, True, True, True, True, False]
+    assert shots[6]["timers"] == 1
+
+
+def test_without_a_long_task_observer_there_is_no_mark(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """F-01: no observer, one that throws, no PerformanceObserver or no longtask type: never is-busy, nothing watched."""
+    for name in ("none", "throws", "noPO", "noLongtask"):
+        assert all(not s["busy"] and s["timers"] == 0 and not s["watching"] for s in busy[name]), name
+    assert busy["PO"][0]["watching"] is True
+
+
+def test_stop_ends_the_watching_the_clock_and_the_mark(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """F-02: stop() disconnects the observer, clears the clock and takes is-busy away."""
+    stopped, later = busy["stop"][-2:]
+    for s in (stopped, later):
+        assert s["busy"] is False and s["class"] is False and s["timers"] == 0 and s["watching"] is False
+
+
+def test_the_busy_mark_changes_only_its_class(busy: dict[str, list[dict[str, Any]]]) -> None:
+    """R-02: the mark is one class of the area, added once and taken once."""
+    assert busy["leave"][-1]["changes"] == ["+is-busy", "-is-busy"]
+    assert busy["stop"][-1]["changes"] == ["+is-busy", "-is-busy"]

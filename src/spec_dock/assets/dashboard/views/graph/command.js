@@ -606,11 +606,29 @@ const idOf = (o) => {
   return `#${ids.get(o)}`;
 };
 
+// iss-00724 D-01: the summary by its content. Orca's summary comes as a new object every few seconds even when only its
+// fetch times moved; the top generatedAt and connection.checkedAt are left out (the page reads neither), every other
+// field stays, so any change the lines, bands or panels read draws again. A summary is never changed after it arrives
+// (orca.js replaces it), so each object is written out once.
+const contents = new WeakMap();
+const withoutTimes = (summary) =>
+  function (k, v) {
+    if (this === summary && k === "generatedAt") return undefined;
+    if (this === summary.connection && k === "checkedAt") return undefined;
+    return v;
+  };
+/** The summary's content as a string without its fetch times; String(summary) for anything not an object (null → "null"). */
+export function summaryKey(summary) {
+  if (summary === null || typeof summary !== "object") return String(summary);
+  if (!contents.has(summary)) contents.set(summary, JSON.stringify(summary, withoutTimes(summary)));
+  return contents.get(summary);
+}
+
 /**
- * The same string for the same inputs: the summary object, the routing object (V.EG), the measured widths and the
+ * The same string for the same inputs: the summary's content (summaryKey, iss-00724), the routing object (V.EG), the measured widths and the
  * recorded ids of the marks used, the structure object and the range (iss-00668 D-05), and BAND. The page draws again
  * only when it changes.
  */
 export function commandKey({ summary, routing, marks, ids: order, structure = null, range = null }) {
-  return [idOf(summary), idOf(routing), JSON.stringify(marks ?? null), JSON.stringify(order ?? null), idOf(structure), String(range), JSON.stringify(BAND)].join("|");
+  return [summaryKey(summary), idOf(routing), JSON.stringify(marks ?? null), JSON.stringify(order ?? null), idOf(structure), String(range), JSON.stringify(BAND)].join("|");
 }

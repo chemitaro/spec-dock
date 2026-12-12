@@ -377,6 +377,12 @@
 .gx .cl.is-cmd-hl .cl-tl { stroke-width: 3; }
 /* 図を動かす間とその後 0.3秒・ページが裏（.gx-view の is-still）、図の領域の外（is-off）は、その場で止める（iss-00646 D-03） */
 .gx .gx-view.is-still :is(.cl-ph, .cr > i), .gx .cl-ph.is-off, .gx .cr.is-off > i { animation-play-state: paused; }
+/* ページが重い間（.gx-view の is-busy。長いタスクが続く間、iss-00724 D-03）は、流れる線の絵を data-ph 0 の1枚だけにして止め、
+   ほかの11枚は描かない（合成の層にしない）。線は .cl-base の実線で見える。波紋は減らす設定と同じ止まった輪にする */
+.gx .gx-view.is-busy .cl-ph:not([data-ph="0"]) { display: none; }
+.gx .gx-view.is-busy .cl-ph { animation: none; opacity: 1; }
+.gx .gx-view.is-busy .cr > i { animation: none; transform: scale(1.4); opacity: .6; }
+.gx .gx-view.is-busy .cr-b { display: none; }
 /* 帯：寸法は command.js の BAND の写し（縁 1 = border、左右の余白 6 = pad、札の後ろ 6 = labelGap、ボタン 52 = slot）。一緒に直す。
    行の頭の文字（『横断の構造』の『ほかの場所』、iss-00617）の高さ 28 は BAND.h、文字の大きさは labelWidth の見積もりの写し */
 .gx .gx-world > .gx-band { position: absolute; left: 0; top: 0; z-index: 6; }

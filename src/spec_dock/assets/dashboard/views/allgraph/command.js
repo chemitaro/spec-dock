@@ -5,7 +5,7 @@
 // Pure computation like compose.js: no DOM, no clock, no network. The page passes compose() as a function where the
 // frames shown are needed, and the measured marks of each repository as spotsOf.
 import { normPath, summaryValid } from "../../core/orca_match.js";
-import { BAND, bandItems, bandKeys, bandRowHeight, bandRowWidth, bandSizes, commandModel, placer } from "../graph/command.js";
+import { BAND, bandItems, bandKeys, bandRowHeight, bandRowWidth, bandSizes, commandModel, placer, summaryKey } from "../graph/command.js";
 import { UNSCOPED, unscopedItems } from "../graph/unscoped.js";
 import { REPO } from "./compose.js";
 
@@ -223,12 +223,12 @@ const idOf = (o) => {
 };
 
 /**
- * The same string for the same inputs (graph/command.js's commandKey's way): the summary object, each repository's
- * structure and routing objects, its measured widths and recorded ids of the marks, the shown frames' keys, and the
- * composed frames (comp; null leaves it out, for F-05's count of the places' inputs) and the range (iss-00668 D-06).
+ * The same string for the same inputs (graph/command.js's commandKey's way): the summary's content (summaryKey,
+ * iss-00724), each repository's structure and routing objects, its measured widths and recorded ids of the marks, the
+ * shown frames' keys, and the composed frames (comp; null leaves it out, for F-05's count of the places' inputs) and the range (iss-00668 D-06).
  * @param repos [{key, structure, eg, marks, ids}]
  */
 export function crossKey({ summary, repos = [], comp = null, visible = null, range = null }) {
   const parts = repos.map((r) => `${r.key}:${idOf(r.structure)}:${idOf(r.eg)}:${JSON.stringify(r.marks ?? null)}:${JSON.stringify(r.ids ?? null)}`);
-  return [idOf(summary), ...parts, JSON.stringify(visible ?? null), comp ? idOf(comp) : "-", String(range), JSON.stringify(BAND), JSON.stringify(REPO)].join("|");
+  return [summaryKey(summary), ...parts, JSON.stringify(visible ?? null), comp ? idOf(comp) : "-", String(range), JSON.stringify(BAND), JSON.stringify(REPO)].join("|");
 }

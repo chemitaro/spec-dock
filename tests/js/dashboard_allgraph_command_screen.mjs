@@ -9,7 +9,8 @@
 //       {flip: {summary?, worktree, paths: [a, b]}} (the summary given, then from now on each read of it moves that
 //       worktree to the other path: the same summary object whose places differ each time, F-05), {tap: selector}, {click: selector},
 //       {key: "Escape" | "Enter" | " ", on: selector?}, {wheel: {dx, dy}} (the reader pans: A.moved), {range: name},
-//       {advance: ms} (the motion's clock, iss-00646), {hidden: bool}, {tell: {sel, hit}} (IntersectionObserver's answer)
+//       {advance: ms} (the motion's clock, iss-00646), {hidden: bool}, {tell: {sel, hit}} (IntersectionObserver's answer),
+//       {longTask: ms} (iss-00724: a long task of the page, with run.longTasks)
 // iss-00655: wheel also takes {mode (deltaMode), wy (wheelDeltaY), shift, ctrl, x, y}; key takes shift, and on: "main"
 // (the screen's container) or "input" (an input in the graph area); {viewHidden: bool} hides the graph area.
 // run.io: the page has an IntersectionObserver (the fake one of fake_motion.mjs); without it, none (F-01).
@@ -107,6 +108,7 @@ function snap(root) {
     svgSizes: world.querySelectorAll(".gx-cmd svg, .gx-cmd-top svg").map((sv) => [sv.getAttribute("width"), sv.getAttribute("height")]),
     phases: world.querySelectorAll(".cl-ph").length,
     still: q(".gx-view").classList.contains("is-still"),
+    busy: q(".gx-view").classList.contains("is-busy"), // iss-00724
     label: q(".gx-view").getAttribute("aria-label"),
     keyPrevented,
     off: world.querySelectorAll(".is-off").length,
@@ -235,6 +237,7 @@ async function step(root, s, orca) {
     skew += s.advance;
     motion.advance(s.advance);
   }
+  else if (s.longTask) motion.longTask(s.longTask); // iss-00724: the page's long task of this many ms
   else if (s.hidden !== undefined) motion.setHidden(s.hidden);
   else if (s.tell) motion.tell(s.tell.sel, s.tell.hit);
   await settle();
@@ -250,6 +253,7 @@ for (const r of request.runs) {
   page.store.clear();
   motion.reset();
   motion.useObserver(!!run.io);
+  motion.useLongTasks(!!run.longTasks); // iss-00724
   globalThis.getComputedStyle = run.styled ? styledStyle : plainStyle;
   if (run.range) page.store.set("specdock.allgraph.v1", JSON.stringify({ range: run.range }));
   const root = new Element("main");
@@ -284,7 +288,7 @@ for (const r of request.runs) {
   }
   const view = root.querySelector(".gx-view");
   allgraph.dispose();
-  const left = { observed: motion.observed(null).live, timers: motion.pending(), listeners: (page.docListeners.visibilitychange || []).length, still: view.classList.contains("is-still") };
+  const left = { observed: motion.observed(null).live, timers: motion.pending(), listeners: (page.docListeners.visibilitychange || []).length, still: view.classList.contains("is-still"), busy: view.classList.contains("is-busy"), longWatching: motion.longWatching() };
   out[r.name] = { shots, audit: globalThis.window.specdockCmdAudit ? "left" : "gone", left };
 }
 process.stdout.write(JSON.stringify({ runs: out }));

@@ -106,9 +106,13 @@ function itemHtml(it) {
  * The stopping of the lines' motion (iss-00646 D-03), one per screen: while the graph moves and quiet ms after it, and
  * while the page is at the back, the graph area has is-still; the pictures and ripples off the graph area have is-off
  * (an IntersectionObserver of the area, none without one: F-01). Only classes change; graph.css pauses the animations.
+ * iss-00724 D-02: while the page is busy (long tasks of busy.enter ms or more in the last busy.window ms) the area has
+ * is-busy, and graph.css shows one still picture of each line; a check every busy.calm ms takes it away once the last
+ * busy.calm ms had under busy.leave ms. No long-task observer: no mark (F-01).
  * @returns {{moved(): void, watch(world: Element | null): void, stop(): void, state(): object}}
  */
-export function createMotion(view, { quiet = 300 } = {}) {
+export function createMotion(view, { quiet = 300, busy = {} } = {}) {
+  const heavy = watchBusy(view, busy);
   let timer = null;
   let io = null;
   let phases = 0;
@@ -168,9 +172,77 @@ export function createMotion(view, { quiet = 300 } = {}) {
       clearTimer();
       document.removeEventListener("visibilitychange", onVisible);
       still(false);
+      heavy.stop();
     },
     state() {
-      return { phases, ripples, off: world ? world.querySelectorAll(".cl-ph.is-off, .cr.is-off").length : 0, still: !!view?.classList.contains("is-still") };
+      return {
+        phases,
+        ripples,
+        off: world ? world.querySelectorAll(".cl-ph.is-off, .cr.is-off").length : 0,
+        still: !!view?.classList.contains("is-still"),
+        busy: !!view?.classList.contains("is-busy"),
+      };
+    },
+  };
+}
+
+/** The page's long tasks (PerformanceObserver "longtask") as a callback of entry lists; null where it cannot be watched. */
+function observeLongTasks(cb) {
+  const PO = globalThis.PerformanceObserver;
+  if (typeof PO !== "function" || !PO.supportedEntryTypes?.includes("longtask")) return null;
+  const o = new PO((list) => cb(list.getEntries()));
+  o.observe({ type: "longtask", buffered: false });
+  return () => o.disconnect();
+}
+
+/** iss-00724 D-02: is-busy on the view while the page's long tasks pile up; only the class changes. */
+function watchBusy(view, opts) {
+  const {
+    window: span = 5000,
+    enter = 1000,
+    calm = 10000,
+    leave = 250,
+    observe = observeLongTasks,
+    now = () => performance.now(),
+    setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = (id) => clearTimeout(id),
+  } = opts;
+  let tasks = []; // [{end, duration}] of the last max(span, calm) ms
+  let timer = null;
+  let disconnect = null;
+  const keep = Math.max(span, calm);
+  const total = (ms) => {
+    const from = now() - ms;
+    return tasks.reduce((sum, t) => (t.end > from ? sum + t.duration : sum), 0);
+  };
+  const mark = (on) => view?.classList.toggle("is-busy", on);
+  const check = () => {
+    timer = null;
+    if (total(calm) < leave) mark(false);
+    else timer = setTimer(check, calm);
+  };
+  const onTasks = (entries) => {
+    const from = now() - keep;
+    tasks = tasks.filter((t) => t.end > from);
+    for (const e of entries) tasks.push({ end: e.startTime + e.duration, duration: e.duration });
+    if (timer === null && total(span) >= enter) {
+      mark(true);
+      timer = setTimer(check, calm);
+    }
+  };
+  try {
+    disconnect = typeof observe === "function" ? observe(onTasks) : null;
+  } catch {
+    disconnect = null; // F-01: the page runs as before
+  }
+  return {
+    stop() {
+      if (typeof disconnect === "function") disconnect();
+      disconnect = null;
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+      tasks = [];
+      mark(false);
     },
   };
 }

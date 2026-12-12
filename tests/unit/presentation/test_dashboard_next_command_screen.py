@@ -119,10 +119,10 @@ def test_the_structure_graphs_row_is_the_same_in_every_range(graph: dict[str, li
 
 
 def test_the_structure_graphs_next_draws_the_same_input_once(graph: dict[str, list[dict[str, Any]]]) -> None:
-    """T-03 / R-01 (iss-00615 R-08): the same summary keeps the layers; a new one draws only the layers."""
+    """T-03 / R-01 (iss-00615 R-08): the same summary keeps the layers; iss-00724 R-01: so does an equal copy."""
     first, render, news, copied = graph["again"]
     assert (render["cmd"], render["band"]) == (news["cmd"], news["band"]) == (first["cmd"], first["band"])
-    assert copied["edges"] == first["edges"] and copied["cmd"] != first["cmd"]
+    assert copied["edges"] == first["edges"] and copied["cmd"] == first["cmd"]
     assert copied["lines"] == first["lines"]
 
 
