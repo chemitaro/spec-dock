@@ -55,3 +55,13 @@ ID: "iss-00715"
 - 結果：主 `round-11.json`・`round-11.check.json`、副 `secondary/round-11.json`（作成時のworktree `iss-00715-specify` の `.workbench/spec-review/iss-00715/`）。指摘への対応は同じ所の `review-response.md` の「Series 4」以降。
 - 合格の回のP2/P3：0。
 - S-10・S-11 の担当の識別子：`gpt-6.3-astra` は Codex の利用できるモデルの一覧（`~/.codex/models_cache.json`、codex-cli 0.177.3）にあり、推論レベル low〜max（既定 medium）。`policy.md` §2 の表は名前「GPT-6.3 Astra」で書き、`~/.agents/libexec/codex-model-effort/README.md` の識別子の表にはまだない（2026-12-13 に確認）。
+
+- 仕様の修正（実装の担当が見つけた T-22 (c) と D-03・D-11 の矛盾。統括の決定、2026-12-13、task_b0cc665dac7e）：**合格**（2026-12-13、12回目）。主レーン `review-run` openai `gpt-6.2-sol` / high、副レーン anthropic `claude-opus-5-5` / high。どちらも前の回からの `--resume`。12回目 主 pass・副 pass。
+- 変えた内容：入口で印が見えず、確定した根にだけ印があるときは、許可の一覧のコマンドも宣言を読む前に `CANONICAL_EXPERIMENT_CHECKOUT` で拒む（R-03 の本文と受入の8つ目、R-04 の前提の文、decisions の13、D-03 に1文、D-11 の `check_root` の条件に `self.marker is None`、S-10、T-20 (a)）。セッションの値とステップの割り当ては変えていない。
+- 合格した文書の `sha256`（カタログの実パス `spec-dock/.canonical/00000-00999/iss-00715/`）：
+  - `requirement.cue`：`aa204945a3a97fc8c889340df3a1dac4a2d4d1fbd46a2e8559acd39c5c2c05fe`
+  - `design.cue`：`44a2a4ff6ab7c580b394937e03039c5a140dcef1fb53a452034ff974331606e8`
+  - `plan.cue`：`c183aaef237c2a5623c495aac32f9cb9966683cb4cbb934e4125c72e7dfed488`
+  - 判断の文書：11回目と同じ4つ
+- 結果：主 `round-12.json`・`round-12.check.json`、副 `secondary/round-12.json`（作成時のworktree `iss-00715-specify` の `.workbench/spec-review/iss-00715/`）。
+- 合格の回のP2/P3：P3×1（両レーンが同じ点：D-03 の102行の描画の注記「`admission.marker`。確定した根で見つかった印を含む」が変更の前の記述の残り。振る舞いは D-11 の `check_root` と描画の注記で一意に決まり、許可のコマンドが進むときの `admission.marker` は入口の印と読む）。P2×0。
