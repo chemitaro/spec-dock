@@ -16,6 +16,14 @@ ID: "iss-00726"
 - `static-inventory.json` の migration.md と版のファイルの2行の sha256 を今のハッシュにし、v0.9.14 のバイトのハッシュを known_old_sha256 の末尾に足した。fixture `tests/fixtures/issue726/`（`git show v0.9.14:<path>` のバイト）、統合テスト `tests/integration/test_issue726_release_0_9_15.py`（T-01〜T-03）を足し、`test_issue711_release_0_9_14.py` の版固定の試験を外して見出しの検査を「0.9.13 の直後に 0.9.14」にした。
 - S-02（マージの後の配布と確かめ）は未実施（依頼元が行う）。
 
+### S-02 マージの後の配布と確かめ（2026-12-13、対話の進行担当）
+
+- PR #727 を `gh pr merge --merge --match-head-commit d983c39dc…` でマージ（ac3e984f0）。CI（Provider CI、SpecDock check、Commit identity）は成功。
+- release-tag.yml が成功し、`git rev-parse v0.9.15^{commit}` = ac3e984f0d68059a86f88b1f54d653c26c43248e（マージのコミット）。
+- `git archive --prefix=src/ v0.9.15` を一時の場所に展開して `uv build --wheel`、`uv tool install --force spec_dock-0.9.15-py3-none-any.whl`。`spec-dock --version` = `spec-dock 0.9.15`。
+- `spec-dock dashboard service status --json`：package_version 0.9.15、server.version 0.9.15、running true、restart_pending false（自動で起動し直した。kickstart は不要）。
+- 127.0.0.1:47800 の `/assets/views/graph.css` に `cl-base`・`is-busy`、`/assets/core/orca.js` に `commandSummary`、`/assets/views/graph/command.js` に `summaryKey`、`/assets/views/graph/command_view.js` に `is-busy` がある（すべて 200）。
+
 ## Verification
 
 - 基準（開始のコミット `7355f9b44` の一時の detached worktree、Python 3.12）：`uv run --python 3.12 pytest tests/integration -k release` 98 passed、`make lint` 合格、`uv lock --check` 合格。
