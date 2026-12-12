@@ -84,7 +84,9 @@ def test_redirect_link_guidance_keeps_the_body_before_the_next_step_tail() -> No
         "succeeded",
         FamilyData("example", {}),
         0,
-        warnings=(Diagnostic("CANONICAL_CATALOG_UNFINISHED", f"{body}; next: {step}", {"next_step": step, "path": path}),),
+        warnings=(
+            Diagnostic("CANONICAL_CATALOG_UNFINISHED", f"{body}; next: {step}", {"next_step": step, "path": path}),
+        ),
     )
     (warning,) = redirect_link_guidance(result).warnings
     assert warning == Diagnostic(
