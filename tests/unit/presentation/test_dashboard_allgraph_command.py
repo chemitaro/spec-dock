@@ -781,10 +781,10 @@ def test_placer_gives_place_agents_places(tmp_path: Path) -> None:
 
 def test_the_key_is_the_same_for_the_same_inputs(got: dict[str, Any]) -> None:
     k = got["key"]
-    assert k["same"] and k["copied"] and k["withoutCompSame"] and k["sameRange"]
+    # iss-00724 R-01: an equal summary in another object is the same summary
+    assert k["same"] and k["copied"] and k["withoutCompSame"] and k["sameRange"] and k["otherSummary"]
     for name in (
         "otherRange",  # iss-00668 D-06
-        "otherSummary",
         "otherEg",
         "otherStructure",
         "otherMarks",
@@ -794,6 +794,36 @@ def test_the_key_is_the_same_for_the_same_inputs(got: dict[str, Any]) -> None:
         "withoutComp",
     ):
         assert k[name] is False, name
+
+
+def test_the_cross_key_leaves_out_only_the_fetch_times(tmp_path: Path) -> None:
+    """iss-00724 T-01 / R-01: crossKey reads the summary's content without generatedAt and connection.checkedAt."""
+
+    def timed(at: str, branch: str = "main", parent: Any = None) -> dict[str, Any]:
+        agents = [
+            {"id": "p", "mark": "c"},
+            {"id": "c", "mark": "w", "parent": parent if parent is not None else {"id": "p"}},
+        ]
+        return {
+            "schema": "orca-summary/v1",
+            "generatedAt": at,
+            "connection": {"status": "ok", "checkedAt": at},
+            "worktrees": [{"id": "wt-a", "path": "/w/a", "branch": branch, "agents": agents}],
+        }
+
+    got = run(
+        tmp_path,
+        {
+            "crossSummaryKeys": [
+                [timed("t0"), timed("t12")],
+                [timed("t0"), timed("t0", branch="topic")],
+                [timed("t0"), timed("t0", parent={"id": "x"})],
+                [None, None],
+                [None, timed("t0")],
+            ]
+        },
+    )["crossSummaryKeys"]
+    assert got == [True, False, False, True, False]
 
 
 # --- iss-00704: the rows wrap at the frame's and the world's width ------------------------------------------------

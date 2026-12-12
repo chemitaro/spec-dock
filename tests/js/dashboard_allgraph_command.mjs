@@ -9,6 +9,7 @@
 //   scenarios: {name: {repos: [{key, parent, structure|null, failed}], summary, range, width, marks: {key: {scope: m}},
 //              order: {worktree id: [agent id, …]}}}   -> the whole pipeline as allgraph.js runs it
 //   key: true                                           -> crossKey's answers for the same and for changed inputs
+//   crossSummaryKeys: [[a, b], …]                       -> whether crossKey is the same with each as the summary
 // Prints one JSON object; the Python test asserts on it. Every value is synthetic.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -190,6 +191,13 @@ if (request.key) {
     withoutComp: k({ comp: null }) === k({ comp: { frames: new Map() } }),
     withoutCompSame: k({ comp: null }) === k({ comp: null }),
   };
+}
+
+// iss-00724 T-01: crossKey reads the summary's content too
+if (request.crossSummaryKeys) {
+  const repos = [{ key: "a", structure: { scopes: [] }, eg: { layout: {} }, marks: null, ids: null }];
+  const k = (summary) => X.crossKey({ summary, repos, comp: null, visible: ["a"] });
+  out.crossSummaryKeys = request.crossSummaryKeys.map(([a, b]) => k(a) === k(b));
 }
 
 process.stdout.write(JSON.stringify(out));

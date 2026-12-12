@@ -378,8 +378,23 @@ for _w in NO_CHAT["worktrees"]:
 # the coordinator gone
 GONE = summary(*[w | {"agents": [a for a in w["agents"] if a["id"] != "a-coord"]} for w in FIVE["worktrees"]])
 
+
+# iss-00724 T-02: orca-web's next summary, new in every field it fetched again but its times
+def _at(at: str, since: str = "t0") -> dict[str, Any]:
+    s = copy.deepcopy(FIVE)
+    s["generatedAt"] = at
+    s["connection"]["checkedAt"] = at
+    s["worktrees"][0]["agents"][0]["since"] = since
+    return s
+
+
 BAND = '[data-cmd-agent="a-coord"]'
 RUNS: list[dict[str, Any]] = [
+    {
+        "name": "times",
+        "orca": {"summary": _at("t0")},
+        "steps": [{"summary": _at("t12")}, {"summary": _at("t24", "t1")}],
+    },
     {"name": "plain", "orca": {"summary": NO_PARENT}},
     {"name": "noorca", "orca": False},
     {
@@ -637,6 +652,14 @@ def test_news_never_lays_out_again_and_the_same_input_draws_nothing(runs: dict[s
     assert working["cmd"] != first["cmd"]
     assert first["states"]["a-coord>a-research"] == "wait" and working["states"]["a-coord>a-research"] == "flow"
     assert all(shot["edges"] == first["edges"] for shot in news)
+
+
+def test_a_summary_new_only_in_its_times_keeps_the_layers(runs: dict[str, list[dict[str, Any]]]) -> None:
+    """iss-00724 T-02 / R-01: only generatedAt and connection.checkedAt new keep every layer's element; a since draws."""
+    first, times, since = runs["times"]
+    assert first["cmd"] is not None and first["top"] is not None and first["band"] is not None
+    assert (times["cmd"], times["top"], times["band"]) == (first["cmd"], first["top"], first["band"])
+    assert since["cmd"] != first["cmd"]
 
 
 def test_the_band_shows_its_items(runs: dict[str, list[dict[str, Any]]]) -> None:

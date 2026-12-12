@@ -937,11 +937,73 @@ def test_the_key_is_the_same_for_the_same_inputs(tmp_path: Path) -> None:
     assert _run(tmp_path, {"key": True})["key"] == {
         "same": True,
         "copiedMarks": True,
-        "otherSummary": False,
+        "otherSummary": True,  # iss-00724 R-01: an equal summary in another object is the same summary
         "otherRouting": False,
         "otherWidth": False,
         "otherIds": False,
     }
+
+
+def _timed_summary(**change: Any) -> dict[str, Any]:
+    """A summary with the fetch times and one agent of each kind of field the lines read (iss-00724 T-01)."""
+    s: dict[str, Any] = {
+        "schema": "orca-summary/v1",
+        "generatedAt": "2026-12-12T00:00:00Z",
+        "connection": {"status": "ok", "checkedAt": "2026-12-12T00:00:00Z"},
+        "worktrees": [
+            {
+                "id": "wt-a",
+                "path": "/w/a",
+                "branch": "main",
+                "generatedAt": "inner",
+                "agents": [
+                    {"id": "p", "mark": "c", "since": "t0", "elapsedFrom": "t0", "checkedAt": "inner"},
+                    {"id": "c", "mark": "w", "since": "t0", "parent": {"id": "p"}},
+                ],
+            }
+        ],
+    }
+    for path, value in change.items():
+        target = s
+        keys = path.split("__")
+        for k in keys[:-1]:
+            target = target[int(k)] if isinstance(target, list) else target[k]
+        last = keys[-1]
+        if isinstance(target, list):
+            target[int(last)] = value
+        else:
+            target[last] = value
+    return s
+
+
+SUMMARY_KEY_PAIRS: dict[str, tuple[Any, Any, bool]] = {
+    "only the times": (
+        _timed_summary(),
+        _timed_summary(generatedAt="2026-12-12T00:00:12Z", connection__checkedAt="2026-12-12T00:00:12Z"),
+        True,
+    ),
+    "a copy": (_timed_summary(), _timed_summary(), True),
+    "a parent": (_timed_summary(), _timed_summary(worktrees__0__agents__1__parent=None), False),
+    "a mark": (_timed_summary(), _timed_summary(worktrees__0__agents__0__mark="w"), False),
+    "a since": (_timed_summary(), _timed_summary(worktrees__0__agents__0__since="t1"), False),
+    "an elapsedFrom": (_timed_summary(), _timed_summary(worktrees__0__agents__0__elapsedFrom="t1"), False),
+    "a branch": (_timed_summary(), _timed_summary(worktrees__0__branch="topic"), False),
+    "the connection's status": (_timed_summary(), _timed_summary(connection__status="down"), False),
+    "a deeper generatedAt": (_timed_summary(), _timed_summary(worktrees__0__generatedAt="other"), False),
+    "a deeper checkedAt": (_timed_summary(), _timed_summary(worktrees__0__agents__0__checkedAt="other"), False),
+    "null and null": (None, None, True),
+    "null and a summary": (None, _timed_summary(), False),
+    "a wrong shape": ([1, 2], [1, 2], True),
+    "a wrong shape and another": ([1, 2], [1, 3], False),
+}
+
+
+@pytest.mark.parametrize("name", list(SUMMARY_KEY_PAIRS))
+def test_the_summary_key_leaves_out_only_the_fetch_times(tmp_path: Path, name: str) -> None:
+    """iss-00724 T-01 / R-01: only the top generatedAt and connection.checkedAt are left out of the summary's key."""
+    a, b, same = SUMMARY_KEY_PAIRS[name]
+    got = _run(tmp_path, {"summaryKeys": [[a, b]]})["summaryKeys"][0]
+    assert got == {"summary": same, "command": same}
 
 
 # --- iss-00668 T-03: the badges, the fold and the wrapped agents (iss-00676 D-03: no count) ----------------------

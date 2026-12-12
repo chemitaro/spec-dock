@@ -165,6 +165,20 @@ FLIP = summary(
     wt("wt-f", "/w/a", "topic-f", [ag("f-coord")], None),
     wt("wt-c2", "/w/c-2", "iss-00002", [ag("c-own", parent="f-coord")], PROJ["c"]),
 )
+FLIP_OTHER = json.loads(json.dumps(FLIP))
+FLIP_OTHER["worktrees"][0]["branch"] = "topic-f2"
+
+
+# iss-00724 T-02: orca-web's next summary, new in every field it fetched again but its times
+def _at(at: str, branch: str = "iss-00002") -> dict[str, Any]:
+    s = json.loads(json.dumps(CROSS))
+    s["generatedAt"] = at
+    s["connection"]["checkedAt"] = at
+    for w in s["worktrees"]:
+        if w["id"] == "wt-c2":
+            w["branch"] = branch
+    return s
+
 
 # iss-00648: the coordinator directs a helper in its own band item too (a band child)
 BAND_KID = summary(
@@ -173,6 +187,13 @@ BAND_KID = summary(
 )
 BAND_BTN = '[data-cmd-agent="a-coord"]'
 RUNS: list[dict[str, Any]] = [
+    {
+        "name": "times",
+        "orca": {"summary": _at("t0")},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [{"summary": _at("t12")}, {"summary": _at("t24", "iss-00002-b")}],
+    },
     {"name": "off", "orca": False, "repos": REPOS, "docs": DOCS},
     {"name": "flat", "orca": {"summary": FLAT}, "repos": REPOS, "docs": DOCS},
     # a pair comes and goes
@@ -242,7 +263,8 @@ RUNS: list[dict[str, Any]] = [
         "steps": [
             {"flip": {"summary": FLIP, "worktree": "wt-f", "paths": ["/z/none", "/w/a"]}},
             {"news": True},
-            {"flip": {"summary": json.loads(json.dumps(FLIP)), "worktree": "wt-f", "paths": ["/z/none", "/w/a"]}},
+            # iss-00724: another summary is one whose content differs (here the worktree's branch), not another object
+            {"flip": {"summary": FLIP_OTHER, "worktree": "wt-f", "paths": ["/z/none", "/w/a"]}},
             {"summary": json.loads(json.dumps(FLIP))},
         ],
     },
@@ -434,6 +456,15 @@ def test_news_never_lays_out_or_composes_again_for_the_same_shape(runs: dict[str
     assert [s["id"] for s in copied["sections"]] == [s["id"] for s in first["sections"]]
     assert same["cmd"] == first["cmd"]  # the same summary draws nothing again
     assert copied["lines"] == first["lines"]
+
+
+def test_a_summary_new_only_in_its_times_keeps_the_layers(runs: dict[str, Any]) -> None:
+    """iss-00724 T-02 / R-01: only generatedAt and connection.checkedAt new keep every layer's element; a branch draws."""
+    first, times, branch = runs["times"]
+    assert first["cmd"] is not None and first["top"] is not None and first["band"] is not None
+    assert (times["cmd"], times["top"], times["band"]) == (first["cmd"], first["top"], first["band"])
+    assert times["stats"]["composes"] == first["stats"]["composes"]
+    assert branch["cmd"] != first["cmd"]
 
 
 def test_pressing_the_band_agent_opens_its_chat_and_highlights_its_lines(runs: dict[str, Any]) -> None:

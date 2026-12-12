@@ -9,6 +9,8 @@
 //              {items, gap, ids}}, routed: bool, routes: [{pts}], order: {worktree id: [agent id, …]}}}
 //              -> the pairs, places, band items and commandModel of each (null places: F-01)
 //   key: true                         -> commandKey's answers for the same and for changed inputs
+//   summaryKeys: [[a, b], …]          -> per pair {summary: summaryKey(a) === summaryKey(b), command: the same for
+//                                        commandKey with each as the summary} (iss-00724 T-01)
 //   hop: [[P, C, ceiling | null], …]  -> hop of each (iss-00648 D-02)
 //   bandRows: [{rows: [{key, left, top, width?, lead, items: [{key, label, kind, badge, count, agents: [id, …]}]}],
 //              pairs: [[parent, child]]}, …]  -> bandRowHeight of each row and commandModel's band and links, the ends
@@ -143,6 +145,13 @@ if (request.key) {
     otherWidth: k({}) === k({ marks: { a: { items: [40], gap: 2 } } }),
     otherIds: k({}) === k({ ids: { a: ["y"] } }),
   };
+}
+
+// iss-00724 T-01: the summary's content, not its object, in the key
+if (request.summaryKeys) {
+  const routing = { layout: {} };
+  const k = (summary) => C.commandKey({ summary, routing, marks: null, ids: null });
+  out.summaryKeys = request.summaryKeys.map(([a, b]) => ({ summary: C.summaryKey(a) === C.summaryKey(b), command: k(a) === k(b) }));
 }
 
 process.stdout.write(JSON.stringify(out));
