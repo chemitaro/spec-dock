@@ -28,11 +28,14 @@ from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, Operatio
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable
 
     from spec_dock.runtime.application.project_context import GitContext
 
 
-def installation_context(namespace: argparse.Namespace, cwd: Path) -> GitContext:
+def installation_context(
+    namespace: argparse.Namespace, cwd: Path, *, admit_root: Callable[[Path], None] | None = None
+) -> GitContext:
     value = namespace.path if namespace.command_path == "installation init" else namespace.target
     if value is not None:
         target = Path(value).expanduser()
@@ -42,8 +45,8 @@ def installation_context(namespace: argparse.Namespace, cwd: Path) -> GitContext
             strict=True
         ) != target.resolve(strict=True):
             raise ValueError("installation target conflicts with --project")
-        return resolve_git_context(str(target), cwd, timeout=namespace.timeout)
-    return resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
+        return resolve_git_context(str(target), cwd, timeout=namespace.timeout, admit_root=admit_root)
+    return resolve_git_context(namespace.project, cwd, timeout=namespace.timeout, admit_root=admit_root)
 
 
 def install_static_assets(namespace: argparse.Namespace, context: GitContext) -> OperationResult[object]:

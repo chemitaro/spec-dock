@@ -9,8 +9,6 @@ from pathlib import PurePosixPath
 import stat
 from typing import TYPE_CHECKING, Literal
 
-from spec_dock.runtime.infra.json_store import open_guarded_directory
-
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -73,7 +71,17 @@ def read_experiment_marker(checkout: Path) -> ExperimentMarker | None:
 
 
 def _read_payload(checkout: Path, path: Path) -> object:
-    parent = open_guarded_directory(checkout.resolve(strict=True) / EXPERIMENT_MARKER_RELATIVE.parent)
+    # Follow the supplied checkout spelling, but never links below that boundary.
+    root = os.open(checkout, os.O_RDONLY | os.O_DIRECTORY)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        workspace = os.open("spec-dock", flags, dir_fd=root)
+        try:
+            parent = os.open(".agent", flags, dir_fd=workspace)
+        finally:
+            os.close(workspace)
+    finally:
+        os.close(root)
     try:
         descriptor = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
         with os.fdopen(descriptor, "rb") as stream:

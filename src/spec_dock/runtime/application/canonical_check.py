@@ -103,9 +103,7 @@ def check_canonical_commit(namespace: argparse.Namespace, cwd: Path) -> Operatio
                 "it reads a commit tree, not a selection.",
             ),
         )
-    git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
-    # The root this handler resolved can differ from the entry's lexical path (`file/..`), so check it too (R-03 (4)).
-    refuse_experiment(git.root)
+    git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout, admit_root=refuse_experiment)
     commit = resolve_commit(git.root, namespace.commit, timeout=namespace.timeout)
     if commit is None:
         raise CanonicalCommandError(

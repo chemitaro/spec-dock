@@ -58,11 +58,9 @@ DASHBOARD_HIDDEN_BY_CONFIG = "DASHBOARD_HIDDEN_BY_CONFIG"
 def stop_on_schema_three(namespace: argparse.Namespace, cwd: Path) -> None:
     """`serve` and `list` need no checkout, but inside a schema-3 one they stop like every command (0.5.0)."""
     try:
-        root = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout).root
+        root = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout, admit_root=refuse_experiment).root
     except (OSError, ValueError, GitProcessError):
         return  # outside any checkout: nothing to admit
-    # The root resolved from --project can differ from the entry's lexical path (`file/..`) (R-03 (4)).
-    refuse_experiment(root)
     require_migrated(root)
 
 

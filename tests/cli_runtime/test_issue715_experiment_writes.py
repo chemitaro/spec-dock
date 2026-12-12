@@ -179,3 +179,85 @@ def test_gh_calls_sees_a_start_that_the_fake_does_not_record(world: CanonicalWor
     subprocess.run(["gh", "--version"], capture_output=True, check=False)
     assert not world.requests()
     assert not _no_gh_calls(gh_calls)
+
+
+@pytest.mark.parametrize("state", ["current", "absent", "old", "invalid", "denied"])
+def test_subdirectory_is_refused_before_any_declaration(
+    world: CanonicalWorld, experiment: Path, gh_calls: Path, monkeypatch: pytest.MonkeyPatch, state: str
+) -> None:
+    monkeypatch.chdir(world.main)
+    declaration = experiment / "spec-dock/workspace.json"
+    if state == "absent":
+        declaration.unlink()
+    elif state == "old":
+        declaration.write_text('{"schema_version":3}', encoding="utf-8")
+    elif state == "invalid":
+        declaration.write_text("!", encoding="utf-8")
+    elif state == "denied":
+        declaration.chmod(0)
+    try:
+        for command in ("scope close iss-1", "todo settings", "dashboard service status", "dashboard list"):
+            _assert_refused(world, *command.split(), "--project", str(declaration.parent))
+        assert _no_gh_calls(gh_calls)
+    finally:
+        if state == "denied":
+            declaration.chmod(0o644)
+
+
+def test_diagnostic_from_experiment_requires_marker_at_spelled_target(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(experiment)
+    (world.tmp_path / "file").touch()
+    code, _ = world.run("canonical", "status", checkout=experiment)
+    assert code == 0
+    for project in (
+        f"{world.tmp_path}/file/../experiment",
+        f"{world.tmp_path}/missing/../experiment",
+        "~unknown-specdock-715/x",
+        str(world.main),
+        f"{world.tmp_path}/file/../main",
+    ):
+        _assert_refused(world, "canonical", "status", "--project", project)
+
+
+@pytest.mark.parametrize("component", ["file", "missing"])
+def test_odd_spelling_from_main_cannot_read_or_change_an_experiment(
+    world: CanonicalWorld,
+    experiment: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    gh_calls: Path,
+    dashboard_services,
+    component: str,
+) -> None:
+    from spec_dock.runtime.application import project_context
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("read an experiment declaration")
+
+    monkeypatch.chdir(world.main)
+    dashboard_services.system = "darwin"
+    (world.tmp_path / "file").touch()
+    project = f"{world.tmp_path}/{component}/../experiment"
+    before = _inventory(experiment)
+    times = {p: p.lstat().st_mtime_ns for p in experiment.rglob("*")}
+    for name in ("read_workspace_declaration", "require_migrated", "declares_schema_4"):
+        monkeypatch.setattr(project_context, name, unexpected)
+    for command in ("scope close iss-1", "canonical status", "dashboard service install"):
+        code = cli.main([*command.split(), "--project", project, "--json"])
+        payload = json.loads(world.capsys.readouterr().out)
+        if code == 3 and payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT":
+            assert payload["effects"] == []
+        elif command == "dashboard service install":
+            assert code == 0 and payload["data"]["result"]["outcome"] == "created", payload
+            assert (dashboard_services.agents_dir / "io.github.chemitaro.spec-dock.dashboard.plist").is_file()
+        else:
+            assert (code, payload["error"]["code"]) in {
+                (4, "LOCAL_TARGET_NOT_FOUND"),
+                (5, "LOCAL_IO_FAILED"),
+                (3, "PRECONDITION_FAILED"),
+            }
+            assert payload["effects"] == []
+        assert _no_gh_calls(gh_calls)
+        assert _inventory(experiment) == before
+        assert {p: p.lstat().st_mtime_ns for p in experiment.rglob("*")} == times

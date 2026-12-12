@@ -111,39 +111,29 @@ def test_dispatch_checks_marker_before_context_repository_independent_and_write_
         assert json.loads(stdout)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
 
 
-@pytest.mark.parametrize("installation", [False, True])
-def test_dispatch_rechecks_the_resolved_root(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, installation: bool
+def test_admission_runs_once_before_project_matching_and_common_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from spec_dock.runtime.application import direct_installation, project_context
-    from spec_dock.runtime.cli.options import parse_vnext
-    from spec_dock.runtime.commands import canonical_dispatch, runtime_dispatch
-    from spec_dock.runtime.domain.work_target import PhysicalIdentity
+    from spec_dock.runtime.application import project_context
+    from tests.support.canonical_repo import bare_remote, clone, isolate_user_state
 
-    root = tmp_path / "resolved"
-    marker = root / "spec-dock/.agent/experiment.json"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("{}", encoding="utf-8")
-    identity = PhysicalIdentity("posix", "1", "2")
-    context = project_context.ProjectContext(root, root / ".git", identity, identity, None, None, {})
+    isolate_user_state(monkeypatch, tmp_path)
+    root = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
+    events: list[object] = []
+    git = project_context._git
 
-    def unexpected(*args, **kwargs):
-        pytest.fail("dispatch reached a handler after the resolved root was marked")
+    def record(path, *args, **kwargs):
+        events.append(args)
+        return git(path, *args, **kwargs)
 
-    if installation:
-        monkeypatch.setattr(direct_installation, "installation_context", lambda *_: context)
-        monkeypatch.setattr(direct_installation, "install_static_assets", unexpected)
-        argv = ["installation", "update"]
-    else:
-        monkeypatch.setattr(project_context, "resolve_context", lambda *args, **kwargs: context)
-        monkeypatch.setattr(canonical_dispatch, "dispatch_canonical", unexpected)
-        argv = ["work", "start", "iss-1"]
-
-    code, stdout, _ = runtime_dispatch.dispatch(parse_vnext([*argv, "--json"]), tmp_path)
-    assert code == 3
-    error = json.loads(stdout)["error"]
-    assert error["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
-    assert error["details"]["marker"] == str(marker)
+    monkeypatch.setattr(project_context, "_git", record)
+    with pytest.raises(ValueError, match="exact Git worktree root"):
+        project_context.resolve_context(str(root / "spec-dock"), root, admit_root=events.append)
+    assert events == [("rev-parse", "--show-toplevel"), root]
+    events.clear()
+    project_context.resolve_context(str(root), root, admit_root=events.append)
+    assert events[:3] == [("rev-parse", "--show-toplevel"), root, ("rev-parse", "--git-common-dir")]
+    assert events.count(root) == 1
 
 
 @pytest.mark.parametrize("link", [False, True])
@@ -461,52 +451,61 @@ def test_require_linked_names_the_experiment_before_the_git_version(
     assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
 
 
-@pytest.mark.parametrize("realpath", ["native", "python-3.13"])
 def test_dispatch_checks_the_marker_at_the_root_an_explicit_project_resolves_to(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], realpath: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], dashboard_services
 ) -> None:
-    """`file/../experiment`: the handler refuses at the root it resolves; where `realpath` raises
-    (CPython 3.13 raises NotADirectoryError, 3.10-3.12 collapse), it fails before reading anything."""
-    from pathlib import Path as RealPath
-
-    from spec_dock import cli
+    from spec_dock.runtime.application import dashboard_service, project_context, todo_settings
+    from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands.runtime_dispatch import dispatch
+    from spec_dock.runtime.infra.git_process import GitProcessError
     from tests.support.canonical_scopes import CanonicalWorld
 
     world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment = world.worktree("experiment")
+    experiment = world.worktree("trial")
     marker = experiment / "spec-dock/.agent/experiment.json"
     marker.parent.mkdir(parents=True)
     marker.write_text("{}", encoding="utf-8")
-    (tmp_path / "plain-file").write_text("", encoding="utf-8")
-    project = f"{tmp_path}/plain-file/../experiment"
-    if realpath == "python-3.13":
-        resolve = RealPath.resolve
+    project = experiment / "spec-dock"
+    assert not issubclass(CanonicalCommandError, (ValueError, OSError, GitProcessError))
+    calls = []
+    git = project_context._git
 
-        def raising(self: RealPath, strict: bool = False) -> RealPath:
-            if strict and "plain-file/.." in str(self):
-                raise NotADirectoryError(20, "Not a directory", str(self))
-            return resolve(self, strict=strict)
+    def record(root, *args, **kwargs):
+        calls.append(args)
+        if "--git-common-dir" in args:
+            raise GitProcessError(args, b"unavailable", 1)
+        return git(root, *args, **kwargs)
 
-        monkeypatch.setattr(RealPath, "resolve", raising)
-    try:
-        RealPath(project).resolve(strict=True)
-        collapses = True
-    except OSError:
-        collapses = False
-    monkeypatch.chdir(world.main)
-    for argv in (["canonical", "check"], ["canonical", "status"]):
-        code = cli.main([*argv, "--project", project, "--json"])
-        payload = json.loads(capsys.readouterr().out)
+    def unexpected(*args, **kwargs):
+        pytest.fail("read declaration or fell back to user settings before refusing the root")
+
+    monkeypatch.setattr(project_context, "_git", record)
+    for name in ("read_workspace_declaration", "require_migrated", "declares_schema_4"):
+        monkeypatch.setattr(project_context, name, unexpected)
+    monkeypatch.setattr(todo_settings, "read_user_todo_settings", unexpected)
+    monkeypatch.setattr(dashboard_service, "detect_environment", unexpected)
+    for command in (
+        "scope close iss-1",
+        "active show",
+        "todo settings",
+        "canonical check",
+        "dashboard service status",
+        "dashboard list",
+        "dashboard service install",
+        "installation update",
+        "canonical status",
+        "workspace doctor",
+        "workspace doctor --raw",
+    ):
+        namespace = parse_vnext([*command.split(), "--project", str(project), "--json"])
+        code, output, _ = dispatch(namespace, world.main)
+        payload = json.loads(output)
+        assert code == 3 and payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT", payload
+        assert payload["error"]["details"]["checkout"] == str(experiment)
         assert payload["effects"] == []
-        if not collapses:
-            assert code == 5, payload
-            assert payload["error"]["code"] == "LOCAL_IO_FAILED"
-        elif argv == ["canonical", "status"]:
-            assert code == 0, payload
-            assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
-        else:
-            assert code == 3, payload
-            assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
+    assert all("--git-common-dir" not in args for args in calls)
+    assert not (dashboard_services.agents_dir / "io.github.chemitaro.spec-dock.dashboard.plist").exists()
 
 
 @pytest.mark.parametrize(
@@ -539,128 +538,112 @@ def test_entry_resolves_no_explicit_path_on_the_normal_path(
     assert runtime_dispatch._entry_experiment(namespace, main, main) is None
 
 
-@pytest.mark.parametrize("argv", [["canonical", "check"], ["canonical", "status"], ["scope", "close", "iss-1"]])
-def test_explicit_project_through_a_missing_component_keeps_the_not_found_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
+def test_experiment_entry_checks_only_the_spelling_of_explicit_targets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`missing/../experiment` fails like before this Issue (exit 4), even with a marked checkout at the collapsed path."""
-    from spec_dock import cli
-    from tests.support.canonical_scopes import CanonicalWorld
-
-    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment = world.worktree("experiment")
-    marker = experiment / "spec-dock/.agent/experiment.json"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("{}", encoding="utf-8")
-    monkeypatch.chdir(world.main)
-    code = cli.main([*argv, "--project", f"{tmp_path}/missing/../experiment", "--json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert code == 4, payload
-    assert payload["error"]["code"] == "LOCAL_TARGET_NOT_FOUND"
-    assert payload["effects"] == []
-
-
-@pytest.mark.parametrize("argv", [["dashboard", "list"], ["dashboard", "service", "status"], ["todo", "settings"]])
-def test_repository_independent_handlers_refuse_at_the_root_they_resolve(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], argv: list[str]
-) -> None:
-    """R-03 (4): a root resolved from `--project` (`file/..` collapses on 3.10-3.12) is checked before it is read."""
     from pathlib import Path as RealPath
 
-    from spec_dock import cli
-    from tests.support.canonical_scopes import CanonicalWorld
+    from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands.runtime_dispatch import _entry_experiment
 
-    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment = world.worktree("experiment")
-    marker = experiment / "spec-dock/.agent/experiment.json"
+    root = tmp_path / "trial"
+    marker = root / "spec-dock/.agent/experiment.json"
     marker.parent.mkdir(parents=True)
     marker.write_text("{}", encoding="utf-8")
-    (tmp_path / "plain-file").write_text("", encoding="utf-8")
-    project = f"{tmp_path}/plain-file/../experiment"
-    try:
-        RealPath(project).resolve(strict=True)
-    except OSError:
-        pytest.skip("this Python's realpath does not collapse `file/..`; the root never resolves to the experiment")
-    monkeypatch.chdir(world.main)
-    code = cli.main([*argv, "--project", project, "--json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert code == 3, payload
-    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
-    assert payload["effects"] == []
+    (tmp_path / "file").touch()
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("the entry attempted physical resolution")
+
+    def check(value: str):
+        namespace = parse_vnext(["canonical", "status", "--project", value, "--json"])
+        with monkeypatch.context() as patch:
+            patch.setattr(RealPath, "resolve", forbidden)
+            patch.setattr(os.path, "realpath", forbidden)
+            return _entry_experiment(namespace, root, root)
+
+    assert check(str(root)) is not None
+    for value in (f"{tmp_path}/file/../trial", f"{tmp_path}/missing/../trial", "~unknown-specdock-715/x"):
+        with pytest.raises(CanonicalCommandError) as caught:
+            check(value)
+        assert caught.value.code == "CANONICAL_EXPERIMENT_CHECKOUT"
 
 
-def _experiment_behind_a_file(world: object, tmp_path: Path) -> tuple[Path, str]:
+def test_unmarked_dispatch_keeps_baseline_git_and_resolution_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     from pathlib import Path as RealPath
+    from unittest.mock import patch
 
-    experiment = world.worktree("experiment")  # type: ignore[attr-defined]
-    marker = experiment / "spec-dock/.agent/experiment.json"
-    marker.parent.mkdir(parents=True)
-    marker.write_text("{}", encoding="utf-8")
-    (tmp_path / "plain-file").write_text("", encoding="utf-8")
-    project = f"{tmp_path}/plain-file/../experiment"
-    try:
-        RealPath(project).resolve(strict=True)
-    except OSError:
-        pytest.skip("this Python's realpath does not collapse `file/..`; the root never resolves to the experiment")
-    return experiment, project
-
-
-@pytest.mark.parametrize("declaration", ["missing", "schema-3"])
-@pytest.mark.parametrize("argv", [["todo", "settings"], ["scope", "close", "iss-1"], ["active", "show"]])
-def test_a_resolved_experiment_with_an_old_or_missing_declaration_is_refused(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    argv: list[str],
-    declaration: str,
-) -> None:
-    """R-03: with a marker, an old or broken declaration still ends in the dedicated error, at the resolved root too."""
-    from spec_dock import cli
+    from spec_dock.runtime.application import project_context
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands.runtime_dispatch import dispatch
     from tests.support.canonical_scopes import CanonicalWorld
 
     world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment, project = _experiment_behind_a_file(world, tmp_path)
-    workspace = experiment / "spec-dock/workspace.json"
-    if declaration == "missing":
-        workspace.unlink()
-    else:
-        workspace.write_text('{"schema_version": 3}', encoding="utf-8")
-    monkeypatch.chdir(world.main)
-    code = cli.main([*argv, "--project", project, "--json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert code == 3, payload
-    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
-    assert payload["effects"] == []
+    # Measured on a7d90989 with this CanonicalWorld and explicit --project, counting only dispatch.
+    # All six cases made the four calls below and four resolves. Only the entry probe is new.
+    baseline = [
+        ("rev-parse", "--show-toplevel"),
+        ("rev-parse", "--git-common-dir"),
+        ("rev-parse", "--verify", "--quiet", "HEAD"),
+        ("symbolic-ref", "--quiet", "--short", "HEAD"),
+    ]
+    for root in (world.main, world.worktree("linked")):
+        for command in ("scope list", "canonical status", "todo settings"):
+            namespace = parse_vnext([*command.split(), "--project", str(root), "--json"])
+            with (
+                patch.object(project_context, "_git", wraps=project_context._git) as git,
+                patch.object(RealPath, "resolve", autospec=True, side_effect=RealPath.resolve) as resolve,
+            ):
+                code, output, _ = dispatch(namespace, root)
+            assert code == 0, output
+            assert [call.args[1:] for call in git.call_args_list] == [("rev-parse", "--show-toplevel"), *baseline]
+            assert resolve.call_count == 4
 
 
-def test_an_allowed_command_from_an_experiment_may_name_the_same_experiment_through_a_file(
+def test_unmarked_declaration_failures_keep_baseline_results(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """R-03: the allow-list check compares the root the explicit path resolves to, not its spelling."""
-    from spec_dock import cli
+    from spec_dock.runtime.application.canonical_errors import NOT_MIGRATED_RECOVERY
+    from spec_dock.runtime.cli.options import parse_vnext
+    from spec_dock.runtime.commands.runtime_dispatch import dispatch
     from tests.support.canonical_scopes import CanonicalWorld
 
     world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment, project = _experiment_behind_a_file(world, tmp_path)
-    monkeypatch.chdir(experiment)
-    code = cli.main(["canonical", "status", "--project", project, "--json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert code == 0, payload
-    assert any(item["code"] == "CANONICAL_EXPERIMENT_CHECKOUT" for item in payload["warnings"])
-
-
-def test_an_allowed_command_from_an_experiment_naming_main_through_a_file_is_still_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from spec_dock import cli
-    from tests.support.canonical_scopes import CanonicalWorld
-
-    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
-    experiment, _ = _experiment_behind_a_file(world, tmp_path)
-    project = f"{tmp_path}/plain-file/../{world.main.name}"
-    monkeypatch.chdir(experiment)
-    code = cli.main(["canonical", "status", "--project", project, "--json"])
-    payload = json.loads(capsys.readouterr().out)
-    assert code == 3, payload
-    assert payload["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
-    assert payload["effects"] == []
+    root = world.worktree("linked")
+    declaration = root / "spec-dock/workspace.json"
+    for state in ("absent", "old", "denied"):
+        if state == "absent":
+            declaration.unlink()
+        elif state == "old":
+            declaration.write_text('{"schema_version":3}', encoding="utf-8")
+        else:
+            declaration.chmod(0)
+        try:
+            for command in ("todo settings", "dashboard service status", "scope close iss-1"):
+                namespace = parse_vnext([*command.split(), "--project", str(root), "--json"])
+                code, output, _ = dispatch(namespace, root)
+                payload = json.loads(output)
+                actual = payload["status"], code, (payload["error"] or {}).get("code"), payload["recovery"]
+                if state == "old":
+                    assert actual == (
+                        "failed",
+                        3,
+                        "CANONICAL_NOT_MIGRATED",
+                        {
+                            "instructions": [NOT_MIGRATED_RECOVERY],
+                            "can_resume": False,
+                            "can_rollback": False,
+                        },
+                    )
+                elif command != "scope close iss-1":
+                    assert actual == ("succeeded", 0, None, None)
+                elif state == "absent":
+                    assert actual == ("failed", 3, "PRECONDITION_FAILED", None)
+                else:
+                    assert actual == ("failed", 5, "LOCAL_IO_FAILED", None)
+        finally:
+            if state == "denied":
+                declaration.chmod(0o644)

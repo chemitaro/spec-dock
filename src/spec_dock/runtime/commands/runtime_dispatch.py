@@ -30,7 +30,11 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         canonical_not_migrated,
         github_error_result,
     )
-    from spec_dock.runtime.application.canonical_experiment import experiment_warning, redirect_link_guidance
+    from spec_dock.runtime.application.canonical_experiment import (
+        ExperimentAdmission,
+        experiment_warning,
+        redirect_link_guidance,
+    )
     from spec_dock.runtime.application.project_context import (
         WorkspaceNotMigrated,
         git_checkout_root,
@@ -42,10 +46,10 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     from spec_dock.runtime.infra.github_structure import GithubStructureError
 
     result: OperationResult[object]
-    marker: ExperimentMarker | None = None
+    admission = ExperimentAdmission(command, None)
 
     def render(result: OperationResult[object]) -> tuple[int, str, str]:
-        if marker is not None:
+        if (marker := admission.marker) is not None:
             if not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
                 result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
             result = redirect_link_guidance(result)
@@ -55,15 +59,14 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
 
     try:
         cwd_root = git_checkout_root(cwd, timeout=namespace.timeout)
-        marker = _entry_experiment(namespace, cwd, cwd_root)
+        admission.marker = _entry_experiment(namespace, cwd, cwd_root)
         independent = dispatch_repository_independent(namespace, cwd)
         if independent is not None:
             return render(independent)
         if command.startswith("installation "):
             from spec_dock.runtime.application.direct_installation import install_static_assets, installation_context
 
-            target = installation_context(namespace, cwd)
-            marker = _recheck_experiment(command, marker, target.root)
+            target = installation_context(namespace, cwd, admit_root=admission.check_root)
             require_migrated(target.root)
             if namespace.expect_current is not None:
                 from spec_dock.runtime.application.canonical_worktrees import install_with_expectation
@@ -75,30 +78,28 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         if command == "workspace doctor" and namespace.raw:
             from spec_dock.runtime.application.project_context import declares_schema_4, resolve_git_context
 
-            git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
-            marker = _recheck_experiment(command, marker, git.root)
+            git = resolve_git_context(
+                namespace.project, cwd, timeout=namespace.timeout, admit_root=admission.check_root
+            )
             require_migrated(git.root)
             if not declares_schema_4(git.root):
                 from spec_dock.runtime.application.direct_diagnostics import diagnose_raw_workspace
 
                 return render(diagnose_raw_workspace(namespace, git))
         try:
-            context = resolve_context(namespace.project, cwd, timeout=namespace.timeout)
+            context = resolve_context(
+                namespace.project, cwd, timeout=namespace.timeout, admit_root=admission.check_root
+            )
         except WorkspaceNotMigrated:
-            # An old or missing declaration at a root the entry did not see still ends in the experiment error (R-03).
-            marker = _recheck_unresolved(command, marker, namespace.project, cwd)
             raise
         except ValueError:
             from spec_dock.runtime.application.canonical_catalog import inside_catalog, inside_catalog_error
-
-            marker = _recheck_unresolved(command, marker, namespace.project, cwd)
 
             # Only on this failure path: a catalog worktree has no declaration; name the next step.
             catalog = inside_catalog(namespace.project, cwd, timeout=namespace.timeout)
             if catalog is not None:
                 raise inside_catalog_error(catalog) from None
             raise
-        marker = _recheck_experiment(command, marker, context.root)
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:
         result = canonical_not_migrated(command)
@@ -140,23 +141,12 @@ def _entry_experiment(namespace: argparse.Namespace, cwd: Path, cwd_root: Path |
         return None
     marker = find_experiment(cwd_root, project, installation)
     if marker is not None:
-        target = installation or project or cwd_root
-        if command not in EXPERIMENT_ALLOWED_PATHS or not _marked_target(target, marker):
+        if command not in EXPERIMENT_ALLOWED_PATHS or (namespace.project is not None and project is None):
+            raise experiment_error(marker)
+        target = project or cwd_root
+        if target != marker.checkout and find_experiment(target) is None:
             raise experiment_error(marker)
     return marker
-
-
-def _marked_target(target: Path, marker: ExperimentMarker) -> bool:
-    from spec_dock.runtime.application.canonical_experiment import find_experiment
-
-    if target == marker.checkout or find_experiment(target) is not None:
-        return True
-    # Only inside an experiment: compare the root the handler will resolve (`file/..`), not the spelling (R-03).
-    try:
-        physical = target.resolve(strict=False)
-    except (OSError, RuntimeError):
-        return False
-    return physical == marker.checkout or find_experiment(physical) is not None
 
 
 def _explicit_root(value: str | None, cwd: Path) -> Path | None:
@@ -166,35 +156,6 @@ def _explicit_root(value: str | None, cwd: Path) -> Path | None:
         return cwd / Path(value).expanduser()
     except RuntimeError:
         return None
-
-
-def _recheck_unresolved(
-    command: str, marker: ExperimentMarker | None, project: str | None, cwd: Path
-) -> ExperimentMarker | None:
-    from spec_dock.runtime.application.canonical_experiment import (
-        EXPERIMENT_ALLOWED_PATHS,
-        experiment_error,
-        find_resolved_experiment,
-    )
-
-    found = find_resolved_experiment(project, cwd)
-    if found is not None and command not in EXPERIMENT_ALLOWED_PATHS:
-        raise experiment_error(found)
-    return marker or found
-
-
-def _recheck_experiment(command: str, marker: ExperimentMarker | None, root: Path) -> ExperimentMarker | None:
-    from spec_dock.runtime.application.canonical_experiment import (
-        EXPERIMENT_ALLOWED_PATHS,
-        experiment_error,
-        find_experiment,
-    )
-
-    target = find_experiment(root)
-    observed = marker or target
-    if observed is not None and (command not in EXPERIMENT_ALLOWED_PATHS or target is None):
-        raise experiment_error(observed)
-    return observed
 
 
 def _render_result(namespace: argparse.Namespace, result: OperationResult[object]) -> tuple[int, str, str]:

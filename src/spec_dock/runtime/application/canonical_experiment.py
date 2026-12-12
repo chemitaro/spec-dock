@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, TypeVar, cast
@@ -81,15 +81,19 @@ def refuse_experiment(*checkouts: Path | None) -> None:
         raise experiment_error(marker)
 
 
-def find_resolved_experiment(project: str | None, cwd: Path) -> ExperimentMarker | None:
-    """Only after resolving failed: the root an explicit `--project` resolves to can differ from its spelling."""
-    if not project:
-        return None
-    try:
-        root = (cwd / Path(project).expanduser()).resolve(strict=True)
-    except (OSError, RuntimeError):
-        return None
-    return find_experiment(root)
+@dataclass
+class ExperimentAdmission:
+    command: str
+    marker: ExperimentMarker | None
+
+    def check_root(self, root: Path) -> None:
+        target = read_experiment_marker(root)
+        observed = self.marker or target
+        if observed is not None and (
+            self.command not in EXPERIMENT_ALLOWED_PATHS or target is None or self.marker is None
+        ):
+            raise experiment_error(observed)
+        self.marker = observed
 
 
 def experiment_warning(details: dict[str, object]) -> Diagnostic:
