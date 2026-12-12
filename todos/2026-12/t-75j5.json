@@ -3,9 +3,9 @@
   "id": "t-75j5",
   "title": "iss-00715：明示のパスの書き方の境界（../・存在しない成分・権限なし）をどう扱い、ゲートをどう閉じるか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-12T04:26:14Z",
-  "updated_at": "2026-12-12T04:26:14Z",
+  "updated_at": "2026-12-12T14:08:08Z",
   "origin": {
     "by": "agent",
     "role": "Company OSの統括"
@@ -42,7 +42,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-12T14:08:08Z",
+    "by": "agent",
+    "role": "Company OSの統括",
+    "choice": "close",
+    "note": "本人が2026-12-12のチャットで「推奨案を採用します」と回答（仕様で閉じる。ChatGPT Strictの分析を受けて具体化した版：範囲の外は変わった書き方の環境間の統一の保証だけ、c03の物理比較の許可をやめる、根の確定の直後に印を確かめる構造、実験と分かった後の復旧の案内も実験用に置き換える）。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-12T04:26:14Z",
@@ -51,6 +58,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-12T14:08:08Z",
+      "by": "agent",
+      "role": "Company OSの統括",
+      "action": "done",
+      "target": null,
+      "note": "本人が2026-12-12のチャットで「推奨案を採用します」と回答（仕様で閉じる。ChatGPT Strictの分析を受けて具体化した版：範囲の外は変わった書き方の環境間の統一の保証だけ、c03の物理比較の許可をやめる、根の確定の直後に印を確かめる構造、実験と分かった後の復旧の案内も実験用に置き換える）。",
       "fields": []
     }
   ]
