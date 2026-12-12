@@ -22,6 +22,12 @@ ID: "iss-00726"
 - Red：新しい試験を開始のコミットの上で走らせ、5件すべて失敗。
 - Green（`d983c39dc` と同じ作業ツリー）：`uv run --python 3.12 pytest tests/integration -k release` 102 passed（0.9.14 の版固定の1件を外し、5件を足した）、`make lint`（ruff check・format・mypy）合格、`uv lock --check` 合格。
 - 版の文字列 0.9.14 がほかの場所（fixture・uv.lock・migration.md・仕様を除く）に残っていないことを `rg` で確かめた。
+- 最終品質ゲート（final-quality-gate、standard、2026-12-12）：
+  - 合格したコミット：`d983c39dc859f056e5df4ecbb45839bcf04e71f0`（範囲：`7355f9b44`..`d983c39dc`）。試行1回で合格。
+  - レビュー：review-run quality-gate、anthropic / claude-opus-5-5 / medium（subscription）。pass、coverage 完全、P0 0・P1 0・P2 0・P3 0（観点：functional-correctness、requirements-closure、test-adequacy、release-rollback）。second_opinion: none。Gemini のレーンは計画の指定なしで走らせない。
+  - テスト：`make lint` exit 0、`uv run --python 3.12 pytest` exit 0（4855 passed, 7 skipped）。
+  - 仕様の固定：requirement.cue・design.cue は仕様レビューの合格と同じ sha256。plan.cue は S-01 の status を done にしただけ（todo に戻すと合格時の `26baaf8f…` と一致することを確かめた）で、今の `2c6617ce…` で固定した。
+  - 記録：`.workbench/final-quality-gate/iss-00726/closure.md`（この worktree の Git の外）。
 
 ## Residual Risks / Follow-ups
 
@@ -40,4 +46,3 @@ ID: "iss-00726"
   - requirement.cue `c49aeaf661196d1a21ecb7c7b70cc97cad68227f8d27422300281cb0857eb615`
   - design.cue `2f18369cf94b442fc246ef08e42d3adcdfc8f009f6cae96887b5f953a31aa481`
   - plan.cue `26baaf8f69a2046aa28df4a0fdaf85ccef93edfec6d98156b4feee69d8a557a2`
-
