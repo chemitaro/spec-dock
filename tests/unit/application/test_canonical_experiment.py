@@ -72,6 +72,28 @@ def test_redirect_link_guidance_preserves_result_shape_and_deduplicates_recovery
     assert redirected.recovery == RecoveryInstructions((EXPERIMENT_RECOVERY, "Keep this."))
 
 
+def test_redirect_link_guidance_keeps_the_body_before_the_next_step_tail() -> None:
+    from spec_dock.runtime.application.canonical_errors import EXPERIMENT_RECOVERY
+    from spec_dock.runtime.application.canonical_experiment import redirect_link_guidance
+
+    path = "/tmp/trial; next: archive/catalog"
+    step = f"Another spec-dock canonical link is still creating {path}; wait. Then remove {path} and spec-dock canonical link."
+    body = f"Git did not finish creating {path} (it has no index yet)"
+    result = OperationResult(
+        "canonical status",
+        "succeeded",
+        FamilyData("example", {}),
+        0,
+        warnings=(Diagnostic("CANONICAL_CATALOG_UNFINISHED", f"{body}; next: {step}", {"next_step": step, "path": path}),),
+    )
+    (warning,) = redirect_link_guidance(result).warnings
+    assert warning == Diagnostic(
+        "CANONICAL_CATALOG_UNFINISHED",
+        f"{body}; next: {EXPERIMENT_RECOVERY}",
+        {"next_step": EXPERIMENT_RECOVERY, "path": path},
+    )
+
+
 def test_dispatch_checks_marker_before_context_repository_independent_and_write_boundaries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -134,13 +134,14 @@ def redirect_experiment_guidance(result: OperationResult[T]) -> OperationResult[
 
 
 def _redirect(value: T, *, steps: bool = False) -> T:
-    if steps and isinstance(value, Diagnostic):
+    if isinstance(value, Diagnostic):
+        # The tail is "; next: " and the original next_step; the body before it may contain the separator (R-04).
         step = value.details.get("next_step")
-        if isinstance(step, str) and value.message.endswith(f"; next: {step}"):
+        if isinstance(step, str) and (steps or _LINK_GUIDANCE in step) and value.message.endswith(f"; next: {step}"):
             prefix = value.message.removesuffix(f"; next: {step}")
-            value = replace(value, message=f"{prefix}; next: {EXPERIMENT_RECOVERY}")
+            message = f"{prefix}; next: {EXPERIMENT_RECOVERY}"
+            value = replace(value, message=EXPERIMENT_RECOVERY if _LINK_GUIDANCE in prefix else message)
     if not steps and isinstance(value, str) and _LINK_GUIDANCE in value:
-        # The guidance is the tail; a path in the body may itself contain the separator (R-04).
         prefix, separator, _ = value.rpartition("; next: ")
         if separator and _LINK_GUIDANCE not in prefix:
             return cast("T", f"{prefix}{separator}{EXPERIMENT_RECOVERY}")
