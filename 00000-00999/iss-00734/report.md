@@ -83,7 +83,20 @@ ID: "iss-00734"
 
 ### 後始末
 
-14:59:43 UTC に `gh repo view` と `gh api repos/{owner}/{repo}` で両方の作成時 ID・公開範囲・作成時刻を再照合。実行中の job なし。ホストが `gh repo delete --help` を含むコマンドを「リポジトリ削除は不可逆なため禁止。」として実行前に拒否。担当から統括に両対象を返した（msg_427840c288f4）。統括が作成時の ID 1495138596、1495139197 を照合して `gh repo delete` を試行したところ HTTP 403（Resource not accessible by personal access token）。画面では本人確認が必要となった（msg_d1549d81e2c1）。認証と権限は変更していない。両件とも削除結果の連絡待ち。
+14:59:43 UTC に `gh repo view` と `gh api repos/{owner}/{repo}` で両方の作成時 ID・公開範囲・作成時刻を再照合。実行中の job なし。ホストが `gh repo delete --help` を含むコマンドを「リポジトリ削除は不可逆なため禁止。」として実行前に拒否。担当から統括に両対象を返した（msg_427840c288f4）。統括が作成時の ID 1495138596、1495139197 を照合して `gh repo delete` を試行したところ HTTP 403（Resource not accessible by personal access token）。画面では本人確認が必要となった（msg_d1549d81e2c1）。認証と権限は変更していない。
+
+本人の最新指示（統括からの引継ぎ msg_fcb6c7b6a5c0）により、当初の削除予定を取り消し、**2件ともそのまま残した**。統括は本人確認画面で操作を止め、画面からの削除は実行していない。
+
+> リポジトリの削除は良いです。そのまま残置してください。
+
+2026-12-13 15:29:29 UTC（12月14日 00:29:29 JST）から両方を `gh repo view "$repo" --json id,nameWithOwner,visibility,defaultBranchRef,url` で事後照合。両件とも存在し、GraphQL の id が `gh api repos/$repo` の node_id と一致、数値 ID は作成時と一致した。`gh api repos/$repo/actions/runs --jq .total_count` でも実行数に増加なし。
+
+|残したリポジトリ|公開範囲|既定|数値 ID|ノード ID|実行数|
+|---|---|---|---|---|---|
+|[chemitaro/specdock-merge-gate-probe](https://github.com/chemitaro/specdock-merge-gate-probe)|PRIVATE|develop|1495138596|`R_kgDOWR4BJA`|6|
+|[chemitaro/specdock-reusable-probe](https://github.com/chemitaro/specdock-reusable-probe)|PUBLIC|main|1495139197|`R_kgDOWR4DfQ`|0|
+
+private 側には合成データ、PR、ログ、手動起動と Issue の完了・再開で動く定義が残る。定期実行は設定していない。公開側には無害な再利用定義だけが残る。
 
 ## Residual Risks / Follow-ups
 
