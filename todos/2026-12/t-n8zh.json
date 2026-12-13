@@ -1,0 +1,69 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-n8zh",
+  "title": "iss-00715: R-01とD-03の食い違い（PROTECTEDエラーの案内のそのまま出力）をどう片付けるか",
+  "kind": "decide",
+  "status": "done",
+  "created_at": "2026-12-12T23:48:01Z",
+  "updated_at": "2026-12-13T09:41:15Z",
+  "origin": {
+    "by": "human",
+    "role": null
+  },
+  "body": "PR #728（7e67dadc、CI合格、未マージ）で未解決の1件。mainから実験のworktree remove/bootstrapをするとCANONICAL_EXPERIMENT_PROTECTEDのdetailsにマーカーの値（'spec-dock canonical link'を含む）がそのまま出る。R-01は置換を求め、D-03はCHECKOUTだけを置換の対象とする。保護の突破はなく、effectsは空。修正パッチ: /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00715-impl/.workbench/final-quality-gate/iss-00715-c04/open-items/r01-protected-redirect.patch（4行とRed-Greenのテスト）",
+  "options": [
+    {
+      "key": "fix",
+      "text": "PR #728のマージ後に、パッチを後続のPRで入れる（要件R-01に合わせる）"
+    },
+    {
+      "key": "spec",
+      "text": "D-03とR-01を直し、今の動作を正とする"
+    }
+  ],
+  "recommendation": {
+    "key": "fix",
+    "reason": "要件どおりで修正は小さく、テストも用意済み。仕様を緩めると誤った案内が残る"
+  },
+  "reply_to": "company-os coordinator",
+  "effort": null,
+  "due": "2026-12-13T03:48:01Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [
+    "https://github.com/chemitaro/spec-dock/pull/728"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": {
+    "at": "2026-12-13T09:41:15Z",
+    "by": "human",
+    "role": null,
+    "choice": "fix",
+    "note": "本人が推奨案を採用（2026-12-13）。PR #728マージ後に、パッチを後続のPRで入れる",
+    "record": null
+  },
+  "history": [
+    {
+      "at": "2026-12-12T23:48:01Z",
+      "by": "human",
+      "role": null,
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-13T09:41:15Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "本人が推奨案を採用（2026-12-13）。PR #728マージ後に、パッチを後続のPRで入れる",
+      "fields": []
+    }
+  ]
+}
