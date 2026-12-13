@@ -1,0 +1,57 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-jh54",
+  "title": "work finish の忘れの対策（#731の分析）をどう進めるか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-13T13:07:27Z",
+  "updated_at": "2026-12-13T13:07:27Z",
+  "origin": {
+    "by": "human",
+    "role": null
+  },
+  "body": "分析 #731 の推奨：(f) マージは完了ではなく完了条件を確かめる時点とする。統括がマージ後の work finish まで追い（本人のマージも同じ）、読み取りだけの照合でマージ済みなのに開いたままのIssueを拾う。依存は completed のまま判定する。report: spec-dock/initiatives/00000-00999/iss-00731/report.md",
+  "options": [
+    {
+      "key": "recommend",
+      "text": "推奨どおり：受入後にfinish、統括が回収、completedを維持、手動の巡回から読み取りの一覧へ、repositoryごとに導入"
+    },
+    {
+      "key": "autoclose",
+      "text": "最終のPRのclosing keywordかActionsで自動で閉じる"
+    },
+    {
+      "key": "pr-unblock",
+      "text": "依存の判定で、マージ済みのPRを完了と読む"
+    }
+  ],
+  "recommendation": {
+    "key": "recommend",
+    "reason": "#715→#730のようにマージの後にも修正や本番の確認が残る。PRのない分析のIssueもある"
+  },
+  "reply_to": "company-os coordinator",
+  "effort": null,
+  "due": "2026-12-13T17:07:27Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [
+    "https://github.com/chemitaro/spec-dock/issues/731"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-13T13:07:27Z",
+      "by": "human",
+      "role": null,
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
