@@ -2,7 +2,7 @@ package spec
 
 goal: "外部操作を限定し、実機で採否を決める。epic-00733 の D-01 を適用する。"
 steps: {
-	"S-01": {title: "条件を合意して検証環境を用意する", realizes: ["R-01","F-01"], status: "todo", after: [], session: "impl", text: "T-01 で R-01 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "承認記録と gh api repos/{owner}/{repo} の visibility・default_branch を照合", command: "gh api repos/{owner}/{repo}"}
+	"S-01": {title: "条件を合意して検証環境を用意する", realizes: ["R-01","F-01"], status: "doing", after: [], session: "impl", text: "T-01 で R-01 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "承認記録と gh api repos/{owner}/{repo} の visibility・default_branch を照合", command: "gh api repos/{owner}/{repo}"}
 	"S-02": {title: "完了とリンクを実測する", realizes: ["R-02","F-01"], status: "todo", after: ["S-01"], session: "impl", text: "T-02 で R-02 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "gh api graphql と gh api repos/{owner}/{repo}/issues/{number} の state・state_reason、PR 画面", command: "gh api repos/{owner}/{repo}/issues/{number}"}
 	"S-03": {title: "トークンと費用から進行可否を決める", realizes: ["R-03","F-01"], status: "todo", after: ["S-02"], session: "impl", text: "T-03 で R-03 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "gh run view <run-id> --json jobs、gh api repos/{owner}/{repo}/commits/{sha}/statuses と PR 画面、使用量の記録", command: "gh api repos/{owner}/{repo}/commits/{sha}/statuses"}
 }
