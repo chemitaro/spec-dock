@@ -2,7 +2,7 @@ package spec
 
 steps: {
  "S-01": {title: "事例と判定経路を調べる", realizes: ["R-01"], status: "done"}
- "S-02": {title: "反例と導入案を比較し報告する", realizes: ["R-02"], status: "doing", after: ["S-01"]}
+ "S-02": {title: "反例と導入案を比較し報告する", realizes: ["R-02"], status: "done", after: ["S-01"]}
 }
 tests: {
  "T-01": {title: "各 PR と Issue の時刻、前提の状態を実装に照らす", verifies: ["R-01"]}
