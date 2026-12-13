@@ -27,3 +27,9 @@ S-01 完了。chemitaro/iss-00715-r01-followup に cf7488c1d030f783051be1899b348
 ## レビュー記録
 
 2026-12-13 JST self-check 合格。仕様を固定した自動保存コミットは 066ff90ad409af6ba43fe6a7aa3f9e131eb97cc9。spec-dock scope check iss-729 はエラー・警告・指摘なし。R-01 を D-01、S-01、T-01 に照合し、両コマンドでの案内置換、保護専用の復旧手順、対象の不変、印なしの動作を確認する計画とした。依頼に従い独立仕様レビューと Gemini は使用しない。
+
+## Phase C 最終品質ゲート
+
+iss-00729-c01 は cf7488c1d030f783051be1899b348b69fdc34c8e で第1回合格。依頼書指定の GPT-6.3 Astra / high で起動エラー後にレビューのみ再実行し、全4観点 complete、P0〜P3 各0件。計画の backward-compatibility を compatibility-regression で確認した。Gemini レビューと第二意見は使用していない。make lint、計画の関連テスト、全 pytest はすべて exit 0。証跡は対象 worktree の .workbench/final-quality-gate/iss-00729-c01/closure.md にある。
+
+PR https://github.com/chemitaro/spec-dock/pull/730 を main 向けに作成。Refs #729 で関連付け、自動クローズなし。作成時点で Provider CI は実行中。CI の最終確認とマージは統括に引き継ぐ。
