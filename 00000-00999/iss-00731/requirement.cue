@@ -14,35 +14,9 @@ assurance: {
 	reason: "SpecDock の完了手順の不備を分析し、判断材料だけを残す。実装や設定変更は伴わない。"
 }
 
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+purpose: "マージ後の完了忘れで後続が止まる問題について、早すぎる完了も防ぐ運用を選べるようにする。"
+excludes: ["実装、設定変更、他の Issue の処理"]
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+ "R-01": {title: "事例と現行の完了条件を照合する", acceptance: ["10件と依存の時系列、finish の効果と判定元、手順の空白を区別できる"]}
+ "R-02": {title: "対策を比較し判断材料を残す", acceptance: ["6案、例外、権限、段階導入、本人の選択肢を report.md に記す"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
