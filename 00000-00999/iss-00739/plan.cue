@@ -1,41 +1,33 @@
 package spec
 
-// 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
-
-// 目標（任意）。
-// goal: "..."
-
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
+goal: "最後に caller を配布し、利用者の経路で受け入れる。epic-00733 の D-01〜D-07 を適用する。"
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "指定した一ファイルを新規・更新で配布する", realizes: ["R-01","F-01"], status: "todo", after: [], session: "impl", text: "T-01 で R-01 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "新規と旧版の隔離 consumer、wheel 内容、適用前後のハッシュ", command: "uv run pytest -k 'installation or static or distribution'"}
+	"S-02": {title: "通常・途中・依存変更から後処理まで通す", realizes: ["R-02","F-01"], status: "todo", after: ["S-01"], session: "impl", text: "T-02 で R-02 の全条件と F-01 の安全な停止を確認して完了。途中レビューなし。", observation: "配布物での結合試験、iss-00734 の API・画面の再観測、復旧手順の実演", command: "uv run pytest tests/integration"}
 }
-
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "指定した一ファイルを新規・更新で配布する際の正常系と失敗時の観測", verifies: ["R-01","F-01"], text: "新規と旧版の隔離 consumer、wheel 内容、適用前後のハッシュ。固定公開 SHA の caller だけを .github に追加し、show、dry-run、既知旧版、未知変更、リンク、保全、再更新、uninstall と他 worktree 不変を確認する。"}
+	"T-02": {title: "通常・途中・依存変更から後処理まで通す際の正常系と失敗時の観測", verifies: ["R-02","F-01"], text: "配布物での結合試験、iss-00734 の API・画面の再観測、復旧手順の実演。Epic の全行を新規・更新で照合。初回ラベル、Dependabot 相当、手動リンク、依存の追加・完了・再開・解除、既定宛てと途中、表示失敗と回復、選択と todo、所要分数を報告する。"}
 }
-
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
-
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+verification: "各手順は該当テストを新設・選択して失敗を先に確認し、修正後に選択件数と合格を記録する。新設名は指定の -k または統合テストの範囲に含める。外部操作は統括が確認した実装段階の範囲のみ。"
+rollback: "リリースとマージを保留し、保全先から戻す。失敗箇所を担当へ返す。"
+exit: "全手順と最終品質ゲートに合格し、受入証跡を report.md に記録する。未確認なら後続に引き渡さない。"
+execution: sessions: {
+	spec: {provider: "codex", task: "仕様化の記録", model: "gpt-6.3-astra", effort: "xhigh", rationale: "統括が起動。2026-12-13 policy §2 と dispatch ctx_07d63ca0a261 の effective を照合"}
+	impl: {provider: "codex", task: "Phase B の実装と試験", model: "gpt-6.3-astra", effort: "medium", rationale: "policy §2 のテストで確かめる実装担当。仕様作成とは別セッション"}
+}
+gates: {
+	checkpoints: "なし。各手順の観測後、全てを最終品質ゲートで扱う"
+	scope: "各製品 Issue の開始コミットから最終手順までの全差分。同じ SHA で全検査とレビューを通す。報告はカタログで自動保存"
+	perspectives: ["functional-correctness","requirements-closure","test-adequacy"]
+	test_commands: ["make lint","uv run pytest"]
+	record_paths: []
+	second_opinion: "chatgpt"
+	merge: "agent"
+	basis: "リポジトリ AGENTS.md の本人指示（2026-12-12）を既定より優先する統括回答 msg_4b17e4a0f1b2。検証と CI 合格後の統括に限定。Phase A と実装 worker はマージしない"
+}
+reviewers: {
+	specification: {primary: "anthropic claude-opus-5-5 high", additional: "openai gpt-6.3-astra high", substitute: "なし"}
+	checkpoint: "なし"
+	final: {primary: "anthropic claude-opus-5-5 high", additional: "ChatGPT Latest Extra High", substitute: "openai gpt-6.3-astra high"}
+}

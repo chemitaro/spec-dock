@@ -1,23 +1,8 @@
 package spec
 
-// 設計（Issue）。型 specdock/v1。
-
-// 設計目標、今の状態と、この Issue の後の状態（任意）。
-// goals: ["..."]
-// current: "..."
-// target:  "..."
-
-// 設計の単位（責務、interface、data など）。番号（D-01、…）をキーにする。
-// title と satisfies（満たす要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、それを満たす設計が要る。
+goals: ["epic-00733 の D-01〜D-07 に従い、最後に caller を配布し、利用者の経路で受け入れる。"]
 design: {
-	// "D-01": {
-	// 	title:     "〜の部品"
-	// 	text:      "責務と interface"
-	// 	satisfies: ["R-01"]
-	// }
+	"D-01": {title: "指定した一ファイルを新規・更新で配布する", satisfies: ["R-01","F-01"], text: "provider の inventory・許可・パッケージ収録・利用ガイドをそろえる。fresh wheel を別の非 editable 環境に入れて既存利用者の他 workflow と比較。"}
+	"D-02": {title: "通常・途中・依存変更から後処理まで通す", satisfies: ["R-02","F-01"], text: "常設テストは一時 Git と fake を使う。実装段階で統括が改めて操作・予算・削除対象を確認後、使い捨て private に候補を入れて実際のマージ、表示、権限と費用を確認し、許可範囲で後始末。未確認なら受入保留。"}
 }
-
-// 移行・互換性、リスク（任意）。
-// compatibility: "..."
-// risks: ["..."]
+risks: ["他ファイルの破損、不正な固定先、統合時の未観測。リリースとマージを保留し、保全先から戻す。失敗箇所を担当へ返す。"]

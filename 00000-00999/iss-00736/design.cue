@@ -1,23 +1,8 @@
 package spec
 
-// 設計（Issue）。型 specdock/v1。
-
-// 設計目標、今の状態と、この Issue の後の状態（任意）。
-// goals: ["..."]
-// current: "..."
-// target:  "..."
-
-// 設計の単位（責務、interface、data など）。番号（D-01、…）をキーにする。
-// title と satisfies（満たす要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、それを満たす設計が要る。
+goals: ["epic-00733 の D-04・D-07 に従い、公開 workflow から最新の検査と後処理を実行する。"]
 design: {
-	// "D-01": {
-	// 	title:     "〜の部品"
-	// 	text:      "責務と interface"
-	// 	satisfies: ["R-01"]
-	// }
+	"D-01": {title: "信頼した入力だけで実行する", satisfies: ["R-01","F-01"], text: "D-07 の provider 側 LabelDefinition と作成処理を含む。固定する実行部を先に検証・公開し、その確定 SHA を参照する再利用定義を用意する。公開前の検査は fixture で行い、実際の公開と実機操作は統括の確認後のみ。"}
+	"D-02": {title: "再走査で現在の HEAD とラベルを更新する", satisfies: ["R-02","F-01"], text: "巡回と投稿は固定実行部に含める。PR ごとの不合格と基盤失敗を分け、同一 SHA・異なる SHA、途中での変更、全件再走査を確認する。公開後に caller 用の workflow SHA と dispatch の仕様を引き渡す。"}
 }
-
-// 移行・互換性、リスク（任意）。
-// compatibility: "..."
-// risks: ["..."]
+risks: ["権限の誤用、古い緑、イベントの欠落。巡回失敗を明示し、原因除去後に手動で全件再走査する。"]
