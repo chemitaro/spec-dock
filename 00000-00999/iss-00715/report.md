@@ -65,3 +65,9 @@ ID: "iss-00715"
   - 判断の文書：11回目と同じ4つ
 - 結果：主 `round-12.json`・`round-12.check.json`、副 `secondary/round-12.json`（作成時のworktree `iss-00715-specify` の `.workbench/spec-review/iss-00715/`）。
 - 合格の回のP2/P3：P3×1（両レーンが同じ点：D-03 の102行の描画の注記「`admission.marker`。確定した根で見つかった印を含む」が変更の前の記述の残り。振る舞いは D-11 の `check_root` と描画の注記で一意に決まり、許可のコマンドが進むときの `admission.marker` は入口の印と読む）。P2×0。
+
+- 最終品質ゲート（`final-quality-gate`、キャンペーン `iss-00715-c04`、保証 `strict`）：**合格**（2026-12-13、回復の1回＝attempt 03）。合格のcommit `7e67dadc1378c8c37bfea3063f310736a81e5927`。主レーン `review-run` openai `gpt-6.3-astra` / high、2人目 ChatGPT Strict（Latest / Extra High、推論レベルの選択は未確認）と、その代わりの `review-run` openai `gpt-6.3-astra` / high。Gemini のレビューのレーンは本人の指示（2026-12-13）で使っていない。
+- 回の経過：attempt 01（`062259d0`）主・副 fail（P1 `FQG-715-C04-01`：`"; next: "` を含むパスで診断本文が欠ける。R-04・D-12）→ `b5f6f5c8`／attempt 02 同じ原因が残る → 収束しないときの外部の分析（ChatGPT Strict・Gemini Task。主原因は設計の不良：末尾を区切りの位置で推測していた）→ `2c19940e`（`details.next_step` で末尾を特定）・`7e67dadc`（整形）／attempt 03 主 pass・副 pass・ChatGPT pass。
+- テスト（`7e67dadc`）：`make lint` 0、`uv run --python 3.12 pytest` 0（4902 passed・7 skipped）、Python 3.10〜3.13 の重点のテスト 0。
+- 未決（本人の判断）：mainからの `worktree remove/bootstrap` の `CANONICAL_EXPERIMENT_PROTECTED` で、印から写した値の `spec-dock canonical link` が置き換わらない（R-01 と D-03 の食い違い。保護の突破なし、`effects` は空）。統括の決定（選択肢B）で直さずに PR を出し、修正のパッチをキャンペーンの `open-items/r01-protected-redirect.patch` に置いた。仕様の変更か後追いの修正かを本人が決める。
+- 記録：作業のworktree `iss-00715-impl` の `.workbench/final-quality-gate/iss-00715-c04/`（`closure.md`、`review-response.md`、`escalation/`）。
