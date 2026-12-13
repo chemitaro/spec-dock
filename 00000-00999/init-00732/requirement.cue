@@ -1,48 +1,14 @@
 package spec
 
-// 要件（Initiative）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
 assurance: {
-	level:  "strict"
+	level: "strict"
 	reason: "全利用リポジトリのPRとIssueの完了・マージ判断に効き、CIの書き込み権限の境界を含むため"
 }
-
-// 目的と背景（任意）。
-// purpose:    "この Initiative が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+purpose: "作業の完了と依存の見落としを、人とエージェントのどちらがマージしても GitHub 上で防ぎやすくする。"
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {title: "マージと完了のずれをなくす", acceptance: ["通常のマージ後に手元の操作なしで対象が completed になり後続が進める。途中では開いたままになる。"]}
+	"R-02": {title: "マージ前に未解消の依存を見つける", acceptance: ["開始手順を通らない PR でも、途中で依存が加わった PR でも、最新の検査で未解消が見える。"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
+failures: {"F-01": {title: "判定できない状態でのマージ", impact: "未完了の作業を完了扱いする", recovery: "検査の復旧までマージを止め、既に起きたずれは人に返す"}}
+constraints: ["2026-12-13 本人決定の原文は epic-00733 の requirement.cue に収録。追加契約、ブランチ名の Issue への記録、利用先の変更は前提にしない。"]

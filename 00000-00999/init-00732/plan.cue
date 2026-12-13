@@ -1,33 +1,10 @@
 package spec
 
-// 計画（Initiative）。型 specdock/v1。
-// Initiative の計画は、子の Scope への切り分けを持つ。実装の手順とテストは子の Scope が持つので、
-// steps と tests は書かない。
-
-// 目標（任意）。
-// goal: "..."
-
-// 子の Scope への切り分け。子の ID（epic-00001 など）をキーにする。covers（子に任せる要件・失敗の条件の番号）が必須。
-// すべての要件を、いずれかの子に任せる。standard 以上では、それが「確かめるテストがある」にも当たり、
-// strict 以上では、すべての失敗の条件を任せ、どの子にも、任せる番号を書く。
-// 子の題名は GitHub に、子の保証レベルは子の requirement.cue にあるので、ここには書かない。
-slices: {
-	// "epic-00001": {
-	// 	covers: ["R-01", "F-01"]
-	// 	text:   "この Epic に任せること"
-	// 	after: ["epic-00002"]
-	// 	session: "coord"
-	// }
+slices: {"epic-00733": {covers: ["R-01","R-02","F-01"], text: "配布可能な PR 検査と完了の一連の流れを実測と結合試験で受け入れる。", session: "coord"}}
+verification: "通常・途中の完了結果と、後付け依存の赤から解除後の緑までを照合する。"
+rollback: "不成立なら展開を停止して既存手順を維持する。"
+exit: "子の統合証拠を基に利用先への展開可否を判断できる。個別導入は別作業。"
+execution: sessions: {
+	spec: {provider: "codex", task: "仕様化の記録", model: "gpt-6.3-astra", effort: "xhigh", rationale: "統括が起動。2026-12-13 policy §2 と dispatch ctx_07d63ca0a261 の effective を照合"}
+	coord: {provider: "claude", task: "子の受入と次の着手判断", model: "claude-opus-5-5", effort: "medium", rationale: "policy §2 の統括。実装は各子の別セッション"}
 }
-
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、切り分けがあれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
-
-// 実行の割り当て（任意）。切り分けの session は、ここのセッションの名前を指す。
-// レビューの after は、どの切り分けの後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: coord: {task: "統括", model: "...", effort: "...", rationale: "..."}
-// 	reviews: gate: {role: "最終の確かめ", after: "epic-00001", model: "...", effort: "..."}
-// }
