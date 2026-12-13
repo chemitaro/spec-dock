@@ -19,17 +19,18 @@ design: {
 		title: "入口と関連付けの判定表"
 		satisfies: ["R-02","R-03","F-01","F-02"]
 		text: """
-			新設 spec-dock pr link --branch NAME [--no-close] --json は副作用なしで推奨本文行・要ラベル・識別 ID を返す。通常は Closes #N、例外は空行相当（識別できれば Refs #N も可）と spec-dock:no-close。通常 ID なし、壊れた候補・複数候補は非0。自動編集や Issue へのブランチ登録はしない。
-			通常の形式は最後の / 以降が iss- と正の番号（既存 scope_id の正規表記）だけ、またはその後に - と空でない接尾辞。domain/canonical_structure.py の parse_scope_id、branch_names_scope と照合。iss-02476、chemitaro/iss-02476、chemitaro/iss-02630-staging-gcs-stopgap は ID あり。接尾辞だけで例外にしない。ほかの位置の ID、非正規の番号や大文字など Issue を示唆する iss-数字、複数 ID は曖昧として赤。候補が全くないものだけ ID なし。未取得とも区別する。
+			新設 spec-dock pr link --branch NAME [--no-close] --json は副作用なしで推奨本文行・要ラベル・識別 ID を返す。通常は Closes #N、例外は空行相当（識別できれば Refs #N も可）と spec-dock:no-close。通常で ID なし・Issue 以外、またはどのモードでも壊れた候補・複数候補は非0。自動編集や Issue へのブランチ登録はしない。
+			両モードとも最後の / 以降が iss-、epic-、init- のいずれかと正の番号（既存 scope_id の正規表記）だけ、またはその後に - と空でない接尾辞。domain/canonical_structure.py の parse_scope_id、branch_names_scope と照合。iss-02476、chemitaro/iss-02476、chemitaro/iss-02630-staging-gcs-stopgap は ID あり。接尾辞だけで例外にしない。ほかの位置の ID、非正規の番号や大文字など Scope を示唆する (iss|epic|init)-数字、複数 ID は曖昧として赤。候補が全くないものだけ ID なし。未取得とも区別する。
 			関連付け集合 C は GitHub GraphQL PullRequest.closingIssuesReferences の手動を除外しない全ページから repo ID と Issue 番号で重複排除。Development の手動指定と本文を同じ一件として扱う。Refs、タイトル、本文正規表現では代用しない。非既定宛ては本文キーワードが無視され得るため、必ず C を再読し、宛先変更時にも再検査。
 			
 			|no-close|宛先|ID|C|合格に必要な追加条件または結果|
 			|---|---|---|---|---|
-			|なし|既定|一意|同じ一件|開いた同一 repo の Issue、競合なし、依存・完了前検査合格|
-			|なし|既定|一意|ゼロ・別・複数|赤|
+			|なし|既定|一意の iss|同じ一件|開いた同一 repo の iss 型 Issue、競合なし、依存・完了前検査合格|
+			|なし|既定|一意の iss|ゼロ・別・複数|赤|
+			|なし|既定|epic または init|任意|赤。通常完了は iss に限定|
 			|なし|任意|なし|任意|赤。通常なら改名して作り直す|
 			|なし|非既定|あり|任意|赤。途中なら例外に変更|
-			|あり|既定・非既定|一意|ゼロ|同じ開いた Scope の依存検査合格。完了前検査なし|
+			|あり|既定・非既定|一意|ゼロ|同じ開いた Scope（iss・epic・init）の依存検査合格。完了前検査なし|
 			|あり|既定・非既定|なし|ゼロ|対象なしとして許可。Dependabot 等|
 			|あり|任意|任意|一件以上|赤。手動リンクも外す|
 			|任意|任意|曖昧・観測不能、または必要な入力不明|任意|赤または検査不能|
@@ -44,7 +45,7 @@ design: {
 		text: """
 			新設 spec-dock pr gate --repo OWNER/REPO --pr N --json は checkout・active 不要の読取経路。cli/commands で引数を検証し application で infra の GitHub 読取と domain の規則を構成、presentation の既存 envelope で PR 番号、HEAD、base、モード、対象、canonical SHA、観測時刻、判定、阻害 ID・理由と直し方を返す。合格のみ exit 0。規則違反と取得不能は非0かつ別コード、機密や生の入力は出さない。
 			イベント payload は探索の手がかり。GitHub から現在の PR、ラベル、既定ブランチ、C、必要な構造を再取得。infra/github_structure.py の blockedBy と収まらない場合の list_blocked_by を含む全件取得を共用。期限内キャッシュでも使い回さない。GraphQL errors、欠落、403、429、部分ページ、消えた参照、種別不整合は不明。関係するデータが完全と示せることが前提。
-			ID ありは開いた spec-dock:issue を解決し、evaluate_readiness(snapshot, scope_id).ready が真のときだけ通す。表示 state が DOING でも blockers や unknown があれば赤。祖先自身と継承辺、Scope の not_planned は阻害、同一 repo の非 Scope 前提は閉じていれば可。独自の依存判定は禁止。
+			通常の完了対象は開いた spec-dock:issue のみ。例外で ID ありなら全三種を対象に、ブランチの種別と番号が一致する開いた Scope を解決する（例 epic-00123、team/init-00010-part）。存在・種別の不明や不一致は ID なしへ落とさず赤。両モードで解決した Scope は、evaluate_readiness(snapshot, scope_id).ready が真のときだけ通す。表示 state が DOING でも blockers や unknown があれば赤。祖先自身と継承辺、Scope の not_planned は阻害、同一 repo の非 Scope 前提は閉じていれば可。独自の依存判定は禁止。
 			通常は _finish_rules の種別、require_known_descendants と require_descendants_settled 相当を読取専用で共有する。子孫は全件既知かつ completed または not_planned が必要。Issue で不正な子がある場合も不明で止める。対象の仕様を spec-dock/canonical の確定 SHA のカタログ直下 <区切り>/<ID>/ から取得。CUE なら固定 cue と配布型、信頼した既定ブランチ SHA の spec-dock/cue/*.cue を使い check_scope_documents で説明資料も検査。警告は表示、エラーは赤。明確な旧 Markdown は現行同様 CUE 対象外。欠落・混在・衝突・取得失敗は CI では赤（未同期を見逃さないため手動より厳しい）。ローカル未送信分は見えないので保存確認を作成前の手順に残す。
 			"""
 	}
