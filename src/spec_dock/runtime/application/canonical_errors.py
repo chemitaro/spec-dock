@@ -50,6 +50,8 @@ CANONICAL_CHECKOUT_NOT_MIGRATED: Final = "CANONICAL_CHECKOUT_NOT_MIGRATED"
 CANONICAL_INSIDE_CATALOG: Final = "CANONICAL_INSIDE_CATALOG"
 CANONICAL_BASE_HAS_SPECS: Final = "CANONICAL_BASE_HAS_SPECS"
 CANONICAL_CATALOG_PROTECTED: Final = "CANONICAL_CATALOG_PROTECTED"
+CANONICAL_EXPERIMENT_CHECKOUT: Final = "CANONICAL_EXPERIMENT_CHECKOUT"
+CANONICAL_EXPERIMENT_PROTECTED: Final = "CANONICAL_EXPERIMENT_PROTECTED"
 # Periodic sync (iss-00430). Warnings unless noted.
 CANONICAL_SYNC_NOT_SCHEDULED: Final = "CANONICAL_SYNC_NOT_SCHEDULED"
 CANONICAL_SYNC_NOT_CONFIRMED: Final = "CANONICAL_SYNC_NOT_CONFIRMED"
@@ -109,6 +111,15 @@ CHECKOUT_NOT_MIGRATED_NEXT_STEP: Final = (
 )
 BASE_HAS_SPECS_RECOVERY: Final = "Use a commit made after the switch to canonical storage as the base."
 CATALOG_PROTECTED_RECOVERY: Final = "To detach this clone's catalog, run spec-dock canonical remove."
+EXPERIMENT_RECOVERY: Final = (
+    "This checkout is a SpecDock experiment worktree (marked by spec-dock/.agent/experiment.json). "
+    "Do not repair its links or write through SpecDock here; stop and report to the coordinator that owns the "
+    "experiment, who works from a normal checkout."
+)
+EXPERIMENT_PROTECTED_RECOVERY: Final = (
+    "This worktree is a SpecDock experiment; its coordinator removes it with the experiment procedure, "
+    "not with worktree remove or bootstrap."
+)
 START_LOCK_BUSY_RECOVERY: Final = "Wait a moment, then run spec-dock canonical link again."
 LINK_AGAIN_RECOVERY: Final = "Run spec-dock canonical link again; it continues from the current state."
 LINK_NETWORK_RECOVERY: Final = (

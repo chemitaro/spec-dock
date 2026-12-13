@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.domain.writer_admission import require_workspace_write
-from spec_dock.runtime.infra.git_process import run_git
+from spec_dock.runtime.infra.git_process import GitProcessError, run_git
 from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.json_store import read_guarded_json_bytes
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from spec_dock.runtime.domain.work_target import PhysicalIdentity
 
@@ -54,8 +54,18 @@ def physical_identity(path: Path) -> PhysicalIdentity:
         return opened.identity
 
 
-def resolve_context(project: str | None, cwd: Path, *, timeout: float = 30) -> ProjectContext:
-    root, common = _resolve_git_paths(project, cwd, timeout=timeout)
+def git_checkout_root(cwd: Path, *, timeout: float) -> Path | None:
+    """Return the Git-reported root, or None when Git cannot determine it."""
+    try:
+        return Path(_git(cwd, "rev-parse", "--show-toplevel", timeout=timeout).removesuffix("\n"))
+    except GitProcessError:
+        return None
+
+
+def resolve_context(
+    project: str | None, cwd: Path, *, timeout: float = 30, admit_root: Callable[[Path], None] | None = None
+) -> ProjectContext:
+    root, common = _resolve_git_paths(project, cwd, timeout=timeout, admit_root=admit_root)
     workspace = read_workspace_declaration(root / "spec-dock/workspace.json")
     git = _read_git_context(root, common, timeout=timeout)
     return ProjectContext(
@@ -84,19 +94,25 @@ def resolve_observed_context(project: str, cwd: Path, *, timeout: float = 30) ->
     )
 
 
-def resolve_git_context(project: str | None, cwd: Path, *, timeout: float = 30) -> GitContext:
+def resolve_git_context(
+    project: str | None, cwd: Path, *, timeout: float = 30, admit_root: Callable[[Path], None] | None = None
+) -> GitContext:
     """Admit read-only raw diagnosis without interpreting the workspace declaration."""
-    root, common = _resolve_git_paths(project, cwd, timeout=timeout)
+    root, common = _resolve_git_paths(project, cwd, timeout=timeout, admit_root=admit_root)
     return _read_git_context(root, common, timeout=timeout)
 
 
-def _resolve_git_paths(project: str | None, cwd: Path, *, timeout: float) -> tuple[Path, Path]:
+def _resolve_git_paths(
+    project: str | None, cwd: Path, *, timeout: float, admit_root: Callable[[Path], None] | None = None
+) -> tuple[Path, Path]:
     candidate = Path(project).expanduser() if project else cwd
     if not candidate.is_absolute():
         candidate = cwd / candidate
     candidate = candidate.resolve(strict=True)
     root_text = _git(candidate, "rev-parse", "--show-toplevel", timeout=timeout)
     root = Path(root_text.removesuffix("\n")).resolve(strict=True)
+    if admit_root is not None:
+        admit_root(root)
     if project and candidate != root:
         raise ValueError("--project must name the exact Git worktree root")
     common_text = _git(root, "rev-parse", "--git-common-dir", timeout=timeout).removesuffix("\n")

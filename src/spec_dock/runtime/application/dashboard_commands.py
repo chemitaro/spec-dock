@@ -18,6 +18,7 @@ import time
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.dashboard_site import DashboardSite, read_visibility
 from spec_dock.runtime.application.dashboard_summary import parse_repository
 from spec_dock.runtime.application.project_context import require_migrated, resolve_git_context
@@ -57,7 +58,7 @@ DASHBOARD_HIDDEN_BY_CONFIG = "DASHBOARD_HIDDEN_BY_CONFIG"
 def stop_on_schema_three(namespace: argparse.Namespace, cwd: Path) -> None:
     """`serve` and `list` need no checkout, but inside a schema-3 one they stop like every command (0.5.0)."""
     try:
-        root = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout).root
+        root = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout, admit_root=refuse_experiment).root
     except (OSError, ValueError, GitProcessError):
         return  # outside any checkout: nothing to admit
     require_migrated(root)

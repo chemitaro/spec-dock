@@ -24,6 +24,7 @@ from spec_dock.runtime.application.canonical_errors import (
     CATALOG_PROTECTED_RECOVERY,
     CanonicalCommandError,
 )
+from spec_dock.runtime.application.canonical_experiment import protected_error
 from spec_dock.runtime.application.canonical_link import link_after_command
 from spec_dock.runtime.application.canonical_scope_read import replace_namespace
 from spec_dock.runtime.application.canonical_scopes import check_canonical_expectation, load_canonical_scopes
@@ -38,6 +39,7 @@ from spec_dock.runtime.application.direct_worktrees import (
 from spec_dock.runtime.domain.canonical_content import FORMAT_FILE
 from spec_dock.runtime.domain.canonical_layout import CANONICAL_BRANCH, LINK_RELATIVE, link_state
 from spec_dock.runtime.infra.canonical_files import observe_link
+from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
 from spec_dock.runtime.infra.git_process import GitProcessError, run_git
 from spec_dock.runtime.infra.github_structure import GithubStructureError
 from spec_dock.runtime.infra.identity import DirectoryIdentity
@@ -297,3 +299,5 @@ def _refuse_catalog(namespace: argparse.Namespace, context: ProjectContext) -> N
             recovery=(CATALOG_PROTECTED_RECOVERY,),
             details={"path": str(entry.path), "next_step": CATALOG_PROTECTED_RECOVERY},
         )
+    if (marker := read_experiment_marker(entry.path)) is not None:
+        raise protected_error(marker)

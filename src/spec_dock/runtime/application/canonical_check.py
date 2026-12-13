@@ -14,6 +14,7 @@ from spec_dock.runtime.application.canonical_errors import (
     CanonicalCommandError,
     ignore_rules_next_step,
 )
+from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.project_context import (
     CANONICAL_WORKSPACE_SCHEMA,
     NEW_WRITER_PROTOCOL,
@@ -102,7 +103,7 @@ def check_canonical_commit(namespace: argparse.Namespace, cwd: Path) -> Operatio
                 "it reads a commit tree, not a selection.",
             ),
         )
-    git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout)
+    git = resolve_git_context(namespace.project, cwd, timeout=namespace.timeout, admit_root=refuse_experiment)
     commit = resolve_commit(git.root, namespace.commit, timeout=namespace.timeout)
     if commit is None:
         raise CanonicalCommandError(

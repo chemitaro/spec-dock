@@ -107,6 +107,18 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 - push の認証の失敗（`CANONICAL_PUSH_AUTH_FAILED`）：HTTPS なら `gh auth setup-git`。SSH は定期の実行にエージェントが渡らないことがあるので、HTTPS と `gh` の認証を使います。
 - ログは `<状態の置き場>/canonical-sync.log` です（状態の置き場は `$XDG_STATE_HOME/spec-dock`、なければ `~/.local/state/spec-dock`）。
 
+## 実験のworktree
+
+実験のworktreeは、共有のカタログや GitHub に影響させずに試すためのチェックアウトです。SpecDock は、そのリンクを張り直さず、そこから共有のカタログを読まず、そこから書きません。
+
+- 印：チェックアウトのルートの下の `spec-dock/.agent/experiment.json` があれば（リンクでも、中身が壊れていても）、そのチェックアウトを実験とみなします。最小の中身は `{"experiment_id": "<名前>", "base": "<40桁のコミット>", "sidecar": "<絶対パス>"}` で、文字列の `experiment_id`、`base`、`sidecar` だけをエラーと `canonical status` に写します。ほかのキーは読みません。`spec-dock/.agent/work-target/` には置きません。
+- 印は、実験を手で運用する統括が置きます。印を書くコマンドは、まだありません（後の Issue で足します）。
+- 実験の中で動くのは、`canonical status`、`workspace doctor`、`worktree list`、`worktree show` の4つだけです。どれも警告 `CANONICAL_EXPERIMENT_CHECKOUT` を足し、`spec-dock canonical link` を案内しません。`--project` で印のないチェックアウトを指したときは、この4つも拒みます。
+- ほかのコマンドは（`--dry-run` でも）、何も変えずに `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。これはリンクの異常ではありません。受けたら、リンクを直さず、SpecDock の書込を試さず、実験の統括に返す（統括は普通のチェックアウトから扱います）。
+- `help` が示す一般の復旧の手順（`spec-dock canonical link` を含むもの）は、実験の中では従いません。`help` は実験かどうかを見ずに同じ説明を返します。
+- 普通のチェックアウトから、印のあるworktreeを `worktree remove` や `worktree bootstrap` の対象にすると、`--yes`、`--discard-ignored`、`--unlock`、`--dry-run` を付けても、何も変えずに `CANONICAL_EXPERIMENT_PROTECTED`（終了コード3）で止まります。実験のworktreeは `worktree remove` では消さず、統括が実験の手順で片付けます。
+- 別のチェックアウトで実行した `canonical link`、`worktree create`、`work start` は、今までどおり実験のリンクに触れません。
+
 ## Linux とコンテナ
 
 - `canonical link` と定期の同期には Git 2.38 以上が要ります（`merge-tree --write-tree`）。Ubuntu 22.04 の標準の Git（2.34）では足りず、`CANONICAL_GIT_TOO_OLD` で止まります。新しい Git を入れてから、もう一度 `spec-dock canonical link` を実行します（登録簿の git を入れ替えるため）。
@@ -160,6 +172,8 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 | `CANONICAL_PATH_OCCUPIED`、`CANONICAL_LINK_OCCUPIED` | 3 | 示したパスの中身を確かめて退避してから `spec-dock canonical link`（SpecDock は消さない）。worktree の登録だけが残っているときは、確かめてから `git worktree remove` か `git worktree prune` を自分で実行する |
 | `CANONICAL_INSIDE_CATALOG` | 3 | チェックアウトのルートで実行するか、`--project <チェックアウト>` を付ける |
 | `CANONICAL_SANDBOX_DENIED` | 3 | サンドボックスの外（普通の端末）で同じコマンドを実行する |
+| `CANONICAL_EXPERIMENT_CHECKOUT` | 3／警告（`canonical status`、`workspace doctor`、`worktree list`、`worktree show`） | 実験のworktreeの中です（リンクの異常ではない）。リンクを直さず、SpecDock の書込を試さず、実験の統括に返す（上の「実験のworktree」） |
+| `CANONICAL_EXPERIMENT_PROTECTED` | 3（`worktree remove`、`worktree bootstrap`） | 対象は実験のworktreeです。消さずに、実験の統括に返す（統括が実験の手順で片付ける） |
 | `CANONICAL_LOCK_BUSY` | 3 | しばらく待って同じコマンドを実行する |
 | `START_LOCK_BUSY` | 3 | 同じクローンで別の `work start` か `branch switch` が動いている。しばらく待って同じコマンドを実行する（Git を直接使わない） |
 | `OS_ACCESS_DENIED` | 警告（`canonical link`、`status`）／`last_error` | 定期の実行がカタログを読めない。macOS はプライバシーの保護の許可（上の「同期が止まったとき」）、ほかは示したパスの権限を確かめる |

@@ -22,6 +22,7 @@ from spec_dock.runtime.application.canonical_catalog import (
 )
 from spec_dock.runtime.application.canonical_errors import (
     CANONICAL_CHECKOUT_NOT_MIGRATED,
+    CANONICAL_EXPERIMENT_CHECKOUT,
     CANONICAL_FORMAT_UNSUPPORTED,
     CANONICAL_IGNORE_RULES_MISSING,
     CANONICAL_LINK_OCCUPIED,
@@ -52,6 +53,7 @@ from spec_dock.runtime.application.canonical_errors import (
     STATE_ROOT_MISMATCH_NEXT_STEP,
     CanonicalCommandError,
 )
+from spec_dock.runtime.application.canonical_experiment import experiment_warning, refuse_experiment
 from spec_dock.runtime.application.canonical_schedule import (
     JobServesAnotherRoot,
     ScheduleFailed,
@@ -73,6 +75,7 @@ from spec_dock.runtime.domain.canonical_layout import (
 from spec_dock.runtime.infra import canonical_git, runtime_environment
 from spec_dock.runtime.infra.canonical_files import LinkOccupied, append_exclude, place_link
 from spec_dock.runtime.infra.canonical_registry import RegistryUnreadable
+from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
 from spec_dock.runtime.infra.git_process import GitProcessError
 from spec_dock.runtime.infra.github_structure import GITHUB_UNAVAILABLE
 from spec_dock.runtime.infra.start_lock import StartLock, StartLockBusy
@@ -161,6 +164,7 @@ def link_checkout(
     """Steps 1-8; `schedule=False` (--no-schedule) skips step 6, and a follow-up honours an earlier --no-schedule."""
     require_git(environment)
     layout = resolve_layout(context)
+    refuse_experiment(*layout.checkouts)
     # A main checkout on a commit without a schema-4 declaration (before the switch) gets no link; its own
     # commands stop with CANONICAL_NOT_MIGRATED and its tree is left as it is.
     skip_main = not layout.is_main and not declares_schema_4(layout.main_checkout)
@@ -805,6 +809,10 @@ class LinkFollowUp:
     link: dict[str, object]
 
 
+def _skipped_experiment(link_path: Path, details: dict[str, object]) -> LinkFollowUp:
+    return LinkFollowUp((), (experiment_warning(details),), {"path": str(link_path), "state": "skipped"})
+
+
 def link_after_command(
     checkout: Path,
     *,
@@ -818,9 +826,11 @@ def link_after_command(
     START_LOCK_BUSY, come back as warnings with the next step; effects are only succeeded, unchanged or
     (dry run) planned ones, so a caller's succeeded or planned result stays valid.
     """
-    from spec_dock.runtime.application.project_context import resolve_context
-
     link_path = checkout / LINK_RELATIVE
+    if (marker := read_experiment_marker(checkout)) is not None:
+        return _skipped_experiment(link_path, marker.details())
+
+    from spec_dock.runtime.application.project_context import resolve_context
 
     def failed(code: str, message: str, step: str, details: dict[str, object]) -> LinkFollowUp:
         # Every follow-up step ends in linking this checkout, never in re-running the caller's command.
@@ -849,6 +859,8 @@ def link_after_command(
             context, current, command="canonical link", timeout=timeout, dry_run=dry_run, follow_up=True
         )
     except CanonicalCommandError as error:
+        if error.code == CANONICAL_EXPERIMENT_CHECKOUT:
+            return _skipped_experiment(link_path, error.details)
         return failed(
             error.code, error.message, error.recovery[0] if error.recovery else LINK_AGAIN_RECOVERY, error.details
         )
