@@ -3,9 +3,9 @@
   "id": "t-jh54",
   "title": "work finish の忘れの対策（#731の分析）をどう進めるか",
   "kind": "decide",
-  "status": "open",
+  "status": "cancelled",
   "created_at": "2026-12-13T13:07:27Z",
-  "updated_at": "2026-12-13T13:07:27Z",
+  "updated_at": "2026-12-13T13:43:06Z",
   "origin": {
     "by": "human",
     "role": null
@@ -42,7 +42,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-13T13:43:06Z",
+    "by": "human",
+    "role": null,
+    "choice": null,
+    "note": "本人の指示（2026-12-13）：work finishの忘れの件は、SpecDockのmainブランチのエージェントが担当して進める",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-13T13:07:27Z",
@@ -51,6 +58,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-13T13:43:06Z",
+      "by": "human",
+      "role": null,
+      "action": "cancelled",
+      "target": null,
+      "note": "本人の指示（2026-12-13）：work finishの忘れの件は、SpecDockのmainブランチのエージェントが担当して進める",
       "fields": []
     }
   ]
