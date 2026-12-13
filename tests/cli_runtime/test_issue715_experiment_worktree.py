@@ -61,3 +61,27 @@ def test_remove_and_bootstrap_protect_an_experiment_before_changing_anything(
         assert result["error"]["details"]["checkout"] == str(other)
         assert result["effects"] == []
         assert footprint() == before
+
+
+def test_protected_refusal_replaces_link_guidance_in_copied_marker_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import json
+
+    from spec_dock.runtime.application.canonical_errors import EXPERIMENT_PROTECTED_RECOVERY, EXPERIMENT_RECOVERY
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    experiment = world.worktree("experiment")
+    marker = _mark(experiment)
+    marker.write_text(
+        json.dumps({"experiment_id": "exp-a", "sidecar": "run spec-dock canonical link"}), encoding="utf-8"
+    )
+    for command in ("remove", "bootstrap"):
+        code, result = world.run("worktree", command, str(experiment), "--yes")
+        assert code == 3
+        assert result["error"]["code"] == "CANONICAL_EXPERIMENT_PROTECTED"
+        assert result["effects"] == []
+        assert result["error"]["details"]["sidecar"] == EXPERIMENT_RECOVERY
+        assert result["error"]["details"]["experiment_id"] == "exp-a"
+        assert result["recovery"]["instructions"] == [EXPERIMENT_PROTECTED_RECOVERY]
+        assert "spec-dock canonical link" not in json.dumps(result)

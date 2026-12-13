@@ -26,6 +26,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         )
     from spec_dock.runtime.application.canonical_errors import (
         CANONICAL_EXPERIMENT_CHECKOUT,
+        CANONICAL_EXPERIMENT_PROTECTED,
         CanonicalCommandError,
         canonical_not_migrated,
         github_error_result,
@@ -55,6 +56,9 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             result = replace(result, warnings=(*result.warnings, experiment_warning(marker.details())))
         if marker is not None or (result.error is not None and result.error.code == CANONICAL_EXPERIMENT_CHECKOUT):
             result = redirect_experiment_guidance(redirect_link_guidance(result))
+        elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_PROTECTED:
+            # Values copied from the marker follow R-04 here too (R-01); the protected recovery stays.
+            result = redirect_link_guidance(result)
         return _render_result(namespace, result)
 
     try:
