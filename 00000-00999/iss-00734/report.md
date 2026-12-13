@@ -12,7 +12,7 @@ ID: "iss-00734"
 
 ## Outcome
 
-S-01 実施中。まだ後続を解放しない。
+S-01、S-02 完了。S-03 の採否は未確定。
 
 ## Verification
 
@@ -47,6 +47,9 @@ S-01 実施中。まだ後続を解放しない。
 
 - #11 の本文を `gh api -X PATCH repos/$R/pulls/11 -f body=...` で2周変更。2周目は 14:50:40 に Closes #6 でも C=[1]、14:50:45 に [6]。14:50:46 に本文空でも [6]、14:50:50 に空。14:50:52 に Closes #1 でも空、14:50:56 に [1]。本文と C の反映に時間差があり、即時の結果だけでは判定を誤り得る。これは待ち時間の上限を示さない。
 - 14:52:44 に `gh api -X PATCH repos/$R/issues/1 -f state=open` で #1 が open/reopened、closed_at=null、reopened イベントあり。14:52:45 に #11 は MERGED のまま C=[1 OPEN]。#12 は MERGED、C=[2 CLOSED]。ここまで workflow 未設置、実行0件。
+
+- #14 の対照。統括の画面記録 msg_95cadff3298c で自動クローズのみオフ（issues_auto_close が checked=false）、Development は Probe disabled のまま。14:53:59 に本文 Closes #4、C=[4 OPEN]、手動なし。14:54:01 に develop にマージ（`48b0c0c0a1f6e9e6c94a0f647c637873eb5061a2`）。14:54:03 と 14:54:15 に #4 は open/null、closed イベントなし。14:54:16 に MERGED かつ C=[4 OPEN]。統括が同設定を初期オンに復元、再表示で checked=true（msg_4ebd33779ea6）。14:54:53 にも #4 は open/null。関連付けだけでは完了を保証できない。
+- 同回答の画面記録と 14:54:54 の API で #19 は Probe dependent（C=[10]）、#20 は Probe blocker（C=[7]）、ともに手動なしを確認。
 
 ## Residual Risks / Follow-ups
 
