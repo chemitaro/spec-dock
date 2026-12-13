@@ -12,9 +12,17 @@ ID: "iss-00729"
 
 ## Outcome
 
+S-01 完了。chemitaro/iss-00715-r01-followup に cf7488c1d030f783051be1899b348b69fdc34c8e を push した。runtime_dispatch.py の render で保護拒否時に redirect_link_guidance を呼ぶ。印から写したリンク案内は EXPERIMENT_RECOVERY に置き換え、復旧手順は EXPERIMENT_PROTECTED_RECOVERY のまま保つ。判定、ファイル操作、印のない環境の処理は変更していない。
+
 ## Verification
 
+- tests/cli_runtime/test_issue715_experiment_worktree.py の T-01 は修正前に sidecar の未置換で 1 件失敗（exit 1）、修正後は 1 件成功（exit 0）。提示案に空の effects の検査を追加した。
+- make lint は 3 検査成功（exit 0）。計画の関連テストは 73 件成功（exit 0）。
+- uv run --python 3.12 pytest は 4947 件成功、7 件スキップ（4066.76 秒、exit 0）。作業ツリーの .workbench/r01/ に red.log、green.log、lint.log、focused.log、full.log、full.exit を保存した。
+
 ## Residual Risks / Follow-ups
+
+共有カタログの既存ロックは統括が復旧し、通常の自動保存を確認した。仕様の変更は S-01 の進捗のみ。最終品質ゲート、PR、マージと Issue 完了は統括に引き継ぐ。
 
 ## レビュー記録
 

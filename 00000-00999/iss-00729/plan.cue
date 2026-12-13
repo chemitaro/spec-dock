@@ -2,7 +2,7 @@ package spec
 
 goal: "保護専用の復旧手順を保ったまま印から写したリンク案内を除く。"
 steps: {
-	"S-01": {title: "通常の checkout からの remove と bootstrap の CLI 結果で R-01 を再現し、表示処理を修正する。T-01 の Red → Green と下記の全検査成功で完了。途中レビューなし。", realizes: ["R-01"], status: "doing", session: "impl"}
+	"S-01": {title: "通常の checkout からの remove と bootstrap の CLI 結果で R-01 を再現し、表示処理を修正する。T-01 の Red → Green と下記の全検査成功で完了。途中レビューなし。", realizes: ["R-01"], status: "done", session: "impl"}
 }
 tests: {
 	"T-01": {title: "一時リポジトリの両コマンドで sidecar の置換、experiment_id の保存、拒否コード、空の effects、保護専用の復旧手順を確認し、既存回帰で対象の不変と印なしの場合を確認する。", verifies: ["R-01"]}
