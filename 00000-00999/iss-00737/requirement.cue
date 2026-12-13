@@ -1,48 +1,12 @@
 package spec
 
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
-assurance: {
-	level:  "strict"
-	reason: "既存の依存変更と通知失敗の区別が公開 CLI の互換性に関わるため"
-}
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+assurance: {level: "strict", reason: "既存の依存変更と通知失敗の区別が公開 CLI の互換性に関わるため"}
+purpose: "依存の変更を維持したまま再検査を要求する。"
+constraints: ["epic-00733 の D-05 と共通の制約に従う。iss-00734 の成立確認が必須。外部 skill と利用先は変更しない。"]
+prerequisites: ["iss-00736"]
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {title: "実変更の成功から一度だけ通知する", acceptance: ["導入済みの追加・解除は既定 ref に各一回。未導入・dry-run・不変・変更失敗・不明の送信はゼロ。"]}
+	"R-02": {title: "通知の部分成功を復旧できるようにする", acceptance: ["権限拒否、判別不能な 404、無効化、応答喪失で changed=true と辺の成功が残り、通知の失敗・不明と exit 6 がわかる。"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
+failures: {"F-01": {title: "再検査の受付失敗を辺の変更失敗と誤認する", impact: "辺の二重操作や再判定の放置につながる", recovery: "partial と変更済みの辺を表示し、巡回だけ起動する。"}}

@@ -9,52 +9,26 @@
 <!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
 <script type="text/markdown" id="ds-source">
 ---
-title: この Scope の説明資料（題名を書き換えます）
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
-status: 下書き
+title: 外部操作を限定し、実機で採否を決める
+lead: 実機で成立しない条件を製品実装の前に見つけます。
+category: epic-00733
 ---
 
-<!-- spec-dock:explanation-skeleton -->
-<!-- 雛形から書き換えたら、上の印の行を消します。印が残っていると、検査は「雛形のまま」と判定します。 -->
+## 条件を合意して検証環境を用意する
 
-## この資料で分かること
+Phase A は計画のみ。実装段階に、使い捨ての個人 Free private（既定 develop）と無害な公開再利用定義の所有者・名前・SHA、PR/Issue/設定の各操作、予算上限、削除対象・時点を統括に示し確認を得る。未確認なら外部変更ゼロ。
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 短い Scope なら、1〜2項目でかまいません。
-:::
+## 完了とリンクを実測する
 
-## 背景と目的
+本文と Development の手動指定それぞれで closingIssuesReferences の同じ一件と、既定へのマージ後の closed/completed を確認。例外ゼロ、非既定、コミットのみ、競合、再開も記録する。
 
-なぜこの Scope に取り組むのか、どの問題を解決するのかを具体的に説明します。
+## トークンと費用から進行可否を決める
 
-## 全体の構成
+private から固定公開 workflow が起動。GITHUB_TOKEN で実在する blocked_by と祖先、C、canonical を読め、ラベルを作成・除去できる。issues: closed から別 PR の現 HEAD に投稿して画面で赤→緑を確認。各実行分数と月換算が確認済み予算内。
 
-構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
+## 失敗したとき
 
-```plantuml id=overview
-@startuml
-title 全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象の仕組み" as System
-database "データ" as Data
-User -> System : 操作する
-System -> Data : 読み書きする
-System --> User : 結果を返す
-@enduml
-```
-
-## 確認方法
-
-読者が手元で確かめられる手順を書きます。
-
-```sh
-spec-dock active show --json
-```
+検証を中断して読取証拠と残置対象を統括に返す。削除も対象と許可を照合する。
 </script>
 <script src="../../../design-system/ds.js"></script>
 </head>

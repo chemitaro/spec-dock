@@ -1,48 +1,13 @@
 package spec
 
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
-assurance: {
-	level:  "strict"
-	reason: "権限・課金・完了判定を実際の GitHub で検証し、後続の採否を決めるため"
-}
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+assurance: {level: "strict", reason: "権限・課金・完了判定を実際の GitHub で検証し、後続の採否を決めるため"}
+purpose: "外部操作を限定し、実機で採否を決める。"
+constraints: ["epic-00733 の D-01 と共通の制約に従う。製品実装と実利用先での試験は禁止。"]
+prerequisites: []
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {title: "条件を合意して検証環境を用意する", acceptance: ["Phase A は計画のみ。実装段階に、使い捨ての個人 Free private（既定 develop）と無害な公開再利用定義の所有者・名前・SHA、PR/Issue/設定の各操作、予算上限、削除対象・時点を統括に示し確認を得る。未確認なら外部変更ゼロ。"]}
+	"R-02": {title: "完了とリンクを実測する", acceptance: ["本文と Development の手動指定それぞれで closingIssuesReferences の同じ一件と、既定へのマージ後の closed/completed を確認。例外ゼロ、非既定、コミットのみ、競合、再開も記録する。"]}
+	"R-03": {title: "トークンと費用から進行可否を決める", acceptance: ["private から固定公開 workflow が起動。GITHUB_TOKEN で実在する blocked_by と祖先、C、canonical を読め、ラベルを作成・除去できる。issues: closed から別 PR の現 HEAD に投稿して画面で赤→緑を確認。各実行分数と月換算が確認済み予算内。"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
+failures: {"F-01": {title: "統括の確認なしの外部変更、費用超過、データ残留", impact: "意図しない外部変更や費用が発生し、実測を信用できない", recovery: "検証を中断して読取証拠と残置対象を統括に返す。削除も対象と許可を照合する。"}}

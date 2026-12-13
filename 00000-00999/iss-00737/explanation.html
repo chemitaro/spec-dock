@@ -9,52 +9,22 @@
 <!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
 <script type="text/markdown" id="ds-source">
 ---
-title: この Scope の説明資料（題名を書き換えます）
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
-status: 下書き
+title: 依存の変更を維持したまま再検査を要求する
+lead: iss-00736 の完了後に進めます。
+category: epic-00733
 ---
 
-<!-- spec-dock:explanation-skeleton -->
-<!-- 雛形から書き換えたら、上の印の行を消します。印が残っていると、検査は「雛形のまま」と判定します。 -->
+## 実変更の成功から一度だけ通知する
 
-## この資料で分かること
+導入済みの追加・解除は既定 ref に各一回。未導入・dry-run・不変・変更失敗・不明の送信はゼロ。
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 短い Scope なら、1〜2項目でかまいません。
-:::
+## 通知の部分成功を復旧できるようにする
 
-## 背景と目的
+権限拒否、判別不能な 404、無効化、応答喪失で changed=true と辺の成功が残り、通知の失敗・不明と exit 6 がわかる。
 
-なぜこの Scope に取り組むのか、どの問題を解決するのかを具体的に説明します。
+## 失敗したとき
 
-## 全体の構成
-
-構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
-
-```plantuml id=overview
-@startuml
-title 全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象の仕組み" as System
-database "データ" as Data
-User -> System : 操作する
-System -> Data : 読み書きする
-System --> User : 結果を返す
-@enduml
-```
-
-## 確認方法
-
-読者が手元で確かめられる手順を書きます。
-
-```sh
-spec-dock active show --json
-```
+partial と変更済みの辺を表示し、巡回だけ起動する。
 </script>
 <script src="../../../design-system/ds.js"></script>
 </head>

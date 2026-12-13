@@ -1,48 +1,12 @@
 package spec
 
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
-assurance: {
-	level:  "strict"
-	reason: "公開 CLI の誤判定が未完了の Issue を閉じるため"
-}
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+assurance: {level: "strict", reason: "公開 CLI の誤判定が未完了の Issue を閉じるため"}
+purpose: "関連付けの生成と読み取り専用の検査を共通化する。"
+constraints: ["epic-00733 の D-02・D-03 と共通の制約に従う。iss-00734 の成立確認が必須。外部 skill と利用先は変更しない。"]
+prerequisites: ["iss-00734"]
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {title: "対応先を一意に定める", acceptance: ["pr link の出力と pr gate の判定が D-02 の全行で一致する範囲を確認し、後者だけが必要とする GitHub の事実も区別する。"]}
+	"R-02": {title: "依存と完了前の条件を再使用する", acceptance: ["作業中かつ blocked、祖先、取りやめ、外部、未知と READY が既存 ready と一致。通常は子孫不明、形式衝突、未同期、CUE エラーで非0。旧形式と警告は設計どおり。"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
+failures: {"F-01": {title: "誤った関連付け、ページ欠落、仕様不備で緑になる", impact: "途中の Issue や未完成の対象が閉じる", recovery: "非0と理由を返して停止し、入力修正後に再取得。書込なし。"}}
