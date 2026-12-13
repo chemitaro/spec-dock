@@ -51,7 +51,39 @@ S-01、S-02 完了。S-03 の採否は未確定。
 - #14 の対照。統括の画面記録 msg_95cadff3298c で自動クローズのみオフ（issues_auto_close が checked=false）、Development は Probe disabled のまま。14:53:59 に本文 Closes #4、C=[4 OPEN]、手動なし。14:54:01 に develop にマージ（`48b0c0c0a1f6e9e6c94a0f647c637873eb5061a2`）。14:54:03 と 14:54:15 に #4 は open/null、closed イベントなし。14:54:16 に MERGED かつ C=[4 OPEN]。統括が同設定を初期オンに復元、再表示で checked=true（msg_4ebd33779ea6）。14:54:53 にも #4 は open/null。関連付けだけでは完了を保証できない。
 - 同回答の画面記録と 14:54:54 の API で #19 は Probe dependent（C=[10]）、#20 は Probe blocker（C=[7]）、ともに手動なしを確認。
 
+### R-03 / T-03　権限、別 PR の現 HEAD、時間
+
+2026-12-13 UTC。各 run の URL は下表の ID にリンクした。削除後も判定を追えるよう観測値を本文に残す。
+
+1. `gh api repos/$R/issues/{親}/sub_issues -F sub_issue_id={子のDB番号}` で #8 → #9 → #10 の親子関係、`gh api repos/$R/issues/{9または10}/dependencies/blocked_by -F issue_id=6982040408` で両方に #7 の依存を作成。GET で #8 は空、#9 と #10 は [7]。POST git/refs と PUT contents で spec-dock/canonical に合成ファイル `00000-00999/iss-00010/requirement.md` を作成。
+2. develop に PUT contents/.github/workflows/{call,deny,gate}.yml で3定義を置いた。個別 commit は順に `314dfd9277b8bd0e20ef061135bb1baa575347f3`、`c041005dca6957428daa8fe54d1081b8a8791408`、`db3680642b2c16fa6a3d559d11631b62c3c04427`。最後の SHA で `gh api repos/$R/actions/workflows/{ファイル名}/dispatches -f ref=develop` を各1回実行。すべて Linux、各1 job、timeout-minutes=1。公開側と権限不足の対照は permissions 空。公開定義は何もせず、private 側の独立した gate で権限を実測した。追加秘密、PR の checkout、外部 Action なし。
+3. `gh run view $id -R "$R" --json jobs,conclusion,url`、`gh api repos/$R/actions/runs/$id` と同 /timing、/jobs、`gh api repos/$R/actions/jobs/$job/logs` の必要箇所を照合。call の referenced_workflows.sha は承認済み `8565a6c3cad7b1bca45cf6e59dc4c39b83e726b1`。deny は statuses 書込 POST が HTTP 403、対照用の status は増えなかった。
+4. gate のログの付与権限は Contents read、PullRequests read、Issues write、Statuses write。各回とも GITHUB_TOKEN で GraphQL により #19 の C=[10]（同一 repo、全1件）、#10.parent=#9、#9.parent=#8、#9 と #10 の blockedBy=[7]、#8 は0件を確認。REST の blocked_by も順に #8=[]、#9=[7]、#10=[7]。#7 は閉じても辺が残り、状態が OPEN → CLOSED → OPEN → CLOSED に変化。GET git/ref/heads/spec-dock/canonical で取得した `5b9dd112804d8d1ee2561b471a10b1d2bb18ee9a` に固定した GET contents で本文が Synthetic probe 10 と一致。
+5. 同トークンで POST labels により spec-dock:no-close-probe と spec-dock:in-progress を新規作成、後者を #7 に付与（14:56:28）。既存の例外用ラベルは #13 で使用済みのため試験名を分けた。#20（HEAD `6ebe67a8377a244212996efcd430670013ffa88d`）を14:57:41 にマージし、develop は `14e3ff87f9bd8f9012d323e0780d5e0d63e52068`。#7 は closed/completed、closed_at=14:57:42、closed イベント 14:57:43。issues: closed の job が状態を読み、DELETE issues/7/labels/spec-dock%3Ain-progress で除去、14:57:52 に unlabeled。再開後も再付与なし。
+6. 各 gate は GET pulls/19 で現 HEAD `c51cc35defea706423f19aa7d46fe006e6fe0de7` を再取得し GraphQL と照合。GITHUB_SHA と異なるこの HEAD へ POST statuses/{sha} で context=spec-dock/pr-gate、target_url=各 run の URL を設定。`gh api repos/$R/commits/$sha/statuses` で pending と確定値の計8件を照合。全 run 自体の conclusion は success。
+
+|run / job ID|起動|job 開始〜終了 UTC|秒 / 切上分|観測結果（時刻 UTC）|
+|---|---|---|---|---|
+|[49124494678](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124494678) / 151113073839|dispatch call|14:56:22〜14:56:24|2 / 1|call / probe 成功|
+|[49124497306](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124497306) / 151113074513|dispatch deny|14:56:22〜14:56:24|2 / 1|14:56:23 HTTP 403|
+|[49124499904](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124499904) / 151113075782|dispatch gate|14:56:23〜14:56:32|9 / 1|14:56:30 pending → 同秒 failure|
+|[49124640850](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124640850) / 151113520682|issues closed|14:57:47〜14:57:56|9 / 1|14:57:53 pending → 14:57:54 success|
+|[49124732515](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124732515) / 151113817339|issues reopened|14:58:42〜14:58:48|6 / 1|14:58:46 pending → 14:58:47 failure|
+|[49124776579](https://github.com/chemitaro/specdock-merge-gate-probe/actions/runs/49124776579) / 151113958799|issues closed|14:59:09〜14:59:18|9 / 1|14:59:15 pending → 14:59:16 success|
+
+- 統括による #19 の画面確認（msg_c1e970e197ff、msg_b46147f2c1ad）。マージ欄は All checks have failed / 1 failing check（赤の×、49124499904）から All checks have passed / 1 successful check（緑、49124640850）に変化。各1件の spec-dock/pr-gate のリンク先は上表と一致し、最新コミット行の印も変化。両方とも Checks 0 で、赤でもマージボタンは有効。
+- その後 `gh api -X PATCH repos/$R/issues/7 -f state=open`、同 `-f state=closed -f state_reason=completed` で 14:58:38 に再開、14:59:04 に再完了。最後の2行はログと API で確認。全 issues 実行の GITHUB_SHA は #20 のマージ SHA。
+- job 合計37秒。/timing の run_duration_ms は表順に 9000、7000、13000、11000、8000、12000。billable.UBUNTU.total_ms は全て0で確定請求量は判断できない。統括指定の job 実測秒を各分単位で切り上げる方法で **6分 / 上限30分**。14:59:43 時点で private 6件、public 側0件。1回1 job、1分換算なら **10 ×（100＋31）× 1 = 1,310分/月**。指定の2,000分に対し65.5%、差690分。ほかの用途を含む実残枠は未確認。毎回2分なら2,620分で超過するため、製品版の所要時間は再測定する。
+
+### 後始末
+
+14:59:43 UTC に `gh repo view` と `gh api repos/{owner}/{repo}` で両方の作成時 ID・公開範囲・作成時刻を再照合。実行中の job なし。ホストが `gh repo delete --help` を含むコマンドを「リポジトリ削除は不可逆なため禁止。」として実行前に拒否。削除は未実施。delete_repo の有無は未確定、認証と権限は変更していない。
+
 ## Residual Risks / Follow-ups
+
+- #735 は本文と手動を同じ集合で扱い、競合、コミットのみの閉鎖、本文変更後の反映遅延を考慮する。#736 は現 HEAD の status と run の成功を区別し、マージ欄と対象 URL を照合する。#737 は dispatch の受付と完了を分ける。
+- #738 は自動クローズ無効時と再開後に MERGED かつ open が生じる点を監査に反映する。#739 では実際の一体化した workflow で再測定し、設定と既存利用分を含む予算を確認する。ここでは実製品の検査や全 PR 走査の性能、利用先の設定、契約・請求額を検証していない。
+
 
 ## レビュー記録
 
