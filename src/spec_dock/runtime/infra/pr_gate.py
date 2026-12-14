@@ -77,6 +77,10 @@ class Observation:
     violations: tuple[tuple[int, str], ...] = ()
 
 
+class StalePull(Exception):
+    """Pagination crossed a PR version boundary."""
+
+
 class Pages:
     def __init__(self) -> None:
         self.total: int | None = None
@@ -152,25 +156,41 @@ def read_pulls(client: GithubStructureClient) -> Observation:
         base, head = sha(node["baseRefOid"]), sha(node["headRefOid"])
         refs: dict[str, frozenset[int]] = {}
         foreign = False
-        labels: frozenset[str] = frozenset()
+        labels: set[str] = set()
+        missing: set[str] = set()
         for name in _CONNECTIONS:
             pages = Pages()
-            after = pages.add(node[name])
-            while after is not None:
-                document = (
-                    _ROOT + "pullRequest(number:$number) { " + _FIELDS + _connection(name, continuation=True) + " } } }"
-                )
-                version = query(document, number=number, after=after)["pullRequest"]
-                require(all(version[k] == v for k, v in node.items() if k not in _CONNECTIONS))
-                after = pages.add(version[name])
-            if name == "labels":
-                labels = frozenset(string(n["name"]) for n in pages.nodes)
-                require(len(labels) == pages.total)
-            else:
-                pairs = {(string(n["repository"]["id"]), positive(n["number"])) for n in pages.nodes}
-                require(len(pairs) == pages.total)
+            try:
+                after = pages.add(node[name])
+                while after is not None:
+                    document = (
+                        _ROOT
+                        + "pullRequest(number:$number) { "
+                        + _FIELDS
+                        + _connection(name, continuation=True)
+                        + " } } }"
+                    )
+                    version = query(document, number=number, after=after)["pullRequest"]
+                    if not all(version[k] == v for k, v in node.items() if k not in _CONNECTIONS):
+                        # Never combine observations from different PR versions.
+                        raise StalePull
+                    after = pages.add(version[name])
+            except READ_ERRORS:
+                missing.add(name)
+            pairs: set[tuple[str, int]] = set()
+            for entry in pages.nodes:
+                try:
+                    if name == "labels":
+                        labels.add(string(entry["name"]))
+                    else:
+                        pairs.add((string(entry["repository"]["id"]), positive(entry["number"])))
+                except READ_ERRORS:
+                    missing.add(name)
+            if name != "labels":
                 foreign |= any(key != repo_id for key, _ in pairs)
                 refs[name] = frozenset(i for key, i in pairs if key == repo_id)
+            if len(labels if name == "labels" else pairs) != pages.total:
+                missing.add(name)
         try:
             commits = _commits(client, base, head, positive(node["commits"]["totalCount"]))
         except READ_ERRORS:
@@ -184,12 +204,13 @@ def read_pulls(client: GithubStructureClient) -> Observation:
             head,
             string(node["title"]),
             string(node["body"], empty=True),
-            labels,
+            frozenset(labels),
             refs["closing"],
             refs["manual"],
             commits,
             string(node["headRepository"]["id"]) != repo_id,
             foreign,
+            frozenset(missing),
         )
 
     pulls: dict[int, Pull] = {}
@@ -202,9 +223,9 @@ def read_pulls(client: GithubStructureClient) -> Observation:
         for n, future in pending.items():
             try:
                 pulls[n] = future.result()
-                if not pulls[n].commits:
+                if pulls[n].missing or not pulls[n].commits:
                     incomplete.add(n)
-            except READ_ERRORS:
+            except (*READ_ERRORS, StalePull):
                 incomplete.add(n)
     violations = []
     for n in sorted(incomplete - pulls.keys()):
@@ -247,7 +268,7 @@ def read_structure(client: GithubStructureClient, repo_id: str) -> StructureSnap
     issues = []
     for node in pages.nodes:
         require("parent" in node and "stateReason" in node)
-        item = decoder.decode_structure_issue(node)
+        item = decoder.decode_structure_issue(node, verify_blockers=True)
         for key, values in (
             ("labels", item.facts.labels),
             ("subIssues", item.sub_issues),

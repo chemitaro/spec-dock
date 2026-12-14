@@ -608,6 +608,7 @@ def test_pr_gate_literal_cue(normal, tmp_path, capsys):
     normal.clear()
     normal.update({p.name: p.read_bytes() for p in sample.iterdir() if p.is_file()})
     normal["design.cue"] += b'\n// @embed is prohibited\n_note: "@if and @extern"\n'
+    normal["design.cue"] += b'_raw: ###"@embed and @extern"###\n'
     assert gate(capsys)[0] == 0
     normal["design.cue"] += b"\n@extern(foo)\n"
     assert gate(capsys)[0] == 3
@@ -661,3 +662,73 @@ def test_pr_gate_partial_known(github, capsys, violation):
     if violation == "boundary":
         pr.update(title="Fixes", body="#7")
     assert gate(capsys)[0] == 3
+
+
+@pytest.mark.parametrize("source", ["body", "title", "branch", "reference"])
+def test_verb_before_heading(github, capsys, source):
+    pr = github[0]
+    pr["body"] = "## Summary"
+    if source == "body":
+        pr["body"] = "Typo fix\n\n# Summary"
+    elif source == "branch":
+        pr["headRefName"] = "topic/fix"
+    else:
+        pr["title"] = "Typo fix"
+        if source == "reference":
+            pr["body"] = "#7"
+    assert gate(capsys)[0] == (3 if source == "reference" else 0)
+
+
+@pytest.mark.parametrize("change", ["state", "number", "repository", "none"])
+def test_overflow_blocker_prefix(scopes, monkeypatch, capsys, change):
+    from spec_dock.runtime.domain.canonical_structure import RelatedIssue
+    from spec_dock.runtime.infra.github_structure import GithubStructureClient
+
+    prefix = [related(n, "CLOSED") for n in range(4, 104)]
+    if change == "state":
+        prefix[0]["state"] = "OPEN"
+    elif change == "number":
+        prefix[0]["number"] = 500
+    elif change == "repository":
+        prefix[0]["repository"]["nameWithOwner"] = "else/repo"
+    scopes[2]["blockedBy"] = dict(page(*prefix), totalCount=101)
+    rest = tuple(RelatedIssue(n, "org/repo", "blocker", "closed") for n in range(4, 105))
+    monkeypatch.setattr(GithubStructureClient, "list_blocked_by", lambda self, number: rest)
+    assert gate(capsys)[0] == (0 if change == "none" else 5)
+
+
+@pytest.mark.parametrize("case", ["foreign", "manual", "title", "body", "closing", "unknown"])
+def test_partial_connection_facts(github, capsys, case):
+    pr, repo, _, _ = github
+    ref = {"number": 3, "repository": {"id": "R"}}
+    if case in ("title", "body", "closing"):
+        other = dict(pr, number=12, manual=None)
+        if case == "closing":
+            other["closing"] = page(ref)
+        else:
+            other[case] = "Fixes #3"
+        pr.update(headRefName="iss-00003", labels=page(), body="Fixes #3", closing=page(ref))
+        repo["pullRequests"] = page(pr, other)
+    elif case == "manual":
+        pr.update(closing=None, manual=page(ref))
+    else:
+        pr["manual"] = None
+        if case == "foreign":
+            pr["closing"] = page({"number": 3, "repository": {"id": "other"}})
+    code, reply = gate(capsys)
+    assert code == (5 if case == "unknown" else 3)
+    if case in ("title", "body", "closing"):
+        assert reply["data"]["result"]["reason"] == "CONFLICT"
+
+
+def test_long_hash_run_before_prohibited_attribute(monkeypatch):
+    from time import process_time
+
+    from spec_dock.runtime.application.pr_documents import check_remote_documents
+    from spec_dock.runtime.infra.pr_catalog import InvalidDocuments
+
+    monkeypatch.setattr("shutil.which", lambda _: "/unused/cue")
+    start = process_time()
+    with pytest.raises(InvalidDocuments):
+        check_remote_documents({"design.cue": b"#" * 24000 + b" @embed(foo)"}, {})
+    assert process_time() - start < 1

@@ -32,6 +32,7 @@ _VERB = re.compile(r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\b\s*:?\s*", re.
 _REPO = r"[\w.-]+/[\w.-]+"
 _REFERENCE = re.compile(rf"(?:(?:(?P<slug>{_REPO}))?#|https://github\.com/(?P<url>{_REPO})/issues/)([0-9]+)", re.I)
 _NEXT = re.compile(r"\s*(?:,\s*(?:and\b\s*)?|and\b\s*|\s+)", re.I)
+_HEADING = re.compile(r"#{1,6}(?:\s|$)")
 _SUSPECT = re.compile(r"(?:#|[\w./:-]*?(?:#\d|/issues/\d))", re.I)
 
 
@@ -50,8 +51,11 @@ def directives(text: str, repo: str) -> Directives:
     spans = []
     foreign = ambiguous = False
     for verb in _VERB.finditer(text):
-        pos = verb.end()
-        while True:
+        separator: re.Match[str] | None = verb
+        while separator is not None:
+            pos = separator.end()
+            if "\n" in separator[0] and _HEADING.match(text, pos):
+                break
             ref = _REFERENCE.match(text, pos)
             if not ref:
                 ambiguous |= bool(_SUSPECT.match(text, pos))
@@ -66,9 +70,4 @@ def directives(text: str, repo: str) -> Directives:
                 foreign = True
             spans.append((verb.start(), ref.end()))
             separator = _NEXT.match(text, ref.end())
-            if not separator:
-                break
-            pos = separator.end()
-            if "\n" in separator[0] and re.match(r"#{1,6}(?:\s|$)", text[pos:]):
-                break
     return Directives(frozenset(numbers), foreign, ambiguous, tuple(spans))

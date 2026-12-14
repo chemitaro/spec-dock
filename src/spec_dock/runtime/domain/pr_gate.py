@@ -23,6 +23,7 @@ class Pull:
     commits: tuple[tuple[str, str], ...]
     fork: bool = False
     foreign: bool = False
+    missing: frozenset[str] = frozenset()
 
     @property
     def no_close(self) -> bool:
@@ -89,7 +90,11 @@ def _association(pr: Pull, repo: str, default: str) -> Association:
     except ValueError:
         target = None
         reason = "INVALID_BRANCH"
-    consistent = body.numbers | pr.manual == pr.closing
+    consistent = not pr.missing and body.numbers | pr.manual == pr.closing
+    if "labels" in pr.missing and not pr.no_close:
+        # The exception label may still be present. Only unconditional rules apply.
+        reason = None
+        target = None
     if pr.fork:
         reason = "FORK"
     elif independent:
@@ -101,7 +106,7 @@ def _association(pr: Pull, repo: str, default: str) -> Association:
     elif pr.no_close:
         if body.numbers or pr.manual or (consistent and pr.closing):
             reason = "NO_CLOSE_LINK"
-    elif pr.base != default:
+    elif "labels" not in pr.missing and pr.base != default:
         reason = "NON_DEFAULT_BASE"
     elif target:
         expected = {parse_scope_id(target)[1]}

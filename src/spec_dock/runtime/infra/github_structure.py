@@ -823,7 +823,7 @@ class GithubStructureClient:
             closed_at=_optional_text(item.get("closed_at"), "closed_at", endpoint),
         )
 
-    def decode_structure_issue(self, node: dict[str, object]) -> FetchedIssue:
+    def decode_structure_issue(self, node: dict[str, object], *, verify_blockers: bool = False) -> FetchedIssue:
         endpoint = "graphql"
         number = _int(node.get("number"), "number", endpoint)
         labels_block = _dict(node.get("labels"), "labels", endpoint)
@@ -850,6 +850,14 @@ class GithubStructureClient:
         sub_issues = self.list_sub_issues(number) if children is None else children
         blockers = self._connection(node.get("blockedBy"), "blockedBy")
         blocked_by = self.list_blocked_by(number) if blockers is None else blockers
+        if verify_blockers and blockers is None:
+            block = _dict(node["blockedBy"], "blockedBy", "graphql")
+            prefix = [self._related_from_graphql(raw) for raw in _list(block["nodes"], "blockedBy", "graphql")]
+            states = {(edge.repository, edge.number): edge.state for edge in blocked_by}
+            if len({(edge.repository, edge.number) for edge in prefix}) != len(prefix) or any(
+                edge.state is None or states.get((edge.repository, edge.number)) != edge.state for edge in prefix
+            ):
+                raise _invalid("GitHub blockedBy observations disagree", "graphql")
         return FetchedIssue(facts, parent, sub_issues, blocked_by)
 
     def _connection(self, value: object, what: str) -> tuple[RelatedIssue, ...] | None:

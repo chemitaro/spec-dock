@@ -16,12 +16,13 @@ from spec_dock.runtime.infra.pr_catalog import InvalidDocuments
 
 def _check_source(source: str) -> None:
     """Ignore literal text and line comments, checking interpolated expressions as code."""
-    tokens = re.compile(r"""//[^\n]*|(?P<hash>#+)?(?P<quote>"{3}|'{3}|"|')|@(?:embed|extern|if)\b|\bimport\b|[()]""")
+    tokens = re.compile(r"""//[^\n]*|(?P<hash>#+)?(?P<quote>"{3}|'{3}|"|')|#+|@(?:embed|extern|if)\b|\bimport\b|[()]""")
 
     def scan(start: int, depth: int, *, nested: bool = False) -> int:
         while match := tokens.search(source, start):
             start = match.end()
-            if match[0].startswith("//"):
+            # Consume a bare run once, without retrying the quoted form at every hash.
+            if match[0].startswith("//") or (not match["quote"] and match[0].startswith("#")):
                 continue
             if match["quote"]:
                 hashes = match["hash"] or ""
