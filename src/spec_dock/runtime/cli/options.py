@@ -515,7 +515,8 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
     if parsed.command_path.startswith("experiment "):
         names = [word.partition("=")[0] for word in remaining]
         if yes_count > 1 or any(
-            names.count(flag) > 1 for flag in ("--path", "--base", "--save", "--discard", "--decision", "--review")
+            names.count(flag) > 1
+            for flag in ("--path", "--base", "--save", "--discard", "--decision", "--review", "--stdin", "--ref")
         ):
             parser.error("duplicate experiment option")
         if "expect_current" in common or "expect_backend" in common:
@@ -530,6 +531,12 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
             parser.error(
                 "expected exp- followed by 1-59 lowercase letters, digits or hyphens, starting with a letter or digit"
             )
+        if (
+            parsed.command_path == "experiment history"
+            and parsed.ref is not None
+            and not re.fullmatch(r"[0-9a-f]{64}", parsed.ref)
+        ):
+            parser.error("--ref requires a lowercase SHA-256")
         if parsed.command_path == "experiment adopt":
             if any(not Path(f).is_absolute() for f in (parsed.decision, parsed.review) if f is not None):
                 parser.error("record paths must be absolute")

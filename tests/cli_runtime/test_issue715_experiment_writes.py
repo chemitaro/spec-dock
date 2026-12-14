@@ -74,6 +74,8 @@ def _args(path: str, experiment: Path) -> list[str]:
             if not options.get("required"):
                 continue
             args.append(name)
+            if options.get("action") == "store_true":
+                continue
         elif options.get("nargs") in ("?", "*"):
             continue
         choices = options.get("choices")

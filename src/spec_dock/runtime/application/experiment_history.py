@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import sys
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.canonical_catalog import require_linked
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
 from spec_dock.runtime.application.experiments import NotFound, hidden_destination
 from spec_dock.runtime.domain.experiment_rows import History, line
-from spec_dock.runtime.domain.experiment_terms import Object, decode, require
+from spec_dock.runtime.domain.experiment_terms import InvalidField, Object, decode, require
 from spec_dock.runtime.infra import experiment_history as files, experiment_store as store
 from spec_dock.runtime.infra.experiment_files import observe
 from spec_dock.runtime.infra.experiment_git import git, git_timeout
@@ -107,12 +108,20 @@ def effects(p: files.Progress, name: str) -> tuple[Effect, ...]:
     return tuple(items)
 
 
-def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes) -> OperationResult[object]:
+def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes | None) -> OperationResult[object]:
     command = args.command_path
     writing = command != "experiment history"
     planned = args.dry_run or (writing and not args.yes)
     p = files.Progress()
     try:
+        if raw is None:
+            p.stage = "stdin"
+            raw = b""
+            if writing:
+                require(sys.stdin is not None and not sys.stdin.isatty(), "stdin")
+                raw = sys.stdin.buffer.read(1024**2 + 1)
+                require(len(raw) <= 1024**2, "stdin")
+        p.stage = "preflight"
         if writing and not planned:
             ctx.require_writer()
         with git_timeout(args.timeout), store.locked(ctx.common_dir):
@@ -121,7 +130,13 @@ def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes) -> Operat
         changes = effects(p, args.experiment_id)
         code = 5 if isinstance(exc, OSError) else 4 if isinstance(exc, NotFound) else 3
         error = {3: "EXPERIMENT_BLOCKED", 4: "EXPERIMENT_NOT_FOUND", 5: "EXPERIMENT_IO_FAILED"}[code]
+        reason = (
+            str(exc)
+            if isinstance(exc, (InvalidField, NotFound))
+            else {3: "invalid input or unsafe state", 4: "not found", 5: "I/O failure"}[code]
+        )
         details = {
+            "reason": reason,
             "experiment_id": args.experiment_id,
             "stage": p.stage,
             "sha256": p.ref,
@@ -133,7 +148,11 @@ def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes) -> Operat
             FamilyData("experiment", {}),
             6 if changes else code,
             effects=changes,
-            error=Diagnostic(error, "Cannot verify experiment history or input.", details),
+            error=Diagnostic(
+                error,
+                f"Experiment {args.experiment_id} failed at {p.stage} ({reason}). Row hash {p.ref or 'unavailable'}. Temporary file remaining: {p.residue}.",
+                details,
+            ),
             recovery=RecoveryInstructions((
                 "Preserve private evidence. Check history, revision, decision ID and hash before any retry.",
             )),
@@ -143,3 +162,7 @@ def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes) -> Operat
         {"version": 1, "experiment_id": args.experiment_id, "execution_authorized": False, "entries": entries},
     )
     return OperationResult(command, "planned" if planned else "succeeded", data, 0, effects=changes)
+
+
+def run_history(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    return execute(namespace, context, None)

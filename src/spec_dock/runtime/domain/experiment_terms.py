@@ -14,9 +14,13 @@ ID = re.compile(r"exp-[a-z0-9][a-z0-9-]{0,58}")
 UNSET = {"未定", "未確定", "適宜", "TBD", "十分に小さい"}
 
 
+class InvalidField(ValueError):
+    """Only schema-owned labels may be reported to the coordinator."""
+
+
 def require(ok: bool, field: str) -> None:
     if not ok:
-        raise ValueError(field)
+        raise InvalidField(field)
 
 
 def unique(pairs: list[tuple[str, Any]]) -> Object:
@@ -81,7 +85,7 @@ REQUEST = {
     **HEADER,
     "brief": {"ref": str, "sha256": HASH},
     "assignee": str,
-    "issue": re.compile(r"iss-[0-9]{5,}"),
+    "issue": re.compile(r"iss-(?!00000$)(?:[0-9]{5}|[1-9][0-9]{5,})"),
     "code": VERSION,
     "base": VERSION,
     "worktree": str,
