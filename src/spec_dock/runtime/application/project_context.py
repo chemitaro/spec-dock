@@ -146,7 +146,11 @@ def _read_declaration_object(path: Path) -> dict[str, object]:
     loaded = read_guarded_json_bytes(path)
     if loaded is None:
         raise ValueError("workspace declaration is missing or invalid")
-    payload = json.loads(loaded[1], object_pairs_hook=_unique_members)
+    return parse_declaration_object(loaded[1])
+
+
+def parse_declaration_object(raw: bytes) -> dict[str, object]:
+    payload = json.loads(raw, object_pairs_hook=_unique_members)
     if not isinstance(payload, dict):
         raise ValueError("workspace declaration is missing or invalid")
     return payload

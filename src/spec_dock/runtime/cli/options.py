@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from io import StringIO
 import math
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING, Any
 
 from spec_dock.runtime.cli.catalog import (
@@ -18,6 +19,7 @@ from spec_dock.runtime.cli.catalog import (
     MUTATING_LEAF_PATHS,
 )
 from spec_dock.runtime.cli.legacy import LegacyCommandError, RetiredArgumentError, reject_legacy_root
+from spec_dock.runtime.domain.selectors import ScopeIdSelector, parse_scope_selector
 from spec_dock.runtime.presentation.envelope import (
     Diagnostic,
     OperationResult,
@@ -85,6 +87,8 @@ _COMMON_HELP: tuple[tuple[tuple[str, ...], str | None, str], ...] = (
 
 def accepts_common_option(leaf: str, name: str) -> bool:
     """Whether `leaf` accepts the common option `name`; parse_vnext refuses the others."""
+    if leaf.startswith("experiment ") and name in ("--expect-current", "--expect-backend"):
+        return False
     if leaf == "canonical unregister" and name in ("--project", "--expect-current", "--expect-backend"):
         return False
     if name in ("--yes", "-y"):
@@ -125,6 +129,8 @@ class _StrictParser(argparse.ArgumentParser):
 
 
 def _recovery_help(leaf: str) -> str:
+    if leaf.startswith("experiment "):
+        return "Stop editing. Have the coordinator compare records, Git inventory, both markers and saved copies. Copy remaining files elsewhere before cleanup. Never repair the link or force-clean."
     if leaf.startswith("installation "):
         return "Inspect installed and remaining static paths before a new operation; no replay, resume or automatic rollback."
     if leaf.startswith("artifact "):
@@ -325,6 +331,7 @@ def completion_script(shell: str) -> str:
             if (name not in {"--yes", "-y"} or leaf in MUTATING_LEAF_PATHS)
             and (leaf != "canonical unregister" or name == "--help" or accepts_common_option(leaf, name))
             and (name != "--lock-timeout" or leaf == "work start")
+            and (not leaf.startswith("experiment ") or accepts_common_option(leaf, name) or name == "--help")
         )
     entries = [(key, " ".join(sorted(values))) for key, values in sorted(children.items())]
     common_values = "|".join(sorted(_COMMON_VALUES))
@@ -448,6 +455,7 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
     error_parser = _StrictParser(prog="spec-dock")
     remaining: list[str] = []
     common: dict[str, str | bool | float] = {}
+    yes_count = 0
     help_requested = False
     index = 0
     while index < len(argv):
@@ -459,6 +467,7 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
         if name in _COMMON_SWITCHES:
             if separator:
                 error_parser.error(f"{name} does not take a value")
+            yes_count += int(name in ("--yes", "-y"))
             common[_COMMON_SWITCHES[name]] = True
         elif name in ("--help", "-h"):
             help_requested = True
@@ -503,6 +512,30 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
     _reject_retired_start(remaining)
     parser = build_vnext_parser()
     parsed = parser.parse_args(remaining)
+    if parsed.command_path.startswith("experiment "):
+        names = [word.partition("=")[0] for word in remaining]
+        if yes_count > 1 or any(names.count(flag) > 1 for flag in ("--path", "--base", "--save", "--discard")):
+            parser.error("duplicate experiment option")
+        if "expect_current" in common or "expect_backend" in common:
+            parser.error("experiment does not accept --expect-current or --expect-backend")
+        if parsed.command_path in ("experiment create", "experiment remove") and not Path(parsed.path).is_absolute():
+            parser.error("--path requires an absolute worktree path")
+        if parsed.command_path == "experiment remove" and parsed.save and parsed.discard:
+            parser.error("choose only one of --save or --discard")
+        if parsed.command_path != "experiment list" and not re.fullmatch(
+            r"exp-[a-z0-9][a-z0-9-]{0,58}", parsed.experiment_id
+        ):
+            parser.error(
+                "expected exp- followed by 1-59 lowercase letters, digits or hyphens, starting with a letter or digit"
+            )
+        if parsed.command_path == "experiment create":
+            try:
+                selector = parse_scope_selector(parsed.issue)
+            except ValueError as exc:
+                parser.error(str(exc))
+            if not isinstance(selector, ScopeIdSelector) or selector.kind != "issue" or "-local-" in selector.id:
+                parser.error("experiment create requires an Issue")
+            parsed.issue = selector.id
     if (
         parsed.command_path in ("worktree show", "worktree remove", "worktree bootstrap")
         and not Path(parsed.worktree_ref).expanduser().is_absolute()

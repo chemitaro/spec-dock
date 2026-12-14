@@ -128,12 +128,57 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 実験のworktreeは、共有のカタログや GitHub に影響させずに試すためのチェックアウトです。SpecDock は、そのリンクを張り直さず、そこから共有のカタログを読まず、そこから書きません。
 
 - 印：チェックアウトのルートの下の `spec-dock/.agent/experiment.json` があれば（リンクでも、中身が壊れていても）、そのチェックアウトを実験とみなします。最小の中身は `{"experiment_id": "<名前>", "base": "<40桁のコミット>", "sidecar": "<絶対パス>"}` で、文字列の `experiment_id`、`base`、`sidecar` だけをエラーと `canonical status` に写します。ほかのキーは読みません。`spec-dock/.agent/work-target/` には置きません。
-- 印は、実験を手で運用する統括が置きます。印を書くコマンドは、まだありません（後の Issue で足します）。
+- 印は `spec-dock experiment create` が、実験のworktreeと sidecar の両方に書きます。手で置いた印にも下の保護は効きますが、記録がないので `experiment list`・`experiment show` には現れません。
 - 実験の中で動くのは、`canonical status`、`workspace doctor`、`worktree list`、`worktree show` の4つだけです。どれも警告 `CANONICAL_EXPERIMENT_CHECKOUT` を足し、`spec-dock canonical link` を案内しません。`--project` で印のないチェックアウトを指したときは、この4つも拒みます。
 - ほかのコマンドは（`--dry-run` でも）、何も変えずに `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。これはリンクの異常ではありません。受けたら、リンクを直さず、SpecDock の書込を試さず、実験の統括に返す（統括は普通のチェックアウトから扱います）。
 - `help` が示す一般の復旧の手順（`spec-dock canonical link` を含むもの）は、実験の中では従いません。`help` は実験かどうかを見ずに同じ説明を返します。
 - 普通のチェックアウトから、印のあるworktreeを `worktree remove` や `worktree bootstrap` の対象にすると、`--yes`、`--discard-ignored`、`--unlock`、`--dry-run` を付けても、何も変えずに `CANONICAL_EXPERIMENT_PROTECTED`（終了コード3）で止まります。実験のworktreeは `worktree remove` では消さず、統括が実験の手順で片付けます。
 - 別のチェックアウトで実行した `canonical link`、`worktree create`、`work start` は、今までどおり実験のリンクに触れません。
+
+### 5つのコマンド
+
+統括が、同じcloneの普通のチェックアウトから使います。実験の中では、どれも `CANONICAL_EXPERIMENT_CHECKOUT` で止まります。どれも GitHub に接続しません（`--offline` の有無で変わりません）。正本、製品の既存のブランチ、同期の登録簿、選択の記録を変えません。
+
+- `spec-dock experiment create ID ISSUE --path W --base BASE [--yes]`：ID は `exp-` で始まる英小文字・数字・ハイフン、W は新しく作る絶対パス、BASE は今の `spec-dock/canonical` の HEAD と同じ完全なコミットです。保存済みの構造から Issue の祖先を引き、BASE の木から対象と祖先の通常ファイルを、W の中の remote のない独立した Git（sidecar、`W/spec-dock/.agent/experiment-spec`）に写して初期コミットし、`W/spec-dock/initiatives` をそこへのリンクにします。正本の未コミットの変更は入らず、symlink は写しません。製品は W に detached で展開します。
+- `spec-dock experiment list`、`spec-dock experiment show ID`：記録から一覧と1件を示します。状態（`ready`、`missing`、`invalid`、`creating`、`removing`）と、編集の状態（`committed`、`staged`、`unstaged`、`untracked`、`ignored`）を分けて返します。`ready` のほかは編集してはいけません。
+- `spec-dock experiment diff ID`：初期コミットから今のファイルまでの版1のパッチ（JSON の操作の列）を返します。初期の木の複製に当てると今の内容になります。
+- `spec-dock experiment remove ID --path W [--save | --discard] [--yes]`：照合できた1つの実験の W と sidecar だけを消します。編集がある（コミットだけの変更を含む）なら `--save` か `--discard` が要ります。製品に変更があれば `--discard` でも止まります。
+
+`--yes` がないとき、または `--dry-run` では、確かめて計画を示すだけです。`--yes` でも保護は外れません。何も変えずに止まれば、知らない ID は `EXPERIMENT_NOT_FOUND`（終了コード4）、不正・重複・不整合・保全が要る・競合は `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。一部を変えてから止まれば、同じコードのまま `partial`（6）で、変えたものと残った場所を返します。
+
+### 始める前
+
+1. 統括が、目的、仮説、変える範囲、保つ条件、評価の方法、予算、止める条件を依頼書に固定します。
+2. 普通のチェックアウトで Base（`spec-dock/canonical` の HEAD）と保存済みの構造を確かめ、`experiment create` を `--yes` なしで計画してから `--yes` で作ります。`experiment show` で実パス、リンク、両方の印を照合します。実験の仕様を独立にレビューさせるときは、sidecar の中の実パスと sha256 を示します。
+3. 本稼働で編集させてよいのは、実験のworktreeを cwd とする Codex の workspace-write だけです。実際の profile、書ける範囲、承認の経路、ネットワークと資格情報を調べ、同じ形の使い捨ての環境で、sidecar の編集とコミットができ、正本と別の実験を直接変えられず、GitHub を更新できないことを確かめます。自動の承認を含めて権限を上げられる、または実効の権限が分からないときは、本稼働の担当を起動せず、使い捨ての環境か統括の手の作業に限ります。昇格の要求が出なかったことは、強制の証明になりません。Claude Code と、実測していない Antigravity は本稼働に使いません。
+
+### 実験の担当がしないこと
+
+- 権限の昇格、正本への書込、`gh`・push・remote の追加、印やリンクの変更、SpecDock の書込、一般の復旧の手順（`spec-dock canonical link` など）、強制の掃除はしません。止まったら統括に返します。
+- 権限の限界：SpecDock は担当を起動せず、その権限も強制しません。5つのコマンドは印と記録を照合するだけで、ホストの生の Git や OS の操作、悪意のある差し替えは止められません。隔離は、上の実行環境の確認が支えます。
+
+### 終わったら
+
+1. 統括が、正本の HEAD・状態・remote、登録簿、リンク、印、製品、ほかの実験、選択、GitHub の状態・ラベル・担当者・依存、sidecar に remote がないことを、始める前の値と照合します。予期しない差があれば、比較と削除を止めて調べます（この照合は統括が別に行います。5つのコマンドは通信しません）。
+2. `experiment diff` を確かめます。採るかどうかと正本への取り込みは iss-00717 で扱います（自動では正本に入りません）。
+3. 製品の変更は別に回収します。
+4. `experiment remove ID --path W` を `--yes` なしで計画し、消える範囲と処置を確かめてから、`--save --yes` で保全して消します。保全先は clone の Git の管理ディレクトリの中の `spec-dock-experiments/v1/saved/<ID>/`（記録の写し、パッチ、sidecar 全体の独立したコピー）です。無視されたファイルも含むので公開しません。SpecDock は保全先を自動では消さず、push もしません。
+
+### 消える条件
+
+- `git clean -ffdx`、`git worktree remove --force`、worktree のディレクトリを消すことは、印と、sidecar の仕様・履歴・無視されたメモを消します（`git clean -nffdx` で候補に入ることを確かめられます）。保全しないで掃除しません。
+- `--discard` は、sidecar の案・履歴・無視されたファイルを捨てる明示の指定です。
+- 保全先も、clone ごと消せば失われます。
+
+### 止まったときの回収
+
+作成や削除の途中で止まったとき（`partial`、`creating`・`removing` のまま、`missing`・`invalid`）、SpecDock は自動で消したり続けたりしません。
+
+1. 実験の編集を止めます。
+2. 統括が、`experiment show` の記録、`git worktree list`、両方の印、保全先を突き合わせます。
+3. 残った W と sidecar を別の媒体にコピーし、保全を確かめます。途中の保全先は上書きせず退避します。
+4. 記録を手で `ready` にしません。リンクを直さず、`git clean` や `worktree remove` で消しません。
+5. 作り直すときは、別のIDと新しい場所で作ります。孤立した Git の管理情報の修復は、個別に判断します。
 
 ## Linux とコンテナ
 

@@ -67,6 +67,11 @@ LEAF_PATHS: tuple[str, ...] = (
     "artifact import file",
     "artifact list",
     "artifact show",
+    "experiment create",
+    "experiment list",
+    "experiment show",
+    "experiment diff",
+    "experiment remove",
     "worktree create",
     "worktree list",
     "worktree show",
@@ -144,6 +149,11 @@ HELP_EFFECTS: dict[str, str] = {
     "artifact import file": "Publish one opaque regular file in the selected Scope or @root without overwrite or a shared counter.",
     "artifact list": "Read Artifact identifiers; no changes.",
     "artifact show": "Read Artifact metadata without exposing its content; no changes.",
+    "experiment create": "Reserve an ID and create a detached worktree and independent local specification repository.",
+    "experiment list": "List registered experiments by ID without changing files.",
+    "experiment show": "Inspect the registered paths, Base, initial commit and edit state.",
+    "experiment diff": "Return the complete version 1 patch from the initial specification tree to disk.",
+    "experiment remove": "Remove only the verified worktree and sidecar. Use --save to preserve an independent copy or --discard to lose edits and history.",
     "worktree create": "Create branch worktree/NAME from the fixed base and attach root/NAME using native Git; bootstrap is separate.",
     "worktree list": "Read native Git worktree inventory; no changes.",
     "worktree show": "Read one absolute path in the native Git worktree inventory; no changes.",
@@ -279,6 +289,11 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
     "artifact import file": (_arg("path"), _required("--scope")),
     "artifact list": (_required("--scope"),),
     "artifact show": (_arg("artifact_id"), _required("--scope")),
+    "experiment create": (_arg("experiment_id"), _arg("issue"), _required("--path"), _required("--base")),
+    "experiment list": (),
+    "experiment show": (_arg("experiment_id"),),
+    "experiment diff": (_arg("experiment_id"),),
+    "experiment remove": (_arg("experiment_id"), _required("--path"), _flag("--save"), _flag("--discard")),
     "worktree create": (_arg("name"), _required("--base"), _arg("--root")),
     "worktree list": (),
     "worktree show": (_arg("worktree_ref"),),
@@ -422,6 +437,8 @@ RECOVERY_LEAF_COMMANDS: dict[str, str] = {
     "installation uninstall": "installation.uninstall",
 }
 MUTATING_LEAF_PATHS = frozenset({
+    "experiment create",
+    "experiment remove",
     "scope create initiative",
     "scope create epic",
     "scope create issue",
@@ -511,6 +528,11 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "artifact import file": "The owner must be an existing Scope or @root, and the regular source file must exist.",
     "artifact list": "The owner must be an existing Scope or @root, and its catalog must be readable.",
     "artifact show": "The owner must be an existing Scope or @root, and the Artifact ID must resolve.",
+    "experiment create": "The coordinator runs it from a normal schema-4 checkout: linked catalog, saved structure, exact canonical HEAD, unused absolute path and new exp- ID. Edit only with Codex workspace-write whose cwd is the experiment worktree, after verifying its effective permissions; if it can escalate or they are unknown, use a disposable environment or manual work. Claude Code and Antigravity are not supported.",
+    "experiment list": "Use a normal schema-4 checkout of this clone.",
+    "experiment show": "Use a normal checkout and an exact registered experiment ID.",
+    "experiment diff": "Stop editing first. A verified ready experiment is required.",
+    "experiment remove": "Stop editing first. Match ID and absolute path. Product changes block removal even with --discard.",
     "worktree create": "A clean source, explicit lowercase NAME and fixed Git base are required. Placement uses --root, then SPEC_DOCK_WORKTREE_ROOT; the path and branch must be absent.",
     "worktree list": "The current clone must have readable native Git worktree inventory.",
     "worktree show": "An absolute worktree path must resolve in the same physical Git clone; aliases were retired.",
@@ -574,6 +596,7 @@ _CONFIRMATION_LEAVES = frozenset({
 
 _READS_BY_ROOT = {
     "pr": "Only the given branch for link, current GitHub data for gate.",
+    "experiment": "Local experiment records, native Git inventory and specification files. Creation reads the local canonical commit and saved structure.",
     "scope": "The GitHub structure snapshot, the Scope's catalog directory, direct selection for selectors, and live GitHub for writes.",
     "active": "This worktree's active selection and the Scope hierarchy in the GitHub structure snapshot.",
     "work": "Current Scope hierarchy, direct selection, Git branch and HEAD, dependency evidence, and required live GitHub state.",
@@ -590,6 +613,7 @@ _READS_BY_ROOT = {
 
 _DOES_NOT_BY_ROOT = {
     "pr": "Does not change GitHub, the worktree or the selection.",
+    "experiment": "Does not contact GitHub, sync the sidecar, update the canonical catalog, start workers or enforce their permissions. git clean -ffdx or forced worktree removal can lose the marker and sidecar; save with experiment remove --save first.",
     "scope": "Does not update other Scopes, change active selection, or implicitly switch branches.",
     "active": "Does not change lifecycle, dependencies, Git branch, or GitHub state.",
     "work": "Does not commit, push, merge, delete branches, or automatically roll back completed effects.",
@@ -606,6 +630,7 @@ _DOES_NOT_BY_ROOT = {
 
 _JSON_DATA_BY_ROOT = {
     "pr": "Target and suggested line and labels, or gate verdict and reasons.",
+    "experiment": "kind=experiment, result with the record, items for list, patch for diff and disposition for remove.",
     "scope": "Scope identity, backend, status, revision, and snapshot or list filters.",
     "active": "Direct selection status/token, derived ancestors, selected/current branch, and branch_changed.",
     "work": "Direct Scope ID, started or completed result, before/after branch, selection token, and effect outcomes.",
@@ -622,6 +647,12 @@ _JSON_DATA_BY_ROOT = {
 
 
 def _example(leaf: str) -> str:
+    if leaf == "experiment create":
+        return "spec-dock experiment create exp-a iss-716 --path /absolute/exp-a --base <canonical-sha>"
+    if leaf == "experiment remove":
+        return "spec-dock experiment remove exp-a --path /absolute/exp-a --save"
+    if leaf in ("experiment show", "experiment diff"):
+        return f"spec-dock {leaf} exp-a"
     if leaf == "canonical unregister":
         return "spec-dock canonical unregister --catalog /retired/spec-dock/.canonical --dry-run"
     if leaf == "installation init":
@@ -1004,6 +1035,8 @@ def _help_spec(leaf: str) -> HelpSpec:
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."
+    elif leaf in ("experiment create", "experiment remove"):
+        confirmation = "Without --yes or with --dry-run, only plan the operation. --yes never bypasses guards."
     elif leaf in _CONFIRMATION_LEAVES:
         confirmation = (
             "TTY prompts after planning; --yes skips only confirmation; JSON and non-interactive require --yes."
