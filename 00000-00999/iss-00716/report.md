@@ -57,3 +57,9 @@ ID: "iss-00716"
 | `requirement.cue` | `0c9f4c6e09f13469da90198da205907640d46b6f262fcb09822fb0bee1f01463` |
 | `design.cue` | `4de8cbcc451c0b8caa64d40c894727834e4d51e65d413b390b692512ab851deb` |
 | `plan.cue` | `fa93a870b67c865a47b53389aa9248b4271784fa030ea3937973e0ad17afe90c` |
+
+## Phase B 実装記録
+
+Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 cab7e8e1b で make lint 成功、uv run pytest は 4951 passed・7 skipped（.workbench/implement/iss-00716/start.md、pytest.log）。第2回の3件の SHA-256 一致を確認。CUE の status は固定し、本欄で進捗を記録する。
+
+- S-01 done b5e516704。T-01 は dispatch 未登録、重複・排他・期待値と help の9件、確認処理の代役に到達しない失敗から、uv run pytest -k 'issue716 and admission' 23 passed。基点検査中の初回試行は .workbench の候補で行い、実パスでも確認。CLI の契約・help・436・440・715の関連6ファイルは133 passed・7 skipped・1 failed（schema 3 の件数）、68→73に更新後 test_issue440_schema3_stops.py は16 passed。make lint は import 順を修正後成功。操作本体は後続手順。配布資料の全コマンド表は S-08 担当へ。
