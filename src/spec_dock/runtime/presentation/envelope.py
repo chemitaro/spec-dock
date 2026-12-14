@@ -235,7 +235,12 @@ def render_text(
     elif isinstance(result.data, (ActiveData, FamilyData, CanonicalStatusData)) or (
         isinstance(result.data, DiagnosticData) and (result.data.findings or result.data.unverified)
     ):
-        stdout_lines.extend(json.dumps(_redact(asdict(result.data)), ensure_ascii=False, indent=2).splitlines())
+        rendered = json.dumps(_redact(asdict(result.data)), ensure_ascii=False, indent=2)
+        if result.command.startswith("experiment "):
+            # Unicode line separators are literal path characters inside JSON strings.
+            stdout_lines.append(rendered)
+        else:
+            stdout_lines.extend(rendered.splitlines())
     for effect in result.effects:
         target = f" target={_text_escape(effect.target)}" if effect.target is not None else ""
         stdout_lines.append(f"effect {effect.kind} status={effect.status}{target}")

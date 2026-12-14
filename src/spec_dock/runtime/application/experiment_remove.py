@@ -41,7 +41,11 @@ def remove(
             raise Blocked("Sidecar changed during observation")
         saved = store.private_dir(common, "saved") / args.experiment_id
         progress.locate(common, args.experiment_id, saved)
-        if os.path.lexists(saved):
+        try:
+            os.lstat(saved)
+        except FileNotFoundError:
+            pass
+        else:
             raise Blocked("Backup destination occupied")
         save_steps = [("experiment.save.create", saved), ("experiment.save", saved)]
     if not args.save and not args.discard and (any(observation.changes.values()) or before != record["digest"]):

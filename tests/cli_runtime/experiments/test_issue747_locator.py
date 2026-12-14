@@ -134,7 +134,10 @@ def test_locator_recovery(clone: CanonicalWorld, text: bool) -> None:
 @pytest.mark.parametrize("clone", ["ghp_one", "ordinary"], indirect=True, ids=["hidden", "normal"])
 @pytest.mark.parametrize("legacy", [True, False])
 @pytest.mark.parametrize("fault", ["occupied", "mkdir", "copy", "removing", "removed"])
-def test_locator_interrupted(clone: CanonicalWorld, monkeypatch: pytest.MonkeyPatch, legacy: bool, fault: str) -> None:
+@pytest.mark.parametrize("text", [False, True])
+def test_locator_interrupted(
+    clone: CanonicalWorld, monkeypatch: pytest.MonkeyPatch, legacy: bool, fault: str, text: bool
+) -> None:
     from spec_dock.runtime.infra import experiment_removal as removal
 
     w = clone.tmp_path.parent / ("ghp_two" if legacy else "exp-a")
@@ -173,23 +176,40 @@ def test_locator_interrupted(clone: CanonicalWorld, monkeypatch: pytest.MonkeyPa
                 fail()
 
         monkeypatch.setattr(store, "write_record", interrupt)
-    code, data = clone.run("experiment", "remove", "exp-a", "--path", str(w), "--save", "--yes")
-    assert code == data["exit_code"] == (3 if fault == "occupied" else 6)
-    assert data["error"]["code"] == ("EXPERIMENT_BLOCKED" if fault == "occupied" else "EXPERIMENT_IO_FAILED")
-    details = data["error"]["details"]
-    assert details["saved_ref"] == REF and details["saved"] == public and details["experiment_id"] == "exp-a"
-    assert "[redacted]" not in json.dumps(data) and "private failure" not in json.dumps(data)
-    effects = data["effects"]
     count = {"occupied": 0, "mkdir": 1, "copy": 2, "removing": 3, "removed": 5}[fault]
-    assert len(effects) == count
-    if count:
-        assert [e["status"] for e in effects] == ["succeeded"] * (count - 1) + ["unknown"]
-        assert all(e["target"] == public for e in effects[:2])
+    args = ["experiment", "remove", "exp-a", "--path", str(w), "--save", "--yes"]
+    if text:
+        code = main(["--project", str(clone.main), *args])
+        out, err = clone.capsys.readouterr()
+        assert code == (3 if fault == "occupied" else 6)
+        assert f"saved_ref base=git_common_dir relative={RELATIVE} experiment_id=exp-a" in err
+        assert f"saved={public or 'null'}" in err
+        assert all(value not in out + err for value in ("ghp_one", "ghp_two", "[redacted]", "private failure"))
+        assert len([line for line in out.splitlines() if line.startswith("effect ")]) == count
+    else:
+        code, data = clone.run(*args)
+        assert code == data["exit_code"] == (3 if fault == "occupied" else 6)
+        assert data["error"]["code"] == ("EXPERIMENT_BLOCKED" if fault == "occupied" else "EXPERIMENT_IO_FAILED")
+        details = data["error"]["details"]
+        assert details["saved_ref"] == REF and details["saved"] == public and details["experiment_id"] == "exp-a"
+        assert "[redacted]" not in json.dumps(data) and "private failure" not in json.dumps(data)
+        effects = data["effects"]
+        assert len(effects) == count
+        if count:
+            assert [e["status"] for e in effects] == ["succeeded"] * (count - 1) + ["unknown"]
+            assert all(e["target"] == public for e in effects[:2])
     assert w.exists() == (fault != "removed")
     phase = "removing" if fault in ("removing", "removed") else "ready"
     assert json.loads(record.read_text())["phase"] == phase
     item = clone.run("experiment", "show", "exp-a")[1]["data"]["result"]
     assert clone.run("experiment", "list")[1]["data"]["result"]["items"] == [item]
+    if text:
+        for command in (["show", "exp-a"], ["list"]):
+            assert main(["--project", str(clone.main), "experiment", *command]) == 0
+            out, err = clone.capsys.readouterr()
+            assert not err and all(value not in out for value in ("ghp_one", "ghp_two", "[redacted]"))
+            result = json.JSONDecoder().raw_decode(out[out.index("{") :])[0]["result"]
+            assert (result["items"][0] if command == ["list"] else result) == item
     if phase == "removing":
         assert item["saved_ref"] == REF and item["saved"] == public and not item["editable"]
     else:
@@ -271,3 +291,15 @@ def test_locator_hidden_patch_and_legacy(clone: CanonicalWorld, monkeypatch: pyt
     assert clone.run("experiment", "remove", "exp-a", "--path", str(w), "--save", "--yes")[0] == 0
     patch_data = json.loads((clone.main / ".git" / RELATIVE / "patch.json").read_text())
     assert sorted(Path(entry["path"]).name for entry in patch_data) == names
+
+
+@pytest.mark.parametrize("clone", ["line\u2028paragraph\u2029next\u0085end"], indirect=True)
+def test_locator_text_separators(clone: CanonicalWorld) -> None:
+    w = clone.tmp_path.parent / "exp-a"
+    assert create(clone, w, "--yes")[0] == 0
+    assert main(["--project", str(clone.main), "experiment", "remove", "exp-a", "--path", str(w), "--save"]) == 0
+    out, err = clone.capsys.readouterr()
+    assert not err
+    result = json.JSONDecoder().raw_decode(out[out.index("{") :])[0]["result"]
+    assert result["saved"] == str(clone.main / ".git" / RELATIVE)
+    assert result["saved_ref"] == REF

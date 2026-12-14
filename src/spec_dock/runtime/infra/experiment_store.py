@@ -115,12 +115,23 @@ def regular(path: Path) -> bytes:
     return path.read_bytes()
 
 
+def physical_path(path: Path) -> Path:
+    try:
+        return path.resolve(strict=True)
+    except RuntimeError as exc:  # Python 3.11 reports symlink loops as RuntimeError.
+        raise ValueError("Circular experiment path") from exc
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("Circular experiment path") from exc
+        raise
+
+
 def identify(common: Path, worktree: Path, sidecar: Path) -> dict[str, object]:
-    if sidecar != worktree / SIDECAR or worktree.resolve() != worktree or sidecar.resolve() != sidecar:
+    if sidecar != worktree / SIDECAR or physical_path(worktree) != worktree or physical_path(sidecar) != sidecar:
         raise ValueError("Unexpected physical paths")
     raw = regular(worktree / ".git")
     admin = Path(raw.removeprefix(b"gitdir: ").removesuffix(b"\n").decode())
-    if not raw.startswith(b"gitdir: ") or admin.parent != common / "worktrees" or admin.resolve() != admin:
+    if not raw.startswith(b"gitdir: ") or admin.parent != common / "worktrees" or physical_path(admin) != admin:
         raise ValueError("Wrong worktree administration directory")
     paths = {"clone": common, "worktree": worktree, "admin": admin, "sidecar": sidecar, "git": sidecar / ".git"}
     identities: dict[str, object] = {}
@@ -165,7 +176,7 @@ def verify(common: Path, record: Record) -> None:
     with checking("Experiment marker or link mismatch"):
         for root in (w, s):
             path = root / MARKER
-            if path.parent.resolve() != path.parent or path.lstat().st_size > 65536:
+            if physical_path(path.parent) != path.parent or path.lstat().st_size > 65536:
                 raise ValueError("Unsafe experiment marker")
             value = json.loads(regular(path).decode())
             if value != marker(record) or type(value["version"]) is not int:
@@ -179,7 +190,7 @@ def verify(common: Path, record: Record) -> None:
             if exc.errno == errno.EINVAL:
                 raise ValueError("Expected experiment link") from exc
             raise
-        if literal != ".agent/experiment-spec" or link.resolve() != s:
+        if literal != ".agent/experiment-spec" or physical_path(link) != s:
             raise ValueError("Wrong experiment link")
     # Reject redirected storage before any Git command touches the sidecar.
     with checking("Sidecar integrity check failed"):

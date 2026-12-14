@@ -61,7 +61,20 @@ def test_snapshot_observe(
 
 
 @pytest.mark.parametrize(
-    "fault", ["during", "before", "corrupt", "saved", "source", "removed-copy", "late", "late-copy", "stale"]
+    "fault",
+    [
+        "during",
+        "before",
+        "corrupt",
+        "saved",
+        "source",
+        "removed-copy",
+        "late",
+        "late-copy",
+        "late-loop",
+        "late-source-loop",
+        "stale",
+    ],
 )
 def test_snapshot_preserve(world: CanonicalWorld, created: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     side = created / store.SIDECAR
@@ -97,6 +110,10 @@ def test_snapshot_preserve(world: CanonicalWorld, created: Path, monkeypatch: py
         write(path, value)
         if fault == "late":
             file.unlink()
+        if fault in ("late-loop", "late-source-loop"):
+            directory = saved / "sidecar" if fault == "late-loop" else side
+            directory.rename(directory.with_name("original"))
+            directory.symlink_to(directory.name)
         if fault == "late-copy":
             (saved / "sidecar" / file.relative_to(side)).write_bytes(b"replaced")
 
@@ -113,6 +130,9 @@ def test_snapshot_preserve(world: CanonicalWorld, created: Path, monkeypatch: py
     code, data = remove(world, created, "--save", "--yes")
     assert code == 6 and created.exists() and saved.is_dir()
     assert data["error"]["code"] == ("EXPERIMENT_IO_FAILED" if fault in ("corrupt", "stale") else "EXPERIMENT_BLOCKED")
+    if fault.endswith("loop"):
+        details = data["error"]["details"]
+        assert details["stage"] == "verify" and details["saved_ref"]["experiment_id"] == "exp-a"
     late = fault.startswith("late")
     assert json.loads((private / "records/exp-a.json").read_text())["phase"] == ("removing" if late else "ready")
     unknown = fault in ("before", "during", "corrupt", "stale")
@@ -162,3 +182,46 @@ def test_snapshot_replay(world: CanonicalWorld, created: Path) -> None:
     assert restore(initial, json.loads((saved / "patch.json").read_text())) == final
     assert git(copy, "show", f"HEAD:{issue}/requirement.md") == "commit only"
     assert git(copy, "show", f":{issue}/requirement.md") == "index only"
+
+
+def test_snapshot_sync_scan_error(world: CanonicalWorld, created: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    saved = world.main / ".git/spec-dock-experiments/v1/saved/exp-a"
+    scan = os.scandir
+    interrupted = False
+
+    def scandir(path: Any) -> Any:
+        nonlocal interrupted
+        if path == str(saved) and not interrupted:
+            interrupted = True
+            raise OSError("scan unavailable")
+        return scan(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    code, data = remove(world, created, "--save", "--yes")
+    assert interrupted and code == 6 and created.exists()
+    assert data["error"]["code"] == "EXPERIMENT_IO_FAILED"
+    assert [e["status"] for e in data["effects"]] == ["succeeded", "unknown"]
+
+
+@pytest.mark.parametrize("flags", [(), ("--yes",)])
+def test_snapshot_destination_unreadable(
+    world: CanonicalWorld, created: Path, monkeypatch: pytest.MonkeyPatch, flags: tuple[str, ...]
+) -> None:
+    import os
+
+    saved = world.main / ".git/spec-dock-experiments/v1/saved/exp-a"
+    saved.parent.mkdir(mode=0o700)
+    lstat = os.lstat
+
+    def denied(path: Any, *args: Any, **kwargs: Any) -> Any:
+        if Path(path) == saved:
+            raise PermissionError("private path")
+        return lstat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "lstat", denied)
+        code, data = remove(world, created, "--save", *flags)
+    assert code == 5 and data["error"]["code"] == "EXPERIMENT_IO_FAILED"
+    assert not data["effects"] and created.exists() and not saved.exists()

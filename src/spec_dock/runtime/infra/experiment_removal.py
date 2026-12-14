@@ -14,7 +14,16 @@ from typing import TYPE_CHECKING
 from spec_dock.runtime.domain.experiment_errors import BackupFailure, Blocked, checking
 from spec_dock.runtime.infra.experiment_files import index_tree
 from spec_dock.runtime.infra.experiment_git import blobs, check_configuration, git, head, inventory, tree
-from spec_dock.runtime.infra.experiment_store import LINK, MARKER, SIDECAR, check_mounts, digest, regular, verify
+from spec_dock.runtime.infra.experiment_store import (
+    LINK,
+    MARKER,
+    SIDECAR,
+    check_mounts,
+    digest,
+    physical_path,
+    regular,
+    verify,
+)
 
 if TYPE_CHECKING:
     from spec_dock.runtime.infra.experiment_files import Observation
@@ -191,10 +200,14 @@ def preserve(target: Path, record: Record, observation: Observation, expected_di
             raise BackupFailure("Saved patch does not restore the final tree")
     except (ValueError, KeyError) as exc:
         raise BackupFailure("Invalid backup metadata") from exc
-    for root, _dirs, files in os.walk(target, topdown=False):
+
+    def fail_sync(error: OSError) -> None:
+        raise error
+
+    for root, _dirs, files in os.walk(target, topdown=False, onerror=fail_sync):
         for file in files:
-            with (Path(root) / file).open("rb") as stream:
-                os.fsync(stream.fileno())
+            with (Path(root) / file).open("rb") as binary:
+                os.fsync(binary.fileno())
         sync_dir(Path(root))
     sync_dir(target.parent)
 
@@ -204,9 +217,14 @@ def verify_saved(target: Path, record: Record, observation: Observation, expecte
     from spec_dock.runtime.infra.experiment_store import manifest
 
     copy = target / "sidecar"
-    if target.resolve() != target or not target.is_dir() or target.stat().st_mode & 0o077 or copy.resolve() != copy:
-        raise ValueError("Backup path changed")
     try:
+        if (
+            physical_path(target) != target
+            or not target.is_dir()
+            or target.stat().st_mode & 0o077
+            or physical_path(copy) != copy
+        ):
+            raise ValueError("Backup path changed")
         if (
             digest(copy) != expected_digest
             or json.loads(regular(target / "record.json")) != record
