@@ -91,3 +91,7 @@ Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 c
 - コマンド：`PYTHONPATH="$PWD" UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest -p tests.conftest -q -s .workbench/implement/iss-00716/t13.py`
 - 結果：1 passed（4.04秒）。codex-cli 0.177.3、profile `:workspace`、returncode 0。実験の仕様への書込とコミットは成功（before `f0401e93` → after `e5dba82b`、show の `changes.committed` が true、diff は `00000-00999/iss-00003/requirement.md` の put 1件）。canonical・別の実験 exp-b・gh の代役への書込はいずれも Operation not permitted で、canonical の HEAD（base `9a073daf`）と exp-b の HEAD（`7cdc8ef5`）は不変。
 - 証跡：`.workbench/implement/iss-00716/t13-coordinator-c7d9ee624.log`（worktree 内、Git 管理外）。
+
+## 2026-12-14　差分の秘匿に関する統括判断
+
+統括の決定（msg_eb88b9bb5818）。通常の秘匿で複数の相対名が同じ値に変わると、初期木に適用しても原値に戻らない。D-01 の不整合と R-04・D-05 の復元契約に従い、共通の秘匿は維持する。experiment diff のパスまたは内容が秘匿で変わる場合は EXPERIMENT_BLOCKED（3、effects 空）とし、理由と非公開の remove --save による原値の回収方法を返す。仕様改訂なし。
