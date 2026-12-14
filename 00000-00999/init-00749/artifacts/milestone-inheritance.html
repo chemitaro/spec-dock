@@ -9,72 +9,511 @@
 <script type="text/markdown" id="ds-source">
 ---
 title: Milestone の受け継ぎと順序の決め方
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
+lead: 本人の答え（第1回）を受けて、Milestone の前提を直しました。そのうえで、Milestone の順序の決め方と、親子（Initiative・Epic・Issue）での付け方を比べ、推奨を1つずつ選びました。
+category: SpecDock 開発 / init-00749
+audience: SpecDock の持ち主（本人）
 updated: 2026-12-15
-status: 下書き
-version: 0.1
-docid: DOC-001
-tags: [説明資料]
+status: 本人の判断待ち
+version: 2.0
+docid: INIT-00749-D2
+tags: [Milestone, Roadmap, 受け継ぎ, 意思決定]
 ---
 
-## この資料で分かること
+## はじめに
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 3〜5項目にまとめます。
+この資料は、前回の資料「Milestone と Roadmap View — 本人に決めていただくこと」（`artifacts/milestone-decisions.html`）の続きです。前回の Q1〜Q3 への本人の答えを受けて、次の3つをまとめました。
+
+1. 本人の答えで変わった前提と、それに合わせた Issue の案の直し
+2. Milestone の**順序**を、GitHub がもともと持つ情報だけで決める方法
+3. 親（Epic・Initiative）と子（Issue）に Milestone を付けたとき、どれが効くかの決め方（前回の Q3）
+
+:::summary 結論（推奨）
+- **順序**：Milestone の**期限（due_on）の早い順**に並べる。同じ日付の Milestone は「同順」として同じ帯に並べ、注意を出す。期限のない Milestone は最後の「順序未定」の帯に置く。独自の番号は持たない。
+- **付け方（Q3）**：**受け継ぎと上書き**（本人の仮案）。Milestone の付いていない Scope は、いちばん近い祖先の Milestone を受け継ぐ。自分に付いていれば、それが優先する。どの組み合わせも正常とし、警告にしない。
+- **見せ方**：直接付いた Milestone は塗りの印（● M1）、受け継いだ Milestone は枠だけの印（○ M1 ↑）で区別する。GitHub の Web 画面の数（直接の所属だけ）と、SpecDock の数（受け継ぎを含む）を並べて出す。
+- **止めない**：Milestone は作業の開始を止めない。守らせるのは Issue の依存だけ。順序に逆らう依存は、注意として見せるだけにする。
 :::
 
-## 背景と目的
+本人に答えていただく問いは、最後の章「本人に聞くこと」に4つあります（Q-A・Q-B・Q-C・Q6）。
 
-対象に合わせて、なぜこの仕組みが必要なのか、どの問題を解決するのかを具体的に説明します。
+## 本人の答えの要約（第1回）
 
-## 最初に知っておく用語
+本人の答え（2026-12-15、音声入力）の趣旨を、問いごとにまとめます。原文は `discussions/owner-answers-01.md` にあります。
+
+:::cards cols=3
+### Q1 description と owner {icon=pencil}
+- Milestone の description に**機械の情報を置かない**。人が書き換えると壊れるため。
+- Milestone に **owner（所有する Scope）の概念は要らない**。Milestone は、ある時期・ある単位の Issue や Epic（場合により Initiative）を入れる箱。
+- 順序は独自の情報ではなく、**「GitHub の実行順」で簡単に**管理する。
+### Q2 開始を止めるか {icon=pause}
+- Milestone の順序で作業の開始を**止めない**。
+- Milestone は**目安**であり、仕事の整理術。
+- Issue どうしの依存は、守らないと破綻するので守る。Milestone は、ある Issue を先に実行してもよい。
+### Q3 親子での付け方 {icon=layers}
+- Epic の前半が M1、後半が M2 という分け方は実際にありうる。
+- 親と子で Milestone を定義して、それが**矛盾すると困る**。
+- 仮案：親に付けた Milestone を、付いていない子が**受け継ぐ**。子に付いていれば**子が優先**（上書き）。
+- 見せ方も含めて、ほかの方式と比べて推奨してほしい。
+:::
+
+Q6（試験用リポジトリでの実測）は、まだ答えが出ていません。範囲を狭めて、最後の章で改めて聞きます。
+
+## 直した前提
+
+本人の答えで、依頼書（`discussions/request.md`）と事前調査（`discussions/investigation.md`）の前提のいくつかが変わりました。依頼書と事前調査は書き換えず、新しい文書 `discussions/premises-v2.md` に直しを書きました。
+
+### 変わった前提
+
+| # | 前の前提 | 新しい前提 |
+|---|---|---|
+| P1 | Milestone は owner（Initiative か Epic）が持ち、owner ごとに系列を作る | **owner はない。** 系列はリポジトリに1つだけ |
+| P2 | description の HTML コメントに `owner` と `order` を置く | **description に機械の情報を置かない。** description は人が読む文章だけ |
+| P3 | 順序は独自の `order`（10, 20, 30…）。期限などから推定しない | **GitHub がもともと持つ情報で決める。** 推奨は期限の早い順（「順序の決め方」の章） |
+| P4 | order で開始を止めるかは未定 | **止めない。** 守らせるのは Issue の依存だけ |
+| P5 | 親への直接の付与は警告にし、子に受け継がない | **親の Milestone を、付いていない子孫が受け継ぐ。子に付いていれば子が優先**（推奨。「親子での Milestone の付け方」の章） |
+| P6 | 直接の所属と集計上の所属を区別する | **残る。** 直接の所属と受け継いだ所属を、表示でも数え方でも区別する |
+
+:::note 依頼書のうち、上書きされた文
+依頼書 7.1〜7.4（owner、description のメタデータ、「期限から順序を推定しない」）、8章の「親の所属が子に自動で受け継がれると仮定しない」、12.4 の「order の昇順で配置」、20章 Phase 4 の「後続 Milestone の実行開始の制御」は、本人の後の答えで上書きされました。8章の「直接の所属と集計上の所属を区別する」は残ります。
+:::
+
+### 前提が変わって楽になること
+
+:::beforeafter
+### 前の前提
+- description の HTML コメントの形を決め、解析と生成のコードを書く
+- 「GitHub の本文に何も置かない」原則の、初めての例外を作る
+- owner ごとの系列の検査（order の重複・欠け、owner の欠け・不在・種類違い、版、壊れ）
+- 管理外の Milestone（メタデータのないもの）を区別する
+- order を振り直すコマンド（`milestone edit --order`）
+### 新しい前提
+- メタデータの解析・生成は**要らない**
+- 原則の例外は**要らない**
+- 系列の検査は、**期限の検査と受け継ぎの検査**に置き換わる（同じ期限、期限なし、持ち越し、順序に逆らう依存）
+- すべての Milestone を同じに扱う。区別は「Scope の所属があるか」だけ（Q-C）
+- 順序を変えるのは、**期限を変えること**。GitHub の Web 画面でもできる
+:::
+
+### 前回「統括が決めたこと」の直し
+
+| 前の決めごと | 直し |
+|---|---|
+| order は表示だけ。work start の警告（A2）は後で判断 | **表示だけで確定。work start の警告も入れない。** 順序に逆らう依存は、Roadmap と `milestone check` の注意として見せる。readiness・work start・PR ゲートは変えない |
+| owner ごとの別系列。親への付与は警告にして数えない | **無効。** 所属の問いは「実効の Milestone の決め方」（「親子での Milestone の付け方」の章）に置き換わる |
+| description の HTML コメントの形 | **捨てる** |
+| 管理外の Milestone は読むだけ | **区別がなくなる。** Scope の所属がない Milestone は「所属なし」の印で見せる（Q-C） |
+| ID は `ms-00007` | 変えない |
+| 進捗は GitHub の値と SpecDock の値を分ける。自動で閉じない | 変えない。SpecDock の値は受け継ぎを含む実効の所属で数える |
+| Roadmap の段の計算は Python のドメインで、readiness と同じ前提の集合 | 変えない。Milestone への配置には実効の Milestone を使う |
+| CUE の `deferred` は Phase 4、Milestone ごとの仕様書は作らない | 変えない |
+
+## 用語
 
 :::glossary
-- **用語の例**（ようごのれい）: 本文で繰り返し使う言葉の意味を、1〜2文で説明します。
+- **直接の Milestone**: GitHub の Issue の `milestone` 欄に実際に入っている Milestone。GitHub の Web 画面に出るのはこれだけ。
+- **受け継いだ Milestone**: 自分には付いていないが、祖先（親、親の親…）に付いているため、SpecDock が効くとみなす Milestone。GitHub には保存しない。
+- **実効の Milestone**: その Scope に効く Milestone。直接の Milestone があればそれ、なければ受け継いだ Milestone、どちらもなければ「未割当」。
+- **上書き**: 祖先から受け継ぐはずの Milestone と違う Milestone が、子に直接付いていること。推奨の方式では正常。
+- **持ち越し**: 閉じた Milestone を実効に持つのに、まだ open の Scope。
+- **同順**: 期限が同じ日付で、どちらが先か決まらない Milestone どうし。
+- **順序未定**: 期限のない Milestone。ほかの Milestone との前後が決まらない。
+- **葉の Scope**: 子を持たない Scope。ふつうは Issue。子がまだない Epic も葉になる。
+- **readiness**: 作業を始めてよいかの判定。READY・BLOCKED・DOING・DONE・UNKNOWN。work start・scope show・Dashboard・PR ゲートの CI が同じ規則を使う。
+- **Roadmap View**: Milestone の順と Issue の依存から段を計算し、階段状の工程表として描く新しい画面。横軸は時間ではなく段。
+- **Structure View**: 今の Dashboard の構造グラフ。Initiative・Epic・Issue を入れ子の箱で描き、依存を矢印で描く。
 :::
 
-## 全体の構成
+## 順序の決め方
 
-各構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
+### GitHub の Milestone がもともと持つ情報
 
-```plantuml id=overview
+GitHub の Milestone には、順番を表す専用の欄（order や position）がありません。順序に使えそうな情報は次のとおりです。
+
+| 情報 | 中身 | 並べ替えに使えるか | 事実・推測 |
+|---|---|---|---|
+| 期限 `due_on` | 日付（API では `2026-12-21T00:00:00Z` の形の日時）。空でもよい | REST の一覧の**既定の並び**（`sort=due_on`、`direction=asc`）。GraphQL も `DUE_DATE` で並べられる | :fact[公式文書・実測] |
+| 番号 `number` | リポジトリの中の Milestone だけの連番。作った順に増える | GraphQL の `NUMBER` で並べられる。**変えられない** | :fact[公式文書・実測] |
+| 題名 `title` | 自由な文字 | API では題名で並べられない。Web 画面には「名前の順」がある | :fact[公式文書]、Web 画面は :guess[未確認] |
+| 作成日時 `created_at` | 作った時刻 | GraphQL の `CREATED_AT`。番号とほぼ同じ順 | :fact[公式文書・実測] |
+| 状態 `state` | open か closed | 順序ではなく、済んだかどうか | :fact[公式文書] |
+| Milestone の中の並べ替え | Web 画面でドラッグできる、Milestone の**中の** Issue の優先順位 | Milestone どうしの順ではない。読む API も見つからなかった | :fact[公式文書]、API は :guess[未確認] |
+
+実測（2026-12-15、microsoft/vscode の open の Milestone を読み取り）では、REST の `sort=due_on&direction=asc` と GraphQL の `DUE_DATE ASC` はどちらも、**期限のない Milestone を先頭**に並べました（#8 Backlog、#27 On Deck、#107 Backlog Candidates の後に、期限の早い順に #473〜#478）。SpecDock は API の並びに頼らず、自分で並べ直します。
+
+### 「GitHub の実行順」の解釈の候補
+
+本人の語「GitHub の実行順」は、次のどれかを指していると考えられます。
+
+:::compare 推奨=O1 期限の順
+| 観点 | O1 期限の順 | O2 番号の順 | O3 題名の番号 | O4 依存から導く |
+|---|---|---|---|---|
+| 中身 | `due_on` の早い順 | 作った順（`number`） | 題名の先頭の `M1`・`M2` を数として読む | 所属する Issue の依存の向きから、Milestone の前後を決める |
+| GitHub がもともと持つ | ✓ 期限の欄。API の既定の並び | ✓ | △ 欄はあるが、読み方は SpecDock の約束 | ✓ 依存は GitHub にある |
+| 並べ替え | ✓ 期限を変えるだけ。Web 画面でできる | ✗ できない。作り直すと番号が変わり、所属を付け替える | ✓ 題名を変える | △ 依存を張り替える |
+| 途中への差し込み | ✓ 間の日付を付ける | ✗ できない | △ `M1.5` などの約束が要る | △ |
+| 同じ順・空のとき | △ 同じ日付・期限なしが起きる | ✓ 起きない | △ 書き忘れ・書き間違いが起きる | ✗ Issue のない将来の Milestone は順が決まらない |
+| 人が壊す危険 | ○ 期限を変えれば順が変わる（それが意図） | ✓ 壊せない | ✗ 題名の書き換えで順が変わる。description と同じ壊れ方 | ✗ 依存の付け外しで Milestone の順が変わる |
+| 意味の確かさ | △ 期限は「実時間」の意味も持つ。目安の日付でよいと割り切る | ✗ 作った順は計画の順と限らない | ○ | ✗ 順序と依存の矛盾を検出できなくなる |
+:::
+
+**推奨：O1 期限の順。** 理由は次のとおりです。
+
+- 期限は GitHub がもともと持つ欄で、REST の一覧の既定の並びです。GitHub 自身が Milestone を並べる順に最も近いものです。
+- 並べ替えと差し込みが、期限を変えるだけでできます。GitHub の Web 画面からも変えられ、SpecDock の専用のコマンドは要りません。
+- 本人の言う「目安」に合います。期限は厳密な締め切りでなく、**順番を表す目安の日付**として使えば足ります（例：月末ごとに1つ）。
+- O3 は題名に約束を持ち込むので、本人が退けた「機械の情報」に近く、書き換えで壊れます。O4 は、まだ Issue のない将来の Milestone（依頼書10章）を並べられません。
+
+:::warning O1 の欠点と扱い
+- **同じ日付**：2つの Milestone の期限が同じなら、前後は決まりません。番号などで黙って決めず、「同順」として同じ帯に並べ、注意を出します（次の節）。
+- **期限なし**：期限のない Milestone は、最後の「順序未定」の帯に置き、注意を出します。
+- **実時間との混同**：Roadmap の横軸は段であり、期限の日付で目盛りを刻みません。期限は帯の見出しに文字で出すだけにします。
+- **時刻の違い**：期限は API では日時ですが、比べるのは日付の部分だけにします。Web 画面で付けた期限がどの時刻で保存されるかは :guess[未確認] で、Q6 の実測で確かめます。
+:::
+
+### 順序の曖昧さの見せ方
+
+機械の情報を置かないので、順序が決まらない場合が残ります。SpecDock はそれを黙って補わず、帯の形で見せます。
+
+```plantuml id=order-bands
 @startuml
-title システム全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象のシステム" as System
-database "データベース" as Database
-User -> System : 情報を要求する
-System -> Database : 必要な情報を取得する
-Database --> System : 取得結果を返す
-System --> User : 結果を表示する
+title 期限による Milestone の帯（推奨）
+left to right direction
+rectangle "M1 共通基盤\n期限 2027-01-31" as M1
+rectangle "同順の帯（期限 2027-02-28）" as T {
+  rectangle "M2 基本機能" as M2
+  rectangle "M3 管理画面" as M3
+}
+rectangle "M4 実用品質\n期限 2027-03-31" as M4
+rectangle "順序未定の帯（期限なし）" as U {
+  rectangle "M5 一般公開" as M5
+}
+M1 --> T
+T --> M4
+M4 ..> U : 前後は未定
 @enduml
 ```
 
-## 正常時の処理
+:ref[order-bands] の決まりは次のとおりです。
 
-:::steps
-1. **最初の処理** — 何が、何を、どの順番で行うかを書きます。
-2. **次の処理** — 処理の結果、状態がどう変わるかを書きます。
+| 場合 | Roadmap での置き方 | 注意（`milestone check` と画面） |
+|---|---|---|
+| 期限がすべて違う | 期限の早い順に、帯を1つずつ右へずらす | なし |
+| 同じ日付が2つ以上 | 1つの「同順」の帯にまとめ、中の Issue を並列に置く。帯の中の見出しは番号の順に並べるが、順序の意味はないと明記する | 「M2 と M3 の期限が同じです。前後を決めるなら、期限を変えてください」 |
+| 期限なし | 期限のある帯のすべての後ろに「順序未定」の帯を置き、破線で描く | 「M5 に期限がありません」 |
+| 閉じた Milestone | 期限の順の位置に置き、済んだ印を付ける。既定ではたたむ | なし（持ち越しは「矛盾と曖昧さの扱い」の節） |
+
+## 親子での Milestone の付け方（Q3）
+
+### 問いの形
+
+Initiative・Epic・Issue は、GitHub ではどれも Issue です。どれにも Milestone を1つ付けられます。そのため、次のような状態が起きえます。
+
+- Epic に M1、その下の Issue のいくつかに M2
+- Initiative に M1、その下の Epic に M2
+- 親には付けず、子の Issue だけに M1 と M2
+
+このとき「ある Scope は、どの Milestone の仕事か」（**実効の Milestone**）をどう決めるかが問いです。GitHub は受け継ぎを知らず、Web 画面の Milestone のページは**直接付いた Issue・PR だけ**を数えます :fact[公式文書・実測]。
+
+### 比べる5つの方式
+
+:::cards cols=2
+### 案A Issue だけに付ける {icon=minus badge=単純}
+効くのは Issue 種別の Scope に直接付いた Milestone だけ。Epic・Initiative に付いた Milestone は無視し、注意を出す。親には、子孫の Milestone の集計（例「M1 3件・M2 2件」）だけを出す。
+### 案B 親のものは表示だけ {icon=search}
+親に付いた Milestone は、その親の「目安のラベル」として出すが、子には効かない。付いていない子は「未割当」。親には、自分のラベルと子孫の集計を並べる。
+### 案C 受け継ぎと上書き（本人の仮案） {icon=arrowDown badge=推奨}
+付いていない Scope は、いちばん近い祖先の Milestone を受け継ぐ。自分に付いていれば、それが優先する。どの組み合わせも正常。
+### 案D 受け継ぐが、違えば警告 {icon=alert}
+受け継ぎは案Cと同じ。ただし、子の Milestone が祖先と違えば「矛盾」として警告する。
+### 案E 親を締め切りとして扱う {icon=flag}
+親の Milestone は「この部分木はこの Milestone までに終える」という上限。付いていない子は親の Milestone に置く。子が親より**後ろ**の Milestone なら警告する。前なら正常。
 :::
 
-## 失敗したときの動き
+### 実効の Milestone の決め方
 
-正常に処理できない場合の動きと、その理由を説明します。
+各案の仕組みを、細かい場合ごとに比べます。
 
-:::warning
-読み手が見落とすと困る注意点を書きます。
+| 場合 | 案A | 案B | 案C（推奨） | 案D | 案E |
+|---|---|---|---|---|---|
+| Issue に直接ある | それ | それ | それ | それ | それ（親より後ろなら警告） |
+| Issue になく、親にある | 未割当 | 未割当（親のラベルは見える） | 親のもの | 親のもの | 親のもの |
+| 祖先が複数段（Initiative に M1、Epic に M2、Issue になし） | 未割当 | 未割当 | **M2**（近いほう） | M2、Epic に警告 | M2、Epic が Initiative より後ろなので警告 |
+| 親自身の実効の Milestone | なし（集計だけ） | 直接のラベルだけ | 直接、なければ祖先から | 案Cと同じ | 案Cと同じ |
+| 閉じた Milestone | 直接なら持ち越しの注意 | 同じ | 受け継いでも効く。open の Scope なら持ち越しの注意 | 案Cと同じ | 案Cと同じ |
+| リリース用など、計画と関係ない Milestone | 区別しない（Q-C） | 同じ | 同じ | 同じ | 同じ |
+| 親の連鎖が壊れている（構造の異常） | 影響なし | 影響なし | 壊れた所で受け継ぎを止める。構造の異常はすでに別に出る | 同じ | 同じ |
+| 期限なし・同順の Milestone | 影響なし | 影響なし | 影響なし | 影響なし | **前後を比べられず、判定できない** |
+
+### 例で比べる
+
+4つの例で、各案がどう見えるかを示します。どの例も、Epic `epic-101` の下に Issue `i1`〜`i4` があります。M1 の期限は M2 より前です。
+
+| 例 | GitHub に付けたもの | 案A | 案B | 案C（推奨） | 案D | 案E |
+|---|---|---|---|---|---|---|
+| 例1 前半 M1・後半 M2 | Epic なし、i1・i2 に M1、i3・i4 に M2 | M1：i1・i2、M2：i3・i4 | 案Aと同じ | 案Aと同じ | 案Aと同じ | 案Aと同じ |
+| 例2 Epic に M1、一部だけ M2 | Epic に M1、i4 に M2 | Epic の M1 は無視して注意。i1〜i3 は未割当 | Epic に「M1」のラベル。i1〜i3 は未割当 | **M1：i1〜i3（受け継ぎ）、M2：i4（上書き）** | 案Cと同じ配置に、i4 の警告 | i4 が Epic より後ろなので警告 |
+| 例3 Initiative に M1、その Epic に M2 | `init-100` に M1、`epic-101` に M2、ほかの Epic `epic-102` にはなし | どちらも無視して注意 | ラベルだけ。Issue はすべて未割当 | **epic-101 の Issue は M2、epic-102 の Issue は M1** | 案Cと同じ配置に、epic-101 の警告 | epic-101 が Initiative より後ろなので警告 |
+| 例4 Issue が親より前 | Epic に M2、i1 に M1（先に準備する） | Epic の M2 は無視して注意。i1 は M1、ほかは未割当 | Epic に「M2」のラベル。i1 は M1、ほかは未割当 | **i1 は M1（上書き）、i2〜i4 は M2** | 案Cと同じ配置に、i1 の警告 | 正常（前なので） |
+
+本人が「実際にありうる」とした分け方（例1・例2・例4）が、どの案で**警告なしに**、**少ない手間で**書けるかが分かれ目です。
+
+- 案A・案B では、例2・例4 のように親に付けても子に効かず、結局すべての Issue に1つずつ付けることになります。
+- 案D では、本人が正当とした分け方（例2・例4）が毎回警告になり、警告が意味を失います。
+- 案E では、例2 は「Epic に M2、前半の Issue に M1」と書き直せば警告が消えます。しかし、親の Milestone が「既定値」なのか「締め切り」なのかを利用者が覚えておく必要があり、期限なし・同順の Milestone では判定ができません。
+- 案C では、例1〜例4 がすべて警告なしで、本人の言葉どおり「親で決め、子で上書き」と書けます。
+
+### 例2 を案Cで解いた図
+
+```plantuml id=ex2-resolve
+@startuml
+title 例2：Epic に M1、i4 だけ M2（案C）
+top to bottom direction
+rectangle "epic-101\n● M1（直接）" as E
+rectangle "i1\n○ M1 ↑（epic-101 から）" as I1
+rectangle "i2\n○ M1 ↑（epic-101 から）" as I2
+rectangle "i3\n○ M1 ↑（epic-101 から）" as I3
+rectangle "i4\n● M2（直接・上書き）" as I4
+E --> I1
+E --> I2
+E --> I3
+E --> I4
+note bottom of I4
+  親と違うが正常。
+  上書きの印だけを付ける
+end note
+@enduml
+```
+
+:ref[ex2-resolve] で、● は GitHub に直接付いている Milestone、○ と ↑ は受け継いだ Milestone です。GitHub の Web 画面で見ると、M1 のページには epic-101 の1件、M2 のページには i4 の1件だけが出ます。SpecDock では、M1 に i1〜i3 の3件、M2 に i4 の1件が入ります。
+
+### 案C の規則（推奨の具体化）
+
+```plantuml id=resolve
+@startuml
+title 実効の Milestone の決め方（案C）
+start
+:対象の Scope;
+while (この Scope に直接の Milestone があるか？) is (ない)
+  if (正しい親がいるか？\n（readiness と同じ親の連鎖）) then (いる)
+    :親に移る;
+  else (いない・壊れている)
+    :未割当;
+    stop
+  endif
+endwhile (ある)
+:その Milestone が実効の Milestone;
+note right
+  対象自身に付いていれば「直接」、
+  祖先から来れば「受け継ぎ」と記録する
+end note
+stop
+@enduml
+```
+
+:ref[resolve] の手順を、規則として書くと次のとおりです。
+
+1. **直接の Milestone** は GitHub の Issue の `milestone` 欄だけ。種類（Initiative・Epic・Issue）を問わない。
+2. **実効の Milestone** は、自分の直接の Milestone があればそれ、なければ親の実効の Milestone。どの祖先にもなければ「未割当」。
+3. 親の連鎖は、readiness と同じもの（正しい種類の親だけをたどる）を使う。壊れた所で止める。
+4. 受け継いだ Milestone は**保存しない**。スナップショットから毎回計算する。GitHub の所属を書き換えない。
+5. 上書きは、前でも後ろでも**正常**。表示で上書きの印を付けるだけ。
+6. 閉じた Milestone も受け継ぐ。open の Scope が閉じた Milestone を実効に持てば「持ち越し」の注意を出す（例：「i3 は閉じた M1 を epic-101 から受け継いでいます。次の Milestone に付けるなら i3 に直接付けてください」）。
+7. Roadmap に置き、進捗に数えるのは**葉の Scope**（ふつうは Issue）。Epic・Initiative は数えない。子のまだない Epic は葉として「未詳細」の印で置く。これで親と子の二重計上が起きない。
+
+:::tip 今の SpecDock と同じ考え方
+SpecDock の依存はすでに祖先から受け継がれます。Epic が宣言した依存は、その下の Issue すべての readiness に効きます（`dependency_vnext.py` の `dependency_listing`、`dashboard_model.py` の `chain_prerequisites`）。案Cは、同じ「祖先の宣言が子孫に効く」考え方を Milestone に当てたものです。違いは、依存は**足し合わせ**、Milestone は1つなので**いちばん近いものが勝つ**ことです。
 :::
 
-## 確認方法
+### 矛盾と曖昧さの扱い
 
-:::checklist 理解と動作を確かめる
-- 読者が手元で確かめられる手順を、1項目ずつ書きます。
+案Cでは、親と子の Milestone が違うことは矛盾ではありません。注意を出すのは次の場合だけで、どれも作業を止めません。
+
+| 注意 | 起きる条件 | 見せ方 |
+|---|---|---|
+| 順序に逆らう依存 | 前の Milestone の葉が、後の Milestone の葉を待っている（実効の Milestone で判定） | Roadmap の矢印を赤くし、受け継ぎ由来なら「epic-101 から受け継いだ M1」と出所を示す |
+| 持ち越し | open の Scope が、閉じた Milestone を実効に持つ | 印と、直接付け直す案内 |
+| 同順 | 期限が同じ日付の Milestone がある | 同順の帯と注意。同順どうしの依存は逆らいとみなさない |
+| 順序未定 | 期限のない Milestone がある | 順序未定の帯と注意。その Milestone が関わる依存は判定しない |
+
+### GitHub の Web 画面との数の違い
+
+GitHub の Milestone のページは、直接付いた Issue と PR だけを数えます。進捗率は「閉じた件数 ÷ 全件数」で、PR と not_planned で閉じた Issue も入ります :fact[公式文書・実測]。SpecDock の数とは必ず食い違うので、並べて意味を書きます。
+
+:::metrics
+- 3件 | SpecDock の M1（例2） | i1〜i3。実効の所属を、葉の Scope で数える
+- 1件 | GitHub の M1 のページ | epic-101 だけ。直接の所属で、PR も入る
+- 3 / 0 | SpecDock の内訳（受け継ぎ / 直接） | 受け継ぎが多いことを示す
 :::
+
+実際の画面と `milestone show` では、「SpecDock 3件（受け継ぎ3・直接0）／GitHub 1件（直接の所属、PR を含む）」のように並べて出します。
+
+### 見せ方：Structure View
+
+今の構造グラフ（入れ子の箱と依存の矢印）の配置は変えず、各箱に Milestone の印を重ねます。
+
+```plantuml id=structure-mock
+@startuml
+title Structure View の印（例3、案C）
+top to bottom direction
+rectangle "init-100  ● M1\n子孫：M1 2件・M2 2件" as I {
+  rectangle "epic-101  ● M2（上書き）\n子：M2 2件" as E1 {
+    rectangle "iss-111\n○ M2 ↑" as a
+    rectangle "iss-112\n○ M2 ↑" as b
+  }
+  rectangle "epic-102  ○ M1 ↑\n子：M1 2件" as E2 {
+    rectangle "iss-121\n○ M1 ↑" as c
+    rectangle "iss-122\n○ M1 ↑" as d
+  }
+}
+c --> a : 依存
+@enduml
+```
+
+:::cards cols=2
+### 直接の印 ● M1 {icon=circle}
+塗りつぶしの小さな札。GitHub に実際に付いている Milestone。GitHub の Web 画面にも出る。
+### 受け継ぎの印 ○ M1 ↑ {icon=arrowUp}
+枠だけの札と上向きの矢印。指すと「epic-102 から受け継いだ」と出所を出す。
+### 上書きの印 {icon=pencil}
+直接の印に「上書き」の小さな文字を添える。祖先から受け継ぐはずの Milestone と違うことを示すだけで、警告ではない。
+### 親の集計 {icon=list}
+Epic・Initiative の箱には、子孫の葉の実効の Milestone の件数（「M1 2件・M2 2件」）を出す。
+:::
+
+Milestone を選ぶと、その Milestone を実効に持つ葉を強調し、ほかを淡くします（依頼書11.1）。受け継いだ葉は、直接の葉と同じ強さで強調し、印だけで区別します。色は Milestone ごとに変えず、状態の色とぶつけません（依頼書11.1・14.4）。
+
+### 見せ方：Roadmap View
+
+縦は Milestone の帯（期限の順）、横は段です。各帯の中に、実効の Milestone で葉の Issue を置き、Epic の見出しで分けます。Epic が2つの帯にまたがるときは、両方の帯に Epic の見出しを出し、Epic の要約のバーを最初の段から最後の段まで描きます。
+
+例2（Epic に M1、i4 だけ M2）を、Roadmap View の見本として表で描きます。依存は i1 → i2、i1 → i3、i3 → i4 とします。
+
+| 帯・作業項目 | 段1 | 段2 | 段3 | 段4 |
+|---|---|---|---|---|
+| **M1 共通基盤**（期限 2027-01-31）SpecDock 3件（受け継ぎ3・直接0）／GitHub 1件 | ━ | ━ ◆ | | |
+| └ epic-101 の要約（M1〜M2 にまたがる） | ═ | ═ | ═ | |
+| 　i1 ○ M1 ↑ | ■ | | | |
+| 　i2 ○ M1 ↑ | | ■ | | |
+| 　i3 ○ M1 ↑ | | ■ | | |
+| **M2 基本機能**（期限 2027-02-28）SpecDock 1件（受け継ぎ0・直接1）／GitHub 1件 | | | ━ ◆ | |
+| └ epic-101 の要約（続き） | | | ═ | |
+| 　i4 ● M2（上書き） | | | ■ | |
+| **順序未定**（期限なし。破線の枠） | | | | ▧ |
+| 　M5 一般公開（Scope の所属なし・未詳細） | | | | ▧ |
+
+■ は葉の Issue のバー、━ は Milestone の帯、◆ は Milestone の達成点、═ は Epic の要約のバー、▧ は未詳細の仮の枠です。実際の画面では、セルの記号ではなく続いたバーと依存の矢印で描きます。横軸の「段」は依存の順で、日数ではありません。
+
+| 画面の要素 | 内容 |
+|---|---|
+| 帯の見出し | Milestone の題名、期限、状態、SpecDock の数（受け継ぎ・直接の内訳）と GitHub の数 |
+| 葉のバー | 実効の Milestone の帯に置く。受け継ぎは ○↑、直接は ●、上書きは「上書き」を添える |
+| Epic の要約のバー | 子孫の葉の最初の段から最後の段まで。帯をまたぐときは両方の帯に見出しを出し、「続き」の印を付ける |
+| 同順の帯 | 期限が同じ Milestone を1つの帯にまとめ、中の葉を並列に置く |
+| 順序未定の帯 | 期限のない Milestone を、最後に破線の枠で置く。幅に意味はないと書く |
+| 未割当 | 実効の Milestone がない葉は、別のまとまりに出す。帯の順序には入れない（依頼書14.5） |
+| 矢印 | Issue の依存。順序に逆らう依存は赤く描く |
+
+### 依存（readiness）との関係
+
+- Milestone は readiness を**変えません**。work start・scope show・Dashboard の状態・PR ゲートの CI は、今と同じく Issue の依存だけで決まります（本人の Q2）。
+- Roadmap の段の計算は、readiness と同じ前提の集合（祖先が宣言した依存を含む）を使います。Milestone の帯は、その上に重ねる「目安の順」です。
+- 前の Milestone の Issue が後の Milestone の Issue を待っていれば、注意を出します。直し方は、依存を張り替えるか、どちらかの Scope に直接 Milestone を付けるかで、利用者が選びます。
+- Milestone の境目で本当に開始を止めたいときは、境目の Issue に実の依存を1本張れば、今の readiness のまま止まります。
+
+### 各案の利点・欠点と実装の大きさ
+
+:::compare 推奨=案C
+| 観点 | 案A Issue だけ | 案B 親は表示だけ | 案C 受け継ぎと上書き | 案D 違えば警告 | 案E 親は締め切り |
+|---|---|---|---|---|---|
+| 本人の仮案との一致 | ✗ | ✗ | ◎ そのもの | △ 本人の分け方が警告になる | △ 親の意味が変わる |
+| 付ける手間 | ✗ Issue ごとに付ける | ✗ Issue ごとに付ける | ✓ 親に1つ、例外だけ子に | ✓ 案Cと同じ | ✓ 案Cと同じ |
+| 矛盾が起きるか | ✓ 起きない | ✓ 起きない（親は効かない） | ✓ 定義上起きない | △ 違えば毎回警告 | △ 後ろの子で警告 |
+| 期限なし・同順のとき | ✓ 影響なし | ✓ | ✓ | ✓ | ✗ 判定できない |
+| GitHub の画面との一致 | ✓ 一致（親は除く） | △ | △ 数が違う。並べて見せる | △ | △ |
+| 構造を変えたときの驚き | ✓ なし | ✓ なし | △ Issue を別の Epic へ移すと、受け継ぐ Milestone が黙って変わる。印で見せる | △ 同じ | △ 同じ |
+| 既存の考え方との一致 | ○ | ○ | ◎ 依存の受け継ぎと同じ形 | ○ | △ 新しい意味 |
+| 実装の大きさ | 小 | 小 | 小〜中（解決の関数1つと印） | 中（案C＋警告） | 中（案C＋順序の比較） |
+| Milestone を使わない既存のプロジェクト | 影響なし | 影響なし | 影響なし（すべて未割当） | 影響なし | 影響なし |
+:::
+
+**推奨：案C 受け継ぎと上書き。** 理由は次のとおりです。
+
+- 本人の仮案そのもので、本人が「実際にありうる」とした分け方（例1・例2・例4）を、警告なしに少ない手間で書けます。
+- 「矛盾」が定義の上で起きません。親で決め、子で上書きする、という1つの規則で説明できます。
+- SpecDock の依存がすでに使っている「祖先の宣言が子孫に効く」と同じ形で、新しい考え方を持ち込みません。
+- 実装は、実効の Milestone を決める関数1つと、表示の印で済みます。Milestone が0件のプロジェクトでは、何も変わりません。
+
+:::warning 案C の欠点への手当て
+- **GitHub の画面と数が違う**：帯の見出しと `milestone show` に、SpecDock の数（受け継ぎ・直接の内訳）と GitHub の数を並べます。
+- **黙って変わる**：Issue を別の Epic に移すと、受け継ぐ Milestone が変わります。`scope show` と画面で出所（「epic-102 から」）を常に見せます。
+- **広く効きすぎる**：Initiative に付けると、その下の付いていない Scope すべてが受け継ぎます。`milestone assign` の dry-run で、受け継ぐ子孫の数と、上書きしている子孫を先に示します。
+:::
+
+## 変わった Issue の案
+
+前回の資料の Issue の案（epic-00750 の A1〜A5、epic-00751 の B1〜B3）の直しです。詳しくは `discussions/premises-v2.md` の3章にあります。
+
+| 案 | 前の範囲 | 直した範囲 | 大きさの変化 |
+|---|---|---|---|
+| A1 実測 | description の長さ、HTML コメントの見え方、空白の保存、題名の一意性、番号の再利用、権限がないときの捨て方 | **縮む。** 期限の保存の形（時刻・時差）、期限を消せるか、権限がないときの捨て方、番号の再利用だけ。A5 の最初の手順に含めてもよい | 小さくなる |
+| A2 ドメインと検査 | ID、メタデータの解析と生成、owner ごとの系列の検査 | **メタデータは要らない。** ID、期限による順（同順・順序未定）、実効の Milestone の解決、注意（同順・期限なし・持ち越し・順序に逆らう依存） | 小さくなる |
+| A3 スナップショット | Milestone の所属と一覧、変更の検出、版3 | ほぼ同じ。description は表示のためだけに読み、解析しない | 変わらない |
+| A4 読む CLI | `milestone list/show/check` | 同じ構成。`list` は期限順で同順・順序未定の印、`show` と `scope show` は直接と受け継ぎを分けて出す | 変わらない |
+| A5 書く CLI | `create/edit(--order …)/assign/unassign/close/reopen` | **`--owner` と `--order` が消える。** `create --title --due`、`edit --title --due`。`assign` は Epic・Initiative も受け、dry-run で受け継ぐ子孫を示す | 少し小さくなる |
+| B1 段の計算 | 系列の選択、order によるずらし | **系列の選択がなくなる。** Scope の部分木で絞る。期限の順でずらし、同順は同じ帯、期限なしは最後。配置は実効の Milestone。Epic の要約のバー | 変わらない |
+| B2 画面 | 一覧、バー、帯、矢印、たたむ | 直接・受け継ぎ・上書きの印、同順・順序未定の帯、2つの数の並記を足す | 少し大きくなる |
+| B3 大きい計画 | 仮想の描画など | 変わらない | 変わらない |
+
+依存の順は変わりません（A1 → A2 → A3 → A4・A5・B1、B1 → B2）。Phase 3（構造グラフへの重ね表示）には直接と受け継ぎの印が加わり、Phase 4 からは「後続 Milestone の開始の制御」が消えます。
+
+## 本人に聞くこと
+
+各問いの番号と選んだ案（例：「Q-A は1、Q-B は1、Q-C は1、Q6 は1、リポジトリは chemitaro/xxx」）を返していただければ足ります。
+
+### Q-A 順序の決め方
+
+本人の語「GitHub の実行順」を、どの情報と読むか。
+
+1. **期限（due_on）の早い順。同じ日付は同順、期限なしは順序未定として見せる。** 推奨。並べ替えが期限の変更だけで済み、GitHub の既定の並びに最も近い。
+2. 番号（作った順）。並べ替えができない。
+3. 題名の先頭の番号（`M1`・`M2`）。題名の書き換えで壊れる。
+4. Issue の依存から導く。Issue のない将来の Milestone を並べられない。
+
+### Q-B 親子での付け方（前回の Q3）
+
+1. **受け継ぎと上書き（本人の仮案）。いちばん近い祖先の Milestone が効き、子に付いていれば子が優先。どれも正常。** 推奨。
+2. Issue だけに付ける。親に付いたものは無視して注意を出す。
+3. 受け継ぐが、親と子が違えば警告する。
+4. 親を締め切りとして扱い、子が親より後ろなら警告する。
+
+### Q-C Scope の所属がない Milestone の見せ方
+
+owner とメタデータがなくなったので、SpecDock は「まだ Issue のない将来の段」と「計画と関係ない Milestone（リリース用など）」を区別できません。
+
+1. **すべて Roadmap に出す。所属のないものは「所属なし」の印を付け、閉じたものは既定でたたむ。Initiative で絞ったときも、所属のない open の Milestone は出す。** 推奨。将来の段（依頼書10章）を消さない。
+2. 所属のない Milestone は出さない。将来の段は、Issue のない仮の Epic を1つ作ってその Milestone に付けると出る。
+3. 1 と同じだが、題名に決まった文字を含む Milestone だけを出す。題名に約束を持ち込む。
+
+### Q6 試験用リポジトリでの実測（再掲、範囲を狭めた）
+
+前提が変わり、確かめることが減りました。残るのは、期限の保存の形（時刻・時差）、期限を消せるか、push 権限がないときに所属の変更が黙って捨てられる応答の形、削除した番号の再利用です。外部の状態の変更なので、本人の許可が要ります。
+
+1. **してよい。本人が指定する非公開の試験用リポジトリ1つだけで、Milestone の作成・更新・削除と試験用の Issue への割り当てを行い、終わったら作った Milestone と Issue を消す（Issue は閉じる）。** 推奨。リポジトリ名の指定も返してください。
+2. しない。公式文書と公開リポジトリの読み取りだけで決め、未確認の点は実装の中で守りに作る（書いた後に必ず読み直す、日付だけを比べる）。
+
+## 付録
+
+### 根拠の出所
+
+:::sources
+- [GitHub REST API: Milestones](https://docs.github.com/en/rest/issues/milestones) — 一覧の `sort`（`due_on`・`completeness`、既定は `due_on`）と `direction`（既定は `asc`）、`due_on` の形。2026-12-15 に取得
+- [About milestones](https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/about-milestones) — Milestone のページに出るもの、Milestone の中の Issue の並べ替え（500件まで）
+- [GitHub REST API: Issues](https://docs.github.com/en/rest/issues/issues) — push 権限がないと所属の変更は黙って捨てられる
+:::
+
+- 実測（読み取りだけ、2026-12-15）：`gh api 'repos/microsoft/vscode/milestones?state=open&sort=due_on&direction=asc'` と GraphQL の `milestones(orderBy:{field:DUE_DATE,direction:ASC})`。どちらも期限なしを先頭に並べた。
+- コード（main `3a730c5b0`、読み取りだけ）：`domain/canonical_readiness.py` の `_chain`（親の連鎖）、`domain/dashboard_model.py` の `ancestors`・`chain_prerequisites`、`domain/dependency_vnext.py` の `dependency_listing`（依存の受け継ぎ）、`domain/canonical_structure.py` の `ScopeNode`。
+- 本人の答え：`discussions/owner-answers-01.md`。前提の直し：`discussions/premises-v2.md`。依頼書：`discussions/request.md`。事前調査：`discussions/investigation.md`。前回の資料：`artifacts/milestone-decisions.html`。
 </script>
 <!-- ▲ ここから下はデザインシステムです。編集せず、explanatory-html.mjs upgrade で更新します。 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
