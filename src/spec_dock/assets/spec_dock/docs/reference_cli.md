@@ -1,6 +1,6 @@
 # CLI参照（Current）
 
-通常packageの外部 `spec-dock` が公開73 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
+通常packageの外部 `spec-dock` が公開74 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
 
 | 用途 | 入力 | 境界 |
 |---|---|---|
@@ -10,7 +10,7 @@
 
 新規ScopeはGitHub番号が正本です。Requirement・Design・Planが一次仕様、Artifactは証拠、Workbenchは一時作業です。Syncはその時点の観測で、派生状態を保存しません。
 
-SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（版3の宣言では、`canonical check` のほかのどのコマンドも `CANONICAL_NOT_MIGRATED` で止まります。移し方は[導入・移行・保全](migration.md)）。Scope のディレクトリは `spec-dock/initiatives/<区切り>/<ID>/`（区切りは番号の千ごとの範囲。例 `00000-00999/iss-00454/`）に平らに並びます。ID は `<種類>-<番号5桁>` で、入力は0埋めしなくてよく（`iss-454`）、slug はありません（`scope create` と `scope import github` に `--slug` の引数はありません。`scope import github` の `--title` は使わずに GitHub の題名で進め `CANONICAL_TITLE_IGNORED` を警告します）。題名は GitHub の題名が正本、親子と依存は GitHub だけにあり、場所と親子は `scope show <ID> --json` で確かめます。`work start` の既定のbranch名は `<ID>` です。canonical モードの用意、ツールの設定、エラーのコードと次の1手の一覧は[canonical モードの使い方](canonical.md)にあります。
+SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（版3の宣言では、`canonical check` と登録簿を直接扱う `canonical unregister` を除き、宣言を必要とするコマンドは `CANONICAL_NOT_MIGRATED` で止まります。移し方は[導入・移行・保全](migration.md)）。Scope のディレクトリは `spec-dock/initiatives/<区切り>/<ID>/`（区切りは番号の千ごとの範囲。例 `00000-00999/iss-00454/`）に平らに並びます。ID は `<種類>-<番号5桁>` で、入力は0埋めしなくてよく（`iss-454`）、slug はありません（`scope create` と `scope import github` に `--slug` の引数はありません。`scope import github` の `--title` は使わずに GitHub の題名で進め `CANONICAL_TITLE_IGNORED` を警告します）。題名は GitHub の題名が正本、親子と依存は GitHub だけにあり、場所と親子は `scope show <ID> --json` で確かめます。`work start` の既定のbranch名は `<ID>` です。canonical モードの用意、ツールの設定、エラーのコードと次の1手の一覧は[canonical モードの使い方](canonical.md)にあります。
 
 業務コマンドの対応OSはLinuxとmacOS、Pythonは3.10以上です。その他のOSではproject解決やGit/GitHub・file操作より前に `UNSUPPORTED_PLATFORM` / exit3 / effects=[]を返します。help・version・completionはこの業務判定やOS固有の依存を読み込まず利用できます。
 
@@ -93,8 +93,9 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C71 | `todo settings` | 共通optionのみ | 件数の目安と既定の期限の、効いている値と出どころ（初めの値、利用者の設定、リポジトリの設定）を示します。チェックアウトの外でも動きます。 | 読取りのみ |
 | C72 | `pr link` | `--branch NAME [--no-close]` | 通常は一意な Issue の Closes 行、途中や対象外なら Refs 行または空行と spec-dock:no-close を提案します。 | 読取りのみ |
 | C73 | `pr gate` | `--repo OWNER/REPO --pr N` | 開いた PR の関連付け、競合、依存、通常完了の仕様を再取得します。合格は終了値 0、規則違反は 3、観測不能は 5 です。マージ前に最終文面も照合します。 | 読取りのみ |
+| C74 | `canonical unregister` | `--catalog PATH [--state-root ROOT] [--dry-run] [--yes] [--json]` | 廃止した登録の絶対パスを指定します。リポジトリ外で実行でき、`--project`、`--expect-current`、`--expect-backend` は使えません。 | 既定は予行。予行なしの `--yes` で登録1行と同期状態だけを削除。自動退避なし。[事前確認と復旧](canonical.md#廃止した登録を外す) |
 
-ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical checkは各leafの限定的なcontextを使います。
+ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical check、canonical unregisterは各leafの限定的なcontextを使います。
 
 ## Start・Finishと排他
 

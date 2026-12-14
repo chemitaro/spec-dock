@@ -81,6 +81,8 @@ def _args(path: str, experiment: Path) -> list[str]:
             value = next(iter(choices))
         elif name in {"--parent", "--from", "--to", "--scope", "target"}:
             value = "iss-00001"
+        elif name == "--catalog":
+            value = str(experiment / "spec-dock/.canonical")
         elif name in {"path", "worktree_ref"}:
             value = str(experiment)
         else:

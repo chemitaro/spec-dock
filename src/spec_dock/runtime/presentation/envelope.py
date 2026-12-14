@@ -229,7 +229,7 @@ def render_text(
     elif result.command.startswith("todo ") and isinstance(result.data, FamilyData):
         from spec_dock.runtime.presentation.todo_document import todo_text
 
-        stdout_lines.extend(_text_escape(line) for line in todo_text(result.command, result.data.result))
+        stdout_lines.extend(_guidance_text(line) for line in todo_text(result.command, result.data.result))
     elif result.command == "scope check" and isinstance(result.data, FamilyData):
         stdout_lines.extend(_scope_check_text(result.data.result))
     elif isinstance(result.data, (ActiveData, FamilyData, CanonicalStatusData)) or (
@@ -249,7 +249,7 @@ def render_text(
         else:
             stderr_lines.append(f"error [{result.error.code}] {_text_escape(result.error.message)}")
     if isinstance(result.recovery, RecoveryInstructions):
-        stderr_lines.extend(f"recovery: {_text_escape(item)}" for item in result.recovery.instructions)
+        stderr_lines.extend(f"recovery: {_guidance_text(item)}" for item in result.recovery.instructions)
     elif result.recovery is not None and result.recovery.blocked_reason:
         stderr_lines.append(f"recovery: {_text_escape(result.recovery.blocked_reason)}")
     return "\n".join(stdout_lines) + "\n", "\n".join(stderr_lines) + ("\n" if stderr_lines else "") + native_stderr
@@ -310,6 +310,13 @@ def _scope_check_text(result: dict[str, object]) -> list[str]:
 
 def _field_text(value: object) -> str:
     return "null" if value is None else _text_escape(str(value))
+
+
+def _guidance_text(value: str) -> str:
+    # JSON string escaping would corrupt shell quotes and backslashes in a copyable preview.
+    if "spec-dock canonical unregister --catalog " not in value:
+        return _text_escape(value)
+    return "".join(char if char.isprintable() else _text_escape(char) for char in redact_text(value))
 
 
 def _text_escape(value: str) -> str:

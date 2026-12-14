@@ -153,3 +153,14 @@ def is_bucket_name(name: str) -> bool:
         return False
     lower = int(name.partition("-")[0])
     return lower % BUCKET_SIZE == 0 and name == scope_bucket(max(lower, 1))
+
+
+def exact_absolute_path(value: str) -> bool:
+    """One spelling for an absolute registry path, without resolving it on disk."""
+    return (
+        value.startswith("/")
+        and not value.startswith("//")
+        and str(PurePosixPath(value)) == value
+        and ".." not in PurePosixPath(value).parts
+        and not any(ord(char) < 32 or 127 <= ord(char) <= 159 or 0xD800 <= ord(char) <= 0xDFFF for char in value)
+    )
