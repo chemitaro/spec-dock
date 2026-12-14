@@ -70,6 +70,8 @@ LEAF_PATHS: tuple[str, ...] = (
     "experiment create",
     "experiment list",
     "experiment show",
+    "experiment compare",
+    "experiment adopt",
     "experiment diff",
     "experiment remove",
     "worktree create",
@@ -152,6 +154,8 @@ HELP_EFFECTS: dict[str, str] = {
     "experiment create": "Reserve an ID and create a detached worktree and independent local specification repository.",
     "experiment list": "List registered experiments by ID without changing files.",
     "experiment show": "Inspect the registered paths, Base, initial commit and edit state.",
+    "experiment compare": "Compare Base, Current and experiment files locally without writing.",
+    "experiment adopt": "With --yes and independent review, replace selected Issue documents and wait for normal sync and remote push.",
     "experiment diff": "Return the complete version 1 patch from the initial specification tree to disk.",
     "experiment remove": "Remove only the verified worktree and sidecar. Use --save to preserve an independent copy or --discard to lose edits and history.",
     "worktree create": "Create branch worktree/NAME from the fixed base and attach root/NAME using native Git; bootstrap is separate.",
@@ -292,6 +296,8 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
     "experiment create": (_arg("experiment_id"), _arg("issue"), _required("--path"), _required("--base")),
     "experiment list": (),
     "experiment show": (_arg("experiment_id"),),
+    "experiment compare": (_arg("experiment_id"),),
+    "experiment adopt": (_arg("experiment_id"), _required("--decision"), _arg("--review")),
     "experiment diff": (_arg("experiment_id"),),
     "experiment remove": (_arg("experiment_id"), _required("--path"), _flag("--save"), _flag("--discard")),
     "worktree create": (_arg("name"), _required("--base"), _arg("--root")),
@@ -438,6 +444,7 @@ RECOVERY_LEAF_COMMANDS: dict[str, str] = {
 }
 MUTATING_LEAF_PATHS = frozenset({
     "experiment create",
+    "experiment adopt",
     "experiment remove",
     "scope create initiative",
     "scope create epic",
@@ -531,6 +538,8 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "experiment create": "The coordinator runs it from a normal schema-4 checkout: linked catalog, saved structure, exact canonical HEAD, unused absolute path and new exp- ID. Edit only with Codex workspace-write whose cwd is the experiment worktree, after verifying its effective permissions; if it can escalate or they are unknown, use a disposable environment or manual work. Claude Code and Antigravity are not supported.",
     "experiment list": "Use a normal schema-4 checkout of this clone.",
     "experiment show": "Use a normal checkout and an exact registered experiment ID.",
+    "experiment compare": "Stop editing. Use a normal checkout and a saved catalog.",
+    "experiment adopt": "Use a normal checkout, private absolute record paths and verified sync. --offline is for plans only.",
     "experiment diff": "Stop editing first. A verified ready experiment is required.",
     "experiment remove": "Stop editing first. Match ID and absolute path. Product changes block removal even with --discard.",
     "worktree create": "A clean source, explicit lowercase NAME and fixed Git base are required. Placement uses --root, then SPEC_DOCK_WORKTREE_ROOT; the path and branch must be absent.",
@@ -651,7 +660,9 @@ def _example(leaf: str) -> str:
         return "spec-dock experiment create exp-a iss-716 --path /absolute/exp-a --base <canonical-sha>"
     if leaf == "experiment remove":
         return "spec-dock experiment remove exp-a --path /absolute/exp-a --save"
-    if leaf in ("experiment show", "experiment diff"):
+    if leaf == "experiment adopt":
+        return "spec-dock experiment adopt exp-a --decision /private/decision.json --review /private/review.json --yes"
+    if leaf in ("experiment show", "experiment diff", "experiment compare"):
         return f"spec-dock {leaf} exp-a"
     if leaf == "canonical unregister":
         return "spec-dock canonical unregister --catalog /retired/spec-dock/.canonical --dry-run"
@@ -1035,6 +1046,15 @@ def _help_spec(leaf: str) -> HelpSpec:
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."
+    elif leaf in ("experiment compare", "experiment adopt"):
+        reads = "Local experiment, Base, current catalog HEAD, saved hierarchy and files. Adoption also checks private records, types and sync state."
+        json_data = "kind=experiment, result with rows, comparison_sha256 and, for adoption, candidate and review_key."
+        confirmation = "Read only. No confirmation."
+        if leaf == "experiment adopt":
+            does_not = "Does not edit the experiment, change selection or update GitHub Issues. Normal sync can share other pending edits."
+            confirmation = (
+                "Plan unless --yes without --dry-run. Execution requires --review and network access for sync."
+            )
     elif leaf in ("experiment create", "experiment remove"):
         confirmation = "Without --yes or with --dry-run, only plan the operation. --yes never bypasses guards."
     elif leaf in _CONFIRMATION_LEAVES:

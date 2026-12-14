@@ -1,6 +1,6 @@
 """Every public command runs canonical handling only (iss-00436, Epic G7; 53 leaves since 0.5.0, iss-00440; 54 with `dashboard summary`, iss-00528; 58 with `dashboard serve`, `hide`, `show`, `list`, iss-00529; 61 with `dashboard service install`, `status`, `uninstall`, iss-00530; 71 with the ten `todo` leaves, iss-00549).
 
-One linked schema-4 clone with the fake GitHub runs all 79 leaves once; no leaf answers with a refusal-only code. GitHub is the fake on PATH, the catalog
+One linked schema-4 clone with the fake GitHub runs all 81 leaves once; no leaf answers with a refusal-only code. GitHub is the fake on PATH, the catalog
 pushes to the temporary bare remote and the save wait of `work finish` runs on an injected clock.
 """
 
@@ -63,7 +63,7 @@ def test_every_leaf_has_a_route_in_canonical_mode() -> None:
         and path not in REPOSITORY_INDEPENDENT_HANDLERS
         and path not in MODE_INDEPENDENT
     ]
-    assert len(LEAF_PATHS) == 79
+    assert len(LEAF_PATHS) == 81
     assert unrouted == []
     # `dashboard serve`, `list` and `service` need no checkout: only the repository-independent table routes them.
     independent_only = {
@@ -79,7 +79,7 @@ def test_every_leaf_has_a_route_in_canonical_mode() -> None:
         "todo settings",
     }
     assert set(CANONICAL_HANDLERS) == set(LEAF_PATHS) - MODE_INDEPENDENT - independent_only
-    assert len(CANONICAL_HANDLERS) == 63
+    assert len(CANONICAL_HANDLERS) == 65
 
 
 # Removed in 0.5.0 (iss-00440, R-440-02): commands and arguments that canonical mode only refused.
@@ -282,6 +282,8 @@ def _argv(world: WriteWorld, tmp_path: Path) -> list[tuple[str, list[str]]]:
         ("experiment create", ["exp-a", "iss-1", "--path", str(tmp_path / "exp-a"), "--base", "a" * 40]),
         ("experiment list", []),
         ("experiment show", ["exp-a"]),
+        ("experiment compare", ["exp-a"]),
+        ("experiment adopt", ["exp-a", "--decision", "/decision.json"]),
         ("experiment diff", ["exp-a"]),
         ("experiment remove", ["exp-a", "--path", str(tmp_path / "exp-a")]),
         ("worktree list", []),

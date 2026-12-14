@@ -93,6 +93,8 @@ def _arguments(root: Path, tmp_path: Path) -> dict[str, list[str]]:
         "experiment create": ["exp-a", "iss-1", "--path", str(tmp_path / "exp-a"), "--base", "a" * 40],
         "experiment list": [],
         "experiment show": ["exp-a"],
+        "experiment compare": ["exp-a"],
+        "experiment adopt": ["exp-a", "--decision", "/decision.json"],
         "experiment diff": ["exp-a"],
         "experiment remove": ["exp-a", "--path", str(tmp_path / "exp-a")],
         "worktree list": [],
@@ -156,7 +158,7 @@ def test_every_business_command_but_canonical_check_stops_on_a_schema_three_decl
     root = unmigrated_repository(tmp_path / "consumer")
     arguments = _arguments(root, tmp_path)
     assert set(arguments) == set(LEAF_PATHS) - UTILITIES - {"canonical check", "canonical unregister"}
-    assert len(arguments) == 75
+    assert len(arguments) == 77
     before = tree_digest(root)
     for leaf, extra in arguments.items():
         code, result = _run(capsys, root, leaf, extra)

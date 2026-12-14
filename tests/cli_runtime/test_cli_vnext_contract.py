@@ -14,7 +14,7 @@ from spec_dock.runtime.cli.legacy import LegacyCommandError
 from spec_dock.runtime.cli.options import explicit_help, parse_vnext
 
 
-def test_vnext_catalog_matches_approved_79_leaf_design() -> None:
+def test_vnext_catalog_matches_approved_81_leaf_design() -> None:
     expected = {
         "scope create initiative",
         "scope create epic",
@@ -50,6 +50,8 @@ def test_vnext_catalog_matches_approved_79_leaf_design() -> None:
         "worktree create",
         "experiment list",
         "experiment show",
+        "experiment compare",
+        "experiment adopt",
         "experiment diff",
         "experiment create",
         "experiment remove",
@@ -97,7 +99,7 @@ def test_vnext_catalog_matches_approved_79_leaf_design() -> None:
         "completion",
     }
     assert (
-        len(LEAF_PATHS) == 79
+        len(LEAF_PATHS) == 81
     )  # iss-00528 `dashboard summary`; iss-00529 serve, hide, show, list; iss-00530 service; iss-00549 todo
     assert set(LEAF_PATHS) == expected
 
