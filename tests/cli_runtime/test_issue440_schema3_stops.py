@@ -56,6 +56,8 @@ def _arguments(root: Path, tmp_path: Path) -> dict[str, list[str]]:
     elsewhere = str(tmp_path / "elsewhere")
     reason = ["--assurance", "light", "--assurance-reason", "fixture"]
     return {
+        "pr link": ["--branch", "iss-00001"],
+        "pr gate": ["--repo", "example/repo", "--pr", "1"],
         "scope create initiative": ["--backend", "github", "--title", "Plan", *reason],
         "scope create epic": ["--backend", "github", "--parent", "init-00001", "--title", "Plan", *reason],
         "scope create issue": ["--backend", "github", "--parent", "epic-00002", "--title", "Plan", *reason],
@@ -149,7 +151,7 @@ def test_every_business_command_but_canonical_check_stops_on_a_schema_three_decl
     root = unmigrated_repository(tmp_path / "consumer")
     arguments = _arguments(root, tmp_path)
     assert set(arguments) == set(LEAF_PATHS) - UTILITIES - {"canonical check"}
-    assert len(arguments) == 68
+    assert len(arguments) == 70
     before = tree_digest(root)
     for leaf, extra in arguments.items():
         code, result = _run(capsys, root, leaf, extra)
