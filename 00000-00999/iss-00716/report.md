@@ -41,3 +41,19 @@ ID: "iss-00716"
 - 主 P3 は D-03 の表記。`spec-dock/canonical` はブランチ名で、実パスは `spec-dock/.canonical`。
 
 指摘は記録のみ。実機での新しい配置の編集・commit と定期同期の隔離は T-12・T-13 で確かめる。
+
+### 2026-12-14 JST　D-01 の結果契約の再レビュー（Phase A、strict）
+
+統括の決定に従い、F-01・F-02、D-01、S-03・S-06、T-05・T-06・T-10 と検証手順を更新した。実験処理の失敗時は適用済みまたは成否不明の効果があれば `partial/6`、なければ原因に応じて `failed/3・4・5` とし、いずれも原因コードを保つ。予約後の Git 障害、最初の書込が不確実な場合、保全後の再編集、削除中・削除後の障害を区別した。実装・テストコードの変更なし。
+
+- 上記作業場所の新しい `packet.json` の SHA-256 は `a5863a1cbe1f061c27da7b22c0b49de8b4cb96d4a93c4718bbcaa45962696748`。前回分は `packet-round-1.json`。基点と decision 3件は第1回と同じ。
+- `spec-dock scope check iss-00716 --offline` は valid、仕様のエラー・警告・指摘は0件。構造は保存済みの観測を使用したため GITHUB_SNAPSHOT_STALE が付いた。
+- 両者とも `review-run run --kind spec --resume` で同じ6文書を確認。課金経路は config.toml に委任。再検証も両者 valid、exit 0、P0/P1 なし。作業ツリーの digest と全 pin は不変。
+- 主 anthropic `claude-opus-5-5` high は前回の会話が見つからず、review-run が同じ設定の新規セッションに自動で切り替えて合格（`round-2.json`・`round-2.check.json`、resumed=false）。P2 1件は StartLock との排他の共有、P3 1件は D-03 の正本パス表記。
+- 追加 openai `gpt-6.3-astra` high は前回の会話を再開して合格（`secondary/round-2.json`・`secondary/round-2.check.json`、resumed=true）。P2 1件は親なしの解釈、P3 なし。P2・P3 は記録のみ。
+
+| ファイル | SHA-256 |
+| --- | --- |
+| `requirement.cue` | `0c9f4c6e09f13469da90198da205907640d46b6f262fcb09822fb0bee1f01463` |
+| `design.cue` | `4de8cbcc451c0b8caa64d40c894727834e4d51e65d413b390b692512ab851deb` |
+| `plan.cue` | `fa93a870b67c865a47b53389aa9248b4271784fa030ea3937973e0ad17afe90c` |
