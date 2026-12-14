@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import json
@@ -169,7 +170,16 @@ def verify(common: Path, record: Record) -> None:
             value = json.loads(regular(path).decode())
             if value != marker(record) or type(value["version"]) is not int:
                 raise ValueError("Experiment marker mismatch")
-        if os.readlink(w / LINK) != ".agent/experiment-spec" or (w / LINK).resolve() != s:  # noqa: PTH115 - compare literal link bytes
+        link = w / LINK
+        if not stat.S_ISLNK(link.lstat().st_mode):
+            raise ValueError("Expected experiment link")
+        try:
+            literal = os.readlink(link)  # noqa: PTH115 - require the exact link text
+        except OSError as exc:
+            if exc.errno == errno.EINVAL:
+                raise ValueError("Expected experiment link") from exc
+            raise
+        if literal != ".agent/experiment-spec" or link.resolve() != s:
             raise ValueError("Wrong experiment link")
     # Reject redirected storage before any Git command touches the sidecar.
     with checking("Sidecar integrity check failed"):

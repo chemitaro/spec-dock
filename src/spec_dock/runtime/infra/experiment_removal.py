@@ -99,7 +99,10 @@ def check_product_history(w: Path, admin: Path, code: str) -> None:
 def preflight(common: Path, record: Record) -> str:
     w = Path(str(record["worktree"]))
     s = Path(str(record["sidecar"]))
-    verify(common, record)
+    try:
+        verify(common, record)
+    except FileNotFoundError as exc:
+        raise ValueError("Experiment files are missing") from exc
     with checking("Product integrity check failed"):
         check_configuration(w)
     with checking("Sidecar integrity check failed"):
