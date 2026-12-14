@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 from typing import TYPE_CHECKING
@@ -179,5 +180,61 @@ def records(common: Path) -> dict[str, Record]:
             or not isinstance(value.get("worktree"), str)
         ):
             raise ValueError(f"Invalid experiment record {path}")
+        validate_record(value, path)
         result[path.stem] = value
     return result
+
+
+def validate_record(value: Record, path: Path) -> None:
+    from spec_dock.runtime.domain.canonical_structure import parse_timestamp
+
+    required = {
+        "version",
+        "experiment_id",
+        "issue",
+        "ancestors",
+        "fetched_at",
+        "worktree",
+        "sidecar",
+        "base",
+        "initial",
+        "code",
+        "phase",
+        "identity",
+        "omitted_links",
+        "saved",
+        "disposition",
+    }
+    creating = value["phase"] == "creating"
+    if not creating:
+        required.add("digest")
+    if (
+        set(value) != required
+        or type(value["version"]) is not int
+        or not re.fullmatch(r"exp-[a-z0-9][a-z0-9-]{0,58}", path.stem)
+    ):
+        raise ValueError(f"Invalid experiment record fields: {path}")
+    w = Path(str(value["worktree"]))
+    if not w.is_absolute() or ".." in w.parts or str(w) != value["worktree"] or str(w / SIDECAR) != value["sidecar"]:
+        raise ValueError("Invalid experiment paths")
+    if not isinstance(value["fetched_at"], str):
+        raise ValueError("Invalid observation time")
+    parse_timestamp(value["fetched_at"])
+    ancestors = value["ancestors"]
+    if not isinstance(ancestors, list) or len(ancestors) != 2:
+        raise ValueError("Invalid ancestors")
+    for prefix, item in zip(("iss", "epic", "init"), [value["issue"], *ancestors], strict=True):
+        if not isinstance(item, str) or not re.fullmatch(prefix + r"-[0-9]{5,}", item):
+            raise ValueError("Invalid scope")
+    for key in ("code", "base", "initial"):
+        if key == "initial" and creating and value[key] is None:
+            continue
+        if not isinstance(value[key], str) or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", str(value[key])):
+            raise ValueError(f"Invalid {key}")
+    omitted = value["omitted_links"]
+    if not isinstance(omitted, list) or not all(isinstance(name, str) for name in omitted):
+        raise ValueError("Invalid omitted link list")
+    if not creating and (
+        not isinstance(value["identity"], dict) or not re.fullmatch(r"[0-9a-f]{64}", str(value["digest"]))
+    ):
+        raise ValueError("Invalid identity or digest")

@@ -39,3 +39,11 @@ def world(
 @pytest.fixture
 def base(world: CanonicalWorld) -> str:
     return git(world.catalog, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def created(world: CanonicalWorld, base: str) -> Path:
+    path = world.tmp_path.resolve() / "exp-a"
+    code, payload = world.run("experiment", "create", "exp-a", "iss-2003", "--path", str(path), "--base", base, "--yes")
+    assert code == 0, payload
+    return path

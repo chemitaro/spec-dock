@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from spec_dock.runtime.application.experiment_source import prepare
 from spec_dock.runtime.infra import experiment_store as store
 from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
+from spec_dock.runtime.infra.experiment_files import observe
 from spec_dock.runtime.infra.experiment_git import git
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
@@ -37,6 +38,23 @@ class Progress:
             raise
         self.effects.append(Effect(kind, "succeeded", str(target)))
         self.stage = "verify"
+
+
+class NotFound(ValueError):
+    pass
+
+
+def inspect_record(common: Path, record: store.Record) -> store.Record:
+    result = {**record, "state": record["phase"], "editable": False}
+    if record["phase"] == "ready":
+        try:
+            store.verify(common, record)
+            observation = observe(record)
+        except (OSError, ValueError) as exc:
+            result.update(state="missing" if isinstance(exc, FileNotFoundError) else "invalid", reason=str(exc))
+        else:
+            result.update(editable=True, changes=observation.changes)
+    return result
 
 
 def perform(
@@ -87,9 +105,17 @@ def perform(
         with progress.writing(*steps[6]):
             store.write_record(path, record)
         return record, tuple(progress.effects)
-    raise ValueError(
-        f"{namespace.command_path} cannot {'apply' if apply else 'inspect'} an unverified experiment in {context.root}"
-    )
+    common = context.common_dir
+    records = {key: value for key, value in store.records(common).items() if value["phase"] != "removed"}
+    if namespace.command_path == "experiment list":
+        return {"items": [inspect_record(common, item) for item in records.values()]}, ()
+    found = records.get(namespace.experiment_id)
+    if found is None:
+        raise NotFound("Unknown experiment ID")
+    result = inspect_record(common, found)
+    if namespace.command_path == "experiment show":
+        return result, ()
+    raise ValueError("Experiment not available for this operation")
 
 
 def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -111,9 +137,17 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
             command,
             "partial" if progress.effects else "failed",
             FamilyData("experiment", {}),
-            6 if progress.effects else 5 if io_failure else 3,
+            6 if progress.effects else 5 if io_failure else 4 if isinstance(exc, NotFound) else 3,
             effects=tuple(progress.effects),
-            error=Diagnostic("EXPERIMENT_IO_FAILED" if io_failure else "EXPERIMENT_BLOCKED", str(exc), details),
+            error=Diagnostic(
+                "EXPERIMENT_IO_FAILED"
+                if io_failure
+                else "EXPERIMENT_NOT_FOUND"
+                if isinstance(exc, NotFound)
+                else "EXPERIMENT_BLOCKED",
+                str(exc),
+                details,
+            ),
             recovery=RecoveryInstructions((
                 "Have the coordinator inspect the records, worktree inventory and markers. Preserve remaining files before cleanup.",
             )),
