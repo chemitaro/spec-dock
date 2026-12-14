@@ -11,7 +11,9 @@ design: {
 		title: "成立条件を先に測る"
 		satisfies: ["R-01","F-01","F-06"]
 		text: """
-			iss-00734 の証跡を製品実装の入力とする。実測前の以下の API・イベント・権限は検証仮説。承認された無害な公開 workflow と合成データだけを使い、各条件の成否・実行 URL・観測時刻・権限・画面・分数を記録する。実測不能も停止条件。個人トークンや課金で穴埋めしない。
+			iss-00734 の証跡を製品実装の入力とする。実測の範囲を超える製品版の結合確認は iss-00739 が担う。承認された無害な公開 workflow と合成データだけを使い、各条件の成否・実行 URL・観測時刻・権限・画面・分数を記録する。実測不能も停止条件。個人トークンや課金で穴埋めしない。
+			2026-12-14 の iss-00734/report.md を採用。既定 develop・自動クローズ有効で #11（本文）と #12（手動）は completed。非既定 main の #16 と自動クローズ無効の #14 は閉じず、設定を戻しても #14 は open。#11 は再開後も MERGED。既定名を決め打ちせず、自動クローズ有効を導入・運用の条件として画面で確認する。関連付けから有効とは推定しない。
+			private から公開 workflow の SHA 固定呼出を確認。別の private job で GITHUB_TOKEN による blocked_by・親・状態・canonical の読取、ラベル作成・削除と #19 への投稿を確認。製品版一式の成功や全件走査時間は未検証。
 			参照した一次資料（2026-12-13） [関連付け](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)、[イベント](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)、[再起動の制限](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、[Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-on-actions)。
 			"""
 	}
@@ -21,7 +23,7 @@ design: {
 		text: """
 			新設 spec-dock pr link --branch NAME [--no-close] --json は副作用なしで推奨本文行・要ラベル・識別 ID を返す。通常は Closes #N、例外は空行相当（識別できれば Refs #N も可）と spec-dock:no-close。通常で ID なし・Issue 以外、またはどのモードでも壊れた候補・複数候補は非0。自動編集や Issue へのブランチ登録はしない。
 			両モードとも最後の / 以降が iss-、epic-、init- のいずれかと正の番号（既存 scope_id の正規表記）だけ、またはその後に - と空でない接尾辞。domain/canonical_structure.py の parse_scope_id、branch_names_scope と照合。iss-02476、chemitaro/iss-02476、chemitaro/iss-02630-staging-gcs-stopgap は ID あり。接尾辞だけで例外にしない。ほかの位置の ID、非正規の番号や大文字など Scope を示唆する (iss|epic|init)-数字、複数 ID は曖昧として赤。候補が全くないものだけ ID なし。未取得とも区別する。
-			関連付け集合 C は GitHub GraphQL PullRequest.closingIssuesReferences の手動を除外しない全ページから repo ID と Issue 番号で重複排除。Development の手動指定と本文を同じ一件として扱う。Refs、タイトル、本文正規表現では代用しない。非既定宛ては本文キーワードが無視され得るため、必ず C を再読し、宛先変更時にも再検査。
+			関連付け集合 C は GitHub GraphQL PullRequest.closingIssuesReferences の手動を除外しない全ページから repo ID と Issue 番号で重複排除。Development の手動指定と本文を同じ一件として扱う。Refs、タイトル、本文正規表現では代用しない。下表は以下の共通検査を全て通ったときの条件。非既定宛ては本文キーワードが無視され得るため、必ず C を再読し、宛先変更時にも再検査。
 			
 			|no-close|宛先|ID|C|合格に必要な追加条件または結果|
 			|---|---|---|---|---|
@@ -35,8 +37,10 @@ design: {
 			|あり|任意|任意|一件以上|赤。手動リンクも外す|
 			|任意|任意|曖昧・観測不能、または必要な入力不明|任意|赤または検査不能|
 			
-			全行共通で対象は同一 repo の PR。fork 等の未対応経路は合格させない。開いた他 PR（Draft 含む）の C も全件調べ、同一対象を閉じ得る PR が競合したら双方赤。例外は途中の全 PR に付け、最後の一つだけ通常にする。途中の無印 PR が完了条件を満たすと途中とは見抜けない。
-			コミット経由でも自動で閉じ得て C に現れない。別の安全検査として全導入コミットのメッセージとマージ文面に使われ得るタイトルの閉鎖指示を拒否（close/fix/resolve の公式全活用、大小・コロン、所有者付き・URL・複数・改行を含む参照。疑義は赤）。通常も本文か手動欄に集約する。取得上限で全数と突合不能なら不明。例外の本文に残る潜在的な閉鎖指示も同じく除去を要求する。マージ時の追記は事前観測できず運用で禁止する。
+			共通検査（iss-00735 D-01 に入力と反例を定義）
+			1. 対象は同一 repo の PR。fork 等の未対応経路は合格させない。#15 は C が空でもコミットの Fixes #5 で閉じた。両モード・全宛先で PR 題名と全導入候補コミットのメッセージ中の閉鎖指示を別に拒否。スカッシュの題名・本文を含む生成文面も検査する。通常の本文そのものにある対象一件の指示だけは本文由来として扱う。例外なら本文にも指示ゼロ。マージ画面での追加・改変は禁止し最終文面はマージ担当が照合する。
+			2. 本文から抽出した集合 B と手動のみの集合 M の和集合が C と一致すること。#11 で本文変更後4〜5秒後に反映を観測したが上限は不明。初回だけでは通さず、iss-00735 D-01 の再読でも不一致なら不明。例外で本文の指示が残る場合や非既定宛てで C が空でも、指示そのものの違反は赤。
+			3. 開いた他 PR（Draft・例外・非既定・fork を含む）も全件読み、C・M・B・コミット・マージ文面のいずれかで同じ対象を閉じ得る PR は双方赤。競合の範囲を特定できなければ全対象を不明とし、確定した赤は維持。途中の全 PR に例外を付け、最後の一つだけ通常にする。途中の無印 PR が完了条件を満たすと途中とは見抜けない。
 			"""
 	}
 	"D-03": {
@@ -54,8 +58,8 @@ design: {
 		satisfies: ["R-05","R-08","F-01","F-04","F-06"]
 		text: """
 			公開側 .github/workflows/spec-dock-pr-gate-reusable.yml の workflow_call を呼ぶ。caller は pull_request_target（opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review, converted_to_draft, closed）、issues（closed, reopened, labeled, unlabeled）、workflow_dispatch、UTC 03:17 の日次一回。手動リンクや UI の依存変更、仕様だけの更新はイベントを仮定せず、手動と日次で補う。マージ前に変更を知ったら手動で最新結果を待つ。
-			リポジトリ単位で固定 concurrency group、cancel-in-progress は false。保留イベントが置き換わっても最後の実行は常に最新の開いた全 PR を一括再評価する。祖先と競合相手を取りこぼさず一回の起動にまとめるため。単一の GitHub hosted Linux job 内で一覧と構造を共用し、各 PR は D-03 と同じ関数。観測した全対象の現 HEAD に Commit Status（context spec-dock/pr-gate、target_url は実行 URL）を pending → success/failure/error と投稿。issues や target イベントの GITHUB_SHA を使わない。複数の開いた PR が SHA を共有したら一つの結果に集約し、全件合格時だけ success。規則の赤は対象別 status で示し、巡回自体の成否と分ける。
-			公開直前に PR 集合・HEAD・宛先・ラベル・C・競合・構造・仕様 SHA を再取得して一致を確認。差異は旧観測から緑を書かず最新で再評価（再試行一回、再変動は不明）。部分失敗は影響範囲が絞れない時は全対象を不明とし、他の確定した赤を消さない。API 上限や書込拒否なら巡回 job も失敗、判明した SHA に可能な限り error を残す。書けなければ以前の緑が残り得る。利用者は最新巡回の成功・対象 HEAD・当該 status の実行リンクを照合し、不一致ならマージ保留。投稿上限を監視し上限到達時は新 HEAD で再検査。
+			再利用側だけにリポジトリ単位の固定 concurrency group を置き、cancel-in-progress は false。途中取消で投稿やラベル処理を失わない。保留イベントが置き換わっても最後の実行は常に最新の開いた全 PR を一括再評価する。祖先と競合相手を取りこぼさず一回の起動にまとめるため。iss-00736 D-01 の時間上限と対象ゼロ時の短縮を適用し、単一の GitHub hosted Linux job 内で一覧と構造を共用し、各 PR は D-03 と同じ関数。観測した全対象の現 HEAD に Commit Status（context spec-dock/pr-gate、target_url は実行 URL）を pending → success/failure/error と投稿。issues や target イベントの GITHUB_SHA を使わない。複数の開いた PR が SHA を共有したら一つの結果に集約し、全件合格時だけ success。規則の赤は対象別 status で示し、巡回自体の成否と分ける。
+			各 SHA への最終投稿直前に PR 集合・HEAD・宛先と base SHA・既定名と SHA・ラベル・題名・本文・C/M/B・全コミットとマージ候補・競合・構造・仕様 SHA を再取得して一致を確認。差異は旧観測から緑を書かず最新で再評価（再試行一回、再変動は不明）。部分失敗は影響範囲が絞れない時は全対象を不明とし、他の確定した赤を消さない。API 上限や書込拒否なら巡回 job も失敗、判明した SHA に可能な限り error を残す。書けなければ以前の緑が残り得る。利用者は最新巡回の成功・対象 HEAD・マージ欄の spec-dock/pr-gate の緑・当該 status の実行リンクを照合し、不一致ならマージ保留。実測で赤でもマージボタンは有効、赤・緑とも Checks 0。ボタンやタブの件数では判断しない。投稿上限を監視し上限到達時は新 HEAD で再検査。
 			各巡回で作業中ラベル付き Scope を検索し、closed/completed と種別を直前に再確認し該当する spec-dock:in-progress だけ削除。既に無ければ成功。例外、未マージ close、再開、not_planned だけでは外さない。Issue 自体を閉じ直さず、再開後にラベルを勝手に復元しない。削除後の競合も再読して異常通知。GITHUB_TOKEN 起因のイベント連鎖には依存せず同一実行で再評価、順序逆転は次の巡回で修復する。
 			"""
 	}
@@ -72,7 +76,7 @@ design: {
 		satisfies: ["R-07","F-03","F-05"]
 		text: """
 			application/canonical_sync.py の run_cycle の保存・構造更新の後に、導入済みと確認した登録先の監査を分離。既存の保存結果を上書きせず、失敗は別に記録し次回再試行。停止中・実験 checkout・鮮度不足では書かない。各 clone の worktree を列挙し直し、同じ repo で捕捉した選択の ID と token を Start と共通の排他下で再照合。対象の未保存・未送信・競合なし、最新 completed を再確認した時だけ既存の条件付き解除とリンク追従を行う。branch、作業ファイル、他の選択、GitHub は変更しない。work finish の自動起動は再開した Issue を閉じ得るので避ける。
-			導入時点以降の既定宛てマージをページ単位で遡り、通常の対象がなお open なら再読して todo。観測開始は既定ブランチに初めて caller が入ったコミット時刻を含む。初回・再開時は取りこぼしがないよう履歴を再走査し、以後は未解決対象と更新 PR を重ねて取得。例外ラベル、マージの有無、base、ID、関連付けの履歴を照合し、マージ時の意図を復元できない場合は誤って通常扱いせず要確認に分ける。開いた作業中 Scope は同じ evaluate_readiness の blockers を見て登録、unknown は確認不能と区別する。
+			導入時点以降の既定宛てマージをページ単位で遡り、通常の対象がなお open なら再読して todo。観測開始は既定ブランチに初めて caller が入ったコミット時刻を含む。初回・再開時は取りこぼしがないよう履歴を再走査し、以後は解消した対象を含む既知の対応先の状態変化も追い、未解決対象と更新 PR を重ねて取得（iss-00738 D-02）。例外ラベル、マージの有無、base、ID、関連付けの履歴を照合し、マージ時の意図を復元できない場合は誤って通常扱いせず要確認に分ける。開いた作業中 Scope は同じ evaluate_readiness の blockers を見て登録、unknown は確認不能と区別する。
 			既存 todo の作成経路を使い by=agent、role=worker、kind=check、本文に機械照合キー（repo ID・Scope・種別・該当時 PR 番号）、観測理由・リンク、回答先と所要時間を入れる。カタログ排他中に未解決を再照会し一件化。人が閉じた同一事象は再登録せず、解消後の再発を新しい事象として記録。保存前に観測済みにしない。独立端末での同時発生は同期後に印で照合し重複を示す。人の回答や項目を削除しない。
 			"""
 	}
