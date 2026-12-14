@@ -148,7 +148,9 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 
 ### 始める前
 
-1. 統括が、目的、仮説、変える範囲、保つ条件、評価の方法、予算、止める条件を依頼書に固定します。
+今は提案で止めます。iss-00718、iss-00715、iss-00719、iss-00716、iss-00717 の成果と、使う環境での実効の隔離を確かめた後に、実験の経路の有効化を別に決めます。それまでは、本稼働、使い捨ての環境、統括の手の作業のどれでも実験を始めません。下の手順は、有効化の後に、個々の実験の決定・委任と隔離の確認が別にそろったときだけの手順です。権限が分からないときは止めます。
+
+1. 統括が、目的、仮説、変える範囲、保つ条件、評価の方法、予算、止める条件を依頼書に固定します（下の「提案と判断の記録」の `experiment request`）。七つがそろっても、実験の許可にはなりません。
 2. 普通のチェックアウトで Base（`spec-dock/canonical` の HEAD）と保存済みの構造を確かめ、`experiment create` を `--yes` なしで計画してから `--yes` で作ります。`experiment show` で実パス、リンク、両方の印を照合します。実験の仕様を独立にレビューさせるときは、sidecar の中の実パスと sha256 を示します。
 3. 本稼働で編集させてよいのは、実験のworktreeを cwd とする Codex の workspace-write だけです。実際の profile、書ける範囲、承認の経路、ネットワークと資格情報を調べ、同じ形の使い捨ての環境で、sidecar の編集とコミットができ、正本と別の実験を直接変えられず、GitHub を更新できないことを確かめます。自動の承認を含めて権限を上げられる、または実効の権限が分からないときは、本稼働の担当を起動せず、使い捨ての環境か統括の手の作業に限ります。昇格の要求が出なかったことは、強制の証明になりません。Claude Code と、実測していない Antigravity は本稼働に使いません。
 
@@ -238,6 +240,248 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 #### 片付け
 
 採否を決めた後、または回収が要るときは、対象と実パスを非公開で確かめ、`spec-dock experiment remove ID --path W --save` を `--yes` なしで計画してから、別に `--yes` で実行します。これは実験の worktree と sidecar を消す操作です。adopt はどれも消さず、保全したものを入力にも成功の条件にもしません。保全したものの置き場と表示の案内は「終わったら」と `experiment remove` の説明に従います（iss-00747 で直します）。
+
+### 提案と判断の記録
+
+統括が、通常の依頼に添える実験の条件を提案の時に一つの版に固定し、試行ごとの判断を1行ずつ追記し、後から一つの参照で両方を読み返すための3つのコマンドです。同じcloneの普通のチェックアウトから使い、実験の中（実験のworktree と sidecar）では、どれも `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。
+
+- `spec-dock experiment request ID --stdin [--yes]`：依頼の一版を固定します。実験をまだ作っていなくても固定でき、実験の予約も作成もしません。
+- `spec-dock experiment record ID --stdin [--yes]`：最新の依頼の版に対する判断を一件、追記します。測定の判断（`"mode": "measurement"`）と停止の判断（`"mode": "stop"`）があります。
+- `spec-dock experiment history ID`：その ID の全履歴を保存の順に返します。`spec-dock experiment history ID --ref H` は、行の sha256 が H の一件と、判断ならその依頼の行を先に返します。読むだけで、`--yes` は使えません。
+
+入力は標準入力の EOF までの UTF-8 の JSON の object 一つです。端末からは受けず、質問もしません。`--yes` がないとき、または `--dry-run` では、同じ検査をして保存する予定の1行を示すだけです（`planned`）。どのコマンドも GitHub に接続せず、正本、製品、Git の ref と index、実験の記録と印、選択、同期の登録簿を変えません。履歴は製品の Git の管理ディレクトリの中の、この clone だけの非公開の記録で、clone を消すと失われます。
+
+#### 許可にはならない
+
+結果には必ず `"execution_authorized": false` が入ります。依頼を固定しても、判断を記録しても、`--yes` を付けても、許可の根拠（`authority_ref`）を書いても、実験は始まらず、許可を示す結果も返しません。今は提案で止めます（上の「始める前」）。iss-00718、iss-00715、iss-00719、iss-00716、iss-00717 の成果と、使う環境での実効の隔離を確かめた後に、実験の経路の有効化を別に決めます。有効化の後も、個々の実験には決定・委任と隔離の確認が別に要ります。権限が分からないときは止めます。実験の担当には、この履歴への書込の権限を渡しません。新しい3つのコマンドは、仕様の Git の操作、製品への取り込み、GitHub の操作、権限の拡張をしません。
+
+#### 依頼の版を固定する
+
+架空の通常の依頼（`brief` の `ref` と、その原ファイルの生のバイトの sha256）に添える例です。`code`（製品）と `base`（正本）は、`git:` に続く40桁か64桁の完全なコミット ID、または `sha256:` に続く、そのコミットの生の本文（`git cat-file commit` の出力の全バイト）の sha256 です。`worktree` は専用の worktree の正規の絶対パスです。
+
+```json
+{
+  "version": 1,
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "brief": {"ref": "briefs/2026-12-15-bore.md", "sha256": "29a8825bd242f14386ee528d76e0e8f1e38f3c8c4047d7b2d6df7493368a17d0"},
+  "assignee": "experimenter-1",
+  "issue": "iss-00123",
+  "code": "git:1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+  "base": "git:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+  "worktree": "/srv/experiments/exp-bore-a",
+  "authority_ref": "decisions/2026-12-15-bore.md#1",
+  "terms": {
+    "purpose": "次の版の穴の内径を決める",
+    "hypothesis": {"prediction": "内径を0.2 mm広げると締め代が基準から20%以上減る", "refuted_if": "必須条件に合格した案の締め代が8.0 mmを超える"},
+    "change": ["穴の内径"],
+    "keep": ["外形寸法", "取付穴の位置"],
+    "evaluation": {
+      "metric": "締め代",
+      "method": "同じ治具で3回測った中央値",
+      "criterion": {"operator": "le", "value": "8.0", "unit": "mm"},
+      "mandatory_checks": "外形寸法と取付穴の位置の検査に合格"
+    },
+    "budget": {"trials": 3, "seconds": 7200, "cost": 0, "cost_unit": "円"},
+    "stop": ["必須条件の検査に一つでも落ちた", "予算のどれかに達した", "測定資料を保全できない"]
+  },
+  "check": {"by": "coordinator", "settled": true, "observable": true, "consistent": true}
+}
+```
+
+`terms` の七つの欄です。
+
+- **B1** `purpose`：結果によって決めること。
+- **B2** `hypothesis`：予想（`prediction`）と、外れたと分かる観測（`refuted_if`）。反証の条件のない仮説は着手できません。
+- **B3** `change`：変えてよい対象。
+- **B4** `keep`：保つ対象と条件。`change` と同じもの（表記の揺れを含む）を両方に書けません。
+- **B5** `evaluation`：測る対象、測り方、合否の線（`criterion`。`lt`・`le`・`eq`・`ge`・`gt`、十進の値、単位）、必須条件の検査。閾値だけで必須条件の検査を省きません。
+- **B6** `budget`：試行の回数、秒、費用（最小単位の整数）と単位。追加の費用がゼロでも書きます。
+- **B7** `stop`：止める条件。最初に一つでも成り立ったら止めます。
+
+次の三つの不足が一つでもあれば、着手できません。
+
+- 未確定：頭の項目や七欄の一つでも欠ける・空白だけ、または「未定」「未確定」「適宜」「TBD」「十分に小さい」のような値。
+- 観測できない：反証できない仮説、実際に測れない線や測り方。
+- 矛盾：同じ対象を変えると保つの両方に書く、予算と止める条件が食い違う、別名や包含で衝突する。
+
+形の検査で拒むのは、欠け・空白・決まった語・重複などだけです。文の意味は統括が通常の依頼と七欄を通読して確かめ、全ての項目が確定し、観測でき、矛盾しないときだけ `check` の `settled`、`observable`、`consistent` を true にします。未解決なら true にせず固定しません。`--yes` でも検査は外れません。後で不足が分かったら、その版では着手も続行もしません。
+
+条件を変えるときは、その版での判断を記録し切ってから止め、新しい版（`revision` を1つ増やす）を固定し直します。予算だけの変更も別の版にし、統括がもう一度確かめます。同じ版は上書きできず、以前の判断は以前の版に結び付いたまま残ります。次の版の予算には、従前の消費を引いた残りか、別に決めた新しい枠だけを書きます（予算は自動で延長しません）。実験を作る前に固定した提案と、後で `experiment create` した実験の条件が違えば、作った後の場所と基点で新しい版を固定します。登録済みの場所や基点を変えて試し直すときは、新しい ID にします。
+
+#### 測る前の再照合
+
+測るたびに、その前に次を照合します。違いがあれば測らずに止め、停止の判断を残すか、新しい版を固定し直します。
+
+1. `spec-dock experiment history ID --json` の全件から、最新の依頼の版とその行の sha256 を特定します。
+2. `spec-dock experiment show ID` と現物（worktree、sidecar、製品と正本の基点）に対して、固定した版の ID、Issue、worktree、`code`、`base`、担当、七欄、前提を全て照らします。
+3. 測定の判断は、登録済みで `ready` の実験にだけ記録できます。登録と依頼が一致しない、`creating`・`removing`・`removed`、実体の不一致では拒まれます。
+
+#### 測る順
+
+一つの試行は、反証の条件を確かめ、同じ条件で基準値を測り、変えてよい範囲で最小の変更をし、同じ条件で実測し、合否の線と必須条件で判定する、の順に進めます。測定資料と成果は非公開で保全し、その所在と sha256 を記録に書きます。SpecDock は参照を開かないので、統括が別に保全・照合します。比べるのは必須条件に合格した案どうしを同じ条件で測ったものだけです。全ての案が失格、または同点なら勝者を作りません。
+
+#### 判断を記録する
+
+試行のたびに、判断を一件ずつ記録します。同じ試行に別の判断を追記できますが、同じ `decision_id` は二度記録できません（同じ内容の再送も拒みます）。訂正は、元の行の参照を `reason` に書いた新しい判断です。`revision` と `request_sha256` は最新の依頼の版とその行の sha256 に合わせます（例の値は、`experiment request --yes` の結果か `history` の行の `sha256` に置き換えます）。`spent` と `remaining` は、その版での累計と残りです。累計は前の判断より減らせず、上限を超えても実際の累計を残し、残りは0にします。
+
+基準10 mm、20%以上減（8.0 mm以下）、必須条件に合格、の三つの結果の例です。支持（7 mm）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t1",
+  "decision_id": "d-t1-1",
+  "at": "2026-12-16T10:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "仮説を支持する結果として記録",
+  "reason": "必須条件に合格し、基準10 mmに対して7 mmで30%減",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案1",
+    "artifact_version": "git:2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c",
+    "measurement_ref": "measurements/bore-t1.csv",
+    "measurement_sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代"
+  },
+  "baseline": "10 mm",
+  "actual": "7 mm",
+  "validity": "valid",
+  "result": "支持",
+  "spent": {"trials": 1, "seconds": 1800, "cost": 0},
+  "remaining": {"trials": 2, "seconds": 5400, "cost": 0},
+  "next": "t2 を同じ治具で測る"
+}
+```
+
+反証（9 mm）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t2",
+  "decision_id": "d-t2-1",
+  "at": "2026-12-16T11:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "仮説を反証する結果として記録",
+  "reason": "必須条件に合格し、基準10 mmに対して9 mmで10%減。8.0 mmを超える",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案2",
+    "artifact_version": "git:3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d",
+    "measurement_ref": "measurements/bore-t2.csv",
+    "measurement_sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代"
+  },
+  "baseline": "10 mm",
+  "actual": "9 mm",
+  "validity": "valid",
+  "result": "反証",
+  "spent": {"trials": 2, "seconds": 3600, "cost": 0},
+  "remaining": {"trials": 1, "seconds": 3600, "cost": 0},
+  "next": "t3 を同じ治具で測る"
+}
+```
+
+判定不能（実測が欠けた）：
+
+```json
+{
+  "version": 1,
+  "mode": "measurement",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "t3",
+  "decision_id": "d-t3-1",
+  "at": "2026-12-16T12:00:00+09:00",
+  "decider": "coordinator",
+  "stage": "判定",
+  "decision": "判定できない結果として記録",
+  "reason": "治具の故障で実測が欠けた。欠測をゼロで埋めない",
+  "evidence": {
+    "artifact_ref": "exp-bore-a の案3",
+    "artifact_version": "git:4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e",
+    "measurement_ref": "measurements/bore-t3.csv",
+    "measurement_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+    "baseline_at": "2行目の締め代",
+    "actual_at": "3行目の締め代（欠測）"
+  },
+  "baseline": "10 mm",
+  "actual": null,
+  "validity": "missing",
+  "result": "判定不能",
+  "spent": {"trials": 3, "seconds": 5400, "cost": 0},
+  "remaining": {"trials": 0, "seconds": 1800, "cost": 0},
+  "next": "回数の上限に達したので止め、統括が次の版を決める"
+}
+```
+
+`validity` は、基準値と実測の両方があれば `valid` か `invalid`、どちらかが欠ければ `missing`（欠けた値は `null`）です。`missing` と `invalid`（分母がゼロなど無効な観測）は判定不能だけにでき、成功にしません。差が決まらなければ `valid` でも判定不能にできます。意味、必須条件、証拠の位置が実在することは、判断者が確かめて `reason` に根拠を残します。
+
+#### 測れないまま止める
+
+依頼を固定した後、着手の前に不足が分かった、成果が出る前に時間が切れた、隔離や実体の異常で照合できない、というときは停止の判断を残します。停止は、実験の登録がなくても、作成・削除の途中や削除の後でも、履歴にある依頼に結び付けられます。台帳や実験の実体は照合しないので、停止の行は未照合です。測定の結果や、実験との対応の証明に使いません。
+
+```json
+{
+  "version": 1,
+  "mode": "stop",
+  "experiment_id": "exp-bore-a",
+  "revision": 1,
+  "request_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+  "trial_id": "before-trial",
+  "decision_id": "d-stop-1",
+  "at": "2026-12-16T09:00:00Z",
+  "decider": "coordinator",
+  "stage": "着手前",
+  "decision": "停止",
+  "reason": "治具の校正記録がなく、測り方が観測できないと分かった。成果と測定資料はない",
+  "evidence": {
+    "artifact_ref": null,
+    "artifact_version": null,
+    "measurement_ref": null,
+    "measurement_sha256": null,
+    "baseline_at": null,
+    "actual_at": null,
+    "stop_ref": {"ref": "notes/exp-bore-a-stop.md", "sha256": "ef2d127de37b942baad06145e54b0c619a1f22327b2ebbcfbec78f5564afe39d", "location": "1行目"}
+  },
+  "baseline": null,
+  "actual": null,
+  "validity": "unverified",
+  "result": "判定不能",
+  "spent": {"trials": 0, "seconds": 0, "cost": 0},
+  "remaining": {"trials": 3, "seconds": 7200, "cost": 0},
+  "next": "依頼を見直し、新しい版で固定し直すかを統括が決める"
+}
+```
+
+- `decision` は「停止」、`result` は「判定不能」、`validity` は `unverified` だけです。
+- `stop_ref` は必須です。中断の根拠の非公開の資料（時間切れの時計の記録、依頼の不足箇所、印の照合の失敗の診断など）の所在、原バイトの sha256、箇所を書きます。資料がないときも、統括が観測した事実だけのメモを保全して参照します。
+- 試行の ID を予定していればそれを使い、まだなければ予約語の `before-trial` を使います（停止だけに使え、試行をしたことを表しません）。
+- 成果の組（`artifact_ref`・`artifact_version`）と測定資料の組（残りの4つ）は、ないものを `null` にします。測定資料がなければ `baseline` と `actual` も `null` です。欠けた事情は `reason` に書きます。
+- 消費が分からない軸（例：隔離の異常で秒が分からない）は、その軸の `spent` と `remaining` を対で `null` にし、理由を書きます。その後は直近の既知の値を累計の下限とし、消費を確かめるまで測定を再開せず、残りを予算に使いません。
+- 測定の判断が拒まれたとき、自動で停止の判断に変えません。履歴そのものが信用できないときは停止も書けません。止めて資料を保全し、履歴を確かめてから記録します。
+
+#### 日誌には参照だけ
+
+正本はこの履歴の一か所です。統括の日誌には判断の内容を写さず、clone の識別（統括が決めたその clone を特定する名前や絶対パス）と、`spec-dock experiment history ID --ref H` の参照だけを書きます。H は `--yes` で保存した後の行の sha256 です（計画の値は保存前なので使いません）。同じ clone の別の普通のチェックアウトからも、同じ参照で、その一行と当時の依頼の版を読み返せます。判断を使う前に、その版と前提、証拠を照らします。実験の担当は証拠だけを統括に返し、記録は統括が書きます。実験の外の方法（どの手順を選ぶかなど）の判断は、通常の依頼書と仕様に残します。採否と独立の審査は上の「正本と比べて採る」（iss-00717）の別の手続きで、試行の判断の行から自動では採用しません。
+
+#### 止まったときと削除の後
+
+- 何も変えずに止まれば `failed` で、`effects` は空です。引数の誤りは2、知らない ID（登録のない測定、履歴のない判断、履歴のない `history`、ない `--ref`）は `EXPERIMENT_NOT_FOUND`（4）、入力の不備、版・登録の不一致、未完了・`removed`、危険な置き方、破損、秘匿で値が変わる、排他の競合は `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。エラーは入力の本文を出さず、項目の名前と理由、照合の手順を示します。
+- 公開の後で止まれば、同じコードのまま `partial`（6）で、確かめられた変更は `succeeded`、確かめられないものは `unknown` です。応答がなかったときも含め、自動で再送しません。`spec-dock experiment history ID` で直前の版、判断の ID、行の sha256 を突き合わせてから次を決めます。残った一時ファイルを採用せず、履歴を手で直さず、空の履歴で作り直しません。
+- `experiment remove` で実験を消しても、履歴は消えず、同じ参照で読めます。`history` は過去に入力された値として返し、今の実験と一致するとは言いません。削除の後は測定の判断を記録できず、停止の判断だけを残せます。行の改変や欠落で照合できなければ、正しい履歴として返しません。以前の参照があれば、末尾が失われたことも分かります。ファイル全体の消失や末尾ごとの切り詰めは履歴だけでは分からないので、日誌の参照と照らします。参照が失われても初版を入れ直さず、保全して調べます。
 
 ### 消える条件
 
