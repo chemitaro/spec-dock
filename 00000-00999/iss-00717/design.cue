@@ -87,11 +87,11 @@ design: {
 		title: "配布する統括手順"
 		satisfies: ["R-01","R-03","R-05","R-06","F-01","F-02","F-03","F-04"]
 		text: """
-			提供元 src/spec_dock/assets/spec_dock/docs/{canonical,reference_cli}.md と static-inventory.json を整合させる。既存の実効権限・事後照合の前提を残し、通常側で show・diff、canonical status と scope show、compare、D-04 の記録例、adopt の計画、独立者による候補の実物確認、--review 付き再計画、--yes、scope check と保存版の照合まで示す。正本の確認・審査中に更新があれば再比較する。
+			提供元 src/spec_dock/assets/spec_dock/docs/{canonical,reference_cli}.md を先に更新し、static-inventory.json で旧ハッシュを保って現行値を合わせる。隔離した新規 consumer で提供元と一致することを確かめ、S-05 をこの worktree の対応する追跡済み静的文書の同期手順とする。spec-dock/docs/ の対応する写しは既存差分がないことを確認してから同じ内容にそろえ、バイト一致を検査する。既存差分があれば上書きせず統括に戻す。既存の実効権限・事後照合の前提を残し、通常側で show・diff、canonical status と scope show、compare、D-04 の記録例、adopt の計画、独立者による候補の実物確認、--review 付き再計画、--yes、scope check と保存版の照合まで示す。正本の確認・審査中に更新があれば再比較する。
 			統括は非公開の採否記録・検査結果と終了時の JSON を対応付けて残す。採らない場合・比較しかできない対象も理由と次の判断者を残す。競合は両方を保ち通常の仕様変更で別途判断する。部分失敗・中断時は同期が一部を既に共有し得る。canonical status、変更記録、保存済みの各値、競合コピー、実験を先に確認し、機械的な再実行や正本の Git による巻戻しをしない。
 			秘匿で止まった場合に diff を迂回して取り込まない。回収が必要な場合や完了後の後始末は対象と実パスを非公開で確かめ、既存 experiment remove ID --path W --save を計画してから別途 --yes。実験を消す効果を明示する。保全先を入力にも成功条件にもせず、既存の案内・表示は iss-00747 に委ねる。
 			"""
 	}
 }
-compatibility: "台帳、印、diff v1、remove、カタログ形式、同期規則と既存診断は互換。新しい CLI のみ追加する。dogfood の導入・配布更新は別の手順。"
+compatibility: "台帳、印、diff v1、remove、カタログ形式、同期規則と既存診断は互換。新しい CLI のみ追加する。S-05 の静的文書以外の dogfood 更新、外部 CLI の入替え、他 worktree への導入は行わない。"
 risks: ["ファイルごとの置換の間の中断や、最終照合と置換の間の非協調書込は完全には防げない。統括が編集を止めて実行し、部分失敗や応答なしでは現物を優先する。","独立性と意味の審査には信頼できる通常側の運用が必要。悪意ある管理者・clone・ツールや他端末の同時変更に対する認証・分散ロックは提供しない。"]

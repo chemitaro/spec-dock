@@ -8,7 +8,7 @@ steps: {
 	"S-02": {title: "通常側の比較と採否の計画を公開する", realizes: ["R-01","R-02","R-03","R-06","F-01","F-02","F-03"], status: "todo", after: ["S-01"], session: "impl", text: "D-01・04・07。T-04〜06 で CLI 入口、候補検査と証跡を確認。実行側の完成までは書込要求を拒否する。", command: "uv run pytest -k 'issue717 and plan'"}
 	"S-03": {title: "再照合して選択分だけを置換し、途中の効果を記録する", realizes: ["R-03","R-04","F-02","F-03","F-04"], status: "todo", after: ["S-02"], session: "impl", text: "D-05・07。T-07〜09 で排他と finally の挙動を確認。内部処理までとし同期確認のない成功経路を公開しない。", command: "uv run pytest -k 'issue717 and publish'"}
 	"S-04": {title: "同期と事後照合までを結び、失敗時の回復を確かめる", realizes: ["R-04","R-05","R-06","F-01","F-02","F-04"], status: "todo", after: ["S-03"], session: "impl", text: "D-01・05〜07。T-10〜12 で本物の同期、期限・部分失敗と回帰を検査。ここでコードレビュー。", command: "uv run pytest -k 'issue717 or issue716 or issue715 or issue430 or issue432 or issue473'"}
-	"S-05": {title: "配布手順と新規 consumer の一巡を検証する", realizes: ["R-01","R-02","R-03","R-04","R-05","R-06","F-01","F-02","F-03","F-04"], status: "todo", after: ["S-04"], session: "docs", text: "D-08。T-13。提供元と目録を更新し、dogfood は差の観測まで。並行する iss-00747 の案内と両立することを確認する。", command: "uv run pytest -k 'issue717 or provider_distribution or issue716'"}
+	"S-05": {title: "配布手順と新規 consumer の一巡を検証する", realizes: ["R-01","R-02","R-03","R-04","R-05","R-06","F-01","F-02","F-03","F-04"], status: "todo", after: ["S-04"], session: "docs", text: "D-08。T-13。提供元と目録を更新し、隔離 consumer の確認後、D-08 の手順でこの worktree の dogfood 静的文書も同期・照合する。並行する iss-00747 の案内と両立することを確認する。", command: "uv run pytest -k 'issue717 or provider_distribution or issue716 or issue436_docs'"}
 }
 
 tests: {
@@ -24,7 +24,7 @@ tests: {
 	"T-10": {title: "実ランナーで保存と push を確認", verifies: ["R-04","R-05","R-06"], text: "HOME、XDG、state root を隔離し、ローカル bare remote と gh 代役で登録済み正本の canonical sync --registered --loop を実行。対象だけの採用、changeset 消費、保存版・remote と候補の全3文書、scope check、双方の sidecar 不変を確認する。古い記録の再投入は無変更。期限を設けランナー終了と片付けも確認。"}
 	"T-11": {title: "保存しただけでは通さない", verifies: ["R-05","F-04"], text: "仮想時計で促進失敗後の成功、古い周期・別 changeset・未 push・期限切れ・保留・停止・状態読取不能を再現。実 remote から同じパスを別内容で進め、競合コピーと上書きされた元名を検査。保存後の別バイト、型変更、事後 CUE エラーでも partial/6、原因、確認段階、再試行なし。"}
 	"T-12": {title: "既存コマンドと障害時の診断の回帰", verifies: ["R-05","R-06","F-01","F-02","F-04"], text: "既存5操作と診断4操作、保護拒否のリンク案内置換、work finish の保存確認・選択解除を既存試験と照合する。新操作は Issue 更新や選択解除なし。成功、拒否、途中失敗で JSON の実終了値・status・error.code・effects と文字の案内を比較する。"}
-	"T-13": {title: "配布先で利用手順を一巡", verifies: ["R-01","R-02","R-03","R-04","R-05","R-06","F-01","F-02","F-03","F-04"], text: "新しい wheel を一時環境に非 editable 導入し、installation init した同じ consumer で二実験を作る。比較、競合拒否、採否と独立再審査の例、計画、明示採用、保存結果確認、別操作の remove --save を実行。提供元・目録・配布物・help の一致、秘匿・部分失敗・回収手順と保全先表記からの独立を確認。"}
+	"T-13": {title: "配布先で利用手順を一巡", verifies: ["R-01","R-02","R-03","R-04","R-05","R-06","F-01","F-02","F-03","F-04"], text: "新しい wheel を一時環境に非 editable 導入し、installation init した同じ consumer で二実験を作る。比較、競合拒否、採否と独立再審査の例、計画、明示採用、保存結果確認、別操作の remove --save を実行。提供元・目録・配布物・help の整合と dogfood の対応文書のバイト一致（test_issue716_experiment_docs.py と test_issue436_docs.py の検査を維持）、秘匿・部分失敗・回収手順と保全先表記からの独立を確認。"}
 }
 
 verification: """
