@@ -210,7 +210,13 @@ def test_an_unreadable_catalog_is_reported_and_the_others_are_returned(
     ):
         assert rows[name]["status"] == "unreadable" and rows[name]["counts"] is None
         assert rows[name]["problem"]["code"] == "TODO_REPOSITORY_UNREADABLE"
-        assert rows[name]["problem"]["next_step"] == f"spec-dock --project {checkout} canonical link"
+        step = rows[name]["problem"]["next_step"]
+        assert step.startswith(f"spec-dock --project {checkout} canonical link. ")
+        assert (
+            f"spec-dock canonical unregister --catalog {rows[name]['catalog']} --state-root {state_root(world)} --dry-run"
+            in step
+        )
+        assert "--yes" not in step
     assert codes(payload).count("TODO_REPOSITORY_UNREADABLE") == 2
     assert [item["todo"]["id"] for item in payload["data"]["result"]["items"]] == [mine["todo"]["id"]]
     registry = state_root(world) / "canonical-registry.json"

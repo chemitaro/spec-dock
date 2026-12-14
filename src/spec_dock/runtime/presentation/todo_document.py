@@ -155,6 +155,8 @@ def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
             problem = _object(row.get("problem"))
             if row.get("status") == "unreadable":
                 lines.append(f"{name}: unreadable [{problem.get('code')}] {problem.get('message')}")
+                if problem.get("next_step"):
+                    lines.append(f"  {problem['next_step']}")
                 continue
             if row.get("status") == "duplicate":
                 lines.append(f"{name}: duplicate {row.get('catalog')} ({problem.get('message')})")

@@ -460,3 +460,156 @@ def test_both_locks_span_publication_and_cleanup(world: World, monkeypatch: pyte
     finally:
         for fd in descriptors:
             os.close(fd)
+
+
+def test_recovery_commands_select_the_right_registration_and_clear_both_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from dataclasses import replace
+    import shlex
+
+    from spec_dock.runtime.infra.canonical_registry import read_registry
+    from tests.support.canonical_sync import SyncPair
+
+    pair = SyncPair.create(tmp_path, monkeypatch, capsys, link=False)
+    assert pair.run(pair.a, "canonical", "link")[0] == 0
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / "my 'state"
+    pair.state_root.rename(root)
+    healthy = replace(read_registry(root).catalogs[0], repository="github.com/o/healthy")
+    checkout = tmp_path / "retired 'clone"
+    gone = replace(
+        healthy,
+        repository="github.com/o/gone",
+        main_checkout=str(checkout),
+        catalog=str(checkout / "spec-dock/.canonical"),
+    )
+    write_registry_locked(root, SyncRegistry("launchd", (healthy, gone)))
+    sync = ["canonical", "sync", "--registered", "--state-root", str(root)]
+
+    def run(args: list[str], expected: int) -> Any:
+        code = main([*args, "--json"])
+        result = json.loads(capsys.readouterr().out)
+        assert code == expected, result
+        return result
+
+    def check_preview(text: str, state_root: Path) -> None:
+        assert "--yes" not in text
+        command = text[text.index("spec-dock canonical unregister") :].split("--dry-run")[0] + "--dry-run"
+        words = shlex.split(command)
+        assert words == [
+            "spec-dock",
+            "canonical",
+            "unregister",
+            "--catalog",
+            gone.catalog,
+            "--state-root",
+            str(state_root),
+            "--dry-run",
+        ]
+        assert run(words[1:], 0)["data"]["result"]["entry"] == gone.to_json()
+
+    pair.write(pair.a, "pending.md", "save locally")
+    pair.advance(31)
+    result = run(sync, 6)
+    assert result["error"]["code"] == "CANONICAL_NOT_LINKED"
+    assert result["data"]["catalogs"][0]["pushed"]
+    step = result["data"]["catalogs"][1]["error"]["next_step"]
+    assert step.startswith("spec-dock canonical link")
+    check_preview(step, root)
+    check_preview(" ".join(result["recovery"]["instructions"]), root)
+    assert main(sync) == 3
+    check_preview(capsys.readouterr().err, root)
+    root.rename(pair.state_root)
+    root = pair.state_root
+    listing = ["todo", "list", "--all-repositories"]
+    for args in (listing, ["todo", "list", "--repository", "o/gone"]):
+        result = run(args, 0)
+        row = next(row for row in result["data"]["result"]["repositories"] if row["catalog"] == gone.catalog)
+        assert row["problem"]["code"] == "TODO_REPOSITORY_UNREADABLE"
+        check_preview(row["problem"]["next_step"], root)
+        warning = next(w for w in result["warnings"] if w["code"] == "TODO_REPOSITORY_UNREADABLE")
+        check_preview(warning["details"]["next_step"], root)
+        assert main(args) == 0
+        check_preview(capsys.readouterr().out, root)
+    show = ["todo", "show", "o/gone/t-1234"]
+    result = run(show, 3)
+    check_preview(result["error"]["details"]["next_step"], root)
+    check_preview(" ".join(result["recovery"]["instructions"]), root)
+    assert main(show) == 3
+    check_preview(capsys.readouterr().err, root)
+    run(["canonical", "unregister", "--catalog", gone.catalog, "--yes"], 0)
+    assert [row["catalog"] for row in run(sync[:3], 0)["data"]["catalogs"]] == [healthy.catalog]
+    assert [row["catalog"] for row in run(listing, 0)["data"]["result"]["repositories"]] == [healthy.catalog]
+
+
+def test_multiple_sync_failures_keep_per_catalog_instructions(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    from spec_dock.runtime.application import canonical_sync
+    from spec_dock.runtime.application.todo_aggregate import summary_todos
+
+    first = replace(world.entry, repository=None)
+    others = tuple(
+        replace(first, main_checkout=str(world.base / name), catalog=str(world.base / name / "spec-dock/.canonical"))
+        for name in ("second", "third")
+    )
+    write_registry_locked(world.root, SyncRegistry(None, (first, *others)))
+    original = Path.iterdir
+
+    def denied(path: Path) -> Any:
+        if path == world.catalog:
+            raise PermissionError("denied")
+        return original(path)
+
+    monkeypatch.setattr(Path, "iterdir", denied)
+    monkeypatch.setattr(canonical_sync, "initial_baseline", lambda *args, **kwargs: None)
+    assert main(["canonical", "sync", "--registered", "--json"]) == 3
+    result = json.loads(world.capture.readouterr().out)
+    assert result["error"]["code"] == "OS_ACCESS_DENIED"
+    rows = result["data"]["catalogs"]
+    assert "unregister" not in rows[0]["error"]["next_step"]
+    instructions = result["recovery"]["instructions"]
+    assert instructions[0] == "spec-dock canonical status"
+    for index, entry in enumerate(others, 1):
+        step = rows[index]["error"]["next_step"]
+        assert entry.catalog in step and others[2 - index].catalog not in step
+        assert instructions[index] == step and "--yes" not in step
+    summary = summary_todos(world.catalog, first.main_checkout, now=datetime.now(timezone.utc))
+    assert "unregister" not in str(summary)
+
+
+def test_single_sync_with_and_without_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from tests.support.canonical_sync import SyncPair
+
+    pair = SyncPair.create(tmp_path, monkeypatch, capsys, link=False)
+    for registered in (False, True):
+        if registered:
+            assert pair.run(pair.a, "canonical", "link")[0] == 0
+            pair.catalog(pair.a).rename(tmp_path / "moved")
+        code, result = pair.sync(pair.a)
+        assert code == 3 and result["error"]["code"] == "CANONICAL_NOT_LINKED"
+        instructions = result["recovery"]["instructions"]
+        assert instructions[0] == "spec-dock canonical link"
+        target = str(pair.catalog(pair.a)) if registered else "PATH"
+        assert f"canonical unregister --catalog {target} " in instructions[1]
+        assert instructions[1] in result["error"]["details"]["next_step"]
+        assert "--yes" not in str(instructions)
+
+
+@pytest.mark.parametrize("unsafe", ["relative", "/path\nnext", "/ghp_sanitizeme/catalog"])
+def test_unsafe_catalog_is_not_in_a_copyable_preview(world: World, unsafe: str) -> None:
+    from dataclasses import replace
+
+    entry = replace(world.entry, catalog=unsafe)
+    write_registry_locked(world.root, SyncRegistry("launchd", (entry,)))
+    assert main(["todo", "list", "--all-repositories", "--json"]) == 0
+    result = json.loads(world.capture.readouterr().out)
+    step = result["warnings"][0]["details"]["next_step"]
+    assert "canonical unregister --catalog PATH --state-root ROOT --dry-run" in step
+    assert unsafe not in step and "--yes" not in step

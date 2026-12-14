@@ -193,3 +193,18 @@ def _publish(command: str, root: Path, observed: Registration, registry: SyncReg
         Effect("canonical.state", "succeeded" if observed.state_present else "unchanged", state),
     )
     return OperationResult(command, "succeeded", data, 0, effects=effects)
+
+
+def preview_guidance(catalog: str | None, root: Path) -> str:
+    """Only suggest a preview. Never substitute an altered path in an executable example."""
+    import shlex
+
+    from spec_dock.runtime.presentation.envelope import redact_text
+
+    target, state = "PATH", "ROOT"
+    if catalog and all(exact_absolute_path(value) and redact_text(value) == value for value in (catalog, str(root))):
+        target, state = shlex.quote(catalog), shlex.quote(str(root))
+    return (
+        "Reconnect temporarily unavailable storage. Only if retired and still registered, preview with "
+        f"spec-dock canonical unregister --catalog {target} --state-root {state} --dry-run"
+    )

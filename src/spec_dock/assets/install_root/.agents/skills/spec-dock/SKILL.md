@@ -89,7 +89,7 @@ Author canonical Requirement, Design, Plan, Report and accepted ADR when request
 
 ## Destructive boundary
 
-Require an exact target and destructive result in the request or approved plan for `scope delete`, `installation uninstall`, `worktree remove` and `canonical remove`. Understand project-owned `make init` effects before executing bootstrap. Once authorized, execute and verify rather than returning the command for manual entry. Reconfirm only if the actual scope materially exceeds the authorization. Keep any repository human PR merge gate.
+Require an exact target and destructive result in the request or approved plan for `scope delete`, `installation uninstall`, `worktree remove`, `canonical remove`, and `canonical unregister`. For unregister, the request or approved plan must explicitly name the exact registered catalog path and authorize deleting its registration and sync state. A diagnostic or `--yes` alone grants no permission. Understand project-owned `make init` effects before executing bootstrap. Once authorized, execute and verify rather than returning the command for manual entry. Reconfirm only if the actual scope materially exceeds the authorization. Keep any repository human PR merge gate.
 
 ## Failure and protected data
 
