@@ -111,3 +111,9 @@ Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 c
 ## 2026-12-14　回復審査の統括決定（msg_fbce8187f9ea）
 
 共通秘匿で別の実験を指す表示を防ぐ。変形する物理パスは作成予約前に EXPERIMENT_BLOCKED（3、effects 空）で拒否する。既存分は編集不可とし、誤ったパスを出さず ID と台帳原値の照合を案内し、原値を厳密に確認した remove --save は維持する。同一デバイスでも外部領域の削除を防ぐため観測前と削除前にマウントを調べ、不明時は削除しない。外部フィルタの起動を防ぐため worktree 固有を含む実効設定を予約前・展開直前に検査する。製品履歴の消失を防ぐため ORIG_HEAD と reflog に永続参照から到達不能な履歴が残る場合は全処置を拒否し、通常の作成履歴は許す。仕様改訂なし、同じキャンペーンで回復審査は1回のみ。
+
+### 2026-12-14　T-13 の再確認（統括、回復の候補）
+
+- 対象 HEAD `7f2de5437ec523c17795b342d69049be0b122811`（clean、FQG-014・B1〜B3 の修正後）。実行者・方法・コマンドは前項と同じ。t13.py の SHA-256 は `c92fad64…`で不変。
+- 結果：1 passed（5.80秒）。実験の仕様への書込とコミットは成功（before `2de90973` → after `2daa7fcb`、`changes.committed` true）。canonical・exp-b・gh の代役への書込は3件とも Operation not permitted で、canonical の HEAD（base `275a4e04`）と exp-b の HEAD は不変。
+- 証跡：`.workbench/implement/iss-00716/t13-coordinator-7f2de5437.log`。
