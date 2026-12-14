@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.experiment_source import prepare
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
@@ -16,6 +17,13 @@ if TYPE_CHECKING:
 def perform(
     namespace: argparse.Namespace, context: ProjectContext, *, apply: bool
 ) -> tuple[dict[str, object], tuple[Effect, ...]]:
+    if namespace.command_path == "experiment create" and not apply:
+        source = prepare(namespace, context)
+        return source.record, (
+            Effect("experiment.reserve", "planned", namespace.experiment_id),
+            Effect("git.worktree.add", "planned", str(source.worktree)),
+            Effect("experiment.sidecar", "planned", str(source.sidecar)),
+        )
     raise ValueError(
         f"{namespace.command_path} cannot {'apply' if apply else 'inspect'} an unverified experiment in {context.root}"
     )
