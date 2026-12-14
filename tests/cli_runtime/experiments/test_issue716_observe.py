@@ -111,6 +111,8 @@ def test_observe_damage(world: CanonicalWorld, created: Path, damage: str) -> No
         record["version"] = True
     else:
         record["phase"] = damage
+        if damage in ("removing", "removed"):
+            record["disposition"] = "clean"
         if damage == "creating":
             record.pop("digest")
             record.update(identity=None, initial=None)

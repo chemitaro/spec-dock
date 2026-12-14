@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.experiment_remove import remove
 from spec_dock.runtime.application.experiment_source import prepare
+from spec_dock.runtime.domain.experiment_errors import BackupFailure, Blocked, GitFailure, checking
 from spec_dock.runtime.domain.experiment_patch import make_patch
 from spec_dock.runtime.infra import experiment_store as store
 from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
@@ -25,7 +27,6 @@ from spec_dock.runtime.presentation.envelope import (
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterator
-    from pathlib import Path
 
     from spec_dock.runtime.application.project_context import ProjectContext
 
@@ -36,6 +37,14 @@ class Progress:
     hidden: str | None = None
     stage: str = "preflight"
     paths: dict[str, str] = field(default_factory=dict)
+    locator: store.Record = field(default_factory=dict)
+
+    def locate(self, common: Path, experiment_id: str, saved: Path) -> None:
+        relative = f"spec-dock-experiments/v1/saved/{experiment_id}"
+        ref = {"base": "git_common_dir", "relative": relative, "experiment_id": experiment_id}
+        if not common.is_absolute() or saved != common / relative or any(redact_text(v) != v for v in ref.values()):
+            raise Blocked("Cannot safely identify the backup destination")
+        self.locator = {"saved_ref": ref, "saved": public_path(str(saved))}
 
     @contextmanager
     def writing(self, kind: str, target: Path) -> Iterator[None]:
@@ -51,7 +60,7 @@ class Progress:
         self.stage = "verify"
 
 
-class NotFound(ValueError):
+class NotFound(Blocked):
     pass
 
 
@@ -76,6 +85,19 @@ def recovery_view(record: store.Record, reason: str) -> store.Record:
     }
 
 
+def public_path(path: str) -> str | None:
+    return path if redact_text(path) == path else None
+
+
+def public_record(record: store.Record) -> store.Record:
+    identity = record.get("identity")
+    if isinstance(identity, dict) and any(
+        not isinstance(item, dict) or not public_path(str(item.get("path"))) for item in identity.values()
+    ):
+        return {**record, "identity": None}
+    return record
+
+
 def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
     return tuple(
         Effect(item.kind, item.status, None) if item.target and redact_text(item.target) != item.target else item
@@ -84,6 +106,10 @@ def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
 
 
 def inspect_record(common: Path, record: store.Record) -> store.Record:
+    if record["disposition"] == "save":
+        progress = Progress()
+        progress.locate(common, str(record["experiment_id"]), Path(str(record["saved"])))
+        record = {**record, **progress.locator}
     if reason := hidden_destination(record):
         return recovery_view(record, reason)
     result = {**record, "state": record["phase"], "editable": False}
@@ -92,10 +118,13 @@ def inspect_record(common: Path, record: store.Record) -> store.Record:
             store.verify(common, record)
             observation = observe(record)
         except (OSError, ValueError) as exc:
-            result.update(state="missing" if isinstance(exc, FileNotFoundError) else "invalid", reason=str(exc))
+            result.update(
+                state="missing" if isinstance(exc, FileNotFoundError) else "invalid",
+                reason="Experiment files are missing or invalid",
+            )
         else:
             result.update(editable=True, changes=observation.changes)
-    return result
+    return public_record(result)
 
 
 def perform(
@@ -108,11 +137,11 @@ def perform(
         if namespace.experiment_id in existing or any(
             item["phase"] != "removed" and item["worktree"] == namespace.path for item in existing.values()
         ):
-            raise ValueError("Experiment ID or path already reserved")
+            raise Blocked("Experiment ID or path already reserved")
         source = prepare(namespace, context)
         w, s, record = source.worktree, source.sidecar, source.record
         if hidden_destination(record):
-            raise ValueError("Redaction would change the destination. Choose another physical path.")
+            raise Blocked("Redaction would change the destination. Choose another physical path.")
         steps = [
             ("experiment.reserve", path),
             ("git.worktree.add", w),
@@ -143,7 +172,7 @@ def perform(
         for target in (store.MARKER, store.SIDECAR, store.LINK):
             git(w, "check-ignore", "--", target)
         if git(w, "status", "--porcelain", "-z", "--untracked-files=all"):
-            raise ValueError("Product checkout is not clean")
+            raise Blocked("Product checkout is not clean")
         record.update(phase="ready", digest=store.digest(s))
         with progress.writing(*steps[6]):
             store.write_record(path, record)
@@ -151,7 +180,7 @@ def perform(
     common = context.common_dir
     records = {key: value for key, value in store.records(common).items() if value["phase"] != "removed"}
     if namespace.command_path == "experiment list":
-        return {"items": [inspect_record(common, item) for item in records.values()]}, ()
+        return {"items": [inspect_record(common, records[key]) for key in sorted(records)]}, ()
     found = records.get(namespace.experiment_id)
     if found is None:
         raise NotFound("Unknown experiment ID")
@@ -160,20 +189,23 @@ def perform(
     progress.hidden = hidden_destination(found)
     if progress.hidden:
         if namespace.command_path != "experiment remove" or not namespace.save:
-            raise ValueError(progress.hidden)
+            raise Blocked("Private path required. Recover with experiment remove --save.")
     else:
         progress.paths.update(worktree=str(found["worktree"]), sidecar=str(found["sidecar"]))
     if found["phase"] != "ready":
-        raise ValueError("Experiment is incomplete")
+        raise Blocked("Experiment is incomplete")
     try:
         store.verify(common, found)
-        observation = observe(found)
+        with checking("Sidecar integrity check failed"):
+            saving = namespace.command_path == "experiment remove" and namespace.save
+            snapshot = store.digest(Path(str(found["sidecar"]))) if saving else None
+            observation = observe(found)
     except FileNotFoundError as exc:
-        raise ValueError("Experiment files are missing") from exc
+        raise Blocked("Experiment files are missing") from exc
     if namespace.command_path == "experiment diff":
         patch = make_patch(observation.initial, observation.final)
         if any(redact_text(value) != value for entry in patch for value in entry.values()):
-            raise ValueError("Redaction would change the patch. Recover original data with experiment remove --save.")
+            raise Blocked("Redaction would change the patch. Recover original data with experiment remove --save.")
         return {
             **found,
             "state": "ready",
@@ -182,10 +214,22 @@ def perform(
             "patch_version": 1,
             "patch": patch,
         }, ()
-    result, effects = remove(namespace, context, found, observation, progress, apply=apply)
+    result, effects = remove(namespace, context, found, observation, progress, snapshot=snapshot, apply=apply)
     if progress.hidden:
         return recovery_view(result, progress.hidden), public_effects(effects)
     return result, effects
+
+
+def failure_reason(exc: OSError | ValueError, stage: str) -> str:
+    if isinstance(exc, Blocked):
+        return str(exc)
+    if isinstance(exc, GitFailure):
+        return "Git execution failed"
+    if isinstance(exc, BackupFailure):
+        return "Backup verification failed"
+    if isinstance(exc, OSError):
+        return "Backup write I/O failed" if stage.startswith("experiment.save") else "Experiment I/O failed"
+    return "Experiment integrity check failed"
 
 
 def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -201,7 +245,8 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
         details = {
             "experiment_id": getattr(namespace, "experiment_id", None),
             "stage": progress.stage,
-            **progress.paths,
+            **{k: v for k, v in progress.paths.items() if public_path(v)},
+            **progress.locator,
         }
         return OperationResult(
             command,
@@ -215,13 +260,19 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
                 else "EXPERIMENT_NOT_FOUND"
                 if isinstance(exc, NotFound)
                 else "EXPERIMENT_BLOCKED",
-                progress.hidden or str(exc),
+                failure_reason(exc, progress.stage),
                 details,
             ),
             recovery=RecoveryInstructions((
-                "Have the coordinator inspect the records, worktree inventory and markers. Preserve remaining files before cleanup.",
+                "Have the coordinator check the private record against the ID, worktree inventory, markers and any backup. Preserve remaining files before cleanup.",
+                *((progress.hidden,) if progress.hidden else ()),
             )),
         )
+    result = {**public_record(result), **progress.locator}
     return OperationResult(
-        command, "planned" if planned else "succeeded", FamilyData("experiment", result), 0, effects=effects
+        command,
+        "planned" if planned else "succeeded",
+        FamilyData("experiment", result),
+        0,
+        effects=public_effects(effects),
     )

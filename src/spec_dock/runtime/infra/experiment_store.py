@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import json
@@ -14,6 +15,7 @@ from sys import platform
 import tempfile
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.domain.experiment_errors import checking
 from spec_dock.runtime.infra.experiment_git import check_configuration, git, head, inventory
 
 if TYPE_CHECKING:
@@ -113,12 +115,25 @@ def regular(path: Path) -> bytes:
     return path.read_bytes()
 
 
+def physical_path(path: Path) -> Path:
+    try:
+        return path.resolve(strict=True)
+    except RuntimeError as exc:  # Python 3.11 reports symlink loops as RuntimeError.
+        raise ValueError("Circular experiment path") from exc
+    except OSError as exc:
+        if exc.errno == errno.ENOTDIR:
+            raise ValueError("Non-directory component in experiment path") from exc
+        if exc.errno == errno.ELOOP:
+            raise ValueError("Circular experiment path") from exc
+        raise
+
+
 def identify(common: Path, worktree: Path, sidecar: Path) -> dict[str, object]:
-    if sidecar != worktree / SIDECAR or worktree.resolve() != worktree or sidecar.resolve() != sidecar:
+    if sidecar != worktree / SIDECAR or physical_path(worktree) != worktree or physical_path(sidecar) != sidecar:
         raise ValueError("Unexpected physical paths")
     raw = regular(worktree / ".git")
     admin = Path(raw.removeprefix(b"gitdir: ").removesuffix(b"\n").decode())
-    if not raw.startswith(b"gitdir: ") or admin.parent != common / "worktrees" or admin.resolve() != admin:
+    if not raw.startswith(b"gitdir: ") or admin.parent != common / "worktrees" or physical_path(admin) != admin:
         raise ValueError("Wrong worktree administration directory")
     paths = {"clone": common, "worktree": worktree, "admin": admin, "sidecar": sidecar, "git": sidecar / ".git"}
     identities: dict[str, object] = {}
@@ -160,27 +175,38 @@ def verify(common: Path, record: Record) -> None:
     check_mounts(w)
     if identify(common, w, s) != record["identity"] or w not in inventory(common.parent):
         raise ValueError("Experiment identity changed")
-    for root in (w, s):
-        path = root / MARKER
-        if path.parent.resolve() != path.parent or path.lstat().st_size > 65536:
-            raise ValueError("Unsafe experiment marker")
-        value = json.loads(regular(path).decode())
-        if value != marker(record) or type(value["version"]) is not int:
-            raise ValueError("Experiment marker mismatch")
-    if os.readlink(w / LINK) != ".agent/experiment-spec" or (w / LINK).resolve() != s:  # noqa: PTH115 - compare literal link bytes
-        raise ValueError("Wrong experiment link")
+    with checking("Experiment marker or link mismatch"):
+        for root in (w, s):
+            path = root / MARKER
+            if physical_path(path.parent) != path.parent or path.lstat().st_size > 65536:
+                raise ValueError("Unsafe experiment marker")
+            value = json.loads(regular(path).decode())
+            if value != marker(record) or type(value["version"]) is not int:
+                raise ValueError("Experiment marker mismatch")
+        link = w / LINK
+        if not stat.S_ISLNK(link.lstat().st_mode):
+            raise ValueError("Expected experiment link")
+        try:
+            literal = os.readlink(link)  # noqa: PTH115 - require the exact link text
+        except OSError as exc:
+            if exc.errno == errno.EINVAL:
+                raise ValueError("Expected experiment link") from exc
+            raise
+        if literal != ".agent/experiment-spec" or physical_path(link) != s:
+            raise ValueError("Wrong experiment link")
     # Reject redirected storage before any Git command touches the sidecar.
-    manifest(s / ".git")
-    check_configuration(s)
-    if git(s, "rev-parse", "--show-toplevel").removesuffix(b"\n") != os.fsencode(s):
-        raise ValueError("Unexpected sidecar worktree")
-    for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates", "shallow", "info/grafts"):
-        if os.path.lexists(s / ".git" / name):
-            raise ValueError(f"External Git storage or history override: {name}")
-    if git(s, "remote") or git(s, "rev-parse", "--absolute-git-dir").removesuffix(b"\n") != os.fsencode(s / ".git"):
-        raise ValueError("Sidecar is not independent")
-    if str(record["initial"]) not in git(s, "rev-list", "--max-parents=0", head(s)).decode().splitlines():
-        raise ValueError("Initial commit is not an ancestor")
+    with checking("Sidecar integrity check failed"):
+        manifest(s / ".git")
+        check_configuration(s)
+        if git(s, "rev-parse", "--show-toplevel").removesuffix(b"\n") != os.fsencode(s):
+            raise ValueError("Unexpected sidecar worktree")
+        for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates", "shallow", "info/grafts"):
+            if os.path.lexists(s / ".git" / name):
+                raise ValueError(f"External Git storage or history override: {name}")
+        if git(s, "remote") or git(s, "rev-parse", "--absolute-git-dir").removesuffix(b"\n") != os.fsencode(s / ".git"):
+            raise ValueError("Sidecar is not independent")
+        if str(record["initial"]) not in git(s, "rev-list", "--max-parents=0", head(s)).decode().splitlines():
+            raise ValueError("Initial commit is not an ancestor")
 
 
 def manifest(root: Path) -> dict[str, tuple[int, str]]:
@@ -202,7 +228,11 @@ def manifest(root: Path) -> dict[str, tuple[int, str]]:
 
 
 def digest(root: Path) -> str:
-    return hashlib.sha256(json.dumps(manifest(root), sort_keys=True).encode()).hexdigest()
+    return manifest_digest(manifest(root))
+
+
+def manifest_digest(entries: dict[str, tuple[int, str]]) -> str:
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
 
 
 def records(common: Path) -> dict[str, Record]:
@@ -266,6 +296,15 @@ def validate_record(value: Record, path: Path) -> None:
         or not re.fullmatch(r"exp-[a-z0-9][a-z0-9-]{0,58}", path.stem)
     ):
         raise ValueError(f"Invalid experiment record fields: {path}")
+    disposition = value["disposition"]
+    if value["phase"] in ("creating", "ready"):
+        valid = disposition is None and value["saved"] is None
+    elif disposition == "save":
+        valid = value["saved"] == str(path.parent.parent / "saved" / path.stem)
+    else:
+        valid = disposition in ("clean", "discard") and value["saved"] is None
+    if not valid:
+        raise ValueError("Invalid experiment disposition or backup destination")
     w = Path(str(value["worktree"]))
     if not w.is_absolute() or ".." in w.parts or str(w) != value["worktree"] or str(w / SIDECAR) != value["sidecar"]:
         raise ValueError("Invalid experiment paths")
