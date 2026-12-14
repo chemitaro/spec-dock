@@ -514,7 +514,9 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
     parsed = parser.parse_args(remaining)
     if parsed.command_path.startswith("experiment "):
         names = [word.partition("=")[0] for word in remaining]
-        if yes_count > 1 or any(names.count(flag) > 1 for flag in ("--path", "--base", "--save", "--discard")):
+        if yes_count > 1 or any(
+            names.count(flag) > 1 for flag in ("--path", "--base", "--save", "--discard", "--decision", "--review")
+        ):
             parser.error("duplicate experiment option")
         if "expect_current" in common or "expect_backend" in common:
             parser.error("experiment does not accept --expect-current or --expect-backend")
@@ -528,6 +530,11 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
             parser.error(
                 "expected exp- followed by 1-59 lowercase letters, digits or hyphens, starting with a letter or digit"
             )
+        if parsed.command_path == "experiment adopt":
+            if any(not Path(f).is_absolute() for f in (parsed.decision, parsed.review) if f is not None):
+                parser.error("record paths must be absolute")
+            if common.get("offline") and common.get("yes") and not common.get("dry_run"):
+                parser.error("adoption execution requires sync")
         if parsed.command_path == "experiment create":
             try:
                 selector = parse_scope_selector(parsed.issue)

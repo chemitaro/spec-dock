@@ -83,6 +83,8 @@ def _args(path: str, experiment: Path) -> list[str]:
             value = "iss-00001"
         elif name == "--catalog":
             value = str(experiment / "spec-dock/.canonical")
+        elif name == "--decision":
+            value = str(experiment.parent / "decision.json")
         elif name == "experiment_id":
             value = "exp-a"
         elif name == "issue":

@@ -6,6 +6,7 @@ time limit. Its error text is split into errors and positions; deciding which er
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+LOCAL_ONLY: ContextVar[bool] = ContextVar("cue_local_only", default=False)
 MINIMUM_CUE_VERSION: Final = (0, 17, 1)
 CUE_INSTALL_STEP: Final = (
     "Install cue v0.17.1 or later on PATH (for example: go install cuelang.org/go/cmd/cue@v0.17.1), "
@@ -170,6 +172,9 @@ def _run(argv: list[str], *, cwd: Path | None, timeout: float, stdin: str | None
         completed = subprocess.run(
             argv,
             cwd=cwd,
+            env={**os.environ, "CUE_REGISTRY": "none", "CUE_CACHE_DIR": str(cwd / ".cache") if cwd else os.devnull}
+            if LOCAL_ONLY.get()
+            else None,
             capture_output=True,
             text=True,
             timeout=timeout,
