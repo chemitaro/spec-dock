@@ -77,7 +77,7 @@ def _gate(args: argparse.Namespace) -> OperationResult[FamilyData]:
         "pr": number,
         "head": pr.head if pr else None,
         "base": pr.base_sha if pr else None,
-        "mode": ("no-close" if pr.no_close else "close") if pr else None,
+        "mode": ("no-close" if pr.no_close else "close") if pr and not pr.mode_unknown else None,
         "target": verdict.target,
         "canonical_sha": verdict.canonical_sha,
         "observed_at": format_timestamp(api.clock.now()),

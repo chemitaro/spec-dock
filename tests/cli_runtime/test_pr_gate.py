@@ -60,8 +60,8 @@ def github(monkeypatch):
     return pr, repo, compare, waits
 
 
-def gate(capsys):
-    code = main(["pr", "gate", "--repo", "org/repo", "--pr", "11", "--json"])
+def gate(capsys, number=11):
+    code = main(["pr", "gate", "--repo", "org/repo", "--pr", str(number), "--json"])
     out = capsys.readouterr()
     assert not out.err and "private title" not in out.out
     reply = json.loads(out.out)
@@ -732,3 +732,158 @@ def test_long_hash_run_before_prohibited_attribute(monkeypatch):
     with pytest.raises(InvalidDocuments):
         check_remote_documents({"design.cue": b"#" * 24000 + b" @embed(foo)"}, {})
     assert process_time() - start < 1
+
+
+def references(*numbers):
+    return page(*({"number": n, "repository": {"id": "R"}} for n in numbers))
+
+
+def check_label_results(github, capsys, expected, *, complete=False):
+    from spec_dock.runtime.application.pr_gate import evaluate_batch
+    from spec_dock.runtime.infra.github_structure import GithubRepository, GithubStructureClient
+
+    _, repo, _, waits = github
+    batch = evaluate_batch(GithubStructureClient(GithubRepository.parse("org/repo"), GithubApi()))
+    assert batch.complete is complete and batch.results.keys() == expected.keys()
+    for number, (reason, mode, target) in expected.items():
+        verdict = batch.results[number]
+        code, reply = gate(capsys, number)
+        result = reply["data"]["result"]
+        unknown = reason == "READ_FAILED"
+        assert (verdict.reason, verdict.unknown, verdict.target) == (reason, unknown, target)
+        assert (verdict.pull.number if verdict.pull else None) == (None if unknown else number)
+        if verdict.pull:
+            assert (verdict.pull.head, verdict.pull.base_sha) == (HEAD, BASE)
+        assert (code, result["verdict"]) == ((5, "unknown") if unknown else (3, "fail") if reason else (0, "pass"))
+        if reason:
+            assert reply["error"]["code"] == ("PR_GATE_UNKNOWN" if unknown else "PR_GATE_REJECTED")
+        assert (result["pr"], result["reason"], result["mode"], result["target"]) == (number, reason, mode, target)
+        assert (result["head"], result["base"]) == ((None, None) if unknown else (HEAD, BASE))
+        for node in repo["pullRequests"]["nodes"]:
+            for raw in (node["title"], node["body"]):
+                assert not raw or raw not in json.dumps(reply)
+    assert waits == ([2, 2] if complete else [])
+
+
+@pytest.mark.parametrize(
+    ("labels", "reason", "mode", "target"),
+    [
+        (page(), "WRONG_LINK", "close", "iss-00003"),
+        (page({"name": "spec-dock:no-close"}), "NO_CLOSE_LINK", "no-close", "iss-00003"),
+        (None, "WRONG_LINK", None, None),
+    ],
+)
+def test_pr_gate_label_modes(github, capsys, labels, reason, mode, target):
+    github[0].update(
+        headRefName="iss-00003", labels=labels, body="Fixes #7", manual=references(7), closing=references(7)
+    )
+    check_label_results(github, capsys, {11: (reason, mode, target)}, complete=labels is not None)
+
+
+@pytest.mark.parametrize(
+    ("body", "manual", "closing", "reason"),
+    [
+        ("Fixes #7", page(), references(7), "WRONG_LINK"),
+        ("", references(7), references(7), "WRONG_LINK"),
+        ("Fixes #3", references(7), references(3, 7), "WRONG_LINK"),
+        ("Fixes #7", None, references(7), "WRONG_LINK"),
+        ("", references(7), None, "WRONG_LINK"),
+        ("Fixes #3", page(), references(3), "READ_FAILED"),
+        ("", references(3), references(3), "READ_FAILED"),
+        ("", page(), references(7), "READ_FAILED"),
+        ("", page(), page(), "READ_FAILED"),
+    ],
+)
+def test_pr_gate_label_links(github, capsys, body, manual, closing, reason):
+    github[0].update(headRefName="iss-00003", labels=None, body=body, manual=manual, closing=closing)
+    check_label_results(github, capsys, {11: (reason, None, None)})
+
+
+@pytest.mark.parametrize(
+    ("branch", "base", "without_link", "with_link"),
+    [
+        ("iss-00003-iss-00007", "develop", "INVALID_BRANCH", "INVALID_BRANCH"),
+        ("iss-3", "develop", "INVALID_BRANCH", "INVALID_BRANCH"),
+        ("topic", "develop", "READ_FAILED", "INVALID_BRANCH"),
+        ("epic-00003", "develop", "READ_FAILED", "INVALID_BRANCH"),
+        ("init-00003", "develop", "READ_FAILED", "INVALID_BRANCH"),
+        ("topic", "other", "READ_FAILED", "INVALID_BRANCH"),
+        ("iss-00003", "other", "READ_FAILED", "NON_DEFAULT_BASE"),
+    ],
+)
+@pytest.mark.parametrize("link", [None, 3, 7])
+def test_pr_gate_label_branch(github, capsys, branch, base, without_link, with_link, link):
+    pr = github[0]
+    pr.update(headRefName=branch, baseRefName=base, labels=None, body="")
+    if link:
+        pr.update(body=f"Fixes #{link}", closing=references(link))
+    check_label_results(github, capsys, {11: (with_link if link else without_link, None, None)})
+
+
+@pytest.mark.parametrize("failure", ["missing", "null", "count", "next"])
+@pytest.mark.parametrize(("link", "reason"), [(3, "READ_FAILED"), (7, "WRONG_LINK")])
+def test_pr_gate_label_pages(github, capsys, failure, link, reason):
+    pr = github[0]
+    pr.update(headRefName="iss-00003", body=f"Fixes #{link}", closing=references(link), labels=None)
+    if failure == "missing":
+        del pr["labels"]
+    elif failure in ("count", "next"):
+        pr["labels"] = dict(page({"name": "other"}), totalCount=2)
+        if failure == "next":
+            pr["labels"]["pageInfo"] = {"hasNextPage": True, "endCursor": "more"}
+    check_label_results(github, capsys, {11: (reason, None, None)})
+
+
+@pytest.mark.parametrize("partial", [False, True])
+@pytest.mark.parametrize("linked", [False, True])
+def test_pr_gate_label_exception(normal, github, capsys, partial, linked):
+    pr = github[0]
+    pr["labels"] = page({"name": "spec-dock:no-close"})
+    if not linked:
+        pr.update(body="", closing=page())
+    if partial:
+        pr["labels"].update(totalCount=2, pageInfo={"hasNextPage": True, "endCursor": "more"})
+    expected = (
+        ("READ_FAILED", None, None)
+        if partial and not linked
+        else ("NO_CLOSE_LINK" if linked else None, "no-close", "iss-00003")
+    )
+    check_label_results(github, capsys, {11: expected}, complete=not partial)
+
+
+def test_pr_gate_label_normal(normal, github, capsys):
+    check_label_results(github, capsys, {11: (None, "close", "iss-00003")}, complete=True)
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"headRepository": {"id": "other"}}, "FORK"),
+        ({"title": "Fixes #4"}, "INDEPENDENT_DIRECTIVE"),
+        ({"body": "Fixes #7 and Fixes #oops"}, "AMBIGUOUS_DIRECTIVE"),
+        ({"body": "Fixes #7 and Fixes org/other#4"}, "FOREIGN_REFERENCE"),
+    ],
+)
+def test_pr_gate_label_priority(github, capsys, change, reason):
+    pr = github[0]
+    pr.update(headRefName="iss-00003", labels=None, body="Fixes #7", manual=references(7), closing=references(7))
+    pr.update(change)
+    check_label_results(github, capsys, {11: (reason, None, None)})
+
+
+@pytest.mark.parametrize(("body", "reason"), [("", "CONFLICT"), ("Fixes #7", "WRONG_LINK")])
+def test_pr_gate_label_conflict(github, capsys, body, reason):
+    pr, repo, _, _ = github
+    pr.update(headRefName="iss-00003", labels=None, body=body, closing=references(3))
+    other = dict(pr, number=12, labels=page(), body="Fixes #3")
+    unrelated = dict(pr, number=13, body="", closing=page())
+    repo["pullRequests"] = page(pr, other, unrelated)
+    check_label_results(
+        github,
+        capsys,
+        {
+            11: (reason, None, None),
+            12: ("CONFLICT", "close", "iss-00003"),
+            13: ("READ_FAILED", None, None),
+        },
+    )

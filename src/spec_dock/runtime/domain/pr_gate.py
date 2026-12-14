@@ -29,6 +29,10 @@ class Pull:
     def no_close(self) -> bool:
         return NO_CLOSE in self.labels
 
+    @property
+    def mode_unknown(self) -> bool:
+        return "labels" in self.missing and not self.no_close
+
 
 @dataclass(frozen=True)
 class Association:
@@ -60,6 +64,28 @@ def observed_violation(repo: str, *, fork: bool, title: object, body: object, la
     return None
 
 
+def _unknown_mode_reason(pr: Pull, default: str, links: frozenset[int]) -> str | None:
+    """Report the normal-mode violation only if no-close also rejects."""
+    try:
+        target = branch_target(pr.branch, no_close=False)
+    except ValueError:
+        target = None
+    try:
+        branch_target(pr.branch, no_close=True)  # No ID is valid in this mode.
+        exception_rejected = bool(links)
+    except ValueError:
+        exception_rejected = True
+    if not exception_rejected:
+        return None
+    if target is None:
+        return "INVALID_BRANCH"
+    if pr.base != default:
+        return "NON_DEFAULT_BASE"
+    if not links <= {parse_scope_id(target)[1]}:
+        return "WRONG_LINK"
+    return None
+
+
 def _association(pr: Pull, repo: str, default: str) -> Association:
     body = directives(pr.body, repo)
     claims = body.numbers | pr.manual | pr.closing
@@ -85,16 +111,14 @@ def _association(pr: Pull, repo: str, default: str) -> Association:
         independent |= any(start < len(prefix) for start, _ in joined.spans)
         ambiguous |= joined.ambiguous
     reason = None
-    try:
-        target = branch_target(pr.branch, pr.no_close)
-    except ValueError:
-        target = None
-        reason = "INVALID_BRANCH"
-    consistent = not pr.missing and body.numbers | pr.manual == pr.closing
-    if "labels" in pr.missing and not pr.no_close:
-        # The exception label may still be present. Only unconditional rules apply.
-        reason = None
-        target = None
+    target = None
+    if not pr.mode_unknown:
+        try:
+            target = branch_target(pr.branch, pr.no_close)
+        except ValueError:
+            reason = "INVALID_BRANCH"
+    links = body.numbers | pr.manual
+    consistent = not pr.missing and links == pr.closing
     if pr.fork:
         reason = "FORK"
     elif independent:
@@ -103,14 +127,16 @@ def _association(pr: Pull, repo: str, default: str) -> Association:
         reason = "AMBIGUOUS_DIRECTIVE"
     elif pr.foreign or body.foreign:
         reason = "FOREIGN_REFERENCE"
+    elif pr.mode_unknown:
+        reason = _unknown_mode_reason(pr, default, links)
     elif pr.no_close:
-        if body.numbers or pr.manual or (consistent and pr.closing):
+        if links or (consistent and pr.closing):
             reason = "NO_CLOSE_LINK"
-    elif "labels" not in pr.missing and pr.base != default:
+    elif pr.base != default:
         reason = "NON_DEFAULT_BASE"
     elif target:
         expected = {parse_scope_id(target)[1]}
-        if not (body.numbers | pr.manual) <= expected or (consistent and pr.closing != expected):
+        if not links <= expected or (consistent and pr.closing != expected):
             reason = "WRONG_LINK"
     return Association(target, claims, consistent, reason, ambiguous)
 
