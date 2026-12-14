@@ -31,3 +31,9 @@ ID: "iss-00735"
 | iss-00735 | requirement.cue | `1216e2a81d9ba112e92702477d652158549e4e14b86e036131b8f9f60d738f5c` |
 | iss-00735 | design.cue | `6aef717c4ada7f52e329cee6070efd294e205c804cea74e1badc7fb1bc4c62b9` |
 | iss-00735 | plan.cue | `d76b9a60dbd27176b8a14324de351da4aa078bff47c0532955a5c4f87c1b317d` |
+
+## 2026-12-14 Phase B 実装
+
+- 基準は cab7e8e1b00c8a22725ec648a43dccecc97f5b07。epic-00733/report.md の実測後の合格記録と正本3件の SHA-256 が一致。開始時の make lint は成功。uv run pytest は 4942 件合格、7 件スキップ、9 件失敗。Python 3.15.2 の pathlib._os が fcntl を import し test_os_support_retirement.py の既存検査で失敗した。
+- S-01 は c0120d63c817d3aa8061706420303a7fecd656fb で中間保存。pr link と pr gate の未登録、閉鎖指示の抽出と競合判定の未実装、スカッシュでの連結時の指示を検査するテストの失敗を確認してから実装。uv run pytest -k 'pr_gate or pr_link or canonical_readiness or finish' は 390 件合格、4868 件対象外。make lint は成功。Scope のある場合は S-02 の依存・完了前検査まで不明で止める。
+- 追加の CLI 一覧・補完・実験 checkout・schema 3・配布文書検査は 145 件合格、7 件スキップ、1 件失敗。test_issue436_docs.py の test_antigravity_docs_describe_the_settings_and_match_dogfood で reference_cli.md の配布元と dogfood が不一致。配布元の3文書と inventory は更新済み。作業ツリー側3文書の同期は依頼範囲の確認待ち。S-02 は未着手。
