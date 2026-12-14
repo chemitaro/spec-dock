@@ -35,3 +35,12 @@ S-01 完了。chemitaro/release-0916 の e2bad3967d115f3e62c4bb971df0bd06c3ac26e
 - requirement.cue 012eecd3543f416186eb3c30bfd4803802f509f28996612b16790940c0f04a97
 
 完了時は S-01 の status だけを done に変更。最終 plan.cue SHA-256 は 86a66bf85c6a68a33ce944cecd81c5cc9988df343cc12305f713f3c0e732ab63。
+
+## 配布の確認（S-02、2026-12-14、統括）
+
+- 本人の承認：2026-12-14、Company OS の統括との会話（「承認します。」）。
+- タグ：`release-tag.yml` が自動で作成（run 49192234752、success）。`v0.9.16^{commit}` は、マージのコミット `cab7e8e1b00c8a22725ec648a43dccecc97f5b07` と一致した。
+- wheel：`git archive v0.9.16` で展開したきれいなツリーから `uv build --wheel` で作り、`spec_dock-0.9.16-py3-none-any.whl` を `uv tool install --force` で導入した。
+- CLI：`spec-dock --version` は `spec-dock 0.9.16`。`runtime/infra/experiment_marker.py` が入っている。
+- 常駐：`dashboard service status --json` は `package_version` と `server.version` がともに 0.9.16 で、2026-12-14T01:47:31Z に起動し直した。
+- 47800：`/assets/views/graph.css` と `/assets/core/orca.js` の sha256 は、タグの中のファイルと一致した（d255a36d…、85cd7e20…）。

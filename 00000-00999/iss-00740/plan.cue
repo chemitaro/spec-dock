@@ -3,7 +3,7 @@ package spec
 goal: "0.9.16 の公開候補を検証し、承認後の配布まで担当を分けて進める。"
 steps: {
 	"S-01": {title: "版、移行案内、inventory と旧版からの更新試験をまとめて検証し push", realizes: ["R-01", "R-02", "R-03"], status: "done", session: "impl", text: "T-01〜03 と全コマンド成功後に push して統括へ返す。PR は作らない。"}
-	"S-02": {title: "統括がマージ後に本人の承認を得てからタグ、wheel、uv tool install、常駐と47800の資産を確認", realizes: ["R-04"], status: "todo", after: ["S-01"], session: "owner", text: "この Mac の環境を変えるため S-01 の担当は実行しない。T-04 成功で完了。"}
+	"S-02": {title: "統括がマージ後に本人の承認を得てからタグ、wheel、uv tool install、常駐と47800の資産を確認", realizes: ["R-04"], status: "done", after: ["S-01"], session: "owner", text: "この Mac の環境を変えるため S-01 の担当は実行しない。T-04 成功で完了。"}
 }
 tests: {
 	"T-01": {title: "4か所の版と改行を確認", verifies: ["R-01"]}
