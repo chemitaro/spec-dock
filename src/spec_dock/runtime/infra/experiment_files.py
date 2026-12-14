@@ -32,6 +32,7 @@ class Observation:
     initial: Files
     final: Files
     changes: dict[str, bool]
+    ignored: frozenset[str]
 
 
 def observe(record: Record) -> Observation:
@@ -85,7 +86,7 @@ def observe(record: Record) -> Observation:
         "untracked": bool(new - ignored),
         "ignored": bool(ignored),
     }
-    return Observation(initial, final, changes)
+    return Observation(initial, final, changes, frozenset(ignored))
 
 
 def list_of_strings(value: object) -> list[str]:

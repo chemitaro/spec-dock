@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.domain.experiment_errors import BackupFailure, Blocked, checking
 from spec_dock.runtime.infra.experiment_files import index_tree
 from spec_dock.runtime.infra.experiment_git import blobs, check_configuration, git, head, inventory, tree
-from spec_dock.runtime.infra.experiment_store import LINK, MARKER, SIDECAR, check_mounts, digest, regular, verify
+from spec_dock.runtime.infra.experiment_store import (
+    LINK,
+    MARKER,
+    SIDECAR,
+    check_mounts,
+    digest,
+    physical_path,
+    regular,
+    verify,
+)
 
 if TYPE_CHECKING:
     from spec_dock.runtime.infra.experiment_files import Observation
@@ -98,26 +111,34 @@ def check_product_history(w: Path, admin: Path, code: str) -> None:
 def preflight(common: Path, record: Record) -> str:
     w = Path(str(record["worktree"]))
     s = Path(str(record["sidecar"]))
-    verify(common, record)
-    check_configuration(w)
-    check_configuration(s)
-    fields = inventory(common.parent)[w]
-    if b"detached" not in fields or any(field.startswith(b"locked") for field in fields):
-        raise ValueError("Expected unlocked detached worktree")
-    admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
-    check_mounts(w, admin)
-    check_admin(admin)
-    if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
-        raise ValueError("Product worktree has private refs")
-    check_product_history(w, admin, str(record["code"]))
-    check_admin(s / ".git")
-    if (
-        git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]
-        or git(s, "symbolic-ref", "-q", "HEAD", allowed=(0, 1)).strip() != b"refs/heads/main"
-        or set(inventory(s)) != {s}
-    ):
-        raise ValueError("Unexpected sidecar refs or worktrees")
-    verify_product(w, str(record["code"]))
+    try:
+        verify(common, record)
+    except FileNotFoundError as exc:
+        raise ValueError("Experiment files are missing") from exc
+    with checking("Product integrity check failed"):
+        check_configuration(w)
+    with checking("Sidecar integrity check failed"):
+        check_configuration(s)
+    with checking("Product integrity check failed"):
+        fields = inventory(common.parent)[w]
+        if b"detached" not in fields or any(field.startswith(b"locked") for field in fields):
+            raise ValueError("Expected unlocked detached worktree")
+        admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
+        check_mounts(w, admin)
+        check_admin(admin)
+        if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
+            raise ValueError("Product worktree has private refs")
+        check_product_history(w, admin, str(record["code"]))
+    with checking("Sidecar integrity check failed"):
+        check_admin(s / ".git")
+        if (
+            git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]
+            or git(s, "symbolic-ref", "-q", "HEAD", allowed=(0, 1)).strip() != b"refs/heads/main"
+            or set(inventory(s)) != {s}
+        ):
+            raise ValueError("Unexpected sidecar refs or worktrees")
+    with checking("Product integrity check failed"):
+        verify_product(w, str(record["code"]))
     return digest(s)
 
 
@@ -127,58 +148,90 @@ def remove_worktree(root: Path, w: Path) -> None:
         raise OSError("Worktree still present after removal")
 
 
-def preserve(target: Path, record: Record, observation: Observation) -> None:
-    import base64
-    import json
-    import shutil
-
+def preserve(target: Path, record: Record, observation: Observation, expected_digest: str) -> None:
     from spec_dock.runtime.domain.experiment_patch import make_patch
-    from spec_dock.runtime.infra.experiment_store import manifest, sync_dir
+    from spec_dock.runtime.infra.experiment_store import manifest, manifest_digest, sync_dir
 
     side = Path(str(record["sidecar"]))
     copy = target / "sidecar"
     before = manifest(side)
-    shutil.copytree(side, copy, symlinks=True)
-    if manifest(copy) != before:
-        raise OSError("Independent backup verification failed")
+    if manifest_digest(before) != expected_digest:
+        raise Blocked("Sidecar changed before copying")
+    try:
+        shutil.copytree(side, copy, symlinks=True)
+    finally:
+        if digest(side) != expected_digest:
+            raise Blocked("Sidecar changed during copying")
+    try:
+        copied = manifest(copy)
+    except ValueError as exc:
+        raise BackupFailure("Invalid backup files") from exc
+    if copied != before:
+        raise BackupFailure("Independent backup verification failed")
     git(copy, "fsck", "--full", "--no-dangling")
     patch = make_patch(observation.initial, observation.final)
     for name, value in (("record.json", record), ("patch.json", patch), ("manifest.json", before)):
         with (target / name).open("x", encoding="utf-8") as stream:
             json.dump(value, stream, sort_keys=True)
-    if json.loads(regular(target / "record.json")) != record or json.loads(regular(target / "manifest.json")) != {
-        key: list(value) for key, value in before.items()
-    }:
-        raise OSError("Backup metadata changed")
-    restored = blobs(copy, tree(copy, str(record["initial"])))
-    for entry in json.loads(regular(target / "patch.json")):
-        if entry["op"] == "delete":
-            del restored[entry["path"]]
-        else:
-            restored[entry["path"]] = (entry["mode"], base64.b64decode(entry["content_base64"], validate=True))
-    if restored != observation.final:
-        raise OSError("Saved patch does not restore the final tree")
-    for root, _dirs, files in os.walk(target, topdown=False):
+    try:
+        saved_patch = json.loads(regular(target / "patch.json"))
+        if (
+            saved_patch != patch
+            or json.loads(regular(target / "record.json")) != record
+            or json.loads(regular(target / "manifest.json")) != {key: list(value) for key, value in before.items()}
+        ):
+            raise BackupFailure("Backup metadata changed")
+        restored = blobs(copy, tree(copy, str(record["initial"])))
+        for entry in saved_patch:
+            if entry["op"] == "delete":
+                del restored[entry["path"]]
+            else:
+                restored[entry["path"]] = (entry["mode"], base64.b64decode(entry["content_base64"], validate=True))
+        # Ignore decisions belong to the source checkout, even under path-dependent Git configuration.
+        final = {
+            name: ("100755" if mode & 0o100 else "100644", regular(copy / name))
+            for name, (mode, _) in copied.items()
+            if stat.S_ISREG(mode)
+            and not name.startswith(".git/")
+            and name != MARKER
+            and name not in observation.ignored
+        }
+        if restored != observation.final or restored != final:
+            raise BackupFailure("Saved patch does not restore the final tree")
+    except (ValueError, KeyError) as exc:
+        raise BackupFailure("Invalid backup metadata") from exc
+
+    def fail_sync(error: OSError) -> None:
+        raise error
+
+    for root, _dirs, files in os.walk(target, topdown=False, onerror=fail_sync):
         for file in files:
-            with (Path(root) / file).open("rb") as stream:
-                os.fsync(stream.fileno())
+            with (Path(root) / file).open("rb") as binary:
+                os.fsync(binary.fileno())
         sync_dir(Path(root))
     sync_dir(target.parent)
 
 
 def verify_saved(target: Path, record: Record, observation: Observation, expected_digest: str) -> None:
-    import json
-
     from spec_dock.runtime.domain.experiment_patch import make_patch
     from spec_dock.runtime.infra.experiment_store import manifest
 
     copy = target / "sidecar"
-    if target.resolve() != target or not target.is_dir() or target.stat().st_mode & 0o077 or copy.resolve() != copy:
-        raise ValueError("Backup path changed")
-    if (
-        digest(copy) != expected_digest
-        or json.loads(regular(target / "record.json")) != record
-        or json.loads(regular(target / "patch.json")) != make_patch(observation.initial, observation.final)
-        or json.loads(regular(target / "manifest.json")) != {key: list(value) for key, value in manifest(copy).items()}
-    ):
-        raise ValueError("Backup changed before removal")
+    try:
+        if (
+            physical_path(target) != target
+            or not target.is_dir()
+            or target.stat().st_mode & 0o077
+            or physical_path(copy) != copy
+        ):
+            raise ValueError("Backup path changed")
+        if (
+            digest(copy) != expected_digest
+            or json.loads(regular(target / "record.json")) != record
+            or json.loads(regular(target / "patch.json")) != make_patch(observation.initial, observation.final)
+            or json.loads(regular(target / "manifest.json"))
+            != {key: list(value) for key, value in manifest(copy).items()}
+        ):
+            raise ValueError("Backup changed before removal")
+    except FileNotFoundError as exc:
+        raise Blocked("Backup files disappeared before removal") from exc

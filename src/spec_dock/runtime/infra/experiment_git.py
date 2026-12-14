@@ -10,6 +10,8 @@ import subprocess
 from typing import TYPE_CHECKING
 import unicodedata
 
+from spec_dock.runtime.domain.experiment_errors import GitFailure
+
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
@@ -56,10 +58,10 @@ def git(root: Path, *args: str, data: bytes | None = None, allowed: Sequence[int
         result = subprocess.run(
             [*command, *args], env=env, input=data, capture_output=True, timeout=_timeout.get(), check=False
         )
-    except subprocess.TimeoutExpired as exc:
-        raise OSError(f"git {args[0]} timed out") from exc
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise GitFailure("Git execution failed") from exc
     if result.returncode not in allowed:
-        raise OSError(f"git {args[0]} failed in {root}: {result.stderr.decode(errors='replace')}")
+        raise GitFailure("Git execution failed")
     return result.stdout
 
 
