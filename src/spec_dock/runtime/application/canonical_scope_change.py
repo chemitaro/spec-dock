@@ -55,6 +55,7 @@ if TYPE_CHECKING:
     from spec_dock.runtime.application.canonical_writes import WriteSession
     from spec_dock.runtime.application.project_context import ProjectContext
     from spec_dock.runtime.application.scope_completion_plan import CompletionReason
+    from spec_dock.runtime.domain.canonical_structure import StructureSnapshot
     from spec_dock.runtime.domain.lifecycle import ObservedState
 
 
@@ -484,8 +485,11 @@ def _deleted_directories(session: WriteSession, deleted_ids: tuple[str, ...]) ->
 
 def require_known_descendants(session: WriteSession, scope_id: str) -> None:
     """Completion needs every Scope child known: a foreign or undecided child cannot be checked as completed."""
-    snapshot = session.scopes.snapshot
-    pending = [session.node(scope_id).number]
+    require_known_children(session.scopes.snapshot, session.node(scope_id).number)
+
+
+def require_known_children(snapshot: StructureSnapshot, root: int) -> None:
+    pending = [root]
     seen: set[int] = set()
     while pending:
         number = pending.pop()

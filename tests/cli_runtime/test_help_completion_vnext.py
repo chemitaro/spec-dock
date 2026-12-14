@@ -202,6 +202,8 @@ def test_every_leaf_completion_matches_yes_and_lock_acceptance(tmp_path: Path, s
 
     readonly = {
         "scope list",
+        "pr link",
+        "pr gate",
         "scope show",
         "scope check",
         "scope render",
@@ -239,7 +241,7 @@ def test_every_leaf_completion_matches_yes_and_lock_acceptance(tmp_path: Path, s
     }
     output = _run(tmp_path, "completion", shell)
     assert output.exit_code == 0
-    assert len(LEAF_PATHS) == 71 and readonly <= set(LEAF_PATHS)
+    assert len(LEAF_PATHS) == 73 and readonly <= set(LEAF_PATHS)
     for leaf in LEAF_PATHS:
         if shell == "fish":
             # Public registration lines belonging to this exact command path.
