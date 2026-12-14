@@ -313,9 +313,10 @@ _KIND_FILTER = ", ".join(f'"{label}"' for label in KIND_LABELS.values())
 FULL_READ_QUERY = f"""query($owner: String!, $name: String!, $after: String) {{
   rateLimit {{ cost remaining resetAt }}
   repository(owner: $owner, name: $name) {{
+    id
     issues(first: 100, after: $after, states: [OPEN, CLOSED],
            labels: [{_KIND_FILTER}]) {{
-      pageInfo {{ hasNextPage endCursor }}
+      totalCount pageInfo {{ hasNextPage endCursor }}
       nodes {{
         number databaseId title state stateReason updatedAt createdAt closedAt url
         labels(first: 20) {{ totalCount nodes {{ name }} }}
@@ -424,7 +425,8 @@ def _repository_of_url(value: object, endpoint: str) -> str:
 class GithubStructureClient:
     """Typed reads and writes of the canonical structure of one repository."""
 
-    def __init__(self, repository: GithubRepository, api: GithubApi) -> None:
+    def __init__(self, repository: GithubRepository, api: GithubApi, *, wait_for_pages: bool = True) -> None:
+        self.wait_for_pages = wait_for_pages
         self.repository = repository
         self.api = api
         self.last_graphql_cost: int | None = None
@@ -446,7 +448,7 @@ class GithubStructureClient:
             repository = _dict(data.get("repository"), "repository", "graphql")
             issues = _dict(repository.get("issues"), "issues", "graphql")
             for node in _list(issues.get("nodes"), "issue nodes", "graphql"):
-                fetched.append(self._fetched_from_graphql(_dict(node, "issue", "graphql")))
+                fetched.append(self.decode_structure_issue(_dict(node, "issue", "graphql")))
             page = _dict(issues.get("pageInfo"), "pageInfo", "graphql")
             if page.get("hasNextPage") is not True:
                 break
@@ -779,7 +781,9 @@ class GithubStructureClient:
         items: list[object] = []
         page = 1
         while True:
-            response = self.api.request("GET", f"{endpoint}?per_page={REST_PAGE_SIZE}&page={page}")
+            response = self.api.request(
+                "GET", f"{endpoint}?per_page={REST_PAGE_SIZE}&page={page}", wait_rate_limit=self.wait_for_pages
+            )
             batch = _list(response.body, "list", endpoint)
             items.extend(batch)
             if len(batch) < REST_PAGE_SIZE:
@@ -819,7 +823,7 @@ class GithubStructureClient:
             closed_at=_optional_text(item.get("closed_at"), "closed_at", endpoint),
         )
 
-    def _fetched_from_graphql(self, node: dict[str, object]) -> FetchedIssue:
+    def decode_structure_issue(self, node: dict[str, object], *, verify_blockers: bool = False) -> FetchedIssue:
         endpoint = "graphql"
         number = _int(node.get("number"), "number", endpoint)
         labels_block = _dict(node.get("labels"), "labels", endpoint)
@@ -846,6 +850,14 @@ class GithubStructureClient:
         sub_issues = self.list_sub_issues(number) if children is None else children
         blockers = self._connection(node.get("blockedBy"), "blockedBy")
         blocked_by = self.list_blocked_by(number) if blockers is None else blockers
+        if verify_blockers and blockers is None:
+            block = _dict(node["blockedBy"], "blockedBy", "graphql")
+            prefix = [self._related_from_graphql(raw) for raw in _list(block["nodes"], "blockedBy", "graphql")]
+            states = {(edge.repository, edge.number): edge.state for edge in blocked_by}
+            if len({(edge.repository, edge.number) for edge in prefix}) != len(prefix) or any(
+                edge.state is None or states.get((edge.repository, edge.number)) != edge.state for edge in prefix
+            ):
+                raise _invalid("GitHub blockedBy observations disagree", "graphql")
         return FetchedIssue(facts, parent, sub_issues, blocked_by)
 
     def _connection(self, value: object, what: str) -> tuple[RelatedIssue, ...] | None:

@@ -34,6 +34,8 @@ TODO_KINDS = ("decide", "check", "operate", "act", "todo", "checklist")
 TODO_STATUSES = ("open", "snoozed", "done", "cancelled", "all")
 
 LEAF_PATHS: tuple[str, ...] = (
+    "pr gate",
+    "pr link",
     "scope create initiative",
     "scope create epic",
     "scope create issue",
@@ -113,6 +115,8 @@ LEAF_PATHS: tuple[str, ...] = (
 )
 
 HELP_EFFECTS: dict[str, str] = {
+    "pr gate": "Check current open PRs, dependencies and remote specifications without writing.",
+    "pr link": "Suggest the PR body line and labels without writing.",
     "scope create initiative": "Create a GitHub Issue, then publish Initiative files using its confirmed number.",
     "scope create epic": "Create a GitHub Issue, then publish Epic files using its confirmed number.",
     "scope create issue": "Create a GitHub Issue, then publish Issue files using its confirmed number.",
@@ -198,6 +202,8 @@ if set(HELP_EFFECTS) != set(LEAF_PATHS):
 _ASSURANCE_ARGUMENTS = (_arg("--assurance", choices=ASSURANCE_LEVELS), _arg("--assurance-reason"))
 
 LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
+    "pr gate": (_required("--repo"), _required("--pr")),
+    "pr link": (_required("--branch"), _flag("--no-close")),
     "scope create initiative": (
         _required("--backend", choices=("github",)),
         _required("--title"),
@@ -482,6 +488,8 @@ class HelpSpec:
 
 
 HELP_PRECONDITIONS: dict[str, str] = {
+    "pr gate": "Requires GitHub read access to OWNER/REPO and an open PR number. No checkout required.",
+    "pr link": "Use one canonical Issue branch or select --no-close.",
     "scope create initiative": "Provide a title and backend; GitHub creation needs a reachable repository. The flat catalog directory spec-dock/initiatives/<bucket>/<ID>/ is created (bucket = the thousand range of the number, e.g. 00000-00999); any language title. --assurance LEVEL (light|standard|strict|critical) and a non-blank --assurance-reason TEXT are required (otherwise ASSURANCE_REQUIRED, nothing is read or written); the files come from spec-dock/templates/cue/<kind>/ (otherwise SCOPE_TEMPLATES_OUTDATED: run spec-dock installation update).",
     "scope create epic": "Provide a title and existing Initiative parent; GitHub creation needs a reachable repository. The flat catalog directory spec-dock/initiatives/<bucket>/<ID>/ is created (bucket = the thousand range of the number, e.g. 00000-00999); any language title. --assurance LEVEL (light|standard|strict|critical) and a non-blank --assurance-reason TEXT are required (otherwise ASSURANCE_REQUIRED, nothing is read or written); the files come from spec-dock/templates/cue/<kind>/ (otherwise SCOPE_TEMPLATES_OUTDATED: run spec-dock installation update).",
     "scope create issue": "Provide a title and existing Epic parent; GitHub creation needs a reachable repository. The flat catalog directory spec-dock/initiatives/<bucket>/<ID>/ is created (bucket = the thousand range of the number, e.g. 00000-00999); any language title. --assurance LEVEL (light|standard|strict|critical) and a non-blank --assurance-reason TEXT are required (otherwise ASSURANCE_REQUIRED, nothing is read or written); the files come from spec-dock/templates/cue/<kind>/ (otherwise SCOPE_TEMPLATES_OUTDATED: run spec-dock installation update).",
@@ -578,6 +586,7 @@ _CONFIRMATION_LEAVES = frozenset({
 
 
 _READS_BY_ROOT = {
+    "pr": "Only the given branch for link, current GitHub data for gate.",
     "experiment": "Local experiment records, native Git inventory and specification files. Creation reads the local canonical commit and saved structure.",
     "scope": "The GitHub structure snapshot, the Scope's catalog directory, direct selection for selectors, and live GitHub for writes.",
     "active": "This worktree's active selection and the Scope hierarchy in the GitHub structure snapshot.",
@@ -594,6 +603,7 @@ _READS_BY_ROOT = {
 }
 
 _DOES_NOT_BY_ROOT = {
+    "pr": "Does not change GitHub, the worktree or the selection.",
     "experiment": "Does not contact GitHub, sync the sidecar, update the canonical catalog, start workers or enforce their permissions. git clean -ffdx or forced worktree removal can lose the marker and sidecar; save with experiment remove --save first.",
     "scope": "Does not update other Scopes, change active selection, or implicitly switch branches.",
     "active": "Does not change lifecycle, dependencies, Git branch, or GitHub state.",
@@ -610,6 +620,7 @@ _DOES_NOT_BY_ROOT = {
 }
 
 _JSON_DATA_BY_ROOT = {
+    "pr": "Target and suggested line and labels, or gate verdict and reasons.",
     "experiment": "kind=experiment, result with the record, items for list, patch for diff and disposition for remove.",
     "scope": "Scope identity, backend, status, revision, and snapshot or list filters.",
     "active": "Direct selection status/token, derived ancestors, selected/current branch, and branch_changed.",

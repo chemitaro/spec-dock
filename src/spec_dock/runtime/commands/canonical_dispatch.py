@@ -68,6 +68,7 @@ from spec_dock.runtime.application.todo_commands import (
 )
 from spec_dock.runtime.application.todo_list import list_todos, show_todo
 from spec_dock.runtime.application.todo_settings import show_settings
+from spec_dock.runtime.commands.pr import run_pr
 from spec_dock.runtime.presentation.envelope import OperationResult
 
 CanonicalHandler = Callable[[argparse.Namespace, ProjectContext], OperationResult[object]]
@@ -143,6 +144,8 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
 # Consulted before resolve_context: commands that work without a repository (canonical sync --registered)
 # or that inspect the declaration themselves (canonical check). A handler returns None to decline.
 REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
+    "pr link": run_pr,
+    "pr gate": run_pr,
     "canonical check": check_canonical_commit,
     "canonical sync": run_registered_sync,
     "dashboard summary": summarize_named,
