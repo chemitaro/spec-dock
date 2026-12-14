@@ -54,6 +54,7 @@ from spec_dock.runtime.application.dashboard_service import (
     uninstall as uninstall_service,
 )
 from spec_dock.runtime.application.dashboard_summary import summarize_checkout, summarize_named
+from spec_dock.runtime.application.experiments import run_experiment
 from spec_dock.runtime.application.project_context import ProjectContext
 from spec_dock.runtime.application.todo_aggregate import list_all, show_ref
 from spec_dock.runtime.application.todo_check import check_todos
@@ -76,6 +77,11 @@ RepositoryIndependentHandler = Callable[[argparse.Namespace, Path], OperationRes
 CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "canonical link": run_canonical_link,
     "canonical status": run_canonical_status,
+    "experiment create": run_experiment,
+    "experiment list": run_experiment,
+    "experiment show": run_experiment,
+    "experiment diff": run_experiment,
+    "experiment remove": run_experiment,
     "worktree create": create_worktree_and_link,
     "canonical sync": run_canonical_sync,
     "canonical accept": run_canonical_accept,

@@ -81,7 +81,11 @@ def _args(path: str, experiment: Path) -> list[str]:
             value = next(iter(choices))
         elif name in {"--parent", "--from", "--to", "--scope", "target"}:
             value = "iss-00001"
-        elif name in {"path", "worktree_ref"}:
+        elif name == "experiment_id":
+            value = "exp-a"
+        elif name == "issue":
+            value = "iss-716"
+        elif name in {"path", "worktree_ref", "--path"}:
             value = str(experiment)
         else:
             value = "fixture"
