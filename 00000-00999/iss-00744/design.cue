@@ -26,7 +26,7 @@ design: {
 		satisfies: ["R-01","R-02","F-02"]
 		text: """
 			specdock.cli/v2 の FamilyData(kind=canonical-unregister) の result に registry_path、entry（RegistryEntry.to_json の5項目）、missing（main_checkout、declaration、catalog のうち欠落した名前をこの順に）、state_path、state_present、notice を置く。text にも既存の秘匿処理を通して同じ情報と effects を出す。notice と help は廃止・マウント確認、残る仕様が自動同期されなくなること、基準・保留・エラー等が消えること、バックアップなしを明示。必要なら適用前に同期を静止して registry と対象状態を自分で退避する。再利用時は checkout・宣言を復旧し履歴と未保存内容を点検して canonical link で再登録できるが、以前の基準や保留を復元しない。予行はバックアップにならない。
-			effects は canonical.registry（target は registry_path）、canonical.state（state_path）の順。予行は両方 planned、適用成功は両方 succeeded、元から状態なしなら第2効果のみ両モードで unchanged。予行は planned/0、適用成功は succeeded/0。予行は読取のみでロックを作らず、一時点の観測で適用を予約しない。--yes は別途予行済みの証明を要求しない。
+			effects は canonical.registry（target は registry_path）、canonical.state（state_path）の順。予行では実際に除去する予定のものだけを planned とする。状態フォルダが存在する場合は両方 planned、存在しない場合は canonical.registry の planned だけを返し、state_path と state_present=false は result に残す。適用成功は両方 succeeded、元からフォルダなしなら第2効果のみ unchanged。予行は planned/0、適用成功は succeeded/0。予行は読取のみでロックを作らず、一時点の観測で適用を予約しない。--yes は別途予行済みの証明を要求しない。
 			"""
 	}
 	"D-04": {
