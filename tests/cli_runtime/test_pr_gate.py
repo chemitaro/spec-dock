@@ -4,7 +4,7 @@ import json
 import pytest
 
 from spec_dock.cli import main
-from spec_dock.runtime.infra.github_structure import GithubApi, GithubResponse
+from spec_dock.runtime.infra.github_structure import SYSTEM_CLOCK, GithubApi, GithubResponse
 
 BASE = "a" * 40
 HEAD = "b" * 40
@@ -56,7 +56,7 @@ def github(monkeypatch):
         return GithubResponse(200, {}, deepcopy(body))
 
     monkeypatch.setattr(GithubApi, "request", request)
-    monkeypatch.setattr("time.sleep", waits.append)
+    monkeypatch.setattr(SYSTEM_CLOCK, "sleep", waits.append)
     return pr, repo, compare, waits
 
 
@@ -118,7 +118,7 @@ def test_pr_gate_delayed_removal(github, capsys, monkeypatch, states, expected):
         change(states[len(waits)])
 
     change(states[0])
-    monkeypatch.setattr("time.sleep", advance)
+    monkeypatch.setattr(SYSTEM_CLOCK, "sleep", advance)
     code, _ = gate(capsys)
     assert code == expected and waits == [2, 2, 2]
 
@@ -157,7 +157,8 @@ def test_pr_gate_paginated_links(github, capsys, changed):
     assert code == (5 if changed else 3)
 
 
-def test_pr_gate_middle_commit_page(github, capsys, monkeypatch):
+@pytest.mark.parametrize("missing_last_page", [False, True])
+def test_pr_gate_middle_commit_page(github, capsys, monkeypatch, missing_last_page):
     pr, _, compare, _ = github
     pr["commits"]["totalCount"] = 101
     compare.update(total_commits=101, ahead_by=101)
@@ -168,12 +169,16 @@ def test_pr_gate_middle_commit_page(github, capsys, monkeypatch):
         if endpoint.endswith("page=1"):
             assert isinstance(response.body, dict)
             response.body["commits"] = [
-                {"sha": f"{i:040x}", "commit": {"message": "Fixes #1" if i == 75 else "ok"}} for i in range(100)
+                {"sha": f"{i:040x}", "commit": {"message": "Fixes #1" if i == 75 and not missing_last_page else "ok"}}
+                for i in range(100)
             ]
+        if endpoint.endswith("page=2") and missing_last_page:
+            assert isinstance(response.body, dict)
+            response.body["commits"] = []
         return response
 
     monkeypatch.setattr(GithubApi, "request", request)
-    assert gate(capsys)[0] == 3
+    assert gate(capsys)[0] == (5 if missing_last_page else 3)
 
 
 def issue(number, kind, parent=None):
@@ -367,6 +372,7 @@ def test_pr_gate_read_all_blockers(scopes, monkeypatch, capsys):
     def request(self, method, endpoint, **kwargs):
         if "dependencies/blocked_by" not in endpoint:
             return original(self, method, endpoint, **kwargs)
+        assert kwargs.get("wait_rate_limit", True) is False
         assert method == "GET" and "/issues/3/" in endpoint
         numbers = range(4, 104) if endpoint.endswith("page=1") else [104]
         return GithubResponse(
@@ -481,7 +487,7 @@ def test_pr_gate_convergence_after_body_edit(normal, github, capsys, monkeypatch
         if (mode == "late" and i == 2) or (mode == "last" and i == 3):
             pr["closing"] = good
 
-    monkeypatch.setattr("time.sleep", change)
+    monkeypatch.setattr(SYSTEM_CLOCK, "sleep", change)
     code, _ = gate(capsys)
     assert code == expected
     assert waits == [2] * ({"manual": 1, "reversal": 2}.get(mode, 3))
@@ -524,4 +530,134 @@ def test_pr_gate_normal_rejections(normal, github, capsys, case):
         pr["body"] = "Resolves other/repo#3"
     if case == "same_commit":
         compare["commits"][0]["commit"]["message"] = "Closes #3"
+    assert gate(capsys)[0] == 3
+
+
+def test_pr_gate_separate_base(github, capsys):
+    github[1]["defaultBranchRef"]["target"]["oid"] = "d" * 40
+    code, reply = gate(capsys)
+    assert code == 0 and reply["data"]["result"]["base"] == BASE
+
+
+@pytest.mark.parametrize("heading", ["# Summary", "## 概要", "###### Tests"])
+def test_pr_gate_heading(normal, github, capsys, heading):
+    github[0]["body"] += "\n\n" + heading
+    assert gate(capsys)[0] == 0
+
+
+@pytest.mark.parametrize("message", ["> Fixes\n> #5", "> > Closes:\n> > org/repo#8"])
+def test_pr_gate_quote(github, capsys, message):
+    github[2]["commits"][0]["commit"]["message"] = message
+    assert gate(capsys)[0] == 3
+
+
+@pytest.mark.parametrize("connection", ["closing", "manual"])
+def test_pr_gate_duplicate_issue(normal, github, capsys, connection):
+    pr = github[0]
+    ref = pr["closing"]["nodes"][0]
+    pr[connection] = page(ref, ref)
+    assert gate(capsys)[0] == 5
+
+
+@pytest.mark.parametrize("old", ["epic-00003", "init-00003"])
+def test_pr_gate_kind_change(normal, monkeypatch, capsys, old):
+    original = GithubApi.request
+
+    def request(self, method, endpoint, **kwargs):
+        response = original(self, method, endpoint, **kwargs)
+        if endpoint.endswith("/trees/" + "d" * 40):
+            assert isinstance(response.body, dict)
+            response.body["tree"].append(dict(response.body["tree"][0], path=old))
+        return response
+
+    monkeypatch.setattr(GithubApi, "request", request)
+    assert gate(capsys)[0] == 3
+
+
+@pytest.mark.parametrize("scope", [True, False])
+def test_pr_gate_contradictory_blocker(github, scopes, capsys, scope):
+    scopes[2]["blockedBy"] = page(related(4, "OPEN"))
+    if scope:
+        blocker = issue(4, "issue", 2)
+        blocker.update(state="CLOSED", stateReason="COMPLETED")
+        github[1]["issues"] = page(*scopes, blocker)
+    else:
+        scopes[0]["blockedBy"] = page(related(4, "CLOSED"))
+    assert gate(capsys)[0] == 5
+
+
+@pytest.mark.parametrize("violation", ["title", "fork", "body"])
+@pytest.mark.parametrize("missing", ["compare", "manual"])
+def test_pr_gate_partial_failure(github, capsys, violation, missing):
+    pr, _, compare, _ = github
+    if violation == "fork":
+        pr["headRepository"]["id"] = "other"
+    else:
+        pr[violation] = "Fixes #7"
+    if missing == "compare":
+        compare["commits"] = []
+    else:
+        pr["manual"] = None
+    assert gate(capsys)[0] == 3
+
+
+def test_pr_gate_literal_cue(normal, tmp_path, capsys):
+    from tests.support.cue_scopes import place_sample
+
+    sample = place_sample(tmp_path / "sample", "issue-strict-complete")
+    normal.clear()
+    normal.update({p.name: p.read_bytes() for p in sample.iterdir() if p.is_file()})
+    normal["design.cue"] += b'\n// @embed is prohibited\n_note: "@if and @extern"\n'
+    assert gate(capsys)[0] == 0
+    normal["design.cue"] += b"\n@extern(foo)\n"
+    assert gate(capsys)[0] == 3
+
+
+def test_pr_gate_extra_type(normal, tmp_path, monkeypatch, capsys):
+    import base64
+    import hashlib
+
+    from tests.support.cue_scopes import place_sample
+
+    sample = place_sample(tmp_path / "sample", "issue-strict-complete")
+    normal.clear()
+    normal.update({p.name: p.read_bytes() for p in sample.iterdir() if p.is_file()})
+    original = GithubApi.request
+    content = b'package spec\nassurance: level: "light"\n'
+    oid = hashlib.sha1(f"blob {len(content)}\0".encode() + content).hexdigest()
+
+    def request(self, method, endpoint, **kwargs):
+        if endpoint.endswith("/trees/" + "1" * 40):
+            entry = {"path": "extra.cue", "sha": oid, "type": "blob", "mode": "100644"}
+            return GithubResponse(200, {}, {"sha": "1" * 40, "truncated": False, "tree": [entry]})
+        if endpoint.endswith("/blobs/" + oid):
+            blob = {
+                "sha": oid,
+                "encoding": "base64",
+                "content": base64.b64encode(content).decode(),
+                "size": len(content),
+            }
+            return GithubResponse(200, {}, blob)
+        response = original(self, method, endpoint, **kwargs)
+        if endpoint.endswith("/trees/" + "f" * 40):
+            assert isinstance(response.body, dict)
+            response.body["tree"].append({"path": "cue", "sha": "1" * 40, "type": "tree", "mode": "040000"})
+        return response
+
+    assert gate(capsys)[0] == 0
+    monkeypatch.setattr(GithubApi, "request", request)
+    code, reply = gate(capsys)
+    assert code == 3 and reply["data"]["result"]["reason"] == "INVALID_DOCUMENTS"
+
+
+@pytest.mark.parametrize("violation", ["manual", "foreign", "boundary"])
+def test_pr_gate_partial_known(github, capsys, violation):
+    pr, _, compare, _ = github
+    compare["commits"] = []
+    if violation == "manual":
+        pr["manual"] = pr["closing"] = page({"number": 3, "repository": {"id": "R"}})
+    if violation == "foreign":
+        pr["closing"] = page({"number": 3, "repository": {"id": "foreign"}})
+    if violation == "boundary":
+        pr.update(title="Fixes", body="#7")
     assert gate(capsys)[0] == 3

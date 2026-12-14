@@ -38,6 +38,27 @@ class Association:
     ambiguous: bool
 
 
+def observed_violation(repo: str, *, fork: bool, title: object, body: object, labels: list[object]) -> str | None:
+    """Only enforce facts that do not depend on a missing connection or comparison."""
+    if fork:
+        return "FORK"
+    if isinstance(title, str):
+        found = directives(title, repo)
+        if found.spans:
+            return "INDEPENDENT_DIRECTIVE"
+        if found.ambiguous:
+            return "AMBIGUOUS_DIRECTIVE"
+    if isinstance(body, str):
+        found = directives(body, repo)
+        if found.foreign:
+            return "FOREIGN_REFERENCE"
+        if found.ambiguous:
+            return "AMBIGUOUS_DIRECTIVE"
+        if NO_CLOSE in labels and found.numbers:
+            return "NO_CLOSE_LINK"
+    return None
+
+
 def _association(pr: Pull, repo: str, default: str) -> Association:
     body = directives(pr.body, repo)
     claims = body.numbers | pr.manual | pr.closing
@@ -49,7 +70,7 @@ def _association(pr: Pull, repo: str, default: str) -> Association:
     subjects = [message.partition("\n")[0] for message in messages]
     descriptions = [message.partition("\n")[2] for message in messages]
     merge_title = f"Merge pull request #{pr.number} from {repo.split('/')[0]}/{pr.branch}"
-    titles = {pr.title, pr.branch, merge_title, subjects[0], f"{pr.title} (#{pr.number})"}
+    titles = {pr.title, pr.branch, merge_title, *subjects[:1], f"{pr.title} (#{pr.number})"}
     materials = {pr.title, pr.branch, "\n".join(messages), "\n".join(subjects), "\n".join(descriptions)}
     for source in [*messages, *titles, *(f"{title}\n\n{part}" for title in titles for part in materials)]:
         found = directives(source, repo)

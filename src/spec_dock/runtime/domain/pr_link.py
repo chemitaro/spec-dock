@@ -44,6 +44,8 @@ class Directives:
 
 
 def directives(text: str, repo: str) -> Directives:
+    # Preserve offsets used to distinguish copied body directives from new joins.
+    text = re.sub(r"(?m)^[ \t]*(?:>[ \t]*)+", lambda match: " " * len(match[0]), text)
     numbers: set[int] = set()
     spans = []
     foreign = ambiguous = False
@@ -67,4 +69,6 @@ def directives(text: str, repo: str) -> Directives:
             if not separator:
                 break
             pos = separator.end()
+            if "\n" in separator[0] and re.match(r"#{1,6}(?:\s|$)", text[pos:]):
+                break
     return Directives(frozenset(numbers), foreign, ambiguous, tuple(spans))

@@ -75,7 +75,12 @@ class Catalog:
         return content
 
     def documents(self, target: str) -> tuple[dict[str, bytes], dict[str, bytes]]:
-        tree = self._directory(self.canonical_sha, scope_relative(target).parts)
+        parts = scope_relative(target).parts
+        bucket = self._directory(self.canonical_sha, parts[:-1])
+        number = target.partition("-")[2]
+        if any(f"{kind}-{number}" in bucket for kind in ("epic", "init")):
+            raise InvalidDocuments
+        tree = self._directory(self.canonical_sha, parts)
         if "cue.mod" in tree or any(".conflict-" in name for name in tree):
             raise InvalidDocuments
         required = {"requirement", "design", "plan"}

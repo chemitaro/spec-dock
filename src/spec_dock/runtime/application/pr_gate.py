@@ -69,7 +69,10 @@ def evaluate_batch(client: GithubStructureClient) -> Batch:
                 verdict = Verdict(pull, link.target, None)
             results[pull.number] = verdict
         if current.incomplete:
-            results.update({number: Verdict(None, None, "READ_FAILED", True) for number in current.incomplete})
+            for number in current.incomplete:
+                if number not in results or results[number].unknown:
+                    results[number] = Verdict(None, None, "READ_FAILED", True)
+            results.update({n: Verdict(None, None, reason) for n, reason in current.violations})
             return Batch(current, results, False)
         if stable or not current.pulls:
             return _scopes(client, current, results)

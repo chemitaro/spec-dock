@@ -425,7 +425,8 @@ def _repository_of_url(value: object, endpoint: str) -> str:
 class GithubStructureClient:
     """Typed reads and writes of the canonical structure of one repository."""
 
-    def __init__(self, repository: GithubRepository, api: GithubApi) -> None:
+    def __init__(self, repository: GithubRepository, api: GithubApi, *, wait_for_pages: bool = True) -> None:
+        self.wait_for_pages = wait_for_pages
         self.repository = repository
         self.api = api
         self.last_graphql_cost: int | None = None
@@ -780,7 +781,9 @@ class GithubStructureClient:
         items: list[object] = []
         page = 1
         while True:
-            response = self.api.request("GET", f"{endpoint}?per_page={REST_PAGE_SIZE}&page={page}")
+            response = self.api.request(
+                "GET", f"{endpoint}?per_page={REST_PAGE_SIZE}&page={page}", wait_rate_limit=self.wait_for_pages
+            )
             batch = _list(response.body, "list", endpoint)
             items.extend(batch)
             if len(batch) < REST_PAGE_SIZE:

@@ -14,6 +14,43 @@ from tempfile import TemporaryDirectory
 from spec_dock.runtime.infra.pr_catalog import InvalidDocuments
 
 
+def _check_source(source: str) -> None:
+    """Ignore literal text and line comments, checking interpolated expressions as code."""
+    tokens = re.compile(r"""//[^\n]*|(?P<hash>#+)?(?P<quote>"{3}|'{3}|"|')|@(?:embed|extern|if)\b|\bimport\b|[()]""")
+
+    def scan(start: int, depth: int, *, nested: bool = False) -> int:
+        while match := tokens.search(source, start):
+            start = match.end()
+            if match[0].startswith("//"):
+                continue
+            if match["quote"]:
+                hashes = match["hash"] or ""
+                end = match["quote"] + hashes
+                escape = "\\" + hashes
+                marker = re.compile(re.escape(end) + "|" + re.escape(escape))
+                while part := marker.search(source, start):
+                    start = part.end()
+                    if part[0] == end:
+                        break
+                    if source.startswith("(", start):
+                        start = scan(start + 1, 1, nested=True)
+                    else:
+                        start += 1
+                else:
+                    raise InvalidDocuments
+            elif match[0] == "(":
+                depth += 1
+            elif match[0] == ")":
+                depth -= 1
+                if depth == 0 and nested:
+                    return start
+            else:
+                raise InvalidDocuments
+        return len(source)
+
+    scan(0, 1)
+
+
 def check_remote_documents(docs: dict[str, bytes], definitions: dict[str, bytes]) -> tuple[str, ...]:
     if not docs:
         return ()
@@ -30,8 +67,7 @@ def check_remote_documents(docs: dict[str, bytes], definitions: dict[str, bytes]
                 if name.endswith(".cue"):
                     # Only the shipped types can import packages. Disable file and code attributes too.
                     source = content.decode("utf-8-sig")
-                    if re.search(r"(?:^|[,;\n])\s*import\b|@(?:embed|extern|if)\b", source):
-                        raise InvalidDocuments
+                    _check_source(source)
                 with (folder / name).open("xb") as stream:
                     stream.write(content)
         env = {

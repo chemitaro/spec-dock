@@ -8,7 +8,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from spec_dock.runtime.domain.canonical_structure import KIND_LABELS
-from spec_dock.runtime.domain.pr_gate import Pull
+from spec_dock.runtime.domain.pr_gate import Pull, observed_violation
 from spec_dock.runtime.infra.github_structure import GithubStructureError
 
 READ_ERRORS = (GithubStructureError, ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, RuntimeError)
@@ -74,6 +74,7 @@ class Observation:
     default_sha: str
     pulls: tuple[Pull, ...]
     incomplete: frozenset[int] = frozenset()
+    violations: tuple[tuple[int, str], ...] = ()
 
 
 class Pages:
@@ -149,7 +150,6 @@ def read_pulls(client: GithubStructureClient) -> Observation:
     def read_one(node: dict[str, Any], number: int) -> Pull:
         string(node["updatedAt"])
         base, head = sha(node["baseRefOid"]), sha(node["headRefOid"])
-        require(node["baseRefName"] != default or base == default_sha)
         refs: dict[str, frozenset[int]] = {}
         foreign = False
         labels: frozenset[str] = frozenset()
@@ -168,8 +168,14 @@ def read_pulls(client: GithubStructureClient) -> Observation:
                 require(len(labels) == pages.total)
             else:
                 pairs = {(string(n["repository"]["id"]), positive(n["number"])) for n in pages.nodes}
+                require(len(pairs) == pages.total)
                 foreign |= any(key != repo_id for key, _ in pairs)
                 refs[name] = frozenset(i for key, i in pairs if key == repo_id)
+        try:
+            commits = _commits(client, base, head, positive(node["commits"]["totalCount"]))
+        except READ_ERRORS:
+            # Keep the verified metadata for rejection only. No commits can never be a complete read.
+            commits = ()
         return Pull(
             number,
             string(node["headRefName"]),
@@ -181,7 +187,7 @@ def read_pulls(client: GithubStructureClient) -> Observation:
             labels,
             refs["closing"],
             refs["manual"],
-            _commits(client, base, head, positive(node["commits"]["totalCount"])),
+            commits,
             string(node["headRepository"]["id"]) != repo_id,
             foreign,
         )
@@ -196,15 +202,34 @@ def read_pulls(client: GithubStructureClient) -> Observation:
         for n, future in pending.items():
             try:
                 pulls[n] = future.result()
+                if not pulls[n].commits:
+                    incomplete.add(n)
             except READ_ERRORS:
                 incomplete.add(n)
-    return Observation(repo_id, default, default_sha, tuple(pulls[n] for n in sorted(pulls)), frozenset(incomplete))
+    violations = []
+    for n in sorted(incomplete - pulls.keys()):
+        raw = nodes[n]
+        head_repo = raw.get("headRepository")
+        labels = raw.get("labels")
+        label_nodes = labels.get("nodes") if isinstance(labels, dict) else None
+        reason = observed_violation(
+            repo.slug,
+            fork=isinstance(head_repo, dict) and bool(head_repo.get("id")) and head_repo["id"] != repo_id,
+            title=raw.get("title"),
+            body=raw.get("body"),
+            labels=[x.get("name") for x in label_nodes if isinstance(x, dict)] if isinstance(label_nodes, list) else [],
+        )
+        if reason:
+            violations.append((n, reason))
+    return Observation(
+        repo_id, default, default_sha, tuple(pulls[n] for n in sorted(pulls)), frozenset(incomplete), tuple(violations)
+    )
 
 
 def read_structure(client: GithubStructureClient, repo_id: str) -> StructureSnapshot:
     """Use the canonical reader's overflow handling, additionally requiring exact counts for CI."""
     from spec_dock.runtime.domain.canonical_structure import build_snapshot, format_timestamp
-    from spec_dock.runtime.infra.github_structure import FULL_READ_QUERY
+    from spec_dock.runtime.infra.github_structure import FULL_READ_QUERY, GithubStructureClient
 
     start = format_timestamp(client.api.clock.now())
     pages = Pages()
@@ -218,10 +243,11 @@ def read_structure(client: GithubStructureClient, repo_id: str) -> StructureSnap
         after = pages.add(data["issues"])
         if after is None:
             break
+    decoder = GithubStructureClient(repo, client.api, wait_for_pages=False)
     issues = []
     for node in pages.nodes:
         require("parent" in node and "stateReason" in node)
-        item = client.decode_structure_issue(node)
+        item = decoder.decode_structure_issue(node)
         for key, values in (
             ("labels", item.facts.labels),
             ("subIssues", item.sub_issues),
@@ -234,4 +260,11 @@ def read_structure(client: GithubStructureClient, repo_id: str) -> StructureSnap
         require(all(r.state is not None for r in item.blocked_by))
         require(any(label in KIND_LABELS.values() for label in item.facts.labels))
         issues.append(item)
+    states = {(repo.slug, issue.facts.number): issue.facts.state for issue in issues}
+    require(len(states) == len(issues))
+    for issue in issues:
+        for blocker in issue.blocked_by:
+            assert blocker.state is not None
+            identity = (blocker.repository, blocker.number)
+            require(states.setdefault(identity, blocker.state) == blocker.state)
     return build_snapshot(repo.key, issues, fetched_at=format_timestamp(client.api.clock.now()), fetch_started_at=start)
