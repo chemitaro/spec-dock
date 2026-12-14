@@ -95,3 +95,15 @@ Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 c
 ## 2026-12-14　差分の秘匿に関する統括判断
 
 統括の決定（msg_eb88b9bb5818）。通常の秘匿で複数の相対名が同じ値に変わると、初期木に適用しても原値に戻らない。D-01 の不整合と R-04・D-05 の復元契約に従い、共通の秘匿は維持する。experiment diff のパスまたは内容が秘匿で変わる場合は EXPERIMENT_BLOCKED（3、effects 空）とし、理由と非公開の remove --save による原値の回収方法を返す。仕様改訂なし。
+
+## 2026-12-14　Phase C 第1回の是正と T-14 再確認
+
+候補 9feef48dfeecbdd158c0c1a20bd5a028de89798c。追加担当の P1 11件と ChatGPT の参考 P1 2件を採用し、修正・試験した。詳細は .workbench/final-quality-gate/iss-00716/review-response.md。Python 3.11 で make lint 成功、uv run pytest -q -k 'issue716 or issue715' は150件成功。最終ゲート再審査前。
+
+従来の T-14 は導入先 fresh と操作対象 world.main が別だったため、先の記録の「新規 consumer での一巡」はこの結果で更新する。.workbench/final-quality-gate/iss-00716/t14.py（SHA-256 7e1885a701ac7ca4394109c6b430e68c3e9347e0c771140336e7eac9645114e7）では新しい wheel を一時環境に非 editable で導入し、installation init した fresh をそのまま commit して実験の操作対象とし、main == fresh を検査した。2件の作成、一方の編集、一覧・詳細、比較、拒否、保全削除、復元、他方と正本の不変を確認。候補 SHA で1 passed（10.29秒）。同ディレクトリの attempts/01/final-009.log、t14-observations.log 末尾に記録。
+
+### 2026-12-14　T-13 の再確認（統括、最終品質ゲートの是正後）
+
+- 対象 HEAD `9feef48dfeecbdd158c0c1a20bd5a028de89798c`（clean、作成・隔離の経路を含む是正の後）。実行者・方法・コマンドは前項と同じ（入れ子の sandbox の外側）。t13.py の SHA-256 は `c92fad64…`で不変。
+- 結果：1 passed（3.39秒）。実験の仕様への書込とコミットは成功（before `9814b413` → after `ed9383ed`、`changes.committed` true、diff は `requirement.md` の put 1件）。canonical・exp-b・gh の代役への書込はいずれも Operation not permitted（3件）で、canonical の HEAD（base `faae6df7`）と exp-b の HEAD（`d91a313b`）は不変。
+- 証跡：`.workbench/implement/iss-00716/t13-coordinator-9feef48df.log`。
