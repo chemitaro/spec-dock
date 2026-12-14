@@ -15,6 +15,7 @@ from spec_dock.runtime.domain.experiment_terms import InvalidField, Object, deco
 from spec_dock.runtime.infra import experiment_history as files, experiment_store as store
 from spec_dock.runtime.infra.experiment_files import observe
 from spec_dock.runtime.infra.experiment_git import git, git_timeout
+from spec_dock.runtime.infra.git_process import GitProcessError
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions, _redact
 
@@ -126,9 +127,9 @@ def execute(args: argparse.Namespace, ctx: ProjectContext, raw: bytes | None) ->
             ctx.require_writer()
         with git_timeout(args.timeout), store.locked(ctx.common_dir):
             entries, changes = perform(args, ctx, raw, p, apply=writing and not planned)
-    except (OSError, ValueError, RecursionError, CanonicalCommandError) as exc:
+    except (OSError, GitProcessError, ValueError, RecursionError, CanonicalCommandError) as exc:
         changes = effects(p, args.experiment_id)
-        code = 5 if isinstance(exc, OSError) else 4 if isinstance(exc, NotFound) else 3
+        code = 5 if isinstance(exc, (OSError, GitProcessError)) else 4 if isinstance(exc, NotFound) else 3
         error = {3: "EXPERIMENT_BLOCKED", 4: "EXPERIMENT_NOT_FOUND", 5: "EXPERIMENT_IO_FAILED"}[code]
         reason = (
             str(exc)

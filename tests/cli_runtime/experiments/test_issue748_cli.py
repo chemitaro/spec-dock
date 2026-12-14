@@ -299,3 +299,42 @@ def test_cli_no_unknown_issue_or_private_error(world, monkeypatch):
     output = world.capsys.readouterr()
     assert "privatebody" not in output.out + output.err
     assert "exp-a" in output.err and "input" in output.err
+
+
+@pytest.mark.parametrize("recheck", [False, True], ids=["initial", "recheck"])
+def test_cli_history_git_failure(world, created, monkeypatch, recheck):
+    import hashlib
+
+    from spec_dock.cli import main
+    from spec_dock.runtime.application import experiment_history
+    from spec_dock.runtime.infra.experiment_git import git
+    from spec_dock.runtime.infra.git_process import GitProcessError
+
+    obj = registered(world, created)
+    obj["base"] = "sha256:" + hashlib.sha256(git(world.catalog, "cat-file", "commit", "HEAD")).hexdigest()
+    path = location(world)
+    linked = experiment_history.require_linked
+
+    def fail_at_check(*args, **kwargs):
+        if recheck and not path.parent.exists():
+            return linked(*args, **kwargs)
+        raise GitProcessError(("git", "-C", "/private/hidden-argv"), b"hidden-stderr", 128, stdout=b"hidden-stdout")
+
+    monkeypatch.setattr(experiment_history, "require_linked", fail_at_check)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(json.dumps(obj).encode())))
+    code = main(["--project", str(world.main), "experiment", "request", "exp-a", "--stdin", "--yes", "--json"])
+    output = world.capsys.readouterr()
+    data = json.loads(output.out)
+    assert code == data["exit_code"] == (6 if recheck else 5)
+    assert data["status"] == ("partial" if recheck else "failed")
+    assert data["error"]["code"] == "EXPERIMENT_IO_FAILED"
+    assert data["error"]["details"]["stage"] == ("verify" if recheck else "registration")
+    assert "hidden-" not in output.out + output.err and str(world.main) not in output.out + output.err
+    assert not path.exists()
+    if recheck:
+        assert data["effects"] == [
+            {"kind": "experiment.history.mkdir", "status": "succeeded", "target": "spec-dock-experiments/v1/history"}
+        ]
+        assert list(path.parent.iterdir()) == []
+    else:
+        assert data["effects"] == [] and not path.parent.exists()
