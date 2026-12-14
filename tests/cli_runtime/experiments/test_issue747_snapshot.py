@@ -73,6 +73,8 @@ def test_snapshot_observe(
         "late-copy",
         "late-loop",
         "late-source-loop",
+        "late-notdir",
+        "late-source-notdir",
         "stale",
     ],
 )
@@ -110,10 +112,10 @@ def test_snapshot_preserve(world: CanonicalWorld, created: Path, monkeypatch: py
         write(path, value)
         if fault == "late":
             file.unlink()
-        if fault in ("late-loop", "late-source-loop"):
-            directory = saved / "sidecar" if fault == "late-loop" else side
+        if fault.endswith(("loop", "notdir")):
+            directory = side if "source" in fault else saved / "sidecar"
             directory.rename(directory.with_name("original"))
-            directory.symlink_to(directory.name)
+            directory.symlink_to(directory.name if fault.endswith("loop") else saved / "record.json/child")
         if fault == "late-copy":
             (saved / "sidecar" / file.relative_to(side)).write_bytes(b"replaced")
 
@@ -130,7 +132,7 @@ def test_snapshot_preserve(world: CanonicalWorld, created: Path, monkeypatch: py
     code, data = remove(world, created, "--save", "--yes")
     assert code == 6 and created.exists() and saved.is_dir()
     assert data["error"]["code"] == ("EXPERIMENT_IO_FAILED" if fault in ("corrupt", "stale") else "EXPERIMENT_BLOCKED")
-    if fault.endswith("loop"):
+    if fault.endswith(("loop", "notdir")):
         details = data["error"]["details"]
         assert details["stage"] == "verify" and details["saved_ref"]["experiment_id"] == "exp-a"
     late = fault.startswith("late")

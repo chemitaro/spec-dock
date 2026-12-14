@@ -121,6 +121,8 @@ def physical_path(path: Path) -> Path:
     except RuntimeError as exc:  # Python 3.11 reports symlink loops as RuntimeError.
         raise ValueError("Circular experiment path") from exc
     except OSError as exc:
+        if exc.errno == errno.ENOTDIR:
+            raise ValueError("Non-directory component in experiment path") from exc
         if exc.errno == errno.ELOOP:
             raise ValueError("Circular experiment path") from exc
         raise
