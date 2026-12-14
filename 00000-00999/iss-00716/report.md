@@ -66,3 +66,4 @@ Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 c
 - S-02 done 50b328001。T-02・03 は作成計画の拒否、リンク省略漏れ、危険な配置・追跡制御先・名前衝突・非整数版の受理を再現後、uv run pytest -k 'issue716 and source' は8 passed。構造の異常、正本前進、異なる千番帯、外部処理を要する構成も検査。make lint は dict リテラル化後成功。
 - S-03 done 28a032809。T-04・05 は作成拒否、予約後の失敗が failed/5 になる問題、未展開の予約先を再利用できる問題を再現して修正。uv run pytest -k 'issue716 and create' は12 passed、make lint 成功。別プロセスでの同一ID・同一パス競合、2件の独立性、予約の成否不明単独と各段階の部分失敗を確認。
 - S-04 done e44e99f58。T-06・07 は一覧・詳細の拒否、version=true の受理を再現し修正。uv run pytest -k 'issue716 and observe or issue715' は50 passed、make lint 成功。実験内と通常側からの拒否、別checkoutの開始・同期、読取前後のファイル比較を実施。git-autocommit の件名のみ英語、本文は日本語。履歴は書き換えていない。
+- S-05 done c191fb7db。T-08 は diff の未実装による拒否を再現。uv run pytest -k 'issue716 and diff' は7 passed、make lint 成功。独立した復元器、バイナリ、改行名、相殺、祖先編集、競合や特殊ファイル拒否と読取前後のハッシュ・mtimeを照合。
