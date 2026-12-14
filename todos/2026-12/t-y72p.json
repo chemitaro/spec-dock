@@ -1,0 +1,51 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-y72p",
+  "title": "iss-00735: FQG-005 の P1 が残った。マージして後続で直すか、直して追加審査するか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-14T06:10:21Z",
+  "updated_at": "2026-12-14T06:10:21Z",
+  "origin": {
+    "by": "agent",
+    "role": "SpecDock の統括"
+  },
+  "body": "主審合格・全テスト合格。追加レビューのP1が1件：ラベルの欄が欠けた応答で、違反（赤 exit 3）が不明（赤 exit 5）になる。誤って緑にはならない。再現は iss-00735 worktree の .workbench/final-quality-gate/iss-00735/attempts/03/partial-labels.txt",
+  "options": [
+    {
+      "key": "A",
+      "text": "今の版でマージし、後続Issueで直す"
+    },
+    {
+      "key": "B",
+      "text": "直して追加の審査を1回してからマージ"
+    }
+  ],
+  "recommendation": {
+    "key": "A",
+    "reason": "どちらも赤で、違いは理由の表示だけ"
+  },
+  "reply_to": "orca:run_47b7f9db827f",
+  "effort": "5m",
+  "due": "2026-12-14T10:10:21Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-14T06:10:21Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
