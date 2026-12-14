@@ -54,3 +54,15 @@ ID: "iss-00747"
 remove --save の原値と公開用の参照を分離し、元と独立コピーの全体、復元した木とコピーの実ファイルを照合。試験は一時 Git・gh 代役を使用。既存 test_observe_damage の removing/removed は処置 clean を明示し、処置欠落は別に拒否を検査。仕様変更・未決の問いなし。S-06、最終品質ゲートと PR は後続担当。
 
 最終 HEAD `2e8bf41b8fd23a30b57ea253bd7b2bd684ecf134` で `uv run pytest` は 5,725件合格、7件スキップ、終了値0。基点と最終のログは当該 worktree の `.workbench/implement/iss-00747/{baseline,final}.log`。
+
+## Phase B 実装記録（S-06）
+
+基点 `2e8bf41b8fd23a30b57ea253bd7b2bd684ecf134`、担当 docs（claude-opus-5-5 medium、plan の値と一致）。着手時に CUE 3点の SHA-256 が合格記録と一致。全て `UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311` で実行。
+
+- 配布元：`src/spec_dock/assets/spec_dock/docs/canonical.md` の「実験のworktree」で、remove の項に `saved_ref`・`disposition`・`null` の読み方、「終わったら」に `--save` の計画→同じ指定に `--yes` の順、処置なしの3、C（`git rev-parse --path-format=absolute --git-common-dir`）の下の保全物と回収、「止まったときの回収」に途中停止の表示と状態、新設「旧表示からの回収」（D-06）を記述。`reference_cli.md` の C79 に表示契約。iss-00717 の範囲には触れていない。
+- 目録：両文書の sha256 を実ファイルから更新し、直前の値を `known_old_sha256` に追加（canonical.md `8badb6ed…` → `453a99a2…`、reference_cli.md `ba58a090…` → `5c3f43d6…`）。
+- dogfood：統括承認のとおり `spec-dock/docs/` の canonical.md・reference_cli.md だけを配布元と同一にした。ほかの写しの変更なし。
+- 試験：`tests/unit/infra/test_issue747_saved_docs.py`（案内の文言、C79、目録と dogfood の一致）、`tests/integration/test_issue747_saved_recovery.py`（T-09）。T-09 は新しい wheel を一時 venv に非 editable で入れ、その console の `installation init` で作った consumer を製品 Git として commit・clone し、テスト用正本と Scope を用意。help の `--save` 例と案内のコマンド、目録ハッシュを照合し、処置なしの3、`--save` 計画、保全先占有の3（ID・stage・saved_ref・recovery 案内、効果なし）、`--save --yes`、C 基点の復元（パッチ再生とコピー、fsck）、旧表示だけの exp-b の台帳原値と保全物の照合を通す。製品・正本・remote の不変と gh 呼出ゼロを確認。
+- Red：変更前の文書・目録に戻すと新規4件が失敗。Green：新規4件合格。`pytest -k 'issue747 or issue436 or issue551 or provider_distribution'` 128件合格・終了値0、`make lint` 終了値0。
+- 観察：試験作成中、保全先の親を 0755 で作ると `Experiment integrity check failed`（3）になった。private_dir の権限検査による意図どおりの拒否で、製品の不具合ではない（試験は 0700 で作成）。単発で1回、fixture の `scope show` が失敗したが再現せず（10回以上連続合格）、理由未特定。
+- 仕様変更・未決の問いなし。最終品質ゲートと PR は後続担当。
