@@ -58,3 +58,22 @@ strict の spec-review に第2回で合格。証跡はこの worktree の `.work
 非阻害の指摘は記録のみ。主 P2 は日誌での clone 識別の形式と照合方法、追加 P3 は仕様の Git 操作に関する説明と基点読取の区別。初回主 P3 の比較値に含む digest は実際には対象 ID の台帳一件分。履歴は clone ローカルで、証拠本体は統括が別に保全する。
 
 分割提案・未決の問いなし。Phase B 以降は統括に引き渡す。対象 Scope の正本は通常 sandbox の書込対象外のため、設定を変えず対象だけ承認付きで保存した。製品実装・テスト変更・Git による仕様保存・push・マージ・GitHub 更新・work finish は行っていない。
+
+## Phase B（S-01〜04、session impl）
+
+統括の転記（担当の記録 `.workbench/implement/iss-00748/start.md`。正本の追記は担当の自動承認の範囲外だったため）。worktree `chemitaro/iss-00748`、基点 `4055eb6de198587bb3ee8c3e95e5c8225c091d6d`。Python 3.11。
+
+| Step | Commit | Red | Green |
+|---|---|---|---|
+| S-01 | `e81bd5153` | モジュール・検証なし | `pytest -k 'issue748 and terms'` 3 passed、make lint 0 |
+| S-02 | `1f117ec2c` | History なし、不正な判断・予算を受理、load なし | `pytest -k 'issue748 and rows'` 4 passed、make lint 0 |
+| S-03 | `ea93e820c` | execute なし、リンク数の誤り | `pytest -k 'issue748 and store'` 15 passed、make lint 0 |
+| S-04 | `da2dc1315` | 未登録の依頼、help 例、件数、store_true の fixture | plan.cue S-04 の指定 359 passed 7 skipped、make lint 0 |
+
+- 開始時の全件：5675 passed、7 skipped。
+- S-04 後の全件：5714 passed、7 skipped、3 failed（S-05 の文書照合 `test_cli_docs_vnext`・`test_issue436_docs`・`test_issue511_docs_and_templates`。S-05 で更新する前提）。`git diff --check` 合格。
+
+### 区切りのコードレビュー（S-04 後）
+
+- `review-run --kind code`、anthropic claude-opus-5-5 high、対象 `da2dc13157aad6bd88b76fef0b96948d67da9516`、結果 pass（P0・P1 なし）。`.workbench/code-review/iss-00748/round-1.json`。
+- P2 1件：`experiment_history.py` の正本照合で `GitProcessError` が捕まらず `GIT_FAILED/5` と生の出力になり、recheck 時は作成済みの親の効果を失う（D-06 違反）。統括判断：S-05 の前に impl 担当が直す（dispatch `ctx_9b717756822e`）。
