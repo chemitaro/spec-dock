@@ -98,7 +98,7 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C76 | `experiment list` | 共通optionのみ | このcloneの実験の記録をIDの順に、状態（`ready`、`missing`、`invalid`、`creating`、`removing`）と編集の状態つきで返します。記録がなければ空の一覧です。 | 読取りのみ |
 | C77 | `experiment show` | `ID` | 1つの実験のID、Scope、worktree、sidecarの実パス、Base、初期コミット、状態、編集の状態（`committed`、`staged`、`unstaged`、`untracked`、`ignored`）を示します。 | 読取りのみ |
 | C78 | `experiment diff` | `ID` | `ready`の実験の、初期コミットから今のファイルまでの版1のパッチ（削除と置き換えのJSONの操作の列）を返します。Gitのindex、object、ファイルを変えません。 | 読取りのみ |
-| C79 | `experiment remove` | `ID --path ABS [--save\|--discard] [--yes]` | 照合できた1つの実験のworktreeとsidecarだけを消します。編集があれば`--save`（cloneの中の`spec-dock-experiments/v1/saved/ID/`に記録の写し、パッチ、sidecar全体を保全）か`--discard`が要り、製品の変更があればどちらでも止まります。`git clean -ffdx`や`git worktree remove --force`では印と仕様が保全なしに消えます。 | 保全先、worktreeとsidecarの削除、記録 |
+| C79 | `experiment remove` | `ID --path ABS [--save\|--discard] [--yes]` | 照合できた1つの実験のworktreeとsidecarだけを消します。編集があれば`--save`（cloneの中の`spec-dock-experiments/v1/saved/ID/`に記録の写し、パッチ、sidecar全体を保全）か`--discard`が要り、製品の変更があればどちらでも止まります。`--save`の計画と結果は保全先を`saved_ref`（`base`は`git_common_dir`、`relative`は`spec-dock-experiments/v1/saved/ID`、`experiment_id`）と`disposition`で示し、秘匿で形の変わる場所では`saved`・`identity`・効果の対象を`null`にします（cwdや保全なしの意味ではありません）。確かめてから同じ指定に`--yes`を加えます。古い出力から回収する手順は[canonical モードの使い方](canonical.md)の「旧表示からの回収」です。`git clean -ffdx`や`git worktree remove --force`では印と仕様が保全なしに消えます。 | 保全先、worktreeとsidecarの削除、記録 |
 
 実験（C75〜C79）のエラー：知らないIDは`EXPERIMENT_NOT_FOUND`（4）、不正・重複・不整合・保全が要る・競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）。一部を変えてから止まれば同じコードで`partial`（6）。実験の中では5つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。
 

@@ -142,7 +142,7 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 - `spec-dock experiment create ID ISSUE --path W --base BASE [--yes]`：ID は `exp-` で始まる英小文字・数字・ハイフン、W は新しく作る絶対パス、BASE は今の `spec-dock/canonical` の HEAD と同じ完全なコミットです。保存済みの構造から Issue の祖先を引き、BASE の木から対象と祖先の通常ファイルを、W の中の remote のない独立した Git（sidecar、`W/spec-dock/.agent/experiment-spec`）に写して初期コミットし、`W/spec-dock/initiatives` をそこへのリンクにします。正本の未コミットの変更は入らず、symlink は写しません。製品は W に detached で展開します。
 - `spec-dock experiment list`、`spec-dock experiment show ID`：記録から一覧と1件を示します。状態（`ready`、`missing`、`invalid`、`creating`、`removing`）と、編集の状態（`committed`、`staged`、`unstaged`、`untracked`、`ignored`）を分けて返します。`ready` のほかは編集してはいけません。
 - `spec-dock experiment diff ID`：初期コミットから今のファイルまでの版1のパッチ（JSON の操作の列）を返します。初期の木の複製に当てると今の内容になります。
-- `spec-dock experiment remove ID --path W [--save | --discard] [--yes]`：照合できた1つの実験の W と sidecar だけを消します。編集がある（コミットだけの変更を含む）なら `--save` か `--discard` が要ります。製品に変更があれば `--discard` でも止まります。
+- `spec-dock experiment remove ID --path W [--save | --discard] [--yes]`：照合できた1つの実験の W と sidecar だけを消します。編集がある（コミットだけの変更を含む）なら `--save` か `--discard` が要ります。製品に変更があれば `--discard` でも止まります。`--save` の計画と実行は、保全先を `saved_ref`（`base` が `git_common_dir`、`relative` が `spec-dock-experiments/v1/saved/<ID>`、`experiment_id` が ID）と `disposition`（`save`）で示します。表示すると秘匿で形の変わる場所では、`saved`・`identity`・効果の対象が `null` です。`null` を cwd や「保全なし」と読みません。
 
 `--yes` がないとき、または `--dry-run` では、確かめて計画を示すだけです。`--yes` でも保護は外れません。何も変えずに止まれば、知らない ID は `EXPERIMENT_NOT_FOUND`（終了コード4）、不正・重複・不整合・保全が要る・競合は `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。一部を変えてから止まれば、同じコードのまま `partial`（6）で、変えたものと残った場所を返します。
 
@@ -162,7 +162,8 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 1. 統括が、正本の HEAD・状態・remote、登録簿、リンク、印、製品、ほかの実験、選択、GitHub の状態・ラベル・担当者・依存、sidecar に remote がないことを、始める前の値と照合します。予期しない差があれば、比較と削除を止めて調べます（この照合は統括が別に行います。5つのコマンドは通信しません）。
 2. `experiment diff` を確かめます。採るかどうかと正本への取り込みは iss-00717 で扱います（自動では正本に入りません）。
 3. 製品の変更は別に回収します。
-4. `experiment remove ID --path W` を `--yes` なしで計画し、消える範囲と処置を確かめてから、`--save --yes` で保全して消します。保全先は clone の Git の管理ディレクトリの中の `spec-dock-experiments/v1/saved/<ID>/`（記録の写し、パッチ、sidecar 全体の独立したコピー）です。無視されたファイルも含むので公開しません。SpecDock は保全先を自動では消さず、push もしません。
+4. `spec-dock experiment remove ID --path W --save` を `--yes` なしで計画し、消える範囲（W と sidecar）、処置（`disposition` が `save`）、保全先（`saved_ref`）を確かめます。編集があるのに `--save` も `--discard` も付けない計画は、何も変えずに `EXPERIMENT_BLOCKED`（3）で止まります。確かめたら、同じ指定に `--yes` を加えた `--save --yes`（`spec-dock experiment remove ID --path W --save --yes`）で保全して消します。
+5. 保全先は、同じ clone の普通のチェックアウトで `git rev-parse --path-format=absolute --git-common-dir` が返す Git の管理ディレクトリ（C）の下の、`saved_ref` の `relative`（`C/spec-dock-experiments/v1/saved/<ID>/`）です。中身は記録の写し（`record.json`）、版1のパッチ（`patch.json`）、sidecar の一覧（`manifest.json`）、sidecar 全体の独立したコピー（`sidecar/`）です。案は `sidecar/` の Git から、または初期の木の複製に `patch.json` を当てて回収します。無視されたファイルも含むので公開しません。SpecDock は保全先を自動では消さず、push もしません。
 
 ### 消える条件
 
@@ -179,6 +180,17 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 3. 残った W と sidecar を別の媒体にコピーし、保全を確かめます。途中の保全先は上書きせず退避します。
 4. 記録を手で `ready` にしません。リンクを直さず、`git clean` や `worktree remove` で消しません。
 5. 作り直すときは、別のIDと新しい場所で作ります。孤立した Git の管理情報の修復は、個別に判断します。
+
+途中で止まった `experiment` のエラーは、ID と段階（`stage`）、分かれば `saved_ref` を詳細に示します。`--save` の途中で止まった実験は、保全に失敗すれば `ready`、`removing` を書いた後なら `removing` のままで、どちらも W は消しません。削除を始めた後で止まったときは、W が残ったとは限りません。`--yes` で続けず、上の手順で統括が突き合わせます。
+
+#### 旧表示からの回収
+
+`saved_ref` を示さない古い版の出力しかないとき（旧版で削除済みの ID を含む）は、表示された絶対パスをそのまま使いません。
+
+1. 実行した製品の clone の普通のチェックアウトで `git rev-parse --path-format=absolute --git-common-dir` を実行し、C を確かめます（C は公開しません）。
+2. ID について、C の下の `spec-dock-experiments/v1/records/<ID>.json` の `saved` の原値が `C/spec-dock-experiments/v1/saved/<ID>` と一致することを確かめます。
+3. その保全先の `record.json` の ID・Base・`initial`、`manifest.json`、`patch.json`、`sidecar/` のコピーを照合してから、案を回収します。
+4. 別の clone、リンク、不一致、不明、途中のときは、自動で当てたり消し直したりせず、統括が退避して調べます。記録の原値や無視されたファイルは共有しません。
 
 ## Linux とコンテナ
 
