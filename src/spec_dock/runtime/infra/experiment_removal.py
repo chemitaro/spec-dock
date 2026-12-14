@@ -8,6 +8,7 @@ import re
 import stat
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.domain.experiment_errors import BackupFailure, checking
 from spec_dock.runtime.infra.experiment_files import index_tree
 from spec_dock.runtime.infra.experiment_git import blobs, check_configuration, git, head, inventory, tree
 from spec_dock.runtime.infra.experiment_store import LINK, MARKER, SIDECAR, check_mounts, digest, regular, verify
@@ -99,25 +100,30 @@ def preflight(common: Path, record: Record) -> str:
     w = Path(str(record["worktree"]))
     s = Path(str(record["sidecar"]))
     verify(common, record)
-    check_configuration(w)
-    check_configuration(s)
-    fields = inventory(common.parent)[w]
-    if b"detached" not in fields or any(field.startswith(b"locked") for field in fields):
-        raise ValueError("Expected unlocked detached worktree")
-    admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
-    check_mounts(w, admin)
-    check_admin(admin)
-    if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
-        raise ValueError("Product worktree has private refs")
-    check_product_history(w, admin, str(record["code"]))
-    check_admin(s / ".git")
-    if (
-        git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]
-        or git(s, "symbolic-ref", "-q", "HEAD", allowed=(0, 1)).strip() != b"refs/heads/main"
-        or set(inventory(s)) != {s}
-    ):
-        raise ValueError("Unexpected sidecar refs or worktrees")
-    verify_product(w, str(record["code"]))
+    with checking("Product integrity check failed"):
+        check_configuration(w)
+    with checking("Sidecar integrity check failed"):
+        check_configuration(s)
+    with checking("Product integrity check failed"):
+        fields = inventory(common.parent)[w]
+        if b"detached" not in fields or any(field.startswith(b"locked") for field in fields):
+            raise ValueError("Expected unlocked detached worktree")
+        admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
+        check_mounts(w, admin)
+        check_admin(admin)
+        if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
+            raise ValueError("Product worktree has private refs")
+        check_product_history(w, admin, str(record["code"]))
+    with checking("Sidecar integrity check failed"):
+        check_admin(s / ".git")
+        if (
+            git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]
+            or git(s, "symbolic-ref", "-q", "HEAD", allowed=(0, 1)).strip() != b"refs/heads/main"
+            or set(inventory(s)) != {s}
+        ):
+            raise ValueError("Unexpected sidecar refs or worktrees")
+    with checking("Product integrity check failed"):
+        verify_product(w, str(record["code"]))
     return digest(s)
 
 
@@ -140,7 +146,7 @@ def preserve(target: Path, record: Record, observation: Observation) -> None:
     before = manifest(side)
     shutil.copytree(side, copy, symlinks=True)
     if manifest(copy) != before:
-        raise OSError("Independent backup verification failed")
+        raise BackupFailure("Independent backup verification failed")
     git(copy, "fsck", "--full", "--no-dangling")
     patch = make_patch(observation.initial, observation.final)
     for name, value in (("record.json", record), ("patch.json", patch), ("manifest.json", before)):
@@ -149,7 +155,7 @@ def preserve(target: Path, record: Record, observation: Observation) -> None:
     if json.loads(regular(target / "record.json")) != record or json.loads(regular(target / "manifest.json")) != {
         key: list(value) for key, value in before.items()
     }:
-        raise OSError("Backup metadata changed")
+        raise BackupFailure("Backup metadata changed")
     restored = blobs(copy, tree(copy, str(record["initial"])))
     for entry in json.loads(regular(target / "patch.json")):
         if entry["op"] == "delete":
@@ -157,7 +163,7 @@ def preserve(target: Path, record: Record, observation: Observation) -> None:
         else:
             restored[entry["path"]] = (entry["mode"], base64.b64decode(entry["content_base64"], validate=True))
     if restored != observation.final:
-        raise OSError("Saved patch does not restore the final tree")
+        raise BackupFailure("Saved patch does not restore the final tree")
     for root, _dirs, files in os.walk(target, topdown=False):
         for file in files:
             with (Path(root) / file).open("rb") as stream:

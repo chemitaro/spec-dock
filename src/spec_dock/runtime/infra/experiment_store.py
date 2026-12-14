@@ -14,6 +14,7 @@ from sys import platform
 import tempfile
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.domain.experiment_errors import checking
 from spec_dock.runtime.infra.experiment_git import check_configuration, git, head, inventory
 
 if TYPE_CHECKING:
@@ -160,27 +161,29 @@ def verify(common: Path, record: Record) -> None:
     check_mounts(w)
     if identify(common, w, s) != record["identity"] or w not in inventory(common.parent):
         raise ValueError("Experiment identity changed")
-    for root in (w, s):
-        path = root / MARKER
-        if path.parent.resolve() != path.parent or path.lstat().st_size > 65536:
-            raise ValueError("Unsafe experiment marker")
-        value = json.loads(regular(path).decode())
-        if value != marker(record) or type(value["version"]) is not int:
-            raise ValueError("Experiment marker mismatch")
-    if os.readlink(w / LINK) != ".agent/experiment-spec" or (w / LINK).resolve() != s:  # noqa: PTH115 - compare literal link bytes
-        raise ValueError("Wrong experiment link")
+    with checking("Experiment marker or link mismatch"):
+        for root in (w, s):
+            path = root / MARKER
+            if path.parent.resolve() != path.parent or path.lstat().st_size > 65536:
+                raise ValueError("Unsafe experiment marker")
+            value = json.loads(regular(path).decode())
+            if value != marker(record) or type(value["version"]) is not int:
+                raise ValueError("Experiment marker mismatch")
+        if os.readlink(w / LINK) != ".agent/experiment-spec" or (w / LINK).resolve() != s:  # noqa: PTH115 - compare literal link bytes
+            raise ValueError("Wrong experiment link")
     # Reject redirected storage before any Git command touches the sidecar.
-    manifest(s / ".git")
-    check_configuration(s)
-    if git(s, "rev-parse", "--show-toplevel").removesuffix(b"\n") != os.fsencode(s):
-        raise ValueError("Unexpected sidecar worktree")
-    for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates", "shallow", "info/grafts"):
-        if os.path.lexists(s / ".git" / name):
-            raise ValueError(f"External Git storage or history override: {name}")
-    if git(s, "remote") or git(s, "rev-parse", "--absolute-git-dir").removesuffix(b"\n") != os.fsencode(s / ".git"):
-        raise ValueError("Sidecar is not independent")
-    if str(record["initial"]) not in git(s, "rev-list", "--max-parents=0", head(s)).decode().splitlines():
-        raise ValueError("Initial commit is not an ancestor")
+    with checking("Sidecar integrity check failed"):
+        manifest(s / ".git")
+        check_configuration(s)
+        if git(s, "rev-parse", "--show-toplevel").removesuffix(b"\n") != os.fsencode(s):
+            raise ValueError("Unexpected sidecar worktree")
+        for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates", "shallow", "info/grafts"):
+            if os.path.lexists(s / ".git" / name):
+                raise ValueError(f"External Git storage or history override: {name}")
+        if git(s, "remote") or git(s, "rev-parse", "--absolute-git-dir").removesuffix(b"\n") != os.fsencode(s / ".git"):
+            raise ValueError("Sidecar is not independent")
+        if str(record["initial"]) not in git(s, "rev-list", "--max-parents=0", head(s)).decode().splitlines():
+            raise ValueError("Initial commit is not an ancestor")
 
 
 def manifest(root: Path) -> dict[str, tuple[int, str]]:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.experiment_remove import remove
 from spec_dock.runtime.application.experiment_source import prepare
+from spec_dock.runtime.domain.experiment_errors import BackupFailure, Blocked, GitFailure, checking
 from spec_dock.runtime.domain.experiment_patch import make_patch
 from spec_dock.runtime.infra import experiment_store as store
 from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
@@ -36,14 +37,13 @@ class Progress:
     hidden: str | None = None
     stage: str = "preflight"
     paths: dict[str, str] = field(default_factory=dict)
-
     locator: store.Record = field(default_factory=dict)
 
     def locate(self, common: Path, experiment_id: str, saved: Path) -> None:
         relative = f"spec-dock-experiments/v1/saved/{experiment_id}"
         ref = {"base": "git_common_dir", "relative": relative, "experiment_id": experiment_id}
         if not common.is_absolute() or saved != common / relative or any(redact_text(v) != v for v in ref.values()):
-            raise ValueError("Cannot safely identify the backup destination")
+            raise Blocked("Cannot safely identify the backup destination")
         self.locator = {"saved_ref": ref, "saved": public_path(str(saved))}
 
     @contextmanager
@@ -60,7 +60,7 @@ class Progress:
         self.stage = "verify"
 
 
-class NotFound(ValueError):
+class NotFound(Blocked):
     pass
 
 
@@ -106,7 +106,6 @@ def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
 
 
 def inspect_record(common: Path, record: store.Record) -> store.Record:
-
     if record["disposition"] == "save":
         progress = Progress()
         progress.locate(common, str(record["experiment_id"]), Path(str(record["saved"])))
@@ -138,11 +137,11 @@ def perform(
         if namespace.experiment_id in existing or any(
             item["phase"] != "removed" and item["worktree"] == namespace.path for item in existing.values()
         ):
-            raise ValueError("Experiment ID or path already reserved")
+            raise Blocked("Experiment ID or path already reserved")
         source = prepare(namespace, context)
         w, s, record = source.worktree, source.sidecar, source.record
         if hidden_destination(record):
-            raise ValueError("Redaction would change the destination. Choose another physical path.")
+            raise Blocked("Redaction would change the destination. Choose another physical path.")
         steps = [
             ("experiment.reserve", path),
             ("git.worktree.add", w),
@@ -173,7 +172,7 @@ def perform(
         for target in (store.MARKER, store.SIDECAR, store.LINK):
             git(w, "check-ignore", "--", target)
         if git(w, "status", "--porcelain", "-z", "--untracked-files=all"):
-            raise ValueError("Product checkout is not clean")
+            raise Blocked("Product checkout is not clean")
         record.update(phase="ready", digest=store.digest(s))
         with progress.writing(*steps[6]):
             store.write_record(path, record)
@@ -190,20 +189,21 @@ def perform(
     progress.hidden = hidden_destination(found)
     if progress.hidden:
         if namespace.command_path != "experiment remove" or not namespace.save:
-            raise ValueError(progress.hidden)
+            raise Blocked("Private path required. Recover with experiment remove --save.")
     else:
         progress.paths.update(worktree=str(found["worktree"]), sidecar=str(found["sidecar"]))
     if found["phase"] != "ready":
-        raise ValueError("Experiment is incomplete")
+        raise Blocked("Experiment is incomplete")
     try:
         store.verify(common, found)
-        observation = observe(found)
+        with checking("Sidecar integrity check failed"):
+            observation = observe(found)
     except FileNotFoundError as exc:
-        raise ValueError("Experiment files are missing") from exc
+        raise Blocked("Experiment files are missing") from exc
     if namespace.command_path == "experiment diff":
         patch = make_patch(observation.initial, observation.final)
         if any(redact_text(value) != value for entry in patch for value in entry.values()):
-            raise ValueError("Redaction would change the patch. Recover original data with experiment remove --save.")
+            raise Blocked("Redaction would change the patch. Recover original data with experiment remove --save.")
         return {
             **found,
             "state": "ready",
@@ -216,6 +216,18 @@ def perform(
     if progress.hidden:
         return recovery_view(result, progress.hidden), public_effects(effects)
     return result, effects
+
+
+def failure_reason(exc: OSError | ValueError, stage: str) -> str:
+    if isinstance(exc, Blocked):
+        return str(exc)
+    if isinstance(exc, GitFailure):
+        return "Git execution failed"
+    if isinstance(exc, BackupFailure):
+        return "Backup verification failed"
+    if isinstance(exc, OSError):
+        return "Backup write I/O failed" if stage.startswith("experiment.save") else "Experiment I/O failed"
+    return "Experiment integrity check failed"
 
 
 def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -246,18 +258,12 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
                 else "EXPERIMENT_NOT_FOUND"
                 if isinstance(exc, NotFound)
                 else "EXPERIMENT_BLOCKED",
-                progress.hidden
-                or (
-                    "Experiment I/O failed"
-                    if io_failure
-                    else "Experiment blocked"
-                    if namespace.command_path == "experiment remove" or redact_text(str(exc)) != str(exc)
-                    else str(exc)
-                ),
+                failure_reason(exc, progress.stage),
                 details,
             ),
             recovery=RecoveryInstructions((
-                "Have the coordinator inspect the records, worktree inventory and markers. Preserve remaining files before cleanup.",
+                "Have the coordinator check the private record against the ID, worktree inventory, markers and any backup. Preserve remaining files before cleanup.",
+                *((progress.hidden,) if progress.hidden else ()),
             )),
         )
     result = {**public_record(result), **progress.locator}

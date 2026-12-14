@@ -248,6 +248,21 @@ def render_text(
             native_stderr = str(_redact(git_details["stderr"]))
         else:
             stderr_lines.append(f"error [{result.error.code}] {_text_escape(result.error.message)}")
+        if result.command.startswith("experiment ") and "stage" in result.error.details:
+            details = result.error.details
+            stderr_lines.append(
+                " ".join(
+                    f"{key}={_field_text(details[key])}"
+                    for key in ("experiment_id", "stage", "record", "worktree", "sidecar", "saved")
+                    if key in details
+                )
+            )
+            ref = details.get("saved_ref")
+            if isinstance(ref, dict):
+                stderr_lines.append(
+                    "saved_ref "
+                    + " ".join(f"{key}={_field_text(ref[key])}" for key in ("base", "relative", "experiment_id"))
+                )
     if isinstance(result.recovery, RecoveryInstructions):
         stderr_lines.extend(f"recovery: {_guidance_text(item)}" for item in result.recovery.instructions)
     elif result.recovery is not None and result.recovery.blocked_reason:
