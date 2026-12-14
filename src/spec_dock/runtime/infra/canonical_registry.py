@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.domain.canonical_sync_state import StateFormatError, SyncRegistry
-from spec_dock.runtime.infra.canonical_state import directory_lock, read_json, write_json_atomic
+from spec_dock.runtime.infra.canonical_state import directory_lock, read_json, read_unique_json, write_json_atomic
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,12 +36,20 @@ def is_unregistered(root: Path, catalog: str) -> bool:
         return False
 
 
-def read_registry(root: Path) -> SyncRegistry:
-    """The registry, or an empty one when the file does not exist."""
+def read_registry(root: Path, *, lossless: bool = False) -> SyncRegistry:
+    """Normally missing means empty. Lossless mode requires a present file that can be rewritten intact."""
     path = registry_path(root)
     try:
+        if lossless:
+            payload = read_unique_json(path)
+            registry = SyncRegistry.from_json(payload)
+            encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False)
+            encoded.encode("utf-8")
+            if encoded != json.dumps(registry.to_json(), sort_keys=True, ensure_ascii=False):
+                raise ValueError("rewriting the registry would change or discard fields")
+            return registry
         payload = read_json(path)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise RegistryUnreadable(path, str(error)) from error
     if payload is None:
         return SyncRegistry(None, ())

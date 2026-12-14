@@ -241,7 +241,7 @@ def test_every_leaf_completion_matches_yes_and_lock_acceptance(tmp_path: Path, s
     }
     output = _run(tmp_path, "completion", shell)
     assert output.exit_code == 0
-    assert len(LEAF_PATHS) == 73 and readonly <= set(LEAF_PATHS)
+    assert len(LEAF_PATHS) == 74 and readonly <= set(LEAF_PATHS)
     for leaf in LEAF_PATHS:
         if shell == "fish":
             # Public registration lines belonging to this exact command path.
@@ -259,7 +259,8 @@ def test_every_leaf_completion_matches_yes_and_lock_acceptance(tmp_path: Path, s
             matched = re.search(r'"' + re.escape(leaf) + r'"\) choices="([^"]*)"', output.stdout)
             assert matched is not None, leaf
             choices = set(matched[1].split())
-        assert {"--json", "--project", "--help"} <= choices, (shell, leaf)
+        assert {"--json", "--help"} <= choices, (shell, leaf)
+        assert ("--project" in choices) == (leaf != "canonical unregister")
         assert ("--yes" in choices) == (leaf not in readonly), (shell, leaf, choices)
         assert ("-y" in choices) == (leaf not in readonly), (shell, leaf, choices)
         assert ("--lock-timeout" in choices) == (leaf == "work start"), (shell, leaf, choices)
