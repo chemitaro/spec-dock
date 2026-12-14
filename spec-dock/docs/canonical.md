@@ -107,6 +107,22 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 - push の認証の失敗（`CANONICAL_PUSH_AUTH_FAILED`）：HTTPS なら `gh auth setup-git`。SSH は定期の実行にエージェントが渡らないことがあるので、HTTPS と `gh` の認証を使います。
 - ログは `<状態の置き場>/canonical-sync.log` です（状態の置き場は `$XDG_STATE_HOME/spec-dock`、なければ `~/.local/state/spec-dock`）。
 
+### 廃止した登録を外す
+
+登録したメインのチェックアウト、宣言（`spec-dock/workspace.json`）、カタログのどれかが消えると、定期同期で `CANONICAL_NOT_LINKED`、タスクの集約で `TODO_REPOSITORY_UNREADABLE` が出ることがあります。まずマウントと権限を確認し、一時切断なら接続を戻します。現役なら `spec-dock canonical status` で確認し、必要に応じて `spec-dock canonical link` で直します。三者がそろう場合は登録だけを外せません。通常の撤去は `spec-dock canonical remove --dry-run` で確認します。
+
+廃止したものだけ、リポジトリの外から登録簿の絶対パス表記に完全に合わせて予行します。`--state-root` は定期同期と同じ状態の置き場を指定し、既定と同じなら省けます。両パスは各1回だけ指定します。
+
+```sh
+spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-run --json
+```
+
+予行は登録簿（`registry_path`）、対象行（`entry`）、欠落箇所（`missing`）、状態フォルダと有無（`state_path`、`state_present`）、注意（`notice`）を示します。予約もバックアップもしません。必要なら同期を静止し、登録簿と対象の状態を自分で退避します。同時に手で変更したり、通常の撤去、単体同期、再リンクを行ったりしないでください。
+
+登録1行とその同期状態の削除を決めたときだけ、同じ対象で `--dry-run` を外して `--yes` を付けます。エージェントが適用できるのは、依頼または承認済み計画に対象の登録パスと両方の削除が明記された場合だけです。`--yes` と `--dry-run` を併用すると予行です。残った仕様の自動同期は止まり、同期の基準、保留、エラーなどが消えます。ほかの登録や状態、定期ジョブ、残ったファイル、リンク、Git、構造のスナップショットは変わりません。
+
+競合時は相手の終了後に予行からやり直します。途中で失敗したら自動で再試行せず、効果の順（登録、状態）と両方のパスを調べます。登録が残れば再予行し、消えていれば再登録の有無と残存状態を確認し、退避した上で個別に対処します。自動で元に戻りません。再利用するにはチェックアウトと宣言を復旧し、履歴と未保存の内容を確認して `spec-dock canonical link` で登録します。以前の基準や保留は戻りません。
+
 ## 実験のworktree
 
 実験のworktreeは、共有のカタログや GitHub に影響させずに試すためのチェックアウトです。SpecDock は、そのリンクを張り直さず、そこから共有のカタログを読まず、そこから書きません。
@@ -208,6 +224,10 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 | `CANONICAL_STATE_ROOT_MISMATCH` | 3（`link`）／警告（`status`） | そのジョブの状態の置き場（リンクしたときの `XDG_STATE_HOME`）で実行するか、そこに登録したカタログを先に `spec-dock canonical remove` |
 | `CANONICAL_SCHEDULER_FAILED` | 6（partial） | 示した出力を確かめて `spec-dock canonical link` |
 | `CANONICAL_WRITE_INCOMPLETE` | 6（partial）／失敗 | 書くコマンドが途中で止まった。`effects` の `succeeded`、`unknown`、`not_attempted` を確かめ、GitHub とカタログの今の状態を見てから、`recovery` の手順に従う（同じコマンドの再実行で続きから進むものが多い） |
+| `CANONICAL_NOT_REGISTERED` | 3 | 登録パスと状態の置き場を確かめます |
+| `CANONICAL_REGISTRATION_ACTIVE` | 3 | `spec-dock canonical status` と通常の `canonical remove --dry-run` で確認します |
+| `CANONICAL_UNREGISTER_UNSAFE` | 3 | 重複、リンク、所有者、権限、競合を調べ、不明なファイルは退避します |
+| `CANONICAL_UNREGISTER_FAILED` | 5 または 6（partial） | 登録と残存状態の両方を調べ、[復旧手順](#廃止した登録を外す)に従います |
 | `CANONICAL_REMOVE_FAILED` | 6（partial） | `spec-dock canonical status` で確かめてから `spec-dock canonical remove --yes` |
 | `CANONICAL_NOT_HELD` | 3 | `spec-dock canonical status` の `changes.holds` のパスを指定する |
 | `CANONICAL_NOT_RESTORABLE` | 3 | ファイルを自分で直すか消す。保存してよければ `spec-dock canonical accept <パス>` |
