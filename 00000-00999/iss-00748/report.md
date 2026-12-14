@@ -77,3 +77,15 @@ strict の spec-review に第2回で合格。証跡はこの worktree の `.work
 
 - `review-run --kind code`、anthropic claude-opus-5-5 high、対象 `da2dc13157aad6bd88b76fef0b96948d67da9516`、結果 pass（P0・P1 なし）。`.workbench/code-review/iss-00748/round-1.json`。
 - P2 1件：`experiment_history.py` の正本照合で `GitProcessError` が捕まらず `GIT_FAILED/5` と生の出力になり、recheck 時は作成済みの親の効果を失う（D-06 違反）。統括判断：S-05 の前に impl 担当が直す（dispatch `ctx_9b717756822e`）。
+
+### P2 修正（区切りレビュー後）
+
+- `08b7329c9`：`GitProcessError` を実験履歴の I/O 障害として捕捉。修正前に初回 `GIT_FAILED` と再照合時の終了値5を再現。修正後は生の出力なしで初回 failed/5、再照合 partial/6 と mkdir の効果を保持。`pytest -k issue748` 44 passed、make lint 0。
+
+## Phase B（S-05、session docs）
+
+統括の転記（担当の記録 `.workbench/implement/iss-00748/docs.md`、`s05-full.log`）。
+
+- `77dcaaeba`：配布元の docs 4件（canonical.md に「提案と判断の記録」節、「始める前」を提案止まりに。reference_cli.md に C82〜C84 とエラー。README と HTML を84件に）、ルート README の件数、static-inventory.json（旧値を known_old_sha256 に保持）、dogfood の写し4件（バイト一致）、`test_issue436_docs`・`test_cli_docs_vnext` の84件化（「全81コマンド」の不在を追加）、新規 `test_issue748_experiment_docs.py`、T-13 の `test_issue748_distribution.py`（新しい wheel を非 editable 導入し、consumer で提案、stop、create 後の新版、三結果、別 checkout、remove 後の参照まで）。
+- 指定の -k 85 passed、make lint 0、`git diff --check` 0、全 pytest 5725 passed 7 skipped exit 0。S-04 後の3件の失敗は解消。仕様との差・逸脱なし。
+- Phase C：main（#747、`78eafa130`）の取り込みと最終品質ゲートを dispatch `ctx_c741f26198c5` に依頼。
