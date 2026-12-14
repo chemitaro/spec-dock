@@ -1,0 +1,55 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-tsge",
+  "title": "iss-00716: 回復審査後も P1（FQG-016）が残った。マージして後続で直すか、直して追加審査するか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-14T08:41:06Z",
+  "updated_at": "2026-12-14T08:41:06Z",
+  "origin": {
+    "by": "agent",
+    "role": "SpecDock の統括"
+  },
+  "body": "主審 Opus 合格、全テスト・T-13・T-14 合格。追加レビューの P1：元の clone のパスに秘密に見える文字列（例 /data/ghp_one）があると、remove --save の表示（計画・saved・effects）が秘匿で /data/[redacted]/... に変わり、別の実在の場所を指しうる。実際の保全は正しい場所に行われ、データは失われない。再現：iss-00716 worktree の .workbench/final-quality-gate/iss-00716/attempts/03/probe016.log。HEAD e70ceb56ec60450b0d83dfbe1d843d7db09d2b90",
+  "options": [
+    {
+      "key": "A",
+      "text": "今の版でマージし、次の公開の前に必ず入る後続Issueで、表示が変わるときは削除の前に拒否する修正を入れる"
+    },
+    {
+      "key": "B",
+      "text": "同じ修正を入れ、上限を超えて追加の審査を1回してからマージする"
+    },
+    {
+      "key": "C",
+      "text": "仕様を改訂し、保全先をIDと相対位置で示す方式にしてから直す"
+    }
+  ],
+  "recommendation": {
+    "key": "A",
+    "reason": "データは失われず、起きるのは clone のパスに秘密に見える文字列がある稀な場合。公開前なので利用者への影響はなく、審査のたびに秘匿の端の例が新しく出て収束しにくい"
+  },
+  "reply_to": "orca:run_47b7f9db827f",
+  "effort": "5m",
+  "due": "2026-12-14T12:41:06Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-14T08:41:06Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
