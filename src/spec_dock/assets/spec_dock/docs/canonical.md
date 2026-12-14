@@ -160,9 +160,84 @@ spec-dock canonical unregister --catalog /old/repo/spec-dock/.canonical --dry-ru
 ### 終わったら
 
 1. 統括が、正本の HEAD・状態・remote、登録簿、リンク、印、製品、ほかの実験、選択、GitHub の状態・ラベル・担当者・依存、sidecar に remote がないことを、始める前の値と照合します。予期しない差があれば、比較と削除を止めて調べます（この照合は統括が別に行います。5つのコマンドは通信しません）。
-2. `experiment diff` を確かめます。採るかどうかと正本への取り込みは iss-00717 で扱います（自動では正本に入りません）。
+2. `experiment diff` を確かめます。採るかどうかと正本への取り込みは、下の「正本と比べて採る」（iss-00717）で決めます（自動では正本に入りません）。
 3. 製品の変更は別に回収します。
 4. `experiment remove ID --path W` を `--yes` なしで計画し、消える範囲と処置を確かめてから、`--save --yes` で保全して消します。保全先は clone の Git の管理ディレクトリの中の `spec-dock-experiments/v1/saved/<ID>/`（記録の写し、パッチ、sidecar 全体の独立したコピー）です。無視されたファイルも含むので公開しません。SpecDock は保全先を自動では消さず、push もしません。
+
+### 正本と比べて採る
+
+実験の案を正本に入れるかどうかは、統括が、同じcloneの普通のチェックアウトから2つのコマンドで決めます。実験の中では、どちらも `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。
+
+- `spec-dock experiment compare ID [--offline]`：開始時の正本（Base）、今のローカルの正本の HEAD（Current）、実験の今の中身（`experiment diff` と同じ最終状態）を、対象 Issue と祖先の範囲でパスごとに比べます。各行は `unchanged`、`current_only`（正本だけが変えた）、`experiment_only`（実験だけが変えた）、`same_change`（両側で同じ変更）、`conflict`（両側で別の変更。追加同士や編集と削除も含む）のどれかと、採れるか（`eligible`）と理由です。採れるのは、実験だけが変えた対象 Issue 直下の `requirement.cue`、`design.cue`、`plan.cue` だけです。比べた結果を固定する `comparison_sha256` を返します。読むだけで、本文を出さず、通信も同期の依頼もしません。競合も比べた結果で、終了コードは0です。
+- `spec-dock experiment adopt ID --decision D [--review R] [--yes]`：採否の記録 D で選んだ文書だけを Current に重ねた候補を、3文書まとめて `scope check` 相当で検査します。`--yes` がないとき、または `--dry-run` では計画だけを返します。計画には、選んだ文書（`selected`）、候補の3文書のパスと sha256（`candidate`）、Current から変わる受け入れ条件の要件 ID（`acceptance_changes`）、審査の鍵（`review_key`）、審査の状態（`review_state`）、実行できるか（`can_apply`）が入ります。`--offline` は計画だけで使えます。置き換えるのは、`review_key` に合う独立者の審査の記録 R を付けて `--yes` で実行したときだけです。
+
+adopt を実行すると、排他の中で実験、正本、記録、候補、同期の前提をすべて照合し直し、選んだ文書だけを1つずつ置き換えて1つの変更の束（`changeset`）にし、排他を解いて通常の同期を待ちます（最大180秒）。束が保存され、push された正本の HEAD（`saved_head`）の中身が候補と同じで、検査がもう一度通ったときだけ成功です。選ばなかった文書、祖先、実験、sidecar、記録、製品、選択、GitHub の Issue は変えません。通常の同期なので、同じカタログのほかの未保存の編集も一緒に保存・共有されることがあります。
+
+#### 前提
+
+- 実験の編集を止め、対象の Issue の通常の編集も（ほかの PC を含めて）止めてもらいます。
+- 統括は、信頼できる普通のチェックアウトから実行します。実験の担当には、正本、採否と審査の記録への書込の権限を渡しません。「始める前」で確かめた実効の権限の前提は、ここでも変わりません。
+- D と R は、実験、正本、Git の管理の外に置いた、所有者だけが読み書きできる（`chmod 600`）、リンクでない1つのファイルで、絶対パスで渡します。SpecDock はこれらを読むだけで、正本にも記録にも写しません。統括が非公開に保管します。
+
+#### 手順
+
+1. 案を見る：`spec-dock experiment show ID` と `spec-dock experiment diff ID` で、記録と案を確かめます。
+2. 正本を確かめる：`spec-dock canonical status` で同期が止まっていない・保留がないことを、`spec-dock scope show ISSUE --json` で保存済みの構造と場所を確かめます。必要なら GitHub の構造も確かめます。
+3. 比べる：`spec-dock experiment compare ID --json` の行と `comparison_sha256` を記録します。`conflict` が1行でもあれば adopt は止まります。両方の変更を保ったまま、通常の仕様の変更として別に判断します（自動では統合しません）。
+4. 採否を記録する：Base と実験で違う全てのパスについて、1回ずつ、採る（`adopt`）、採らない（`reject`）、保留（`defer`）と理由を書きます。`author` は案の作成者、`decider` は統括です（英小文字・数字・ハイフン、1〜64字）。時刻は UTC です。採るものがなければ記録だけを残して終わり、adopt は呼びません。
+
+   ```json
+   {
+     "version": 1,
+     "experiment_id": "exp-a",
+     "issue": "iss-00123",
+     "comparison_sha256": "<compare の値>",
+     "author": "experimenter-1",
+     "decider": "coordinator",
+     "decided_at": "2026-12-15T00:00:00Z",
+     "items": [
+       {"path": "<compare の行の path>", "choice": "adopt", "reason": "<理由>"}
+     ]
+   }
+   ```
+
+5. 計画する：`spec-dock experiment adopt ID --decision D` で、`selected`、`candidate`、`acceptance_changes`、`review_key` を確かめます（`review_state` は `required`、`can_apply` は false）。
+6. 独立に審査してもらう：統括は、候補の3文書の実物と `candidate` の sha256 を照合して、案の作成者でも統括でもない独立者に渡します。受け入れ条件が変わるときは、元の条件、実験のときの試験の結果、変えた理由も渡します。独立者は、`acceptance_changes` の全ての要件 ID について、変える必要と、元の狙いと同等以上の検証を保てる根拠を審査し、合格のときだけ記録 R を返します。条件が変わらなくても、`"conditions": []` と合格が要ります。
+
+   ```json
+   {
+     "version": 1,
+     "review_key": "<計画の値>",
+     "reviewer": "reviewer-1",
+     "reviewed_at": "2026-12-15T01:00:00Z",
+     "verdict": "pass",
+     "evidence": "<審査の原記録の参照>",
+     "conditions": [
+       {"id": "R-01", "reason": "<変える必要>", "original_result": "<元の試験の結果か、未実施の理由>", "assessment": "<同等以上と言える根拠>"}
+     ]
+   }
+   ```
+
+   SpecDock が確かめるのは、書式、`review_key`、3者の ID が別であること、判定、要件 ID の過不足までです。本人であること、理由の妥当さ、過去の失敗を隠していないことは、統括が依頼と戻りの経路と原記録で確かめます。
+7. 審査を付けて計画し直す：`spec-dock experiment adopt ID --decision D --review R` で `review_state` が `passed`、`can_apply` が true になることを確かめます。
+8. 実行する：`spec-dock experiment adopt ID --decision D --review R --yes --json`。成功すると `changeset` と `saved_head` が入ります。
+9. 確かめる：`spec-dock scope check ISSUE` が通り、`saved_head` の正本の3文書が `candidate` の sha256 と同じことを確かめます。
+
+確かめている間や審査の間に正本が進んだら（別の Scope の保存でも）、`comparison_sha256` が変わるので、手順3の比較からやり直します。審査の後で記録や候補を変えたときも、審査からやり直します。
+
+#### 残す記録
+
+統括は、D、R、検査の結果、各手順の終了時の JSON を対応づけて非公開に残します。採らないもの、保留にしたもの、比べるしかできないもの（説明資料、報告、祖先、Markdown など）も、理由と次の判断者を残します。
+
+#### 止まったとき
+
+- 何も変えずに止まれば、知らない ID は `EXPERIMENT_NOT_FOUND`（4）、古い比較値・`conflict`・未保存の変更・記録や審査や候補の検査の不合格・秘匿で値が変わるときは `EXPERIMENT_BLOCKED`（3）、I/O と Git の障害は `EXPERIMENT_IO_FAILED`（5）です。原因を直し、比較からやり直します。
+- 秘匿で止まったときは、`experiment diff` や手の写しで迂回して取り込みません。
+- 置き換えた後で止まれば `partial`（6）です。保存を確かめられなければ `CANONICAL_SAVE_UNCONFIRMED`、保留があれば `CANONICAL_SAVE_HELD`、保存版が候補と違えば `EXPERIMENT_BLOCKED` で、置き換えた文書、変更の束の名前、確かめた版を返します。同期が一部を既に共有していることがあります。機械的に再実行せず、正本を Git で巻き戻しません。`spec-dock canonical status`、変更の束、保存済みの値、競合のコピー（`*.conflict-*`）、実験を先に確かめてから、次の操作を決めます。
+
+#### 片付け
+
+採否を決めた後、または回収が要るときは、対象と実パスを非公開で確かめ、`spec-dock experiment remove ID --path W --save` を `--yes` なしで計画してから、別に `--yes` で実行します。これは実験の worktree と sidecar を消す操作です。adopt はどれも消さず、保全したものを入力にも成功の条件にもしません。保全したものの置き場と表示の案内は「終わったら」と `experiment remove` の説明に従います（iss-00747 で直します）。
 
 ### 消える条件
 
