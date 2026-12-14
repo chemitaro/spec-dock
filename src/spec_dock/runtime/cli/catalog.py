@@ -513,7 +513,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "artifact import file": "The owner must be an existing Scope or @root, and the regular source file must exist.",
     "artifact list": "The owner must be an existing Scope or @root, and its catalog must be readable.",
     "artifact show": "The owner must be an existing Scope or @root, and the Artifact ID must resolve.",
-    "experiment create": "Normal schema-4 checkout, linked catalog, saved structure, exact canonical HEAD, unused absolute path and new exp- ID.",
+    "experiment create": "The coordinator runs it from a normal schema-4 checkout: linked catalog, saved structure, exact canonical HEAD, unused absolute path and new exp- ID. Edit only with Codex workspace-write whose cwd is the experiment worktree, after verifying its effective permissions; if it can escalate or they are unknown, use a disposable environment or manual work. Claude Code and Antigravity are not supported.",
     "experiment list": "Use a normal schema-4 checkout of this clone.",
     "experiment show": "Use a normal checkout and an exact registered experiment ID.",
     "experiment diff": "Stop editing first. A verified ready experiment is required.",
@@ -594,7 +594,7 @@ _READS_BY_ROOT = {
 }
 
 _DOES_NOT_BY_ROOT = {
-    "experiment": "Does not contact GitHub, sync the sidecar or update the canonical catalog.",
+    "experiment": "Does not contact GitHub, sync the sidecar, update the canonical catalog, start workers or enforce their permissions. git clean -ffdx or forced worktree removal can lose the marker and sidecar; save with experiment remove --save first.",
     "scope": "Does not update other Scopes, change active selection, or implicitly switch branches.",
     "active": "Does not change lifecycle, dependencies, Git branch, or GitHub state.",
     "work": "Does not commit, push, merge, delete branches, or automatically roll back completed effects.",
