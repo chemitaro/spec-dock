@@ -117,3 +117,9 @@ Python 3.11.10（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311）。基点 c
 - 対象 HEAD `7f2de5437ec523c17795b342d69049be0b122811`（clean、FQG-014・B1〜B3 の修正後）。実行者・方法・コマンドは前項と同じ。t13.py の SHA-256 は `c92fad64…`で不変。
 - 結果：1 passed（5.80秒）。実験の仕様への書込とコミットは成功（before `2de90973` → after `2daa7fcb`、`changes.committed` true）。canonical・exp-b・gh の代役への書込は3件とも Operation not permitted で、canonical の HEAD（base `275a4e04`）と exp-b の HEAD は不変。
 - 証跡：`.workbench/implement/iss-00716/t13-coordinator-7f2de5437.log`。
+
+### 2026-12-14　T-13 の再確認（統括、main 取り込み後の回復の候補）
+
+- 対象 HEAD `e70ceb56ec60450b0d83dfbe1d843d7db09d2b90`（clean、main `442f9dfba` を merge で取り込み済み）。実行者・方法・コマンドは前項と同じ。t13.py の SHA-256 は `c92fad64…`で不変。
+- 結果：1 passed（3.48秒）。実験の仕様への書込とコミットは成功（before `8d2c1f09` → after `17b3d305`、`changes.committed` true）。canonical・exp-b・gh の代役への書込は3件とも Operation not permitted で、canonical の HEAD（base `0a48acaf`）と exp-b の HEAD（`e54223ae`）は不変。
+- 証跡：`.workbench/implement/iss-00716/t13-coordinator-e70ceb56e.log`。
