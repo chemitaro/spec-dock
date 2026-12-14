@@ -82,7 +82,14 @@ def test_create_partial_failure(world: CanonicalWorld, base: str, monkeypatch: p
     if fault == "checkout":
         monkeypatch.setattr(experiments, "checkout", fail)
     if fault == "commit":
-        monkeypatch.setattr(experiment_checkout, "git", fail)
+        original_git = experiment_checkout.git
+
+        def fail_commit(root: Path, *args: str, data: bytes | None = None) -> bytes:
+            if "commit" in args:
+                raise OSError("injected commit failure")
+            return original_git(root, *args, data=data)
+
+        monkeypatch.setattr(experiment_checkout, "git", fail_commit)
     if fault == "link":
         monkeypatch.setattr(store, "verify", fail)
     code, payload = world.run("experiment", "create", "exp-a", "iss-2003", "--base", base, "--path", str(path), "--yes")
@@ -96,6 +103,13 @@ def test_create_partial_failure(world: CanonicalWorld, base: str, monkeypatch: p
     assert json.loads(record.read_text())["phase"] == "creating"
     assert str(path) in str(payload["error"]["details"])
     assert path.exists() == (fault not in ("reserve", "add"))
+    if fault == "commit":
+        side = path / store.SIDECAR
+        requirement = world.relative("issue", 2003) / "requirement.md"
+        assert (side / ".git/index").is_file()
+        assert (side / requirement).read_bytes() == (world.catalog / requirement).read_bytes()
+        assert str(requirement) in git(side, "ls-files").splitlines()
+        assert not git(side, "rev-parse", "--verify", "HEAD", check=False)
 
 
 def test_create_reserves_missing_worktree_after_interruption(

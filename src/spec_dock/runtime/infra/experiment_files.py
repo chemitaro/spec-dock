@@ -47,13 +47,16 @@ def observe(record: Record) -> Observation:
         if any(mode not in ("100644", "100755") or not name.startswith(prefixes) for name, (mode, _) in files.items()):
             raise ValueError("Unexpected path or mode in specification tree")
     disk: Files = {}
-    for path in side.rglob("*"):
+    pending = list(side.iterdir())
+    while pending:
+        path = pending.pop()
         name = str(path.relative_to(side))
         if name == ".git" or name.startswith(".git/") or name == MARKER:
             continue
         if path.is_symlink() or path.name.casefold() == ".git":
             raise ValueError(f"Unexpected link or nested repository: {name}")
         if path.is_dir():
+            pending.extend(path.iterdir())
             continue
         if not name.startswith(prefixes):
             raise ValueError(f"File outside experiment scopes: {name}")
@@ -61,8 +64,11 @@ def observe(record: Record) -> Observation:
     new = disk.keys() - tracked
     ignored = set()
     if new:
+        excludes = git(side, "config", "--null", "--path", "--get", "core.excludesFile", allowed=(0, 1))
+        options = ("-c", "core.excludesFile=" + excludes.removesuffix(b"\0").decode()) if excludes else ()
         raw = git(
             side,
+            *options,
             "check-ignore",
             "--no-index",
             "-z",

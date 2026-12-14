@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import os
 from pathlib import Path
 import subprocess
@@ -9,10 +11,22 @@ from typing import TYPE_CHECKING
 import unicodedata
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
 
-def git(root: Path, *args: str, data: bytes | None = None, allowed: Sequence[int] = (0,), timeout: float = 30) -> bytes:
+_timeout: ContextVar[float] = ContextVar("experiment_git_timeout", default=30)
+
+
+@contextmanager
+def git_timeout(seconds: float) -> Iterator[None]:
+    token = _timeout.set(seconds)
+    try:
+        yield
+    finally:
+        _timeout.reset(token)
+
+
+def git(root: Path, *args: str, data: bytes | None = None, allowed: Sequence[int] = (0,)) -> bytes:
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(
         GIT_CONFIG_NOSYSTEM="1",
@@ -24,6 +38,9 @@ def git(root: Path, *args: str, data: bytes | None = None, allowed: Sequence[int
         GIT_TERMINAL_PROMPT="0",
         LC_ALL="C",
     )
+    if args == ("config", "--null", "--path", "--get", "core.excludesFile"):
+        # Read only the effective ignore path, never run plumbing under user configuration.
+        del env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_NOSYSTEM"]
     command = ["git", "-C", str(root)]
     for setting in (
         "core.hooksPath=/dev/null",
@@ -37,7 +54,7 @@ def git(root: Path, *args: str, data: bytes | None = None, allowed: Sequence[int
         command.extend(("-c", setting))
     try:
         result = subprocess.run(
-            [*command, *args], env=env, input=data, capture_output=True, timeout=timeout, check=False
+            [*command, *args], env=env, input=data, capture_output=True, timeout=_timeout.get(), check=False
         )
     except subprocess.TimeoutExpired as exc:
         raise OSError(f"git {args[0]} timed out") from exc

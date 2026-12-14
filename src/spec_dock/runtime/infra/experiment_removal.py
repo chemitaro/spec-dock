@@ -79,6 +79,8 @@ def preflight(common: Path, record: Record) -> str:
         raise ValueError("Expected unlocked detached worktree")
     admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
     check_admin(admin)
+    if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
+        raise ValueError("Product worktree has private refs")
     check_admin(s / ".git")
     if (
         git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]

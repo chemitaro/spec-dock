@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.canonical_catalog import require_linked
+from spec_dock.runtime.application.project_context import parse_declaration_object
 from spec_dock.runtime.domain.canonical_layout import scope_relative
 from spec_dock.runtime.infra.experiment_git import Files, Tree, blobs, check_configuration, destination, head, tree
 from spec_dock.runtime.infra.github_snapshot import SnapshotStore
@@ -61,7 +61,7 @@ def prepare(args: argparse.Namespace, context: ProjectContext) -> Source:
     declaration = "spec-dock/workspace.json"
     if declaration not in product or product[declaration][0] == "120000":
         raise ValueError("Missing regular product declaration")
-    workspace = json.loads(blobs(context.root, {declaration: product[declaration]})[declaration][1])
+    workspace = parse_declaration_object(blobs(context.root, {declaration: product[declaration]})[declaration][1])
     if (
         not isinstance(workspace, dict)
         or type(workspace.get("schema_version")) is not int

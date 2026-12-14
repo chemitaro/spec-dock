@@ -13,7 +13,7 @@ import stat
 import tempfile
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.infra.experiment_git import git, head, inventory
+from spec_dock.runtime.infra.experiment_git import check_configuration, git, head, inventory
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -60,21 +60,38 @@ def sync_dir(path: Path) -> None:
         os.close(fd)
 
 
+def confirmed_absent(path: Path) -> bool:
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def write_record(path: Path, record: Record, *, new: bool = False) -> None:
+    pending = path.with_suffix(".publishing")
+    publishing = record["phase"] == "ready"
+    if publishing:
+        pending.touch(mode=0o600, exist_ok=False)
+        sync_dir(path.parent)
     raw = json.dumps(record, ensure_ascii=False, sort_keys=True).encode()
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-", delete=False) as stream:
         temp = Path(stream.name)
         try:
             stream.write(raw)
             stream.flush()
             os.fsync(stream.fileno())
-            if new:
-                os.link(temp, path)
-            else:
-                temp.replace(path)
+            # All writers hold the clone lock. Publish a single-link inode in one rename.
+            if new and os.path.lexists(path):
+                raise FileExistsError(path)
+            temp.replace(path)
         finally:
             temp.unlink(missing_ok=True)
     sync_dir(path.parent)
+    if publishing:
+        pending.unlink()
 
 
 def marker(record: Record) -> dict[str, object]:
@@ -131,6 +148,11 @@ def verify(common: Path, record: Record) -> None:
             raise ValueError("Experiment marker mismatch")
     if os.readlink(w / LINK) != ".agent/experiment-spec" or (w / LINK).resolve() != s:  # noqa: PTH115 - compare literal link bytes
         raise ValueError("Wrong experiment link")
+    # Reject redirected storage before any Git command touches the sidecar.
+    manifest(s / ".git")
+    check_configuration(s)
+    if git(s, "rev-parse", "--show-toplevel").removesuffix(b"\n") != os.fsencode(s):
+        raise ValueError("Unexpected sidecar worktree")
     for name in ("commondir", "objects/info/alternates", "objects/info/http-alternates", "shallow", "info/grafts"):
         if os.path.lexists(s / ".git" / name):
             raise ValueError(f"External Git storage or history override: {name}")
@@ -169,7 +191,14 @@ def records(common: Path) -> dict[str, Record]:
         return result
     for path in sorted(directory.iterdir()):
         info = path.lstat()
-        if info.st_uid != os.geteuid() or info.st_mode & 0o077 or path.suffix != ".json":
+        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError(f"Unsafe experiment record {path}")
+        if re.fullmatch(r"\.pending-[a-z0-9_]+", path.name) or (
+            path.suffix == ".publishing" and path.with_suffix(".json").exists()
+        ):
+            regular(path)
+            continue
+        if path.suffix != ".json":
             raise ValueError(f"Unsafe experiment record {path}")
         value = json.loads(regular(path).decode())
         if (
@@ -181,6 +210,8 @@ def records(common: Path) -> dict[str, Record]:
         ):
             raise ValueError(f"Invalid experiment record {path}")
         validate_record(value, path)
+        if value["phase"] == "ready" and os.path.lexists(path.with_suffix(".publishing")):
+            value["phase"] = "creating"
         result[path.stem] = value
     return result
 

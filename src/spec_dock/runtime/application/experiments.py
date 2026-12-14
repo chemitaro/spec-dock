@@ -12,9 +12,15 @@ from spec_dock.runtime.domain.experiment_patch import make_patch
 from spec_dock.runtime.infra import experiment_store as store
 from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
 from spec_dock.runtime.infra.experiment_files import observe
-from spec_dock.runtime.infra.experiment_git import git
+from spec_dock.runtime.infra.experiment_git import git, git_timeout
 from spec_dock.runtime.presentation.command_data import FamilyData
-from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
+from spec_dock.runtime.presentation.envelope import (
+    Diagnostic,
+    Effect,
+    OperationResult,
+    RecoveryInstructions,
+    redact_text,
+)
 
 if TYPE_CHECKING:
     import argparse
@@ -36,6 +42,8 @@ class Progress:
         try:
             yield
         except (OSError, ValueError):
+            if kind == "experiment.reserve" and store.confirmed_absent(target):
+                raise
             self.effects.append(Effect(kind, "unknown", str(target)))
             raise
         self.effects.append(Effect(kind, "succeeded", str(target)))
@@ -125,13 +133,16 @@ def perform(
     except FileNotFoundError as exc:
         raise ValueError("Experiment files are missing") from exc
     if namespace.command_path == "experiment diff":
+        patch = make_patch(observation.initial, observation.final)
+        if any(redact_text(value) != value for entry in patch for value in entry.values()):
+            raise ValueError("Redaction would change the patch. Recover original data with experiment remove --save.")
         return {
             **found,
             "state": "ready",
             "editable": True,
             "changes": observation.changes,
             "patch_version": 1,
-            "patch": make_patch(observation.initial, observation.final),
+            "patch": patch,
         }, ()
     return remove(namespace, context, found, observation, progress, apply=apply)
 
@@ -142,7 +153,7 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
     planned = namespace.dry_run or (changing and not namespace.yes)
     progress = Progress()
     try:
-        with store.locked(context.common_dir):
+        with git_timeout(namespace.timeout), store.locked(context.common_dir):
             result, effects = perform(namespace, context, apply=changing and not planned, progress=progress)
     except (OSError, ValueError) as exc:
         io_failure = isinstance(exc, OSError)
