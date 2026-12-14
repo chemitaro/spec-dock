@@ -2,28 +2,91 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.experiment_source import prepare
+from spec_dock.runtime.infra import experiment_store as store
+from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
+from spec_dock.runtime.infra.experiment_git import git
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Iterator
+    from pathlib import Path
 
     from spec_dock.runtime.application.project_context import ProjectContext
 
 
+@dataclass
+class Progress:
+    effects: list[Effect] = field(default_factory=list)
+    stage: str = "preflight"
+    paths: dict[str, str] = field(default_factory=dict)
+
+    @contextmanager
+    def writing(self, kind: str, target: Path) -> Iterator[None]:
+        self.stage = kind
+        try:
+            yield
+        except (OSError, ValueError):
+            self.effects.append(Effect(kind, "unknown", str(target)))
+            raise
+        self.effects.append(Effect(kind, "succeeded", str(target)))
+        self.stage = "verify"
+
+
 def perform(
-    namespace: argparse.Namespace, context: ProjectContext, *, apply: bool
+    namespace: argparse.Namespace, context: ProjectContext, *, apply: bool, progress: Progress
 ) -> tuple[dict[str, object], tuple[Effect, ...]]:
-    if namespace.command_path == "experiment create" and not apply:
+    if namespace.command_path == "experiment create":
+        common = context.common_dir
+        path = store.private_dir(common, "records") / (namespace.experiment_id + ".json")
+        existing = store.records(common)
+        if namespace.experiment_id in existing or any(
+            item["phase"] != "removed" and item["worktree"] == namespace.path for item in existing.values()
+        ):
+            raise ValueError("Experiment ID or path already reserved")
         source = prepare(namespace, context)
-        return source.record, (
-            Effect("experiment.reserve", "planned", namespace.experiment_id),
-            Effect("git.worktree.add", "planned", str(source.worktree)),
-            Effect("experiment.sidecar", "planned", str(source.sidecar)),
-        )
+        w, s, record = source.worktree, source.sidecar, source.record
+        steps = [
+            ("experiment.reserve", path),
+            ("git.worktree.add", w),
+            ("experiment.marker", w / store.MARKER),
+            ("experiment.checkout", w),
+            ("experiment.sidecar", s),
+            ("experiment.link", w / store.LINK),
+            ("experiment.ready", path),
+        ]
+        if not apply:
+            return record, tuple(Effect(kind, "planned", str(target)) for kind, target in steps)
+        progress.paths.update(worktree=str(w), sidecar=str(s), record=str(path))
+        store.private_dir(common, "records", create=True)
+        with progress.writing(*steps[0]):
+            store.write_record(path, record, new=True)
+        with progress.writing(*steps[1]):
+            git(context.root, "worktree", "add", "--detach", "--no-checkout", str(w), str(record["code"]))
+        with progress.writing(*steps[2]):
+            store.put_marker(w, record)
+        with progress.writing(*steps[3]):
+            checkout(w, str(record["code"]), source.product)
+        with progress.writing(*steps[4]):
+            record["initial"] = initialize(s, record, source.files)
+        with progress.writing(*steps[5]):
+            (w / store.LINK).symlink_to(".agent/experiment-spec")
+        record["identity"] = store.identify(common, w, s)
+        store.verify(common, record)
+        for target in (store.MARKER, store.SIDECAR, store.LINK):
+            git(w, "check-ignore", "--", target)
+        if git(w, "status", "--porcelain", "-z", "--untracked-files=all"):
+            raise ValueError("Product checkout is not clean")
+        record.update(phase="ready", digest=store.digest(s))
+        with progress.writing(*steps[6]):
+            store.write_record(path, record)
+        return record, tuple(progress.effects)
     raise ValueError(
         f"{namespace.command_path} cannot {'apply' if apply else 'inspect'} an unverified experiment in {context.root}"
     )
@@ -33,16 +96,23 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
     command = namespace.command_path
     changing = command in ("experiment create", "experiment remove")
     planned = namespace.dry_run or (changing and not namespace.yes)
+    progress = Progress()
     try:
-        result, effects = perform(namespace, context, apply=changing and not planned)
+        with store.locked(context.common_dir):
+            result, effects = perform(namespace, context, apply=changing and not planned, progress=progress)
     except (OSError, ValueError) as exc:
         io_failure = isinstance(exc, OSError)
-        details = {"experiment_id": getattr(namespace, "experiment_id", None), "stage": "preflight"}
+        details = {
+            "experiment_id": getattr(namespace, "experiment_id", None),
+            "stage": progress.stage,
+            **progress.paths,
+        }
         return OperationResult(
             command,
-            "failed",
+            "partial" if progress.effects else "failed",
             FamilyData("experiment", {}),
-            5 if io_failure else 3,
+            6 if progress.effects else 5 if io_failure else 3,
+            effects=tuple(progress.effects),
             error=Diagnostic("EXPERIMENT_IO_FAILED" if io_failure else "EXPERIMENT_BLOCKED", str(exc), details),
             recovery=RecoveryInstructions((
                 "Have the coordinator inspect the records, worktree inventory and markers. Preserve remaining files before cleanup.",

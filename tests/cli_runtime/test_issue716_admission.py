@@ -106,7 +106,7 @@ def test_admission_confirmation_and_effects(
     writes: list[str] = []
 
     def perform(
-        args: argparse.Namespace, context: ProjectContext, *, apply: bool
+        args: argparse.Namespace, context: ProjectContext, *, apply: bool, progress: object
     ) -> tuple[dict[str, object], tuple[Effect, ...]]:
         if apply:
             writes.append(args.path)
