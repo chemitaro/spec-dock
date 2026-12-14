@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.experiment_remove import remove
 from spec_dock.runtime.application.experiment_source import prepare
 from spec_dock.runtime.domain.experiment_patch import make_patch
 from spec_dock.runtime.infra import experiment_store as store
@@ -132,7 +133,7 @@ def perform(
             "patch_version": 1,
             "patch": make_patch(observation.initial, observation.final),
         }, ()
-    raise ValueError("Experiment not available for this operation")
+    return remove(namespace, context, found, observation, progress, apply=apply)
 
 
 def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
