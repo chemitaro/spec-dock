@@ -87,7 +87,9 @@ def saved_files(root: Path, current: str, prefixes: list[str]) -> Files:
             else:
                 value = ("100755" if info.st_mode & 0o100 else "100644", regular(path))
             if relative not in saved:
-                if name.endswith((".md", ".cue", ".html")) or value[0] == "120000":
+                if (str(directory.relative_to(root)) in prefixes and name.endswith((".md", ".cue", ".html"))) or value[
+                    0
+                ] == "120000":
                     raise ValueError("Untracked input")
                 untracked.append(relative)
             elif saved[relative] != value:

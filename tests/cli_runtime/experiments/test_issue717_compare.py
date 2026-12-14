@@ -132,3 +132,11 @@ def test_compare_invalid_inputs(world: CanonicalWorld, created: Path, monkeypatc
     git(created / "spec-dock/.agent/experiment-spec", "remote", "add", "extra", "file:///unused")
     with pytest.raises(ValueError):
         compare(context, "exp-a", 30)
+
+
+def test_compare_ignored_scratch_is_not_input(world: CanonicalWorld, created: Path) -> None:
+    issue = world.catalog / world.relative("issue", 2003)
+    (issue / ".workbench").mkdir()
+    (issue / ".workbench/notes.md").write_text("ignored scratch")
+    code, p = world.run("experiment", "compare", "exp-a")
+    assert code == 0 and "notes.md" not in str(p), p
