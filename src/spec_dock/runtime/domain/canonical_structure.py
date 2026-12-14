@@ -62,6 +62,7 @@ LABEL_DEFINITIONS: Final = (
     LabelDefinition("spec-dock:epic", "1d76db", "SpecDock Epic scope"),
     LabelDefinition("spec-dock:issue", "0e8a16", "SpecDock Issue scope"),
     LabelDefinition("spec-dock:in-progress", "fbca04", "SpecDock work in progress"),
+    LabelDefinition("spec-dock:no-close", "bfdadc", "Do not close an Issue with this pull request"),
 )
 _KINDS_BY_LABEL: Final[Mapping[str, ScopeKind]] = {label: kind for kind, label in KIND_LABELS.items()}
 _KINDS_BY_PREFIX: Final[Mapping[str, ScopeKind]] = {prefix: kind for kind, prefix in ID_PREFIXES.items()}
