@@ -174,3 +174,354 @@ def test_pr_gate_middle_commit_page(github, capsys, monkeypatch):
 
     monkeypatch.setattr(GithubApi, "request", request)
     assert gate(capsys)[0] == 3
+
+
+def issue(number, kind, parent=None):
+    return {
+        "number": number,
+        "databaseId": 100 + number,
+        "title": "private issue",
+        "state": "OPEN",
+        "stateReason": None,
+        "updatedAt": "2026-12-14T00:00:00Z",
+        "createdAt": "2026-12-13T00:00:00Z",
+        "closedAt": None,
+        "url": f"https://github.com/org/repo/issues/{number}",
+        "labels": page({"name": f"spec-dock:{kind}"}),
+        "assignees": page(),
+        "parent": related(parent) if parent else None,
+        "subIssues": page(),
+        "blockedBy": page(),
+    }
+
+
+def related(number, state="OPEN"):
+    return {"number": number, "repository": {"nameWithOwner": "Org/Repo"}, "title": "blocker", "state": state}
+
+
+@pytest.fixture
+def scopes(github):
+    pr, repo, _, _ = github
+    nodes = [issue(1, "initiative"), issue(2, "epic", 1), issue(3, "issue", 2)]
+    nodes[0]["subIssues"] = page(related(2))
+    nodes[1]["subIssues"] = page(related(3))
+    repo["issues"] = page(*nodes)
+    pr["headRefName"] = "iss-00003"
+    return nodes
+
+
+@pytest.mark.parametrize("branch", ["iss-00003", "epic-00002", "init-00001"])
+@pytest.mark.parametrize("suffix", ["", "-part"])
+@pytest.mark.parametrize("base", ["develop", "staging"])
+def test_pr_gate_scoped_exception(github, scopes, capsys, branch, suffix, base):
+    github[0].update(headRefName="team/" + branch + suffix, baseRefName=base)
+    code, reply = gate(capsys)
+    assert code == 0 and reply["data"]["result"]["target"] == branch
+    scopes[0]["blockedBy"] = page(related(8))
+    scopes[2]["labels"] = page({"name": "spec-dock:issue"}, {"name": "spec-dock:in-progress"})
+    code, reply = gate(capsys)
+    assert code == 3 and reply["data"]["result"]["blockers"] == [8]
+
+
+@pytest.mark.parametrize(
+    "kind", ["closed", "not_planned", "external", "unknown", "mismatch", "partial", "missing_parent", "wrong_count"]
+)
+def test_pr_gate_readiness(github, scopes, capsys, kind):
+    pr, repo, _, _ = github
+    if kind == "mismatch":
+        pr["headRefName"] = "epic-00003"
+    if kind == "closed":
+        scopes[0].update(state="CLOSED", stateReason="COMPLETED")
+    if kind == "not_planned":
+        scopes[2]["blockedBy"] = page(related(4, "CLOSED"))
+        blocker = issue(4, "issue", 2)
+        blocker.update(state="CLOSED", stateReason="NOT_PLANNED")
+        repo["issues"] = page(*scopes, blocker)
+    if kind == "external":
+        scopes[2]["blockedBy"] = page(related(7, "CLOSED"))
+    if kind == "unknown":
+        scopes[2]["blockedBy"] = page({"number": 7, "repository": {"nameWithOwner": "x/y"}, "state": "OPEN"})
+    if kind == "partial":
+        repo["issues"]["totalCount"] = 4
+    if kind == "missing_parent":
+        del scopes[2]["parent"]
+    if kind == "wrong_count":
+        scopes[2]["blockedBy"]["totalCount"] = -1
+    code, _ = gate(capsys)
+    assert code == (0 if kind == "external" else 3 if kind in ("closed", "not_planned") else 5)
+
+
+@pytest.fixture
+def normal(github, scopes, monkeypatch):
+    import base64
+    import hashlib
+
+    pr, _, _, _ = github
+    pr.update(labels=page(), body="Closes #3", closing=page({"number": 3, "repository": {"id": "R"}}))
+    files = {f"{name}.md": b"legacy" for name in ("requirement", "design", "plan")}
+    original = GithubApi.request
+    canonical = "c" * 40
+
+    def request(self, method, endpoint, **kwargs):
+        if "/git/" not in endpoint:
+            return original(self, method, endpoint, **kwargs)
+        assert method == "GET"
+        blobs = {hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest(): data for data in files.values()}
+
+        def entry(path, oid, mode="040000"):
+            return {"path": path, "sha": oid, "mode": mode, "type": "tree" if mode == "040000" else "blob"}
+
+        trees = {
+            canonical: [entry("00000-00999", "d" * 40)],
+            "d" * 40: [entry("iss-00003", "e" * 40)],
+            "e" * 40: [
+                entry(name, next(oid for oid, data in blobs.items() if data == content), "100644")
+                for name, content in files.items()
+            ],
+            BASE: [entry("spec-dock", "f" * 40)],
+            "f" * 40: [],
+        }
+        key = endpoint.rsplit("/", 1)[-1]
+        result: object
+        if endpoint.endswith("/git/ref/heads/spec-dock/canonical"):
+            result = {"ref": "refs/heads/spec-dock/canonical", "object": {"type": "commit", "sha": canonical}}
+        elif "/trees/" in endpoint:
+            result = {"sha": key, "truncated": False, "tree": trees[key]}
+        elif "/commits/" in endpoint:
+            result = {"sha": key, "tree": {"sha": key}}
+        else:
+            result = {
+                "sha": key,
+                "encoding": "base64",
+                "size": len(blobs[key]),
+                "content": base64.b64encode(blobs[key]).decode(),
+            }
+        return GithubResponse(200, {}, result)
+
+    monkeypatch.setattr(GithubApi, "request", request)
+    return files
+
+
+@pytest.mark.parametrize("source", ["body", "manual", "both"])
+def test_pr_gate_legacy(normal, github, capsys, source):
+    pr = github[0]
+    if source != "body":
+        pr["manual"] = pr["closing"]
+    if source == "manual":
+        pr["body"] = ""
+    code, reply = gate(capsys)
+    assert code == 0 and reply["data"]["result"]["canonical_sha"] == "c" * 40
+
+
+@pytest.mark.parametrize("problem", ["missing", "mixed", "conflict", "child", "invalid", "import", "warning", "clean"])
+def test_pr_gate_documents(normal, scopes, capsys, problem, tmp_path):
+    from tests.support.cue_scopes import place_sample
+
+    if problem == "missing":
+        del normal["design.md"]
+    elif problem == "mixed":
+        normal["plan.cue"] = b"package spec"
+    elif problem == "conflict":
+        normal["requirement.md.conflict-machine"] = b"conflict"
+    elif problem == "child":
+        scopes[2]["subIssues"] = page(related(99))
+    else:
+        sample = place_sample(tmp_path / "sample", "issue-strict-complete")
+        normal.clear()
+        normal.update({p.name: p.read_bytes() for p in sample.iterdir() if p.is_file()})
+        if problem == "warning":
+            del normal["explanation.html"]
+        if problem == "invalid":
+            normal["design.cue"] = b"package spec\nprivate: ["
+        if problem == "import":
+            normal["design.cue"] = b'package spec\nimport "example.invalid/remote"\n'
+    code, reply = gate(capsys)
+    if problem == "warning":
+        assert "EXPLANATION_MISSING" in reply["data"]["result"]["warnings"]
+    assert code == (0 if problem in ("clean", "warning") else 5 if problem == "child" else 3)
+
+
+def test_pr_gate_partial_competitor_keeps_confirmed_rejection(github, capsys):
+    pr, repo, _, waits = github
+    pr["title"] = "Fixes #7"
+    other = deepcopy(pr)
+    other.update(number=12, title="ok", closing=None)
+    repo["pullRequests"] = page(pr, other)
+    code, reply = gate(capsys)
+    assert code == 3 and reply["data"]["result"]["reason"] == "INDEPENDENT_DIRECTIVE"
+    assert not waits
+    pr["title"] = "ok"
+    assert gate(capsys)[0] == 5
+
+
+def test_pr_gate_foreign_reference_in_same_number(normal, github, capsys):
+    github[0]["closing"]["nodes"][0]["repository"]["id"] = "other"
+    assert gate(capsys)[0] == 3
+
+
+def test_pr_gate_read_all_blockers(scopes, monkeypatch, capsys):
+    original = GithubApi.request
+    scopes[2]["blockedBy"] = page(*[related(i, "CLOSED") for i in range(4, 104)])
+    scopes[2]["blockedBy"]["totalCount"] = 101
+
+    def request(self, method, endpoint, **kwargs):
+        if "dependencies/blocked_by" not in endpoint:
+            return original(self, method, endpoint, **kwargs)
+        assert method == "GET" and "/issues/3/" in endpoint
+        numbers = range(4, 104) if endpoint.endswith("page=1") else [104]
+        return GithubResponse(
+            200,
+            {},
+            [
+                {
+                    "number": i,
+                    "repository_url": "https://api.github.com/repos/org/repo",
+                    "title": "upstream",
+                    "state": "closed" if i < 104 else "open",
+                }
+                for i in numbers
+            ],
+        )
+
+    monkeypatch.setattr(GithubApi, "request", request)
+    code, reply = gate(capsys)
+    assert code == 3 and reply["data"]["result"]["blockers"] == [104]
+
+
+def test_pr_gate_cue_environment(normal, tmp_path, monkeypatch, capsys):
+    import os
+    import shutil
+    import sys
+
+    from tests.support.cue_scopes import place_sample
+
+    sample = place_sample(tmp_path / "sample", "issue-strict-complete")
+    normal.clear()
+    normal.update({p.name: p.read_bytes() for p in sample.iterdir() if p.is_file()})
+    original = shutil.which("cue")
+    probe = tmp_path / "cue"
+    probe.write_text(f"""#!{sys.executable}
+import os,sys
+assert 'GH_TOKEN' not in os.environ and 'GITHUB_TOKEN' not in os.environ
+assert os.environ['CUE_REGISTRY']=='none'
+os.execv({original!r},[{original!r},*sys.argv[1:]])
+""")
+    probe.chmod(0o755)
+    monkeypatch.setenv("GH_TOKEN", "secret")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret")
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    assert gate(capsys)[0] == 0
+
+
+def test_pr_gate_batch_shared_round(normal, github, monkeypatch, capsys):
+    from threading import Barrier
+
+    from spec_dock.runtime.application.pr_gate import evaluate_batch
+    from spec_dock.runtime.infra.github_structure import GithubRepository, GithubStructureClient
+
+    pr, repo, _, waits = github
+    other = deepcopy(pr)
+    other.update(number=15, headRefName="topic", labels=page({"name": "spec-dock:no-close"}), closing=page(), body="")
+    repo["pullRequests"] = page(pr, other)
+    barrier = Barrier(2, timeout=2)
+    original = GithubApi.request
+
+    def request(self, method, endpoint, **kwargs):
+        if "/compare/" in endpoint:
+            barrier.wait()
+        return original(self, method, endpoint, **kwargs)
+
+    monkeypatch.setattr(GithubApi, "request", request)
+    batch = evaluate_batch(GithubStructureClient(GithubRepository.parse("org/repo"), GithubApi()))
+    assert batch.complete and waits == [2]
+    assert batch.results[11].reason is None and batch.results[15].reason is None
+    assert gate(capsys)[0] == 0 and waits == [2, 2]
+
+
+@pytest.mark.parametrize("state", ["truncated", "link", "digest", "ref", "configuration"])
+def test_pr_gate_catalog_integrity(normal, monkeypatch, capsys, state):
+    original = GithubApi.request
+
+    def request(self, method, endpoint, **kwargs):
+        response = original(self, method, endpoint, **kwargs)
+        body = response.body
+        assert isinstance(body, dict)
+        if endpoint.endswith("/trees/" + "e" * 40):
+            if state == "truncated":
+                body["truncated"] = True
+            if state == "link":
+                body["tree"][0]["mode"] = "120000"
+            if state == "configuration":
+                body["tree"].append({"path": "cue.mod", "mode": "040000", "type": "tree", "sha": "e" * 40})
+        if "/blobs/" in endpoint and state == "digest":
+            body["content"] = "AA=="
+        if "/git/ref/" in endpoint and state == "ref":
+            body["ref"] = "refs/heads/other"
+        return response
+
+    monkeypatch.setattr(GithubApi, "request", request)
+    assert gate(capsys)[0] != 0
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("late", 0), ("last", 5), ("reversal", 0), ("stale", 5), ("manual", 0)])
+def test_pr_gate_convergence_after_body_edit(normal, github, capsys, monkeypatch, mode, expected):
+    pr, _, _, waits = github
+    good = deepcopy(pr["closing"])
+    old = page({"number": 6, "repository": {"id": "R"}})
+    if mode == "manual":
+        pr.update(body="", manual=good)
+    elif mode != "reversal":
+        pr["closing"] = old
+
+    def change(seconds):
+        waits.append(seconds)
+        i = len(waits)
+        if mode == "reversal":
+            pr["title"] = "edited"
+        if (mode == "late" and i == 2) or (mode == "last" and i == 3):
+            pr["closing"] = good
+
+    monkeypatch.setattr("time.sleep", change)
+    code, _ = gate(capsys)
+    assert code == expected
+    assert waits == [2] * ({"manual": 1, "reversal": 2}.get(mode, 3))
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "non_default",
+        "wrong",
+        "several",
+        "none",
+        "epic",
+        "init",
+        "ambiguous",
+        "title",
+        "foreign",
+        "unscoped",
+        "same_commit",
+    ],
+)
+def test_pr_gate_normal_rejections(normal, github, capsys, case):
+    pr, _, compare, _ = github
+    if case == "non_default":
+        pr["baseRefName"] = "main"
+    if case in ("wrong", "several", "none"):
+        numbers = {"wrong": [4], "several": [3, 4], "none": []}[case]
+        pr["body"] = "\n".join(f"Closes #{n}" for n in numbers)
+        pr["closing"] = page(*[{"number": n, "repository": {"id": "R"}} for n in numbers])
+    if case in ("epic", "init", "ambiguous", "unscoped"):
+        pr["headRefName"] = {
+            "epic": "epic-00002",
+            "init": "init-00001",
+            "ambiguous": "iss-00003-iss-00004",
+            "unscoped": "topic",
+        }[case]
+    if case == "title":
+        pr["title"] = "Fixes #3"
+    if case == "foreign":
+        pr["body"] = "Resolves other/repo#3"
+    if case == "same_commit":
+        compare["commits"][0]["commit"]["message"] = "Closes #3"
+    assert gate(capsys)[0] == 3

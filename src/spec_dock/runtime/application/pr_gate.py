@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.canonical_scope_change import require_known_children
+from spec_dock.runtime.application.pr_documents import check_remote_documents
+from spec_dock.runtime.domain.canonical_readiness import evaluate_readiness
 from spec_dock.runtime.domain.pr_gate import assess
-from spec_dock.runtime.infra.github_structure import GithubStructureError
-from spec_dock.runtime.infra.pr_gate import read_pulls
+from spec_dock.runtime.infra.pr_catalog import Catalog, InvalidDocuments
+from spec_dock.runtime.infra.pr_gate import READ_ERRORS, read_pulls, read_structure
 
 if TYPE_CHECKING:
+    from spec_dock.runtime.domain.canonical_structure import StructureSnapshot
     from spec_dock.runtime.domain.pr_gate import Pull
     from spec_dock.runtime.infra.github_structure import GithubStructureClient
     from spec_dock.runtime.infra.pr_gate import Observation
-
-READ_ERRORS = (GithubStructureError, ValueError, TypeError, KeyError, AttributeError, IndexError, OSError, RuntimeError)
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Batch:
     observation: Observation | None
     results: dict[int, Verdict]
     complete: bool
+    structure: StructureSnapshot | None = None
 
 
 def evaluate_batch(client: GithubStructureClient) -> Batch:
@@ -62,12 +65,65 @@ def evaluate_batch(client: GithubStructureClient) -> Batch:
                 verdict = Verdict(pull, link.target, link.reason)
             elif not stable:
                 verdict = Verdict(pull, link.target, "UNSTABLE", True)
-            elif link.target:
-                verdict = Verdict(pull, link.target, "SCOPE_UNVERIFIED", True)
             else:
-                verdict = Verdict(pull, None, None)
+                verdict = Verdict(pull, link.target, None)
             results[pull.number] = verdict
+        if current.incomplete:
+            results.update({number: Verdict(None, None, "READ_FAILED", True) for number in current.incomplete})
+            return Batch(current, results, False)
         if stable or not current.pulls:
-            return Batch(current, results, True)
+            return _scopes(client, current, results)
         previous = current
     return Batch(previous, results, False)
+
+
+def _scopes(client: GithubStructureClient, current: Observation, results: dict[int, Verdict]) -> Batch:
+    candidates = [v for v in results.values() if v.target and not v.reason]
+    if not candidates:
+        return Batch(current, results, True)
+    try:
+        snapshot = read_structure(client, current.repo_id)
+    except READ_ERRORS:
+        for v in candidates:
+            assert v.pull
+            results[v.pull.number] = replace(v, reason="STRUCTURE_UNAVAILABLE", unknown=True)
+        return Batch(current, results, False)
+    catalog = None
+    for v in candidates:
+        assert v.pull and v.target
+        n = v.pull.number
+        try:
+            ready = evaluate_readiness(snapshot, v.target)
+        except LookupError:
+            results[n] = replace(v, reason="SCOPE_MISMATCH", unknown=True)
+            continue
+        if not ready.ready:
+            results[n] = replace(
+                v,
+                reason="READINESS_UNKNOWN" if ready.unknown else "BLOCKED",
+                unknown=bool(ready.unknown),
+                blockers=tuple(b.number for b in ready.blockers) + tuple(u.number for u in ready.unknown),
+            )
+        elif not v.pull.no_close:
+            try:
+                require_known_children(snapshot, ready.number)
+                if snapshot.issues[ready.number].sub_issues or any(
+                    node.parent == ready.number for node in snapshot.issues.values()
+                ):
+                    # No Scope kind may be parented by an Issue.
+                    raise ValueError
+            except ValueError:
+                results[n] = replace(v, reason="DESCENDANT_UNKNOWN", unknown=True)
+                continue
+            try:
+                if catalog is None:
+                    catalog = Catalog(client, current.default_sha)
+                target = v.target
+                v = replace(v, canonical_sha=catalog.canonical_sha)
+                docs, definitions = catalog.documents(target)
+                results[n] = replace(v, warnings=check_remote_documents(docs, definitions))
+            except InvalidDocuments:
+                results[n] = replace(v, reason="INVALID_DOCUMENTS")
+            except READ_ERRORS:
+                results[n] = replace(v, reason="CATALOG_UNAVAILABLE", unknown=True)
+    return Batch(current, results, True, snapshot)

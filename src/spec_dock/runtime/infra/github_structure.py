@@ -313,9 +313,10 @@ _KIND_FILTER = ", ".join(f'"{label}"' for label in KIND_LABELS.values())
 FULL_READ_QUERY = f"""query($owner: String!, $name: String!, $after: String) {{
   rateLimit {{ cost remaining resetAt }}
   repository(owner: $owner, name: $name) {{
+    id
     issues(first: 100, after: $after, states: [OPEN, CLOSED],
            labels: [{_KIND_FILTER}]) {{
-      pageInfo {{ hasNextPage endCursor }}
+      totalCount pageInfo {{ hasNextPage endCursor }}
       nodes {{
         number databaseId title state stateReason updatedAt createdAt closedAt url
         labels(first: 20) {{ totalCount nodes {{ name }} }}
@@ -446,7 +447,7 @@ class GithubStructureClient:
             repository = _dict(data.get("repository"), "repository", "graphql")
             issues = _dict(repository.get("issues"), "issues", "graphql")
             for node in _list(issues.get("nodes"), "issue nodes", "graphql"):
-                fetched.append(self._fetched_from_graphql(_dict(node, "issue", "graphql")))
+                fetched.append(self.decode_structure_issue(_dict(node, "issue", "graphql")))
             page = _dict(issues.get("pageInfo"), "pageInfo", "graphql")
             if page.get("hasNextPage") is not True:
                 break
@@ -819,7 +820,7 @@ class GithubStructureClient:
             closed_at=_optional_text(item.get("closed_at"), "closed_at", endpoint),
         )
 
-    def _fetched_from_graphql(self, node: dict[str, object]) -> FetchedIssue:
+    def decode_structure_issue(self, node: dict[str, object]) -> FetchedIssue:
         endpoint = "graphql"
         number = _int(node.get("number"), "number", endpoint)
         labels_block = _dict(node.get("labels"), "labels", endpoint)
