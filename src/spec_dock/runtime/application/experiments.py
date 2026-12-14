@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.experiment_source import prepare
+from spec_dock.runtime.domain.experiment_patch import make_patch
 from spec_dock.runtime.infra import experiment_store as store
 from spec_dock.runtime.infra.experiment_checkout import checkout, initialize
 from spec_dock.runtime.infra.experiment_files import observe
@@ -112,9 +113,25 @@ def perform(
     found = records.get(namespace.experiment_id)
     if found is None:
         raise NotFound("Unknown experiment ID")
-    result = inspect_record(common, found)
     if namespace.command_path == "experiment show":
-        return result, ()
+        return inspect_record(common, found), ()
+    progress.paths.update(worktree=str(found["worktree"]), sidecar=str(found["sidecar"]))
+    if found["phase"] != "ready":
+        raise ValueError("Experiment is incomplete")
+    try:
+        store.verify(common, found)
+        observation = observe(found)
+    except FileNotFoundError as exc:
+        raise ValueError("Experiment files are missing") from exc
+    if namespace.command_path == "experiment diff":
+        return {
+            **found,
+            "state": "ready",
+            "editable": True,
+            "changes": observation.changes,
+            "patch_version": 1,
+            "patch": make_patch(observation.initial, observation.final),
+        }, ()
     raise ValueError("Experiment not available for this operation")
 
 
