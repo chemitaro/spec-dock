@@ -45,3 +45,18 @@ def listing(client: GithubStructureClient, *, work: bool) -> list[dict[str, Any]
 
 def heads(client: GithubStructureClient) -> dict[int, str]:
     return {node["number"]: sha(node["headRefOid"]) for node in listing(client, work=False)}
+
+
+def post(client: GithubStructureClient, run_id: str, head: str, state: str) -> None:
+    slug = client.repository.slug
+    client.api.request(
+        "POST",
+        f"repos/{slug}/statuses/{sha(head)}",
+        payload={
+            "context": "spec-dock/pr-gate",
+            "target_url": f"https://github.com/{slug}/actions/runs/{run_id}",
+            "state": state,
+        },
+        ok=frozenset({201}),
+        wait_rate_limit=False,
+    )
