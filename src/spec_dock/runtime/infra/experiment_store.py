@@ -266,6 +266,15 @@ def validate_record(value: Record, path: Path) -> None:
         or not re.fullmatch(r"exp-[a-z0-9][a-z0-9-]{0,58}", path.stem)
     ):
         raise ValueError(f"Invalid experiment record fields: {path}")
+    disposition = value["disposition"]
+    if value["phase"] in ("creating", "ready"):
+        valid = disposition is None and value["saved"] is None
+    elif disposition == "save":
+        valid = value["saved"] == str(path.parent.parent / "saved" / path.stem)
+    else:
+        valid = disposition in ("clean", "discard") and value["saved"] is None
+    if not valid:
+        raise ValueError("Invalid experiment disposition or backup destination")
     w = Path(str(value["worktree"]))
     if not w.is_absolute() or ".." in w.parts or str(w) != value["worktree"] or str(w / SIDECAR) != value["sidecar"]:
         raise ValueError("Invalid experiment paths")

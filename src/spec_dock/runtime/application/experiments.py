@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.experiment_remove import remove
@@ -25,7 +26,6 @@ from spec_dock.runtime.presentation.envelope import (
 if TYPE_CHECKING:
     import argparse
     from collections.abc import Iterator
-    from pathlib import Path
 
     from spec_dock.runtime.application.project_context import ProjectContext
 
@@ -36,6 +36,15 @@ class Progress:
     hidden: str | None = None
     stage: str = "preflight"
     paths: dict[str, str] = field(default_factory=dict)
+
+    locator: store.Record = field(default_factory=dict)
+
+    def locate(self, common: Path, experiment_id: str, saved: Path) -> None:
+        relative = f"spec-dock-experiments/v1/saved/{experiment_id}"
+        ref = {"base": "git_common_dir", "relative": relative, "experiment_id": experiment_id}
+        if not common.is_absolute() or saved != common / relative or any(redact_text(v) != v for v in ref.values()):
+            raise ValueError("Cannot safely identify the backup destination")
+        self.locator = {"saved_ref": ref, "saved": public_path(str(saved))}
 
     @contextmanager
     def writing(self, kind: str, target: Path) -> Iterator[None]:
@@ -76,6 +85,19 @@ def recovery_view(record: store.Record, reason: str) -> store.Record:
     }
 
 
+def public_path(path: str) -> str | None:
+    return path if redact_text(path) == path else None
+
+
+def public_record(record: store.Record) -> store.Record:
+    identity = record.get("identity")
+    if isinstance(identity, dict) and any(
+        not isinstance(item, dict) or not public_path(str(item.get("path"))) for item in identity.values()
+    ):
+        return {**record, "identity": None}
+    return record
+
+
 def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
     return tuple(
         Effect(item.kind, item.status, None) if item.target and redact_text(item.target) != item.target else item
@@ -84,6 +106,11 @@ def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
 
 
 def inspect_record(common: Path, record: store.Record) -> store.Record:
+
+    if record["disposition"] == "save":
+        progress = Progress()
+        progress.locate(common, str(record["experiment_id"]), Path(str(record["saved"])))
+        record = {**record, **progress.locator}
     if reason := hidden_destination(record):
         return recovery_view(record, reason)
     result = {**record, "state": record["phase"], "editable": False}
@@ -92,10 +119,13 @@ def inspect_record(common: Path, record: store.Record) -> store.Record:
             store.verify(common, record)
             observation = observe(record)
         except (OSError, ValueError) as exc:
-            result.update(state="missing" if isinstance(exc, FileNotFoundError) else "invalid", reason=str(exc))
+            result.update(
+                state="missing" if isinstance(exc, FileNotFoundError) else "invalid",
+                reason="Experiment files are missing or invalid",
+            )
         else:
             result.update(editable=True, changes=observation.changes)
-    return result
+    return public_record(result)
 
 
 def perform(
@@ -201,7 +231,8 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
         details = {
             "experiment_id": getattr(namespace, "experiment_id", None),
             "stage": progress.stage,
-            **progress.paths,
+            **{k: v for k, v in progress.paths.items() if public_path(v)},
+            **progress.locator,
         }
         return OperationResult(
             command,
@@ -215,13 +246,25 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
                 else "EXPERIMENT_NOT_FOUND"
                 if isinstance(exc, NotFound)
                 else "EXPERIMENT_BLOCKED",
-                progress.hidden or str(exc),
+                progress.hidden
+                or (
+                    "Experiment I/O failed"
+                    if io_failure
+                    else "Experiment blocked"
+                    if namespace.command_path == "experiment remove" or redact_text(str(exc)) != str(exc)
+                    else str(exc)
+                ),
                 details,
             ),
             recovery=RecoveryInstructions((
                 "Have the coordinator inspect the records, worktree inventory and markers. Preserve remaining files before cleanup.",
             )),
         )
+    result = {**public_record(result), **progress.locator}
     return OperationResult(
-        command, "planned" if planned else "succeeded", FamilyData("experiment", result), 0, effects=effects
+        command,
+        "planned" if planned else "succeeded",
+        FamilyData("experiment", result),
+        0,
+        effects=public_effects(effects),
     )

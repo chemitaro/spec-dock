@@ -36,10 +36,10 @@ def remove(
     saved = None
     if args.save:
         saved = store.private_dir(common, "saved") / args.experiment_id
+        progress.locate(common, args.experiment_id, saved)
         if os.path.lexists(saved):
             raise ValueError(f"Backup destination occupied: {saved}")
         save_steps = [("experiment.save.create", saved), ("experiment.save", saved)]
-        progress.paths["saved"] = str(saved)
     if not args.save and not args.discard and (any(observation.changes.values()) or before != record["digest"]):
         raise ValueError("Sidecar changed; use --save or explicitly --discard")
     removing = {
