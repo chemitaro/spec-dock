@@ -44,8 +44,10 @@ from spec_dock.runtime.application.canonical_errors import (
     RUNTIME_INCOMING_NEXT_STEP,
     STATE_UNREADABLE_NEXT_STEP,
     SYNC_BLOCKED_NEXT_STEP,
+    CanonicalCommandError,
     canonical_failure,
 )
+from spec_dock.runtime.application.canonical_unregister import preview_guidance
 from spec_dock.runtime.domain.canonical_changeset import Changeset
 from spec_dock.runtime.domain.canonical_content import FORMAT_FILE, format_writable, read_format
 from spec_dock.runtime.domain.canonical_layout import (
@@ -961,13 +963,21 @@ def refresh_structures(entries: Sequence[RegistryEntry], ctx: SyncContext) -> li
     return results
 
 
-def cycle_operation_result(command: str, cycle: CycleResult) -> OperationResult[object]:
+def cycle_operation_result(
+    command: str, cycle: CycleResult, root: Path, *, registered: bool
+) -> OperationResult[object]:
     """succeeded or unchanged when every catalog is ok or skipped; otherwise partial with effects, else failed (Q7)."""
     effects = tuple(effect for item in cycle.catalogs for effect in item.effects)
     failed = any(item.result in ("paused", "error") for item in cycle.catalogs)
-    data = CanonicalCycleData(
-        [item.to_json() for item in cycle.catalogs], [item.to_json() for item in cycle.repositories]
-    )
+    rows = [item.to_json() for item in cycle.catalogs]
+    instructions = ["spec-dock canonical status"]
+    for item, row in zip(cycle.catalogs, rows, strict=True):
+        if item.error is not None and item.error.code == CANONICAL_NOT_LINKED:
+            preview = preview_guidance(item.catalog if registered else None, root)
+            step = f"{item.error.next_step or CANONICAL_NOT_LINKED_RECOVERY}. {preview}"
+            row["error"] = {**item.error.to_json(), "next_step": step}
+            instructions.append(step)
+    data = CanonicalCycleData(rows, [item.to_json() for item in cycle.repositories])
     if not failed:
         return OperationResult(command, "succeeded" if effects else "unchanged", data, 0, effects=effects)
     first = next(item.error for item in cycle.catalogs if item.result in ("paused", "error"))
@@ -975,7 +985,7 @@ def cycle_operation_result(command: str, cycle: CycleResult) -> OperationResult[
 
     code = first.code if first else "SYNC_FAILED"
     diagnostic = Diagnostic(code, first.message if first else "a catalog could not be synced", {})
-    recovery = RecoveryInstructions(("spec-dock canonical status",))
+    recovery = RecoveryInstructions(tuple(instructions))
     if effects:
         return OperationResult(command, "partial", data, 6, effects=effects, error=diagnostic, recovery=recovery)
     return OperationResult(command, "failed", data, 3, effects=effects, error=diagnostic, recovery=recovery)
@@ -1016,7 +1026,7 @@ def run_registered_sync(namespace: argparse.Namespace, cwd: Path) -> OperationRe
         return registry_unreadable_result(command, error)
     with deferred_termination() as stop:
         cycle = run_cycle(entries, SyncContext(root), stop=stop, registered=True)
-    return cycle_operation_result(command, cycle)
+    return cycle_operation_result(command, cycle, root, registered=True)
 
 
 def run_cycle_once(root: Path) -> CycleResult | None:
@@ -1036,13 +1046,31 @@ def run_canonical_sync(namespace: argparse.Namespace, context: ProjectContext) -
     from spec_dock.runtime.infra import runtime_environment
 
     environment = runtime_environment.detect_runtime_environment()
-    linked = require_linked(context, environment=environment, timeout=namespace.timeout)
     root = _state_root(namespace)
+    try:
+        linked = require_linked(context, environment=environment, timeout=namespace.timeout)
+    except CanonicalCommandError as error:
+        if error.code != CANONICAL_NOT_LINKED:
+            raise
+        from spec_dock.runtime.application.canonical_catalog import resolve_layout
+
+        catalog = str(resolve_layout(context).catalog)
+        known = None
+        with suppress(RegistryUnreadable):
+            known = read_registry(root).entry_for(catalog)
+        preview = preview_guidance(known.catalog if known else None, root)
+        raise CanonicalCommandError(
+            error.code,
+            error.message,
+            recovery=(*error.recovery, preview),
+            details={**error.details, "next_step": f"{CANONICAL_NOT_LINKED_RECOVERY}. {preview}"},
+        ) from error
     catalog = str(linked.catalog)
     try:
         entry = read_registry(root).entry_for(catalog)
     except RegistryUnreadable as error:
         return registry_unreadable_result(namespace.command_path, error)
+    registered = entry is not None
     if entry is None:
         entry = RegistryEntry(
             catalog,
@@ -1053,7 +1081,7 @@ def run_canonical_sync(namespace: argparse.Namespace, context: ProjectContext) -
         )
     with deferred_termination() as stop:
         cycle = run_cycle([entry], SyncContext(root), stop=stop)
-    return cycle_operation_result(namespace.command_path, cycle)
+    return cycle_operation_result(namespace.command_path, cycle, root, registered=registered)
 
 
 def repository_of(main_checkout: Path, *, timeout: float) -> str | None:

@@ -90,6 +90,18 @@ def write_json_atomic(directory: Path, name: str, payload: object) -> None:
         os.close(descriptor)
 
 
+def read_unique_json(path: Path) -> object:
+    """Destructive unregister must never guess which of two owner fields to trust."""
+
+    def unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("duplicate JSON field")
+        return fields
+
+    return json.loads(path.read_bytes().decode("utf-8"), object_pairs_hook=unique_fields)
+
+
 def read_json(path: Path) -> object | None:
     """The parsed file, None when it does not exist; malformed JSON raises ValueError."""
     try:
@@ -144,10 +156,10 @@ def cycle_lock(root: Path, catalog: str, *, timeout: float = 0.0) -> AbstractCon
     return file_lock(catalog_state_dir(root, catalog) / CYCLE_LOCK_FILE, timeout=timeout, error=CycleBusy)
 
 
-def _load_state(path: Path) -> CatalogSyncState | None:
+def _load_state(path: Path, *, unique: bool = False) -> CatalogSyncState | None:
     try:
-        payload = read_json(path)
-    except (OSError, ValueError) as error:
+        payload = read_unique_json(path) if unique else read_json(path)
+    except (OSError, ValueError, RecursionError) as error:
         raise StateUnreadable(path, str(error)) from error
     if payload is None:
         return None
@@ -157,9 +169,9 @@ def _load_state(path: Path) -> CatalogSyncState | None:
         raise StateUnreadable(path, str(error)) from error
 
 
-def read_catalog_state(root: Path, catalog: str) -> CatalogSyncState | None:
+def read_catalog_state(root: Path, catalog: str, *, unique: bool = False) -> CatalogSyncState | None:
     """Read one catalog's state.json without a lock (it is replaced by rename); None when absent."""
-    return _load_state(catalog_state_dir(root, catalog) / STATE_FILE)
+    return _load_state(catalog_state_dir(root, catalog) / STATE_FILE, unique=unique)
 
 
 def update_catalog_state(

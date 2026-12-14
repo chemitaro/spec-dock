@@ -89,6 +89,8 @@ def accepts_common_option(leaf: str, name: str) -> bool:
     """Whether `leaf` accepts the common option `name`; parse_vnext refuses the others."""
     if leaf.startswith("experiment ") and name in ("--expect-current", "--expect-backend"):
         return False
+    if leaf == "canonical unregister" and name in ("--project", "--expect-current", "--expect-backend"):
+        return False
     if name in ("--yes", "-y"):
         return leaf in MUTATING_LEAF_PATHS
     if name == "--dry-run":
@@ -162,6 +164,8 @@ def _recovery_help(leaf: str) -> str:
         return "Inspect the native Git inventory, ref, target path and observed effects before a new explicit operation; no registry, receipt or automatic rollback."
     if leaf == "workspace sync":
         return "No mutation to recover; inspect incomplete observations and issue a new Sync."
+    if leaf == "canonical unregister":
+        return "Quiesce sync and back up the registry and target state first if needed. Avoid concurrent edits, remove, manual sync or relinking. Inspect both paths after failure. Restore checkout and declaration, inspect history and unsaved files, then use spec-dock canonical link to register again. This does not restore old holds or the baseline."
     if leaf == "canonical link":
         return "Run spec-dock canonical link again; it continues from the current state and never deletes what it did not create."
     if leaf in MUTATING_LEAF_PATHS:
@@ -325,6 +329,7 @@ def completion_script(shell: str) -> str:
             name
             for name in (*_COMMON_SWITCHES, *_COMMON_VALUES, "--help")
             if (name not in {"--yes", "-y"} or leaf in MUTATING_LEAF_PATHS)
+            and (leaf != "canonical unregister" or name == "--help" or accepts_common_option(leaf, name))
             and (name != "--lock-timeout" or leaf == "work start")
             and (not leaf.startswith("experiment ") or accepts_common_option(leaf, name) or name == "--help")
         )
@@ -538,6 +543,16 @@ def parse_vnext(argv: Sequence[str]) -> argparse.Namespace:
         parser.error("worktree reference requires an absolute path; registered aliases were retired")
     if parsed.command_path == "active clear" and bool(parsed.from_target) == bool(parsed.all):
         parser.error("active clear requires exactly one of --from or --all")
+    if parsed.command_path == "canonical unregister":
+        from spec_dock.runtime.domain.canonical_layout import exact_absolute_path
+
+        if any(key in common for key in ("project", "expect_current", "expect_backend")):
+            parser.error("canonical unregister does not accept --project, --expect-current or --expect-backend")
+        for option, paths in (("--catalog", parsed.catalog), ("--state-root", parsed.state_root)):
+            if paths is not None and (len(paths) != 1 or not exact_absolute_path(paths[0])):
+                parser.error(f"{option} requires one exact absolute path")
+        parsed.catalog = parsed.catalog[0]
+        parsed.state_root = parsed.state_root[0] if parsed.state_root else None
     if parsed.command_path == "canonical sync":
         if parsed.loop and not parsed.registered:
             parser.error("--loop applies only with --registered")

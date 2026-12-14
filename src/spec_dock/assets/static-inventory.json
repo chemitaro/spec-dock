@@ -35,7 +35,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "f676b580e682201dda3ef83f26c6a2b09a8c0fbca1fc46dfc1c3c62e6b8234a2",
+      "sha256": "1273f9642b07836f7745e3adeddab9b2fe0d362ac28a555c9f0592364380b37d",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -50,7 +50,8 @@
         "dc2ef101d896dad3d679b1ba79526459d64724b0b40ca52df81a12b7c6169780",
         "8cd5c9799a1815f5c5f0b552097b5be8e0d0364f451a6913942b5cb804eb6f23",
         "15d98858572f976a35e893cc573f9ddd8e8e72400fc32ee5dc86b336bb453635",
-        "c7e4fdb1f6bfd4d66a0586c19b35dce3abd46723b5742ba0401ae2c182bd3235"
+        "c7e4fdb1f6bfd4d66a0586c19b35dce3abd46723b5742ba0401ae2c182bd3235",
+        "f676b580e682201dda3ef83f26c6a2b09a8c0fbca1fc46dfc1c3c62e6b8234a2"
       ]
     },
     {
@@ -108,7 +109,7 @@
     {
       "path": "spec-dock/docs/README.md",
       "source": "spec_dock/docs/README.md",
-      "sha256": "ac658ecc06aca2c7d64da99b9620f0f2aaf9ef3fd17f24ad2a4edb1bf8e7611b",
+      "sha256": "58319a92bb42a56d36307992303b75c3488204a801a7a387e4569e621f87c88f",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -126,7 +127,9 @@
         "2521d5b17e30e1f1346f4c8c610f3c471befb55cfe9e620c697f486f55691ca7",
         "d881f935af745f95d8251d7e46b5c013328bf61f02e3b5c1793964940980c63d",
         "65cef0b53e661c077a23a22c7fa226b1066ea70ffdb176ceb66c28735dcbbc95",
-        "ef3bb67378554c2976244de9444b7c4b9b06b35d9990ba3da7e24ba8d1dcdab7"
+        "ef3bb67378554c2976244de9444b7c4b9b06b35d9990ba3da7e24ba8d1dcdab7",
+        "ac658ecc06aca2c7d64da99b9620f0f2aaf9ef3fd17f24ad2a4edb1bf8e7611b",
+        "21361fd77abdf57b6a9d78f835c46586eacd46423c8f46ad65a062274b621ce2"
       ]
     },
     {
@@ -264,7 +267,7 @@
     {
       "path": "spec-dock/docs/canonical.md",
       "source": "spec_dock/docs/canonical.md",
-      "sha256": "6c39ed3bde07567a1bd86d41f724f53fae1d38f6c25b1c9de1de2536274b324b",
+      "sha256": "8badb6edd8b1d5e14eb1eb77dd300a5406cf0e948ea735efa960faad2e82bd13",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -280,7 +283,9 @@
         "a5c88cd4d24774390f276d17fc5f6a9b8bfdabd4a5468004bb45094cfaa7acad",
         "dd91f171c43e7532c5e608148a22e7c1d4e18f63ee46c2cc55a242d52db71df6",
         "603ee725ddde137e2b5a4facf2a8670f7f7046cdda6a73161bf2e8ad7d9a08ef",
-        "2e2cc3891d8ca48c617da6fccd74c6c077d039e2187a5e80bcd7276b5050cd83"
+        "2e2cc3891d8ca48c617da6fccd74c6c077d039e2187a5e80bcd7276b5050cd83",
+        "6c39ed3bde07567a1bd86d41f724f53fae1d38f6c25b1c9de1de2536274b324b",
+        "013eb0bf2b50ada17b43b6d65e520e4535997d351bf541010d0866f502b8b584"
       ]
     },
     {
@@ -296,7 +301,7 @@
     {
       "path": "spec-dock/docs/cli-redesign-guide.html",
       "source": "spec_dock/docs/cli-redesign-guide.html",
-      "sha256": "e62678a32adcef3af05ef0fe8c1bba538511057dac1a2e613b2e27e694811c50",
+      "sha256": "2c3d8110eba6932934f9ae3c9f1b1211003837739fc93544b543310c082a3fd5",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -317,7 +322,9 @@
         "d5f47759687eb35bf36e4b81ef2cee30f10d0da662751caf170bc6a5e4e239d9",
         "4fa2ee8d8471cc107134d0e43eb13e8ccc0eb0857e956fa3196ed2ccf431431d",
         "c7fdc441074fccee7f3edd956ff8399622bda8fb1357f22df86a0022030c6ea7",
-        "48c1d0b41d3847638b26598818667bf5ed7507581249fbdf0760639629a64381"
+        "48c1d0b41d3847638b26598818667bf5ed7507581249fbdf0760639629a64381",
+        "e62678a32adcef3af05ef0fe8c1bba538511057dac1a2e613b2e27e694811c50",
+        "3728d1b9f670927efa06574b439ae6d7cbc01a4d9f4e1ffee27ca3ae7cbaad82"
       ]
     },
     {
@@ -433,7 +440,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "7ca7f4cb0b691c352df01af3fdb435fd17a976ca9e6c9d1f9d2f6d4fc27f17af",
+      "sha256": "ba58a0907f4a01bb78a79c6612d780856bc7666011d9fceb79dddd587a606276",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -476,7 +483,9 @@
         "6ed916b178c8ba62739e974a704eb0679316fba2a6c563d7de7760eedf27d98e",
         "0318b08b974efba76fb6f72c8e9d028694e9db363e88af22f79b44cfb11e744e",
         "1326224d5ab6961c62f8f5c472f2aa22af1e1831112c1c3dce868cb59bd97f57",
-        "a0f9a3d77468ee285ba071131cb750529eedaa55a0c74c8d8e40bc427f2b4d9a"
+        "a0f9a3d77468ee285ba071131cb750529eedaa55a0c74c8d8e40bc427f2b4d9a",
+        "7ca7f4cb0b691c352df01af3fdb435fd17a976ca9e6c9d1f9d2f6d4fc27f17af",
+        "1ee26da310a9a188e8b3f37c586e6abd471192a6da1f40cef7b471675aa1a6fc"
       ]
     },
     {
@@ -611,10 +620,12 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "fce675f168ced68ec44a9c517509e7d400141e7bd6ea16f0c13d08b34f995169",
+      "sha256": "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "fce675f168ced68ec44a9c517509e7d400141e7bd6ea16f0c13d08b34f995169"
+      ]
     },
     {
       "path": "spec-dock/scripts/README.md",

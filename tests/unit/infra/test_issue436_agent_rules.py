@@ -72,6 +72,9 @@ def test_canonical_remove_needs_an_exact_destructive_instruction_in_both() -> No
     agents = AGENTS.read_text(encoding="utf-8")
     (line,) = [item for item in agents.splitlines() if "explicit destructive outcome" in item]
     assert "`canonical remove`" in line
+    for rules in (destructive.split("\n## ")[0], line):
+        assert "`canonical unregister`" in rules
+        assert "registration and sync state" in rules
 
 
 def test_the_section_states_the_flat_id_rules_without_slug_directories() -> None:

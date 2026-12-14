@@ -29,6 +29,7 @@ from spec_dock.runtime.application.canonical_scope_read import (
 from spec_dock.runtime.application.canonical_scope_render import render_scope_command
 from spec_dock.runtime.application.canonical_status import run_canonical_status
 from spec_dock.runtime.application.canonical_sync import run_canonical_sync, run_registered_sync
+from spec_dock.runtime.application.canonical_unregister import run_unregister
 from spec_dock.runtime.application.canonical_work import finish_work, start_work
 from spec_dock.runtime.application.canonical_workspace import (
     diagnose_workspace,
@@ -148,6 +149,7 @@ REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
     "pr gate": run_pr,
     "canonical check": check_canonical_commit,
     "canonical sync": run_registered_sync,
+    "canonical unregister": run_unregister,
     "dashboard summary": summarize_named,
     "dashboard serve": serve,
     "dashboard hide": mark_named,

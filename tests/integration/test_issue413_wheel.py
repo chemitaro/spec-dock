@@ -329,6 +329,24 @@ def test_fresh_wheel_contains_one_normal_runtime_and_context_free_utilities(tmp_
         payload = (initialized / entry["path"]).read_bytes()
         assert payload == (ROOT / "src/spec_dock/assets" / entry["source"]).read_bytes()
         assert hashlib.sha256(payload).hexdigest() == entry["sha256"]
+    unregister_help = subprocess.run(
+        [str(console), "canonical", "unregister", "--help"],
+        cwd=initialized,
+        env=console_environment,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    ).stdout
+    for phrase in ("--catalog", "--dry-run", "--state-root", "baseline", "backup", "canonical link"):
+        assert phrase in unregister_help
+    for relative in (
+        ".agents/skills/spec-dock/SKILL.md",
+        "spec-dock/docs/canonical.md",
+        "spec-dock/docs/todo.md",
+        "spec-dock/docs/reference_cli.md",
+    ):
+        assert "canonical unregister" in (initialized / relative).read_text()
     shown_before = tree_digest(initialized)
     show = subprocess.run(
         [str(console), "installation", "show", "--target", str(initialized), "--json"],

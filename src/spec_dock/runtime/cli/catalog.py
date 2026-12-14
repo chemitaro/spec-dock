@@ -92,6 +92,7 @@ LEAF_PATHS: tuple[str, ...] = (
     "canonical restore",
     "canonical resume",
     "canonical remove",
+    "canonical unregister",
     "dashboard summary",
     "dashboard serve",
     "dashboard hide",
@@ -172,6 +173,7 @@ HELP_EFFECTS: dict[str, str] = {
     "canonical accept": "Allow held changes to be saved by the next sync.",
     "canonical restore": "Restore held deletions or paths from the catalog HEAD; no commit.",
     "canonical resume": "Resume a paused catalog after the user decided how to treat the remote.",
+    "canonical unregister": "Remove only a retired checkout’s registration and sync state.",
     "canonical remove": "Remove this clone's catalog, links and sync registration after confirming nothing is unsaved.",
     "dashboard summary": "Read one repository's dashboard summary (specdock.dashboard-summary/v1), with its human-task counts, from local files; no changes.",
     "dashboard serve": "Serve the read-only dashboard of every shown registered repository in the foreground until Ctrl-C or SIGTERM.",
@@ -319,6 +321,10 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
     "canonical restore": (_arg("paths", nargs="*"),),
     "canonical resume": (_flag("--adopt-remote"), _flag("--push-local")),
     "canonical remove": (),
+    "canonical unregister": (
+        _arg("--catalog", action="append", required=True, metavar="PATH"),
+        _arg("--state-root", action="append", metavar="ROOT"),
+    ),
     "dashboard summary": (_arg("repository", nargs="?"),),
     "dashboard serve": (
         _arg("--port", type=int),
@@ -463,6 +469,7 @@ MUTATING_LEAF_PATHS = frozenset({
     "canonical restore",
     "canonical resume",
     "canonical remove",
+    "canonical unregister",
     "installation init",
     "installation update",
     "installation uninstall",
@@ -545,6 +552,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "canonical accept": "A linked schema-4 checkout; name existing catalog files (relative to spec-dock/initiatives) or --deletions for the held deletions.",
     "canonical restore": "A linked schema-4 checkout; every named path must be held (changes.holds) and exist in the catalog HEAD. Without paths, every held deletion is restored.",
     "canonical resume": "A linked schema-4 checkout whose catalog is paused; --adopt-remote for remote_rewritten or merge_failed, --push-local for remote_deleted.",
+    "canonical unregister": "No repository required. Supply the exact absolute registered catalog path. The main checkout, declaration or catalog must be missing. Confirm retirement and check mounts first.",
     "canonical remove": "A schema-4 checkout of a clone with a main checkout; stops before writing on unsaved or unpushed changes or on ignored files other than .runtime/ in the catalog. Without --yes it only reports the plan.",
     "dashboard summary": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. The repository's structure snapshot must exist and be readable (DASHBOARD_SNAPSHOT_MISSING, DASHBOARD_SNAPSHOT_UNREADABLE, DASHBOARD_SNAPSHOT_UNSUPPORTED stop with exit 3). Works without a running dashboard server and for hidden repositories; it never contacts GitHub or the server. todos counts the repository's open (snoozed included), blocking and overdue parent tasks: inside a checkout whose link is correct from its catalog, otherwise from the registry's catalog; when they cannot be read todos.status is unavailable with a problem and the summary still succeeds.",
     "dashboard serve": "No project is required. Listens on 127.0.0.1 only, port 47800 by default (--port N; 0 picks a free port); --tailscale also listens on this PC's Tailscale IPv4 address from `tailscale ip -4` (DASHBOARD_TAILSCALE_UNAVAILABLE exits 3 when there is none). A used port stops with DASHBOARD_PORT_IN_USE (exit 3). When a server already runs, its URL is shown and the command exits 0.",
@@ -573,6 +581,7 @@ if set(HELP_PRECONDITIONS) != set(LEAF_PATHS):
 
 _CONFIRMATION_LEAVES = frozenset({
     "canonical remove",
+    "canonical unregister",
     "scope close",
     "scope reopen",
     "scope delete",
@@ -644,6 +653,8 @@ def _example(leaf: str) -> str:
         return "spec-dock experiment remove exp-a --path /absolute/exp-a --save"
     if leaf in ("experiment show", "experiment diff"):
         return f"spec-dock {leaf} exp-a"
+    if leaf == "canonical unregister":
+        return "spec-dock canonical unregister --catalog /retired/spec-dock/.canonical --dry-run"
     if leaf == "installation init":
         return "spec-dock installation init /absolute/worktree --yes"
     if leaf == "installation show":
@@ -869,6 +880,15 @@ def _help_spec(leaf: str) -> HelpSpec:
         does_not = "Does not force-push or delete local commits; local-only commits are merged by the next sync."
         json_data = "catalog, paused_before, baseline, pushed."
         confirmation = "No final confirmation is required; the option names the user's decision."
+    elif leaf == "canonical unregister":
+        target = "One exact --catalog entry in the registry under --state-root (default as for canonical sync)."
+        reads = "The registry, checkout paths and the matching state directory."
+        writes = (
+            "Removes the entry and its sync baseline, holds and errors. Remaining specs stop syncing automatically."
+        )
+        does_not = "No backup. Leaves the scheduler, checkout, catalog, links, Git and snapshots intact."
+        confirmation = "Only --yes without --dry-run applies. A preview is neither a reservation nor a backup."
+        json_data = "registry_path, entry, missing, state_path, state_present, notice and ordered effects."
     elif leaf == "canonical remove":
         target = "This clone's catalog, the links of its checkouts and its sync registration."
         reads = "The catalog status and ignored files, Git worktree inventory, info/exclude, the registry and the periodic job."

@@ -15,6 +15,7 @@ import shlex
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application import todo_common
+from spec_dock.runtime.application.canonical_unregister import preview_guidance
 from spec_dock.runtime.application.dashboard_site import DashboardSite
 from spec_dock.runtime.application.todo_common import command_error, settings_warnings
 from spec_dock.runtime.application.todo_list import classify, counts_of, normalize_scope, show_from_store
@@ -209,6 +210,7 @@ def _list_all(namespace: argparse.Namespace) -> OperationResult[object]:
         now=now,
         user_layer=user_layer,
         hidden=lambda repository: site.visibility(repository.key).hidden,
+        state_root=state_root,
     )
     warnings: list[Diagnostic] = [*settings_warnings((user_layer,)), *collected.warnings]
     seen = {row.repository.key for row in rows if row.repository is not None}
@@ -251,6 +253,7 @@ def collect(
     user_layer: Layer | None,
     hidden: Callable[[GithubRepository], bool],
     read: Reader | None = None,
+    state_root: Path | None = None,
 ) -> Collected:
     """The rows, the ordered matching items and the warnings of the chosen registry rows, each repository's failure
     kept in its own row (D-04). Shared by `todo list --all-repositories` and the dashboard server (iss-00554 D-01);
@@ -288,6 +291,8 @@ def collect(
         reading = reader(row.catalog, row.entry.main_checkout)
         if reading.problem is not None or reading.classified is None or reading.settings is None:
             problem = reading.problem or {}
+            if state_root is not None and problem.get("code") == UNREADABLE:
+                problem = {**problem, "next_step": f"{problem['next_step']}. {preview_guidance(catalog, state_root)}"}
             rows.append(
                 repository_row(
                     repository=key,
@@ -363,7 +368,7 @@ def _show_ref(namespace: argparse.Namespace) -> OperationResult[object]:
             UNREADABLE,
             str(read.problem["message"]),
             details={"repository": repository.key, "catalog": selected.entry.catalog},
-            next_step=str(read.problem["next_step"]),
+            next_step=f"{read.problem['next_step']}. {preview_guidance(selected.entry.catalog, state_root)}",
         )
     view, warnings = show_from_store(read.store, repository, todo_id, now=todo_common.utc_now())
     return OperationResult(namespace.command_path, "succeeded", FamilyData("todo", view), 0, warnings=warnings)
