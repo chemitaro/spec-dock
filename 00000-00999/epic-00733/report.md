@@ -2,7 +2,7 @@
 種別: レポート（Epic）
 ID: "epic-00733"
 関連GitHub: ["#733"]
-最終更新: "2026-12-13"
+最終更新: "2026-12-14"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
@@ -52,3 +52,35 @@ ID: "epic-00733"
 | iss-00739 | requirement.cue | `81e631a216466ba45216034f04b6bad59a6ce4ff8672f0956270b3abf5846e5a` |
 | iss-00739 | design.cue | `3ff9b3564a5697a611f4a5ac0d7a33cc4401ec982bcdbdf907b28be0e8d3f9b5` |
 | iss-00739 | plan.cue | `2330b3c4b4bd440b17eef24c01b16c15b5aa68784f66f11a22688154eba37f09` |
+
+### 2026-12-14　iss-00734 実測後の Phase A 改訂（strict）
+
+対象は epic-00733 と iss-00735〜00739 の CUE 18件。iss-00734/report.md は採択済みの判断根拠として固定した。開始・検証時の HEAD は `b8f279b0b7acc7112f5917fcb161ddcc7af7d277`。作業ツリーは前後とも clean。6 Scope の scope check はエラー・警告ともに0件。子と依存に変更なし。実装・マージ・製品版実測は行っていない。
+
+- #735 は全コミットとスカッシュ文面、本文・手動・GraphQL の整合と最大4回の観測、#736 は edited 再検査、現 HEAD の status、巡回集約と時間上限、#737 は受付と結果の区別、#738 はマージ後の open と再開、#739 は製品版の実測・月換算と導入判断を受け持つ。
+- 仕様作成と実装のモデル・推論、S-01〜02 の impl 割当は初版から変更なし。Phase C の実行担当を明記し、本人指示に基づく統括のマージ権限を各計画に記録した。
+- 第1回で合格。合否担当 anthropic claude-opus-5-5 high は `.workbench/spec-review/iss-00735-739/round-1.json`、exit 0、P0/P1/P3 各0件、P2 4件。追加担当 openai gpt-6.3-astra high は `.workbench/spec-review/iss-00735-739/secondary/round-1.json`、exit 0、P0/P1/P3 各0件、P2 1件。追加担当の初回起動は機械エラーで、同条件で再試行した。両結果を validate-review.py で再確認した。
+- P2 は記録のみ。合否担当は #737・#738 の導入判定の重複、API 消費量の計測不足、wheel の公開経路、通知省略時の effect と既存の成功条件の整合を指摘した。追加担当は正常な自動クローズ反映待ちでも todo が残り得る点を指摘した。
+- `.workbench/spec-review/iss-00735-739/packet.json` の SHA-256 は `b508f97e1952e4c9f50ac6247a005199cdbc254de4b64b3510fc74338adaaa4f`。以下の19件をレビュー後にも照合した。正本の保存は SpecDock の自動保存に委ねる。
+
+| Scope | 文書 | SHA-256 |
+|---|---|---|
+| iss-00734 | report.md | `4a664680538f1f2c21930ad3f6b0339fe657655902752dd8acb975d490eb0ed7` |
+| epic-00733 | requirement.cue | `f57f2c31062951377ca6e7f568d089c8981fa04133596ebc3d749f7d1b9fc9fc` |
+| epic-00733 | design.cue | `fc8f72cf4c449b6201545c1fbe3e99de9bc1af63808f1934e494073abb4fd3c0` |
+| epic-00733 | plan.cue | `beaf09ac9728362a286f85c4ab5af69d5439bed422cda2a78546084df7e17637` |
+| iss-00735 | requirement.cue | `1587e358cab25ce168507c21682216788ecd26acf648a3e305b00926e0ec26c2` |
+| iss-00735 | design.cue | `8c120dbf7419a33e9cc1bd1ec9f0499d6c99bf9e7b82c1858866a21836225961` |
+| iss-00735 | plan.cue | `e235bccc62e8debdc6198465df0b9905722b930703ef0c7ac4ef4b2db6cf16ae` |
+| iss-00736 | requirement.cue | `4c04bdbba121d4349d6f3789e56e7006894300b340353783512ad49e28c57020` |
+| iss-00736 | design.cue | `fc89f3cf43ed19ad8287d7b14ea189a5cd04397640b8827615a70f57d6797a58` |
+| iss-00736 | plan.cue | `dad1fccaddbd455beefde0d2076a1baa4af2e8163685a66ca642a43257adc634` |
+| iss-00737 | requirement.cue | `564c9534dd388a67c07d44403e0f7df10f9c6018f28e02858e34a9cc4434e295` |
+| iss-00737 | design.cue | `7ea110273198ee244ce85364b7b94712e0094d4b2bc0e9645b139c0dca4539d7` |
+| iss-00737 | plan.cue | `b7998a91dae2aee2b1f071534df6f3a0183b77a179cf48b68d068fd1ffd712da` |
+| iss-00738 | requirement.cue | `1619aee21ba7c0a244308ae63fcb2b1b9b47211b9fd944c2c7783b0ef7af4d7d` |
+| iss-00738 | design.cue | `e7f4bbbe8bac1f4ef23e9bf9718f7a089064744b92be3e7b3db24aab74ae9109` |
+| iss-00738 | plan.cue | `b82441928e760a7f7818ad3d4e8fd3ca4a8b52c67d58f2dd02d4b86e0898aad2` |
+| iss-00739 | requirement.cue | `1f9eafd845d03df469006ecfe5a850e4595767d00c6baff6bdc21fd934d727b5` |
+| iss-00739 | design.cue | `59d56750f03a2e979e454be601319c354675264823a0890d43f625e47d48c069` |
+| iss-00739 | plan.cue | `1e7c4c552740c10fc0eee69d13cae377ca9a8aa36dca64e0ade028a552e7e4fe` |
