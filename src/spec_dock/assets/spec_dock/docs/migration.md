@@ -368,6 +368,15 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 - 常駐のダッシュボードは、パッケージの版の更新の後に、自動で起動し直します（`dashboard service install` のやり直しは要りません）。前面の `serve` は自分で起動し直します。開いているページは読み込み直すと新しい画面になります。
 - 戻し方：0.9.15 に問題があれば、パッケージを 0.9.14 に戻します。線は 0.9.14 の描き方に戻ります。配布資産を 0.9.15 に上げた後なら、その更新の PR（版のファイル `spec-dock/system/spec-dock-version` を含む）を `git revert` して、配布資産を前のバイトに戻します。版のファイルだけを戻すと、0.9.14 の `canonical check` が 0.9.15 の資産を知らない変更として CI を止めます。
 
+## 0.9.16 への更新
+
+0.9.16 は、実験の worktree から共有の仕様や GitHub を誤って変更するのを防ぎます。保護を有効にするには、実験を始める前に外部 CLI を更新し、`spec-dock --version` で 0.9.16 を確認してください。
+
+- 実験の検出（#728）。`spec-dock/.agent/experiment.json` があれば、印が壊れていても実験として扱います。実験の中では `canonical status`、`workspace doctor`、`worktree list`、`worktree show` に警告が付き、`canonical link` や `work start` などは `CANONICAL_EXPERIMENT_CHECKOUT`（終了コード3）で止まります。リンクを張り直さず、実験の統括に知らせてください。
+- 実験の保護と復旧案内（#730）。通常のチェックアウトから実験を対象に `worktree remove` や `worktree bootstrap` を実行すると、`CANONICAL_EXPERIMENT_PROTECTED`（終了コード3）で止まります。印に含まれる `spec-dock canonical link` の案内も実験用の案内に置き換わります。実験の後片付けは統括に任せてください。
+- 保護のために各リポジトリの `installation update` は必須ではありません。0.9.15 から変わる配布資産は `spec-dock/docs/canonical.md`、`.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の4つです。手引きとスキルもそろえるには、CLI の更新後に通常のチェックアウトで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、差分を PR にまとめます。
+- 0.9.15 に戻すと実験の保護がなくなります。先に実験を止め、配布資産を更新した場合は更新の PR を取り消して4つとも元の内容に戻し、0.9.15 の wheel を入れ直してください。版のファイルだけを戻すと、旧版の `canonical check` が残りの変更を認識できません。
+
 ## 新規導入
 
 ```sh
