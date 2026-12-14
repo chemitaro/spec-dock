@@ -2,7 +2,7 @@
 種別: レポート（Issue）
 ID: "iss-00716"
 関連GitHub: ["#716"]
-最終更新: "2026-12-11"
+最終更新: "2026-12-14"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
@@ -15,3 +15,29 @@ ID: "iss-00716"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+## レビュー記録
+
+2026-12-14 JST、Phase A の spec-review（strict）は第1回で合格。基点は `cab7e8e1b00c8a22725ec648a43dccecc97f5b07`（0.9.16）。`spec-dock scope check iss-716 --offline` は仕様のエラー・警告とも0件（構造は保存済みの観測）。実装と実機試験は未実施。
+
+- 作業場所 `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00716-specify/.workbench/spec-review/iss-00716/`
+- `packet.json` SHA-256 `6ee26c57ce13e1403d4e93a45ca808b26f67b567c7a4edbedf40ef696bea72bd`。下記は packet_version 2 の documents 全件。正本は SpecDock の自動保存に任せる。
+- 主 anthropic `claude-opus-5-5` high、`round-1.json`・`round-1.check.json`、exit 0、P0/P1 なし、P2 3件、P3 1件。
+- 追加 openai `gpt-6.3-astra` high、`secondary/round-1.json`・`secondary/round-1.check.json`、exit 0、P0/P1 なし、P2 1件、P3 なし。起動失敗後、同じ値で再実行。両者とも課金経路は config.toml に委任。再検証でも両者 valid、基点・作業ツリーの digest と全 pin は不変。
+
+| 役割 | ファイル | SHA-256 |
+| --- | --- | --- |
+| decision | `/Volumes/990p2t/workspace/company-os/content/governance/decisions/20261212-adaptive-sdd-pstack-initial-decisions.md` | `b6f1caee456bfcf86b784524f73f91b7181bdbe169addf86bf98f8aef69a6783` |
+| decision | `/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00718/report.md` | `726711ae32b6d7f098fd10ef8c153de71c30028eda1ab06e8af8476fd0b4f6ab` |
+| decision | `/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00719/report.md` | `686a2fa131833d5b90ca46ae1d64b6ccf3e22decfb4fd5c62f8871abe879647a` |
+| requirement | `/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00716/requirement.cue` | `36032e90ab1fbc421f634762271cb3924dd6bf383267d34fb7271606aefcf4ac` |
+| design | `/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00716/design.cue` | `ce10395847d42a9bc2206db89d9de0503ae6de375f5b7adc44f3aeae99b05969` |
+| plan | `/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00716/plan.cue` | `8f7acc589a70361720f0bfbebf65f88427fe682c1a8df89f8066e7cd467d1e11` |
+
+### 合否に影響しない指摘
+
+- 主 P2 は sidecar の Git 設定の信頼境界、祖先の編集を状態表示・差分・削除でどう扱うか、配布skillの正本自動保存の説明と sidecar の手動commitとの区別。
+- 追加 P2 は親なしの解釈。現行の構造判定では親なしで終われるのは Initiative のみで、Issue・Epic は PARENT_MISSING。
+- 主 P3 は D-03 の表記。`spec-dock/canonical` はブランチ名で、実パスは `spec-dock/.canonical`。
+
+指摘は記録のみ。実機での新しい配置の編集・commit と定期同期の隔離は T-12・T-13 で確かめる。
