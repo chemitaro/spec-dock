@@ -85,13 +85,13 @@ requirements: {
 failures: {
 	"F-01": {
 		title:    "不正な対象や重複で別の領域を上書きしない"
-		text:     "未知ID、存在しないBase、既存ID、想定外の既存パス、symlinkで実験の外へ出る配置を拒否する。"
+		text:     "未知ID、存在しないBase、既存ID、想定外の既存パス、symlinkで実験の外へ出る配置を拒否する。変更前の拒否は effects を空にし、failed で未知IDは exit 4（EXPERIMENT_NOT_FOUND）、不正な対象・重複・競合は exit 3（EXPERIMENT_BLOCKED）を返す。"
 		impact:   "対象の取り違えにより、正本や別の実験の仕様を失うおそれがある。"
 		recovery: "失敗した対象と理由を示す。既存データを保持したまま、正しいID・Base・パスで再試行できる。"
 	}
 	"F-02": {
 		title:    "作成・削除の途中で失敗した実験を成功扱いしない"
-		text:     "作成中の権限エラーや削除中のI/Oエラーでは非ゼロ終了となり、list/showが途中状態を利用可能な実験として扱わない。"
+		text:     "作成・保全・削除に失敗したときは原因コードを保ち、適用済み（succeeded）または適用の有無が不明（unknown）の効果が一つでもあれば partial（exit 6）を返す。変更がないと確定した場合は failed とし、I/O・Gitの障害は exit 5（EXPERIMENT_IO_FAILED）、拒否はF-01に従う。list/showは作成・削除の途中状態を利用可能な実験として扱わない。"
 		impact:   "未完成のsidecarを編集したり、一部だけ消えた実験を見失ったりするおそれがある。"
 		recovery: "未完了の操作と残存先を示し、誤った領域に触れずに回収または再試行できるようにする。"
 	}

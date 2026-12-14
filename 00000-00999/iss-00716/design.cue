@@ -24,8 +24,9 @@ design: {
 			--dry-run または変更系の --yes なしは検査のみ。実施可能なら planned（exit 0）、実施は succeeded（0）。--yes でも保護は外れない。重複する固有オプション、併用不可、構文不正、--expect-current/--expect-backend は引数エラー（2）。--offline の有無によらずローカルのみ。ほかの共通指定は既存どおり。
 			commands/canonical_dispatch.py の CANONICAL_HANDLERS に登録し、通常の schema 4 の解決後に application が処理する。実験内では正しい構文なら入口の拒否を優先。独立コマンドや既存の worktree 保護の例外にはしない。
 			通常の specdock.cli/v2 と文字出力を使用。data.kind=experiment、data.result は list で items、他は単一レコード（D-02、diff は patch、remove は処置と保全先を追加）。作成計画では未作成の initial と物理識別は null、予定パスと確定した入力を表示する。文字でもID、状態、対象、両パス、両SHA、変更の有無、処置を識別でき、diff はパッチ全体も返す。
-			effects は新設・保全・削除する実体と記録に対し種類・対象・予定か実績かを示し、読取と変更前拒否では空。部分失敗は確定済みだけを載せ、不確実な操作を別記。
-			通常解決の既存エラーを維持し、実験処理内の未知IDは EXPERIMENT_NOT_FOUND（4）、不正な入力・重複・不整合・保全必須・競合は EXPERIMENT_BLOCKED（3）、I/O・Gitの実行障害は EXPERIMENT_IO_FAILED（5）。失敗は failed、理由・ID・段階・分かる残存先と統括による確認手順を返す。実験のリンク修復・権限拡大を勧めない。
+			effects は新設・保全・削除する実体と記録に対し種類・対象・予定か実績かを示し、読取と変更前拒否では空。失敗時も適用済みの効果を succeeded、適用の有無を確定できない効果を unknown として effects に載せる。creating の予約、保全先の新設、removing への更新、Wの削除もそれぞれ効果に含む。
+			通常解決の既存エラーを維持する。実験処理の失敗時は、effects に succeeded または unknown が一つでもあれば status=partial、exit_code=6。どちらもなければ status=failed とし、未知IDは EXPERIMENT_NOT_FOUND（exit_code=4）、不正な入力・重複・不整合・保全必須・競合は EXPERIMENT_BLOCKED（exit_code=3）、I/O・Gitの実行障害は EXPERIMENT_IO_FAILED（exit_code=5）。partial でも同じ原因に対する error.code を保つ。presentation/envelope.py の共通判定に例外を設けない。
+			どちらの失敗でも理由・ID・段階・分かる残存先と統括による確認手順を返す。実験のリンク修復・権限拡大を勧めない。
 			"""
 	}
 	"D-02": {
