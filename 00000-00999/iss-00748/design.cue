@@ -42,22 +42,25 @@ design: {
 		title: "判断入力と試行の対応"
 		satisfies: ["R-01","R-02","R-03","R-05","F-01"]
 		text: """
-			判断は {version:1,experiment_id,revision,request_sha256,trial_id,decision_id,at,decider,stage,decision,reason,evidence,baseline,actual,validity,result,spent,remaining,next}。
-			依頼 ID は experiment_id。revision と request_sha256 は最新の依頼の版と行の H に両方一致させる。旧版は参照専用にし、差し替え前にその版の判断を記録し切る。trial_id と decision_id は各々 [a-z0-9][a-z0-9-]{0,63}。試行は (ID,revision,trial_id) で識別し、別版の同名は別試行。decision_id は実験全体で一意、同じ内容の再投入も同じ ID なら拒否。同じ試行に別の判断を追記できる。訂正は元の参照を reason に残した新しい判断。旧版の誤りが後で分かったら当時の結果を採用せず、新版で再判断する。
+			判断は {version:1,mode,experiment_id,revision,request_sha256,trial_id,decision_id,at,decider,stage,decision,reason,evidence,baseline,actual,validity,result,spent,remaining,next}。
+			mode は measurement（測定の判断）又は stop（固定した依頼に対する停止の判断）。依頼 ID は experiment_id。revision と request_sha256 は最新の依頼の版と行の H に両方一致させる。旧版は参照専用にし、差し替え前にその版の判断を記録し切る。trial_id と decision_id は各々 [a-z0-9][a-z0-9-]{0,63}。試行は (ID,revision,trial_id) で識別し、別版の同名は別試行。着手前の停止にも予定した試行の ID を使う。未割当の場合だけ予約語 before-trial を使い、これは stop 専用で試行の実施を表さない。decision_id は実験全体で一意、同じ内容の再投入も同じ ID なら拒否。同じ試行に別の判断を追記できる。訂正は元の参照を reason に残した新しい判断。旧版の誤りが後で分かったら当時の結果を採用せず、新版で再判断する。
 			at は実在する暦日時 YYYY-MM-DDTHH:MM:SS と Z 又は ±HH:MM（00:00〜23:59、-00:00 不可、秒00〜59）。記載した時差を保つ。decider・stage・decision・reason・next は判断者、段階、判断、理由、次の処置の文字列。段階の体系を新設しない。
-			evidence は {artifact_ref,artifact_version,measurement_ref,measurement_sha256,baseline_at,actual_at}。成果の所在と版（git:完全 SHA 又は sha256:H）、測定資料の所在と生バイトの H、資料内の基準と案の位置（行やセル、欠測なら値が入るはずの位置）。参照を開かず、統括が別途保全・照合する。
-			baseline と actual は単位つきの観測文字列、欠測時のみ null。validity は valid/missing/invalid。いずれか null のときだけ missing、両方あれば valid 又は invalid。result は「支持」「反証」「判定不能」の一つ。missing/invalid は判定不能だけを許す。比率の分母がゼロなど無効な観測は判断者が invalid とする。valid でも差が決まらなければ判定不能可。意味の評価、必須条件、証拠の位置の実在は判断者が確認して reason に根拠を残す。
-			spent と remaining は各 {trials,seconds,cost}。依頼の単位による当該版での累計と残りの非負整数。各軸で累計は前行（同じ版の直近判断、なければ0）以上、残りは max(上限−累計,0)。同じ試行への再判断で自動加算しない。超過時にも実際の累計を残し、停止後の判断も記録できる。改版で予算が復活しないよう、統括は従前の消費を引いた繰越枠又は別途決定済みの新しい枠だけを次版に記す。回数・時間又は使用が必要な費用の枠がなければ実施を止める。新しい記録を実行や延長の根拠にしない。
+			measurement の evidence は {artifact_ref,artifact_version,measurement_ref,measurement_sha256,baseline_at,actual_at}。成果の所在と版（git:完全 SHA 又は sha256:H）、測定資料の所在と生バイトの H、資料内の基準と案の位置（行やセル、欠測なら値が入るはずの位置）。参照を開かず、統括が別途保全・照合する。
+			measurement の baseline と actual は単位つきの観測文字列、欠測時のみ null。validity は valid/missing/invalid。いずれか null のときだけ missing、両方あれば valid 又は invalid。result は「支持」「反証」「判定不能」の一つ。missing/invalid は判定不能だけを許す。比率の分母がゼロなど無効な観測は判断者が invalid とする。valid でも差が決まらなければ判定不能可。意味の評価、必須条件、証拠の位置の実在は判断者が確認して reason に根拠を残す。
+			stop は判断対象を依頼に限り、decision は「停止」、result は「判定不能」、validity は unverified 固定。どれも他の値を拒む。evidence は上記6キーに stop_ref を加える。stop_ref は必須の {ref,sha256,location}。中断の根拠となる非公開資料の所在・原バイトの H・箇所（例は時間切れの時計記録、依頼の不足箇所、印の照合失敗の診断）。資料自体がないときも、統括が観測事実のみのメモを保全し参照する。日誌に判断を写さない。
+			stop に限り、成果の2キーは未作成・確認不能なら両方 null、測定資料の4キーもなければ全て null とし、その場合 baseline と actual も両方 null とする。ある場合は各組を measurement と同じ形式で残し、観測値は各々得たものを記し未取得・確認不能は null。いずれの欠落も reason に事情を記す。停止を測定結果や実験との対応の証明に使わない。測定を伴う通常判断の欠測は従来どおり measurement の missing とする。
+			両 mode とも spent と remaining は各 {trials,seconds,cost}。依頼の単位による当該版での累計と残りの非負整数。各軸で累計は前行（同じ版の直近判断、なければ0）以上、残りは max(上限−累計,0)。同じ試行への再判断で自動加算しない。超過時にも実際の累計を残し、停止後の判断も記録できる。隔離異常などで消費が不明な stop に限り不明な軸は累計と残りを対で null として理由を残す。以後はその軸の直近の既知値を累計の下限とし、消費が確かめられるまで測定を再開せず残りを予算に使わない。改版で予算が復活しないよう、統括は従前の消費を引いた繰越枠又は別途決定済みの新しい枠だけを次版に記す。回数・時間又は使用が必要な費用の枠がなければ実施を止める。新しい記録を実行や延長の根拠にしない。
 			"""
 	}
 	"D-04": {
 		title: "提案を実験の作成から分離し、判断時に台帳を照合する"
 		satisfies: ["R-01","R-02","R-03","R-04","R-05","F-01","F-02"]
 		text: """
-			application は git_timeout と infra/experiment_store.locked(common) の中で台帳、履歴、入力の順に対応を検査して公開まで直列化する。入力の読み取りだけは D-01 の順。新操作は既存7操作を暗黙実行しない。
+			application は git_timeout と infra/experiment_store.locked(common) の中で履歴、入力、必要な場合のみ台帳の順に対応を検査して公開まで直列化する。入力の読み取りだけは D-01 の順。新操作は既存7操作を暗黙実行しない。
 			- request は台帳に ID がなければ未登録の提案として保存できる。物理的な場所・基点の実在を認定せず、実験の予約も作成もしない。登録前の差し替えも別版。create は従来どおり依頼を読まないため、同じ ID の別条件で作成しても古い提案は自動で結び付かない。
-			- 登録済みの request とすべての record は ready が必要。record は対応する依頼も必須。store.records、hidden_destination、store.verify と infra/experiment_files.observe を用い、両印、リンク、物理識別、独立 Git、initial の系譜と編集状態を diff と同じく検査。ID、issue、worktree、code、base を対象の依頼と照合する。git: は台帳の値そのもの、sha256: はその完全 SHA で infra/experiment_git.git を使って得た commit 本文の H と照合（code は製品、base は require_linked のローカル正本。取得できなければ停止）。今のブランチから補完しない。公開直前にも台帳と対象を再確認する。
-			- creating/removing/removed、物理不一致では書けない。登録と違う提案は過去のまま保存し、一致する依頼を再確認して新しい版で固定し直す。登録済みの W・基点を変更して再実験するには新 ID が要る。
+			- 登録済みの request と measurement の record は ready が必要。両 mode の record は対応する依頼が必須。ready を要する場合のみ、store.records、hidden_destination、store.verify と infra/experiment_files.observe を用い、両印、リンク、物理識別、独立 Git、initial の系譜と編集状態を diff と同じく検査。ID、issue、worktree、code、base を対象の依頼と照合する。git: は台帳の値そのもの、sha256: はその完全 SHA で infra/experiment_git.git を使って得た commit 本文の H と照合（code は製品、base は require_linked のローカル正本。取得できなければ停止）。今のブランチから補完しない。公開直前にも台帳と対象を再確認する。
+			- creating/removing/removed、物理不一致では request と measurement は書けない。登録と違う提案は過去のまま保存し、一致する依頼を再確認して新しい版で固定し直す。登録済みの W・基点を変更して再実験するには新 ID が要る。
+			- stop の record は未登録、登録途中、物理不一致、削除中・削除後も履歴にある依頼だけに結び付ける。入口での印の検査後は対象の台帳・印・W・S・正本を参照せず、実体の照合も復旧も試さない。D-01 の通常側限定、書込前提、履歴の安全検査と排他、ID・最新版・依頼 H・判断の一意性・予算の検査は維持する。measurement の拒否から自動変換しない。履歴自体が信用できなければ停止判断も書かず F-02。統括は停止して資料を保全し、履歴の安全を回復してから記録する。
 			- history は台帳・W・S・正本の有無によらず ID の履歴だけを検査する。過去に入力された値として返し、今の実験との一致を主張しない。実験を消しても履歴は消さない。remove --save の中身にも入れない。
 			"""
 	}
@@ -79,7 +82,7 @@ design: {
 		text: """
 			通常の文字出力と specdock.cli/v2。成功・計画の data.kind=experiment、result は {version:1,experiment_id,execution_authorized:false,entries}。false はこの操作が許可を一切付与しない意味。各 entry は D-05 の行。書込は予定又は実績一行、history は D-01 の順。文字でも全項目と許可なしを確認できる。history --dry-run の共通 can_apply・blockers は参照操作だけに対する値。計画は planned/0、実行・読取は succeeded/0。判断の参照は同じ clone での experiment history ID --ref H。日誌には clone の識別とこの参照だけを書く。計画時の参照は保存前なので日誌に使わない。
 			全入力・保存行の全文字列について presentation/envelope.redact_text が変える値、および共通秘匿で値が変わる構造は保存・表示を拒否する。秘匿を弱めず、成功時だけ（計画含む）非公開の本文を通常側に返す。秘密の混入を全て検出するものではない。失敗は本文、stdin、生の例外・パス・Git 出力を出さず、ID、段階、固定の項目名・理由、既知の安全な行 H、残存物の有無と照合手順を示す。
-			入口の既存エラーを維持。実験固有では record の登録なし・履歴なし、history のファイルなし又は --ref 不在は EXPERIMENT_NOT_FOUND/4。入力不備、版・登録の不一致、未完了・removed、危険な配置、破損、秘匿、排他競合は EXPERIMENT_BLOCKED/3。I/O・Git 実行障害は EXPERIMENT_IO_FAILED/5。効果なしの失敗は failed、effects=[]。読取は常に効果なし。
+			入口の既存エラーを維持。実験固有では measurement の登録なし、両 mode の record の履歴なし、history のファイルなし又は --ref 不在は EXPERIMENT_NOT_FOUND/4。入力不備、版・登録の不一致、登録を要する操作での未完了・removed、危険な配置、破損、秘匿、排他競合は EXPERIMENT_BLOCKED/3。I/O・Git 実行障害は EXPERIMENT_IO_FAILED/5。効果なしの失敗は failed、effects=[]。読取は常に効果なし。
 			書込の効果は不足親の作成（experiment.history.mkdir、親ごとの相対名）と公開（experiment.history.append、ID と H）。計画は planned のみ。失敗時は確認できた変更を succeeded、確定できないものを unknown とし、一つでもあれば原因コードを保って partial/6。rename 前で変更なしなら元の履歴のまま。rename 後の同期・検証失敗は少なくとも unknown。準備用一時物は履歴に数えず、片付け不能なら残存を報告する。応答なしも含め、再送前に history と直前の版・判断 ID・H を突き合わせる。自動再試行しない。
 			"""
 	}
@@ -89,7 +92,7 @@ design: {
 		text: """
 			提供元 src/spec_dock/assets/spec_dock/docs/ の README.md、canonical.md、reference_cli.md、cli-redesign-guide.html に反映し、リポジトリ直下の README.md の件数も更新する。既存 C81 までを維持し request、record、history を C82〜84 として加え、全件表・件数・目録 static-inventory.json の新旧ハッシュを合わせる。S-05 をこの worktree の対応4文書だけの同期手順とする。隔離 consumer を確認後、既存差分がなければ spec-dock/docs/ の対応する追跡済み写しをそろえる。差分や並行変更は上書きせず統括に返す。
 			help と案内で R-04 を明示。既存の「始める前」の手順・手運用への言及も有効化後の条件つきのものと明示し、現在は提案止まりとする。権限が不明なら止める。既存の実効権限の検証と前後の照合を省かず、実験側に履歴への書込権限を渡さない。新 CLI による仕様の Git 操作・製品への取込み・GitHub 操作・権限拡張はない。
-			案内には架空の通常依頼と版の固定、B1〜B7 と三つの不足、測定前に history 全件から最新版を特定し show と現物に対して行う全項目再照合、変更時の停止・別版、反証条件→基準値→最小変更→実測→判定の順、三結果の完全な入力、試行の都度の記録、参照だけの日誌、障害と削除後の読み方を載せる。非公開の入出力と証拠を保全し、判断を使う前に版と前提・証拠を照らす。欠測や無効は判定不能、必須条件合格かつ同条件だけで比較、全失格・同点に勝者を作らない。予算の自動延長なし。証拠だけを統括に返す。実験外の方法の判断は通常の依頼書・仕様に残す。iss-00717 の採否と独立審査は別の手続きで、試行の判断行から自動採用しない。
+			案内には架空の通常依頼と版の固定、B1〜B7 と三つの不足、測定前に history 全件から最新版を特定し show と現物に対して行う全項目再照合、変更時の停止・別版、反証条件→基準値→最小変更→実測→判定の順、三結果の完全な入力、未測定・隔離異常時の stop の完全な入力と未照合の意味、試行の都度の記録、参照だけの日誌、障害と削除後の読み方を載せる。非公開の入出力と証拠を保全し、判断を使う前に版と前提・証拠を照らす。欠測や無効は判定不能、必須条件合格かつ同条件だけで比較、全失格・同点に勝者を作らない。予算の自動延長なし。証拠だけを統括に返す。実験外の方法の判断は通常の依頼書・仕様に残す。iss-00717 の採否と独立審査は別の手続きで、試行の判断行から自動採用しない。
 			"""
 	}
 }
