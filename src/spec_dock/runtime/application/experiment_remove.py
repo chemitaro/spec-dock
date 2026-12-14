@@ -25,6 +25,7 @@ def remove(
     observation: Observation,
     progress: Progress,
     *,
+    snapshot: str | None,
     apply: bool,
 ) -> tuple[store.Record, tuple[Effect, ...]]:
     common = context.common_dir
@@ -36,6 +37,8 @@ def remove(
     save_steps = []
     saved = None
     if args.save:
+        if before != snapshot:
+            raise Blocked("Sidecar changed during observation")
         saved = store.private_dir(common, "saved") / args.experiment_id
         progress.locate(common, args.experiment_id, saved)
         if os.path.lexists(saved):
@@ -57,7 +60,7 @@ def remove(
         with progress.writing(*save_steps[0]):
             saved.mkdir(mode=0o700)
         with progress.writing(*save_steps[1]):
-            removal.preserve(saved, record, observation)
+            removal.preserve(saved, record, observation, before)
     if saved is not None:
         with checking("Backup changed before removal"):
             removal.verify_saved(saved, record, observation, before)

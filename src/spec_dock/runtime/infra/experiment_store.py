@@ -215,7 +215,11 @@ def manifest(root: Path) -> dict[str, tuple[int, str]]:
 
 
 def digest(root: Path) -> str:
-    return hashlib.sha256(json.dumps(manifest(root), sort_keys=True).encode()).hexdigest()
+    return manifest_digest(manifest(root))
+
+
+def manifest_digest(entries: dict[str, tuple[int, str]]) -> str:
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
 
 
 def records(common: Path) -> dict[str, Record]:

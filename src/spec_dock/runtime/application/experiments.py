@@ -197,6 +197,8 @@ def perform(
     try:
         store.verify(common, found)
         with checking("Sidecar integrity check failed"):
+            saving = namespace.command_path == "experiment remove" and namespace.save
+            snapshot = store.digest(Path(str(found["sidecar"]))) if saving else None
             observation = observe(found)
     except FileNotFoundError as exc:
         raise Blocked("Experiment files are missing") from exc
@@ -212,7 +214,7 @@ def perform(
             "patch_version": 1,
             "patch": patch,
         }, ()
-    result, effects = remove(namespace, context, found, observation, progress, apply=apply)
+    result, effects = remove(namespace, context, found, observation, progress, snapshot=snapshot, apply=apply)
     if progress.hidden:
         return recovery_view(result, progress.hidden), public_effects(effects)
     return result, effects

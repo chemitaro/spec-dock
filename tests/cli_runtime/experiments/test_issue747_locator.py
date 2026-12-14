@@ -231,3 +231,43 @@ def test_locator_corrupt(world: CanonicalWorld, created: Path) -> None:
         code, data = world.run("experiment", "list")
         assert code == 3 and not data["effects"] and "saved_ref" not in json.dumps(data)
         assert str(saved.parent) not in json.dumps(data) and created.exists()
+
+
+def test_locator_hidden_patch_and_legacy(clone: CanonicalWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    w = clone.tmp_path.parent / "exp-a"
+    legacy = w.with_name("ghp_two")
+    for flags in ((), ("--yes",)):
+        assert create(clone, legacy, *flags)[0] == 3
+    assert create(clone, w, "--yes")[0] == 0
+    names = ["ghp_one.md", "ghp_two.md"]
+    for name in names:
+        (w / store.SIDECAR / clone.relative("issue", 3) / name).write_text(name)
+    code, data = clone.run("experiment", "diff", "exp-a")
+    assert code == 3 and not data["effects"] and "remove --save" in data["error"]["message"]
+    with monkeypatch.context() as patch:
+        patch.setattr(experiments, "redact_text", lambda value: value)
+        assert (
+            clone.run(
+                "experiment",
+                "create",
+                "exp-b",
+                "iss-3",
+                "--path",
+                str(legacy),
+                "--base",
+                git(clone.catalog, "rev-parse", "HEAD"),
+                "--yes",
+            )[0]
+            == 0
+        )
+    item = clone.run("experiment", "show", "exp-b")[1]["data"]["result"]
+    assert not item["editable"] and item["worktree"] is item["sidecar"] is item["identity"] is None
+    assert clone.run("experiment", "diff", "exp-b")[0] == 3
+    assert clone.run("experiment", "remove", "exp-b", "--path", str(w), "--save", "--yes")[0] == 3
+    assert clone.run("experiment", "remove", "exp-b", "--path", str(legacy), "--discard", "--yes")[0] == 3
+    code, data = clone.run("experiment", "remove", "exp-b", "--path", str(legacy), "--save", "--yes")
+    assert code == 0 and not legacy.exists() and w.exists()
+    assert data["data"]["result"]["saved_ref"]["experiment_id"] == "exp-b" and "[redacted]" not in json.dumps(data)
+    assert clone.run("experiment", "remove", "exp-a", "--path", str(w), "--save", "--yes")[0] == 0
+    patch_data = json.loads((clone.main / ".git" / RELATIVE / "patch.json").read_text())
+    assert sorted(Path(entry["path"]).name for entry in patch_data) == names
