@@ -180,7 +180,7 @@ def perform(
     common = context.common_dir
     records = {key: value for key, value in store.records(common).items() if value["phase"] != "removed"}
     if namespace.command_path == "experiment list":
-        return {"items": [inspect_record(common, item) for item in records.values()]}, ()
+        return {"items": [inspect_record(common, records[key]) for key in sorted(records)]}, ()
     found = records.get(namespace.experiment_id)
     if found is None:
         raise NotFound("Unknown experiment ID")
