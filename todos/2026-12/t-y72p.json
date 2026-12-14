@@ -3,9 +3,9 @@
   "id": "t-y72p",
   "title": "iss-00735: FQG-005 の P1 が残った。マージして後続で直すか、直して追加審査するか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-14T06:10:21Z",
-  "updated_at": "2026-12-14T06:10:21Z",
+  "updated_at": "2026-12-14T07:09:37Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -36,7 +36,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-14T07:09:37Z",
+    "by": "agent",
+    "role": "SpecDock の統括",
+    "choice": "A",
+    "note": "本人が会話で「推奨のオプションAを採用します」と回答（2026-12-14）。後続は iss-00742（iss-00736 の前に入れる）",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-14T06:10:21Z",
@@ -45,6 +52,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-14T07:09:37Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "done",
+      "target": null,
+      "note": "本人が会話で「推奨のオプションAを採用します」と回答（2026-12-14）。後続は iss-00742（iss-00736 の前に入れる）",
       "fields": []
     }
   ]
