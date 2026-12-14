@@ -36,3 +36,21 @@ ID: "iss-00747"
 2. clone の移動・改名で removed の保存先原値が現在の基点と一致しなくなると、台帳を読む全操作が3で止まり得る。移行は対象外。
 3. コピー中の元の変更とコピー破損の区別について、元の再照合の判定時点に余地がある。
 4. test_issue716_observe.py の test_observe_damage は removing/removed の phase だけを変えるため、D-02 の処置との整合条件が既存 fixture に影響する。
+
+## Phase B 実装記録（S-01〜S-05）
+
+基点 `3a730c5b0099c1a87b8b7158bee7d566bb42222d`、ブランチ `chemitaro/iss-00747`。担当 impl（gpt-6.3-astra medium）。着手前・実装後とも上記 CUE 3点の SHA-256 が合格記録と一致。全て `UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311` で実行。基点の `make lint` と `uv run pytest` は終了値0（5,641件合格、7件スキップ）。
+
+各行は plan.cue の同番号の `uv run pytest -k` と `make lint`（Ruff 検査・整形検査・mypy）を実行。全行で両コマンドの終了値0。試験は `tests/cli_runtime/experiments/test_issue747_*.py` に収録。
+
+| 手順 | コミット | 修正前に確認した現象 | 修正後の指定試験 |
+|---|---|---|---|
+| S-01 | b2338f61b | locator_recovery が別の実在先を表示。locator_corrupt で矛盾した台帳を受理 | 82件合格。linked worktree 追加後に recovery 4件も合格 |
+| S-02 | 671e06137 | diagnostic_read の文字出力に ID・段階なし。旧実験の失敗理由が隠れる | 76件合格 |
+| S-03 | 08044b25d | ordering が exp-a-b を exp-a より先に列挙 | 18件合格 |
+| S-04 | 2b0c852f6 | link の通常ファイルで diff が5 | 58件合格。lstat 障害注入は試験自身の計測を除いて実施 |
+| S-05 | 2e8bf41b8 | snapshot_observe の同長変更で計画が0。snapshot_preserve の古い final で削除呼出に到達。コピー中の元の変更と検証後の保存物消失が I/O 扱い | 211件合格。T-03 の秘匿条件を重ねた例も追加 |
+
+remove --save の原値と公開用の参照を分離し、元と独立コピーの全体、復元した木とコピーの実ファイルを照合。試験は一時 Git・gh 代役を使用。既存 test_observe_damage の removing/removed は処置 clean を明示し、処置欠落は別に拒否を検査。仕様変更・未決の問いなし。S-06、最終品質ゲートと PR は後続担当。
+
+最終 HEAD `2e8bf41b8fd23a30b57ea253bd7b2bd684ecf134` で `uv run pytest` は 5,725件合格、7件スキップ、終了値0。基点と最終のログは当該 worktree の `.workbench/implement/iss-00747/{baseline,final}.log`。
