@@ -24,7 +24,7 @@ design: {
 		title: "依頼の入力と、確定したといえる範囲"
 		satisfies: ["R-01","R-02","R-04","F-01"]
 		text: """
-			domain で両入力と保存済み行を検査する。以下の object は挙げたキーだけがすべて必須。重複キー（入れ子も）、不正 UTF-8、BOM、孤立サロゲート、非有限数、型違いを拒否。整数は bool を除く0〜2^53−1。以下で型の指定がない値は文字列。文字列は空白だけ不可、制御文字と改行不可。前後の空白を除いて「未定」「未確定」「適宜」「TBD」「十分に小さい」と一致する依頼の自由記述は不可。値を書き換えて通さない。
+			domain で両入力と保存済み行を検査する。以下の object は挙げたキーだけがすべて必須。重複キー（入れ子も）、不正 UTF-8、BOM、孤立サロゲート、非有限数、型違いを拒否。整数は bool を除く0〜2^53−1。以下で型の指定がない値は文字列。文字列は空白だけ不可、制御文字と改行不可。Unicode の空白を前後から除いて「未定」「未確定」「適宜」「TBD」「十分に小さい」と一致する依頼の自由記述は不可。値を書き換えて通さない。
 			依頼は {version:1,experiment_id,revision,brief,assignee,issue,code,base,worktree,authority_ref,terms,check}。version は形式の整数、revision は ID ごとの正整数、初回1、次から直前の依頼版+1だけ。ID はコマンドと同値。issue は正規 iss- と5桁以上の数字。brief は通常依頼の {ref,sha256}（原ファイルの生バイトの H）。assignee は担当を特定する名、authority_ref は決定・委任の出所を指す文字列。権限や資格情報自体を渡さない。
 			worktree は W の正規絶対パス（単一の / から始まり、空成分・.・..・末尾 / なし）。code と base は個別に git: に続く小文字16進40又は64桁の完全な commit ID、又は sha256: に続く H。後者の対象は対応する commit の生の本文（git cat-file commit の出力全バイト、改行を含む）。initial や今の HEAD と混同しない。成果物の sha256 は成果そのものの生バイトに対する値。
 			terms のキーは次の七つ。
@@ -47,7 +47,7 @@ design: {
 			at は実在する暦日時 YYYY-MM-DDTHH:MM:SS と Z 又は ±HH:MM（00:00〜23:59、-00:00 不可、秒00〜59）。記載した時差を保つ。decider・stage・decision・reason・next は判断者、段階、判断、理由、次の処置の文字列。段階の体系を新設しない。
 			evidence は {artifact_ref,artifact_version,measurement_ref,measurement_sha256,baseline_at,actual_at}。成果の所在と版（git:完全 SHA 又は sha256:H）、測定資料の所在と生バイトの H、資料内の基準と案の位置（行やセル、欠測なら値が入るはずの位置）。参照を開かず、統括が別途保全・照合する。
 			baseline と actual は単位つきの観測文字列、欠測時のみ null。validity は valid/missing/invalid。いずれか null のときだけ missing、両方あれば valid 又は invalid。result は「支持」「反証」「判定不能」の一つ。missing/invalid は判定不能だけを許す。比率の分母がゼロなど無効な観測は判断者が invalid とする。valid でも差が決まらなければ判定不能可。意味の評価、必須条件、証拠の位置の実在は判断者が確認して reason に根拠を残す。
-			spent と remaining は各 {trials,seconds,cost}。依頼の単位による当該版での累計と残りの非負整数。各軸で累計は前行（同じ版の直近判断、なければ0）以上、残りは max(上限−累計,0)。同じ試行への再判断で自動加算しない。超過時にも実際の累計を残し、停止後の判断も記録できる。上限の変更は新しい予算を決めた別版だけ。新しい記録を実行や延長の根拠にしない。
+			spent と remaining は各 {trials,seconds,cost}。依頼の単位による当該版での累計と残りの非負整数。各軸で累計は前行（同じ版の直近判断、なければ0）以上、残りは max(上限−累計,0)。同じ試行への再判断で自動加算しない。超過時にも実際の累計を残し、停止後の判断も記録できる。改版で予算が復活しないよう、統括は従前の消費を引いた繰越枠又は別途決定済みの新しい枠だけを次版に記す。回数・時間又は使用が必要な費用の枠がなければ実施を止める。新しい記録を実行や延長の根拠にしない。
 			"""
 	}
 	"D-04": {
@@ -65,7 +65,7 @@ design: {
 		title: "clone 内に一つの追記履歴を原子的に公開する"
 		satisfies: ["R-01","R-03","R-05","F-01","F-02","F-03"]
 		text: """
-			infra の専用ストアを製品 Git common dir 直下の spec-dock-experiments/v1/history/<ID>.jsonl とする。records の兄弟。従来の台帳を拡張するとキー検査と比較値が変わり、S に置けば案に混ざり削除で消える。カタログ、Git の追跡対象、同期登録、日誌、別の TSV には置かない。統括だけのローカル資料。clone の喪失には耐えない。
+			infra の専用ストアを製品 Git common dir 直下の spec-dock-experiments/v1/history/<ID>.jsonl とする。records の兄弟。従来の台帳を拡張するとキー検査と比較値が変わり、S に置けば案に混ざり削除で消える。カタログ、Git の追跡対象、同期登録、日誌、別の TSV には置かない。統括が管理するローカル資料。clone の喪失には耐えない。
 			一行は {kind,seq,previous,payload,sha256}。kind は request 又は record、seq は1始まりの連番、previous は一つ前の行の sha256（先頭だけ null）、payload は検査済み入力そのもの。sha256 はそれ以外の4キーの object に domain/experiment_comparison.digest を適用した値。行全体も同じ json.dumps(sort_keys=True,ensure_ascii=False,separators=(',',':'),allow_nan=False) の UTF-8 に LF 一つを加える。行番号・時刻だけで参照しない。
 			読取と書込の前に全行の正規バイト、末尾 LF、順序、連鎖、ID、入力の型、依頼と判断の関係を先頭から検証する。過去行に現在の台帳条件を再適用しない。既存の空ファイル、途中行、未知の版、破損では全体を拒否。以前の参照があれば --ref で末尾喪失も検出できる。履歴単独では正常な末尾ごとの切詰め、ファイル全体の消失、管理者の再計算を検出できない。参照が失われた場合は初版を投入し直さず保全・調査する。
 			信頼する通常 clone と同一利用者の協調操作を前提にする。common からディレクトリ fd 相対、各要素 O_NOFOLLOW、実効所有者、配下は所有者専用、別マウント・別名・非通常ファイル・複数リンクを拒否。private_dir の検査に加え open 前後の実体と正確な名前を照合。初回の実行だけ不足する親を0700で作り親を fsync。既存の台帳・保全物を編集しない。
@@ -87,7 +87,7 @@ design: {
 		title: "配布案内で許可と記録の境界を具体化する"
 		satisfies: ["R-01","R-02","R-03","R-04","R-05","F-01","F-02","F-03"]
 		text: """
-			提供元 src/spec_dock/assets/spec_dock/docs/ の canonical.md、reference_cli.md、cli-redesign-guide.html に反映する。既存 C81 までを維持し request、record、history を C82〜84 として加え、全件表・件数・目録 static-inventory.json の新旧ハッシュを合わせる。S-05 をこの worktree の対応3文書だけの同期手順とする。隔離 consumer を確認後、既存差分がなければ spec-dock/docs/ の対応する追跡済み写しをそろえる。差分や並行変更は上書きせず統括に返す。
+			提供元 src/spec_dock/assets/spec_dock/docs/ の README.md、canonical.md、reference_cli.md、cli-redesign-guide.html に反映し、リポジトリ直下の README.md の件数も更新する。既存 C81 までを維持し request、record、history を C82〜84 として加え、全件表・件数・目録 static-inventory.json の新旧ハッシュを合わせる。S-05 をこの worktree の対応4文書だけの同期手順とする。隔離 consumer を確認後、既存差分がなければ spec-dock/docs/ の対応する追跡済み写しをそろえる。差分や並行変更は上書きせず統括に返す。
 			help と案内で R-04 を明示。既存の「始める前」の手順・手運用への言及も有効化後の条件つきのものと明示し、現在は提案止まりとする。権限が不明なら止める。既存の実効権限の検証と前後の照合を省かず、実験側に履歴への書込権限を渡さない。新 CLI による仕様の Git 操作・製品への取込み・GitHub 操作・権限拡張はない。
 			案内には架空の通常依頼と版の固定、B1〜B7 と三つの不足、測定前に history 全件から最新版を特定し show と現物に対して行う全項目再照合、変更時の停止・別版、反証条件→基準値→最小変更→実測→判定の順、三結果の完全な入力、試行の都度の記録、参照だけの日誌、障害と削除後の読み方を載せる。非公開の入出力と証拠を保全し、判断を使う前に版と前提・証拠を照らす。欠測や無効は判定不能、必須条件合格かつ同条件だけで比較、全失格・同点に勝者を作らない。予算の自動延長なし。証拠だけを統括に返す。実験外の方法の判断は通常の依頼書・仕様に残す。iss-00717 の採否と独立審査は別の手続きで、試行の判断行から自動採用しない。
 			"""
