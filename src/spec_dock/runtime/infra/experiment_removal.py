@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import stat
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.infra.experiment_files import index_tree
 from spec_dock.runtime.infra.experiment_git import blobs, check_configuration, git, head, inventory, tree
-from spec_dock.runtime.infra.experiment_store import LINK, MARKER, SIDECAR, digest, regular, verify
+from spec_dock.runtime.infra.experiment_store import LINK, MARKER, SIDECAR, check_mounts, digest, regular, verify
 
 if TYPE_CHECKING:
     from spec_dock.runtime.infra.experiment_files import Observation
@@ -68,6 +69,32 @@ def verify_product(w: Path, code: str) -> None:
         raise ValueError("Missing product files")
 
 
+def check_product_history(w: Path, admin: Path, code: str) -> None:
+    """Protect commits that would lose their last reference with this worktree."""
+    history = set[bytes]()
+    orig = admin / "ORIG_HEAD"
+    if os.path.lexists(orig):
+        history.add(regular(orig).strip())
+    logs = admin / "logs"
+    pending = [logs] if os.path.lexists(logs) else []
+    while pending:
+        path = pending.pop()
+        if stat.S_ISDIR(path.lstat().st_mode):
+            pending.extend(path.iterdir())
+            continue
+        for entry in regular(path).split(b"\n"):
+            if entry:
+                old, new, _ = entry.split(b" ", 2)
+                history.update((old, new))
+    if any(not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", oid) for oid in history):
+        raise ValueError("Invalid product worktree history")
+    history -= {code.encode(), b"0" * len(code)}
+    if history:
+        revisions = b"\n".join(sorted(history)) + b"\n"
+        if git(w, "rev-list", "--max-count=1", "--stdin", "--not", "--branches", "--tags", "--remotes", data=revisions):
+            raise ValueError("Product worktree history has unpreserved commits")
+
+
 def preflight(common: Path, record: Record) -> str:
     w = Path(str(record["worktree"]))
     s = Path(str(record["sidecar"]))
@@ -78,9 +105,11 @@ def preflight(common: Path, record: Record) -> str:
     if b"detached" not in fields or any(field.startswith(b"locked") for field in fields):
         raise ValueError("Expected unlocked detached worktree")
     admin = Path(regular(w / ".git").decode().removeprefix("gitdir: ").removesuffix("\n"))
+    check_mounts(w, admin)
     check_admin(admin)
     if git(w, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/rewritten", "refs/bisect"):
         raise ValueError("Product worktree has private refs")
+    check_product_history(w, admin, str(record["code"]))
     check_admin(s / ".git")
     if (
         git(s, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]

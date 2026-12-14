@@ -157,3 +157,116 @@ def test_gate_timeout(world: CanonicalWorld, created: Path, monkeypatch: pytest.
     for seconds in ("120", "8"):
         assert world.run("experiment", "show", "exp-a", "--timeout", seconds)[0] == 0
     assert seen == [120, 8]
+
+
+def test_gate_hidden_destination(world: CanonicalWorld, base: str) -> None:
+    w = world.tmp_path.resolve() / "ghp_one"
+    for flags in ([], ["--yes"]):
+        code, data = world.run("experiment", "create", "exp-a", "iss-2003", "--path", str(w), "--base", base, *flags)
+        assert code == 3 and data["error"]["code"] == "EXPERIMENT_BLOCKED" and not data["effects"]
+        assert not w.exists()
+    assert not (world.main / ".git/spec-dock-experiments").exists()
+
+
+def test_gate_hidden_legacy(world: CanonicalWorld, base: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import experiments
+
+    w = world.tmp_path.resolve() / "ghp_one"
+    with monkeypatch.context() as patch:
+        patch.setattr(experiments, "redact_text", lambda text: text)
+        assert world.run("experiment", "create", "exp-a", "iss-2003", "--path", str(w), "--base", base, "--yes")[0] == 0
+    other = w.with_name("[redacted]")
+    assert world.run("experiment", "create", "exp-b", "iss-2003", "--path", str(other), "--base", base, "--yes")[0] == 0
+    item = world.run("experiment", "show", "exp-a")[1]["data"]["result"]
+    assert not item["editable"] and item["worktree"] is None and item["sidecar"] is None
+    assert "record" in item["reason"] and "exp-a" in item["reason"]
+    assert str(other) not in json.dumps(item)
+    assert world.run("experiment", "list")[1]["data"]["result"]["items"][0] == item
+    assert world.run("experiment", "diff", "exp-a")[0] == 3
+    assert world.run("experiment", "remove", "exp-a", "--path", str(other), "--save", "--yes")[0] == 3
+    code, data = world.run("experiment", "remove", "exp-a", "--path", str(w), "--save", "--yes")
+    assert code == 0 and not w.exists() and other.exists()
+    assert str(other) not in json.dumps(data)
+
+
+@pytest.mark.parametrize("phase", ["observe", "delete", "unavailable", "malformed"])
+def test_gate_mount(world: CanonicalWorld, created: Path, monkeypatch: pytest.MonkeyPatch, phase: str) -> None:
+    from pathlib import Path
+
+    from spec_dock.runtime.infra import experiment_store as store
+
+    original = Path.read_bytes
+    mount = created / "spec-dock/.agent/experiment-spec" / world.relative("issue", 2003) / "nested space"
+    mount.mkdir()
+    record = world.main / ".git/spec-dock-experiments/v1/records/exp-a.json"
+
+    def read(path: Path) -> bytes:
+        if path != Path("/proc/self/mountinfo"):
+            return original(path)
+        if phase == "unavailable":
+            raise PermissionError("no mount table")
+        if phase == "malformed":
+            return b"invalid"
+        table = b"1 0 8:1 / / rw - ext4 /dev/root rw\n"
+        if phase != "delete" or json.loads(record.read_text())["phase"] == "removing":
+            encoded = str(mount).replace(" ", "\\040").encode()
+            table += b"2 1 8:1 /outside " + encoded + b" rw - ext4 /dev/root rw\n"
+        return table
+
+    monkeypatch.setattr(store, "platform", "linux", raising=False)
+    monkeypatch.setattr(Path, "read_bytes", read)
+    if phase == "observe":
+        assert world.run("experiment", "diff", "exp-a")[0] == 3
+    code, data = world.run("experiment", "remove", "exp-a", "--path", str(created), "--discard", "--yes")
+    assert code == (6 if phase == "delete" else 5 if phase == "unavailable" else 3), data
+    assert created.exists() and mount.exists()
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_gate_filter(world: CanonicalWorld, base: str, monkeypatch: pytest.MonkeyPatch, late: bool) -> None:
+    from spec_dock.runtime.application import experiments
+
+    w = world.tmp_path.resolve() / "exp-a"
+    git(world.main, "config", "extensions.worktreeConfig", "true")
+    marker = world.tmp_path / "executed"
+    (world.main / ".gitattributes").write_text("*.json filter=demo\n")
+    git(world.main, "add", ".gitattributes")
+    git(world.main, "commit", "-qm", "attributes")
+
+    def install(root: Path) -> None:
+        git(root, "config", "--worktree", "filter.demo.smudge", f'touch "{marker}"; cat')
+
+    if late:
+        original = experiments.checkout
+
+        def checkout(root: Path, code: str, product: dict[str, tuple[str, str]]) -> None:
+            install(root)
+            original(root, code, product)
+
+        monkeypatch.setattr(experiments, "checkout", checkout)
+    else:
+        install(world.main)
+    code, data = world.run("experiment", "create", "exp-a", "iss-2003", "--path", str(w), "--base", base, "--yes")
+    assert code == (6 if late else 3) and data["error"]["code"] == "EXPERIMENT_BLOCKED"
+    assert not marker.exists()
+    if not late:
+        assert not data["effects"] and not w.exists()
+
+
+@pytest.mark.parametrize("retained", ["orig", "log", "shared"])
+def test_gate_history(world: CanonicalWorld, created: Path, retained: str) -> None:
+    code = git(created, "rev-parse", "HEAD")
+    proposal = git(created, "commit-tree", "HEAD^{tree}", "-p", code, "-m", "proposal")
+    if retained == "orig":
+        git(created, "update-ref", "ORIG_HEAD", proposal)
+    else:
+        git(created, "update-ref", "-m", "proposal", "HEAD", proposal)
+        git(created, "update-ref", "-m", "back", "HEAD", code)
+    if retained == "shared":
+        git(world.main, "branch", "retained", proposal)
+        assert world.run("experiment", "remove", "exp-a", "--path", str(created), "--yes")[0] == 0
+        assert git(world.main, "rev-parse", "retained") == proposal
+        return
+    for flags in ([], ["--discard"], ["--save"]):
+        status, data = world.run("experiment", "remove", "exp-a", "--path", str(created), *flags, "--yes")
+        assert status == 3 and not data["effects"] and created.exists()

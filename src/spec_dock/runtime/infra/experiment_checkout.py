@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.infra.experiment_git import blobs, git, head, tree
+from spec_dock.runtime.infra.experiment_git import blobs, check_configuration, git, head, tree
 from spec_dock.runtime.infra.experiment_store import put_marker, regular
 
 if TYPE_CHECKING:
@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 
 def checkout(root: Path, code: str, product: Tree) -> None:
+    check_configuration(root)
     git(root, "read-tree", code)
     git(root, "checkout-index", "--all")
     for name, (mode, raw) in blobs(root, product).items():

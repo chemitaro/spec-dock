@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import stat
+from sys import platform
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -134,9 +135,29 @@ def identify(common: Path, worktree: Path, sidecar: Path) -> dict[str, object]:
     return identities
 
 
+def check_mounts(*roots: Path) -> None:
+    if platform != "linux":
+        if any(root.is_mount() for root in roots):
+            raise ValueError("Experiment root is mounted")
+        return
+    # st_dev and is_mount() miss bind mounts on the same filesystem.
+    lines = Path("/proc/self/mountinfo").read_bytes().splitlines()
+    if not lines:
+        raise ValueError("Missing mount inventory")
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 10 or b"-" not in fields[6:] or not fields[4].startswith(b"/"):
+            raise ValueError("Malformed mount inventory")
+        raw = re.sub(rb"\\([0-7]{3})", lambda match: bytes([int(match[1], 8)]), fields[4])
+        mount = Path(os.fsdecode(raw))
+        if any(mount.is_relative_to(root) for root in roots):
+            raise ValueError("Mount inside experiment")
+
+
 def verify(common: Path, record: Record) -> None:
     w = Path(str(record["worktree"]))
     s = Path(str(record["sidecar"]))
+    check_mounts(w)
     if identify(common, w, s) != record["identity"] or w not in inventory(common.parent):
         raise ValueError("Experiment identity changed")
     for root in (w, s):

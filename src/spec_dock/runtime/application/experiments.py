@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 @dataclass
 class Progress:
     effects: list[Effect] = field(default_factory=list)
+    hidden: str | None = None
     stage: str = "preflight"
     paths: dict[str, str] = field(default_factory=dict)
 
@@ -54,7 +55,37 @@ class NotFound(ValueError):
     pass
 
 
+def hidden_destination(record: store.Record) -> str | None:
+    if any(redact_text(str(record[key])) != record[key] for key in ("worktree", "sidecar")):
+        return (
+            f"Redaction would change the path. Match ID {record['experiment_id']} to the original path "
+            "in its private record before using experiment remove --save."
+        )
+    return None
+
+
+def recovery_view(record: store.Record, reason: str) -> store.Record:
+    return {
+        **record,
+        "worktree": None,
+        "sidecar": None,
+        "identity": None,
+        "editable": False,
+        "state": "invalid" if record["phase"] == "ready" else record["phase"],
+        "reason": reason,
+    }
+
+
+def public_effects(effects: tuple[Effect, ...]) -> tuple[Effect, ...]:
+    return tuple(
+        Effect(item.kind, item.status, None) if item.target and redact_text(item.target) != item.target else item
+        for item in effects
+    )
+
+
 def inspect_record(common: Path, record: store.Record) -> store.Record:
+    if reason := hidden_destination(record):
+        return recovery_view(record, reason)
     result = {**record, "state": record["phase"], "editable": False}
     if record["phase"] == "ready":
         try:
@@ -80,6 +111,8 @@ def perform(
             raise ValueError("Experiment ID or path already reserved")
         source = prepare(namespace, context)
         w, s, record = source.worktree, source.sidecar, source.record
+        if hidden_destination(record):
+            raise ValueError("Redaction would change the destination. Choose another physical path.")
         steps = [
             ("experiment.reserve", path),
             ("git.worktree.add", w),
@@ -124,7 +157,12 @@ def perform(
         raise NotFound("Unknown experiment ID")
     if namespace.command_path == "experiment show":
         return inspect_record(common, found), ()
-    progress.paths.update(worktree=str(found["worktree"]), sidecar=str(found["sidecar"]))
+    progress.hidden = hidden_destination(found)
+    if progress.hidden:
+        if namespace.command_path != "experiment remove" or not namespace.save:
+            raise ValueError(progress.hidden)
+    else:
+        progress.paths.update(worktree=str(found["worktree"]), sidecar=str(found["sidecar"]))
     if found["phase"] != "ready":
         raise ValueError("Experiment is incomplete")
     try:
@@ -144,7 +182,10 @@ def perform(
             "patch_version": 1,
             "patch": patch,
         }, ()
-    return remove(namespace, context, found, observation, progress, apply=apply)
+    result, effects = remove(namespace, context, found, observation, progress, apply=apply)
+    if progress.hidden:
+        return recovery_view(result, progress.hidden), public_effects(effects)
+    return result, effects
 
 
 def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -167,14 +208,14 @@ def run_experiment(namespace: argparse.Namespace, context: ProjectContext) -> Op
             "partial" if progress.effects else "failed",
             FamilyData("experiment", {}),
             6 if progress.effects else 5 if io_failure else 4 if isinstance(exc, NotFound) else 3,
-            effects=tuple(progress.effects),
+            effects=public_effects(tuple(progress.effects)),
             error=Diagnostic(
                 "EXPERIMENT_IO_FAILED"
                 if io_failure
                 else "EXPERIMENT_NOT_FOUND"
                 if isinstance(exc, NotFound)
                 else "EXPERIMENT_BLOCKED",
-                str(exc),
+                progress.hidden or str(exc),
                 details,
             ),
             recovery=RecoveryInstructions((

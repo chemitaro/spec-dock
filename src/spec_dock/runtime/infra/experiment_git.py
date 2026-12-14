@@ -115,7 +115,7 @@ def blobs(root: Path, entries: Tree) -> Files:
 
 
 def check_configuration(root: Path) -> None:
-    keys = git(root, "config", "--local", "--name-only", "--list", "-z").decode().lower().split("\0")
+    keys = git(root, "config", "--name-only", "--list", "-z").decode().lower().split("\0")
     if any(
         key.startswith((
             "filter.",
