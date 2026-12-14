@@ -3,9 +3,9 @@
   "id": "t-tsge",
   "title": "iss-00716: 回復審査後も P1（FQG-016）が残った。マージして後続で直すか、直して追加審査するか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-14T08:41:06Z",
-  "updated_at": "2026-12-14T08:41:06Z",
+  "updated_at": "2026-12-14T14:08:25Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -40,7 +40,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-14T14:08:25Z",
+    "by": "agent",
+    "role": "SpecDock の統括",
+    "choice": "A",
+    "note": "CTO が本人の委任で A を判断（msg_70942b7d3c23）。後続 iss-00747 を作成し、iss-00716 に依存させた。実験の機能を含む版は iss-00747 のマージまでリリース・導入しない。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-14T08:41:06Z",
@@ -49,6 +56,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-14T14:08:25Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "done",
+      "target": null,
+      "note": "CTO が本人の委任で A を判断（msg_70942b7d3c23）。後続 iss-00747 を作成し、iss-00716 に依存させた。実験の機能を含む版は iss-00747 のマージまでリリース・導入しない。",
       "fields": []
     }
   ]
