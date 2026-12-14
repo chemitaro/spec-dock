@@ -2,7 +2,7 @@
 種別: レポート（Issue）
 ID: "iss-00736"
 関連GitHub: ["#736"]
-最終更新: "2026-12-13"
+最終更新: "2026-12-14"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
@@ -12,9 +12,24 @@ ID: "iss-00736"
 
 ## Outcome
 
+### 2026-12-14 Phase B　実行部の固定
+
+開始は chemitaro/iss-00736 の `221949d5b00b168365162569442c263085491ec9`。選択と親を offline で確認。epic-00733/report.md の「iss-00734 実測後の Phase A 改訂」の合格記録にある3件の SHA-256 と開始前・実行部固定後に一致。担当は gpt-6.3-astra medium。CUE は変更していない。
+
+- S-01　公開前検証済み。 `5f8203546dbbca53cb96c06cbcb9571c7d17467a` で呼出元とイベントの確認、例外ラベル確保、完了ラベルの再確認と削除、一覧取得、配布物を検証する workflow の fixture を追加。
+- S-02　実行部を `396a0d96edd7680b35244b0d4108f83175eb6a32` に固定。既存の evaluate_batch を共用し、現 HEAD に pending を投稿、各最終投稿の前に全件を照合。変化時は一度再走査し、再変動・観測不能・投稿不能時は巡回失敗。公開配布物と後続の再利用定義の照合は未完了。
+
 ## Verification
 
+Python 3.11.10、`UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311`。実機操作なし。
+
+- S-01　`uv run pytest -q tests/cli_runtime/test_pr_workflow.py` で巡回入口の欠落、未対応イベント・一覧不明の誤受理、completed ラベル残存を順に再現。実装後11件合格。`uv run pytest -q tests/integration/test_pr_workflow.py` で定義欠落から、壊れた ZIP の導入前拒否を確認。`uv run pytest -k 'pr_gate or pr_workflow' -q` は439件合格、4980件非選択。`make lint` 合格。
+- S-02　同じ個別テストで別 HEAD への未投稿、投稿前の変更見逃し、共有 SHA への複数投稿、書込拒否・期限超過時の error 欠落、再読失敗後の誤った緑を再現し、修正後40件合格。実 wheel と gh・curl のスタブで digest 確認、隔離導入、ゼロ件起動を含む結合2件合格。`uv run pytest -k 'pr_gate or pr_workflow' -q` は469件合格、4980件非選択。`make lint` は Ruff、format、mypy 全て合格。`git diff --check origin/main...HEAD` 合格。
+
 ## Residual Risks / Follow-ups
+
+- D-01・D-02 の公開は統括確認待ち。候補は tests/fixtures/pr-workflow/reusable.yml.in。固定した実行部の wheel、Linux x86_64 の gh と cue v0.17.1 を直下に入れた gate.zip を想定。公開先候補は chemitaro/spec-dock の Release pr-gate-<実行部の完全 SHA>。実在する配布物の digest と実行部の SHA を後続コミットの .github/workflows/spec-dock-pr-gate-reusable.yml に固定する。公開前の仮値で稼働させない。
+- push、公開、Actions の実行、最終品質ゲート、PR、マージは行っていない。マージの際は待機中の巡回がなく、最新実行の成功と現 HEAD のマージ欄の緑、status の target_url と実行 URL の一致を確認する。
 
 ## レビュー記録
 
