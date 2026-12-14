@@ -2,24 +2,37 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.canonical_errors import (
+    CANONICAL_LOCK_BUSY,
     CANONICAL_REGISTRY_UNREADABLE,
     CANONICAL_STATE_UNREADABLE,
     CanonicalCommandError,
 )
 from spec_dock.runtime.application.canonical_experiment import protected_error
 from spec_dock.runtime.domain.canonical_layout import CATALOG_RELATIVE, exact_absolute_path
-from spec_dock.runtime.infra.canonical_registry import RegistryUnreadable, read_registry, registry_path
-from spec_dock.runtime.infra.canonical_state import StateUnreadable, catalog_state_dir
+from spec_dock.runtime.infra.canonical_registry import (
+    RegistryUnreadable,
+    read_registry,
+    registry_path,
+    write_registry_locked,
+)
+from spec_dock.runtime.infra.canonical_state import (
+    StateUnreadable,
+    catalog_state_dir,
+    cycle_lock,
+    directory_lock,
+    remove_catalog_state,
+)
 from spec_dock.runtime.infra.experiment_marker import read_experiment_marker
 from spec_dock.runtime.infra.state_root import resolve_state_root
 from spec_dock.runtime.infra.unregister import inspect_state, missing_paths, present
 from spec_dock.runtime.presentation.command_data import FamilyData
-from spec_dock.runtime.presentation.envelope import Effect, OperationResult
+from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
 if TYPE_CHECKING:
     import argparse
@@ -90,10 +103,14 @@ def run_unregister(namespace: argparse.Namespace, _cwd: Path) -> OperationResult
     try:
         root = resolve_state_root(override=Path(namespace.state_root) if namespace.state_root else None).resolve()
         observed = _observe(root, catalog)
+        if namespace.yes and not namespace.dry_run:
+            return _apply(namespace.command_path, root, observed)
         return _plan(namespace, root, observed)
     except (RegistryUnreadable, StateUnreadable, OSError, ValueError, RuntimeError) as error:
         code = "CANONICAL_UNREGISTER_UNSAFE"
-        if isinstance(error, RegistryUnreadable):
+        if isinstance(error, TimeoutError):
+            code = CANONICAL_LOCK_BUSY
+        elif isinstance(error, RegistryUnreadable):
             code = CANONICAL_REGISTRY_UNREADABLE
         elif isinstance(error, StateUnreadable):
             code = CANONICAL_STATE_UNREADABLE
@@ -108,9 +125,71 @@ def run_unregister(namespace: argparse.Namespace, _cwd: Path) -> OperationResult
 
 def _plan(namespace: argparse.Namespace, root: Path, observed: Registration) -> OperationResult[object]:
     catalog = observed.entry.catalog
-    if namespace.yes and not namespace.dry_run:
-        raise CanonicalCommandError("CANONICAL_UNREGISTER_UNSAFE", "Apply unavailable", recovery=("Use --dry-run.",))
     effects = [Effect("canonical.registry", "planned", str(registry_path(root)))]
     if observed.state_present:
         effects.append(Effect("canonical.state", "planned", str(catalog_state_dir(root, catalog))))
     return OperationResult(namespace.command_path, "planned", observed.data(root), 0, effects=tuple(effects))
+
+
+def _recheck(root: Path, initial: Registration) -> Registration:
+    try:
+        current = _observe(root, initial.entry.catalog)
+    except CanonicalCommandError as error:
+        if error.code not in ("CANONICAL_NOT_REGISTERED", "CANONICAL_REGISTRATION_ACTIVE"):
+            raise
+        raise ValueError("registration disappeared or checkout recovered") from error
+    if (current.entry, current.missing) != (initial.entry, initial.missing):
+        raise ValueError("registration or missing paths changed during unregister")
+    return current
+
+
+def _apply(command: str, root: Path, initial: Registration) -> OperationResult[object]:
+    catalog = initial.entry.catalog
+    with directory_lock(root, timeout=0):
+        observed = _recheck(root, initial)
+        with cycle_lock(root, catalog, timeout=0):
+            current = _recheck(root, initial)
+            return _publish(command, root, observed, current.registry)
+
+
+def _publish(command: str, root: Path, observed: Registration, registry: SyncRegistry) -> OperationResult[object]:
+    """Both locks are held. A failed directory fsync can follow a successful replace."""
+    catalog = observed.entry.catalog
+    path = registry_path(root)
+    state = str(catalog_state_dir(root, catalog))
+    data = observed.data(root)
+    published = False
+    try:
+        write_registry_locked(root, registry.without(catalog))
+        published = True
+        if not remove_catalog_state(root, catalog):
+            raise OSError("the locked state directory disappeared")
+    except OSError as error:
+        unchanged = False
+        if not published:
+            with suppress(RegistryUnreadable, OSError, ValueError):
+                unchanged = present(path, file=True) and read_registry(root, lossless=True) == registry
+        return OperationResult(
+            command,
+            "failed" if unchanged else "partial",
+            data,
+            5 if unchanged else 6,
+            effects=(
+                Effect(
+                    "canonical.registry", "succeeded" if published else "failed" if unchanged else "unknown", str(path)
+                ),
+                Effect("canonical.state", "unknown" if published else "not_attempted", state),
+            ),
+            error=Diagnostic(
+                "CANONICAL_UNREGISTER_FAILED", str(error), {"registry_path": str(path), "state_path": state}
+            ),
+            recovery=RecoveryInstructions((
+                "Inspect the registry and remaining state before any action. No automatic rollback. "
+                "If still registered, preview again. Otherwise check for re-registration and back up any remaining state before handling it manually.",
+            )),
+        )
+    effects = (
+        Effect("canonical.registry", "succeeded", str(path)),
+        Effect("canonical.state", "succeeded" if observed.state_present else "unchanged", state),
+    )
+    return OperationResult(command, "succeeded", data, 0, effects=effects)

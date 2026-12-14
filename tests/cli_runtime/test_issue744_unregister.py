@@ -256,3 +256,207 @@ def test_state_root_is_explicit_and_cwd_experiment_is_protected(world: World) ->
     assert (
         world.run("--state-root", str(other), "--yes", expected=3)["error"]["code"] == "CANONICAL_EXPERIMENT_CHECKOUT"
     )
+
+
+@pytest.mark.parametrize("missing", MISSING)
+@pytest.mark.parametrize("state", ["full", "absent", "empty", "lock"])
+def test_only_target_registration_and_state_disappear(
+    world: World, missing: list[str], state: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.runtime.application.canonical_sync import SyncContext, sync_catalog
+    from spec_dock.runtime.infra import canonical_scheduling
+    from spec_dock.runtime.infra.canonical_registry import read_registry
+    from tests.support.canonical_sync import FakeScheduler
+
+    _prepare(world, missing, state)
+    scheduler = FakeScheduler(installed=True)
+    monkeypatch.setattr(canonical_scheduling, "scheduler_for", lambda *args, **kwargs: scheduler)
+    checkout = Path(world.entry.main_checkout)
+    if checkout.is_dir():
+        (checkout / ".git/info").mkdir(parents=True)
+        (checkout / ".git/info/exclude").write_text("keep")
+        (checkout / ".git/HEAD").write_text("ref: refs/heads/main")
+    (world.root / "snapshot").write_text("keep")
+    before = _snapshot(checkout)
+    result = world.run("--yes")
+    assert result["status"] == "succeeded"
+    assert result["data"]["result"]["state_present"] is (state != "absent")
+    assert [(e["kind"], e["status"]) for e in result["effects"]] == [
+        ("canonical.registry", "succeeded"),
+        ("canonical.state", "unchanged" if state == "absent" else "succeeded"),
+    ]
+    assert not world.state.exists() and _snapshot(checkout) == before
+    assert (world.root / "snapshot").read_text() == "keep"
+    assert read_registry(world.root) == SyncRegistry("launchd", ())
+    assert scheduler.installed and scheduler.calls == []
+    assert world.run("--yes", expected=3)["error"]["code"] == "CANONICAL_NOT_REGISTERED"
+    stale = sync_catalog(world.entry, SyncContext(world.root), registered=True)
+    assert (stale.result, stale.skipped_reason) == ("skipped", "unregistered")
+    assert not (world.state / "state.json").exists()
+
+
+@pytest.mark.parametrize("lock", ["registry", "cycle"])
+def test_busy_does_not_modify_state(world: World, lock: str) -> None:
+    import subprocess
+    import sys
+
+    _prepare(world, ["catalog"], "lock")
+    path = world.root if lock == "registry" else world.state / "cycle.lock"
+    script = """
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+fcntl.flock(fd, fcntl.LOCK_EX)
+print("ready", flush=True)
+sys.stdin.read()
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script, str(path)], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as child:
+        assert child.stdout and child.stdout.readline() == b"ready\n"
+        before = _snapshot(world.base)
+        try:
+            result = world.run("--yes", expected=3)
+            assert result["error"]["code"] == "CANONICAL_LOCK_BUSY" and result["effects"] == []
+            assert before == _snapshot(world.base)
+        finally:
+            child.communicate()
+    assert world.run("--yes")["status"] == "succeeded"
+
+
+@pytest.mark.parametrize("change", ["replace", "gone", "recovered", "partly_recovered", "append"])
+@pytest.mark.parametrize("boundary", ["registry", "cycle"])
+def test_recheck_at_both_locks(world: World, monkeypatch: pytest.MonkeyPatch, change: str, boundary: str) -> None:
+    from contextlib import contextmanager
+    from dataclasses import replace
+
+    from spec_dock.runtime.application import canonical_unregister
+    from spec_dock.runtime.infra.canonical_registry import read_registry
+
+    _prepare(world, ["catalog", "declaration"], "full")
+    clone = replace(world.entry, main_checkout="/other", catalog="/other/spec-dock/.canonical")
+    other = replace(clone, main_checkout="/third", catalog="/third/spec-dock/.canonical", repository="o/s")
+    other_state = catalog_state_dir(world.root, clone.catalog)
+    other_state.mkdir()
+    (other_state / "state.json").write_text("keep")
+    write_registry_locked(world.root, SyncRegistry("loop", (clone, world.entry)))
+    name = "directory_lock" if boundary == "registry" else "cycle_lock"
+    original = getattr(canonical_unregister, name)
+
+    @contextmanager
+    def at_lock(*args: Any, **kwargs: Any) -> Any:
+        with original(*args, **kwargs):
+            if change == "gone":
+                write_registry_locked(world.root, SyncRegistry("loop", (clone,)))
+            elif change == "replace":
+                write_registry_locked(
+                    world.root, SyncRegistry("loop", (clone, replace(world.entry, registered_at="later")))
+                )
+            elif change == "append":
+                write_registry_locked(world.root, SyncRegistry("systemd", (clone, world.entry, other)))
+            else:
+                world.catalog.mkdir()
+                if change == "recovered":
+                    (world.catalog.parent / "workspace.json").touch()
+            yield
+
+    monkeypatch.setattr(canonical_unregister, name, at_lock)
+    if change == "append":
+        world.run("--yes")
+        assert read_registry(world.root) == SyncRegistry("systemd", (clone, other))
+    else:
+        before = (world.state / "state.json").read_bytes()
+        result = world.run("--yes", expected=3)
+        assert result["error"]["code"] == "CANONICAL_UNREGISTER_UNSAFE" and result["effects"] == []
+        assert (world.state / "state.json").read_bytes() == before
+        entries = read_registry(world.root).catalogs
+        assert len(entries) == (1 if change == "gone" else 2)
+        if change == "replace":
+            assert entries[1].registered_at == "later"
+    assert (other_state / "state.json").read_text() == "keep"
+
+
+@pytest.mark.parametrize(
+    ("fault", "code", "statuses"),
+    [
+        ("before", 5, ["failed", "not_attempted"]),
+        ("fsync", 6, ["unknown", "not_attempted"]),
+        ("unreadable", 6, ["unknown", "not_attempted"]),
+        ("cleanup", 6, ["succeeded", "unknown"]),
+    ],
+)
+def test_write_failures_report_uncertainty(
+    world: World, monkeypatch: pytest.MonkeyPatch, fault: str, code: int, statuses: list[str]
+) -> None:
+    import os
+    import stat
+
+    from spec_dock.runtime.application import canonical_unregister
+    from spec_dock.runtime.infra.canonical_registry import read_registry
+
+    _prepare(world, ["catalog"], "full")
+    registry = registry_path(world.root)
+    original = os.fsync
+
+    def fsync(fd: int) -> None:
+        if fault == "before" or (fault in ("fsync", "unreadable") and stat.S_ISDIR(os.fstat(fd).st_mode)):
+            if fault == "unreadable":
+                registry.write_text("{")
+            raise OSError("injected failure")
+        original(fd)
+
+    def cleanup(root: Path, catalog: str) -> bool:
+        (world.state / "state.json").unlink()
+        raise OSError("partial deletion")
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(canonical_unregister, "remove_catalog_state", cleanup)
+    result = world.run("--yes", expected=code)
+    assert result["status"] == ("failed" if code == 5 else "partial")
+    assert result["error"]["code"] == "CANONICAL_UNREGISTER_FAILED"
+    assert [e["status"] for e in result["effects"]] == statuses
+    assert [e["target"] for e in result["effects"]] == [str(registry), str(world.state)]
+    assert "inspect" in str(result["recovery"]["instructions"]).lower()
+    assert (world.state / "state.json").exists() == (fault != "cleanup")
+    if fault == "unreadable":
+        assert registry.read_text() == "{"
+    else:
+        assert bool(read_registry(world.root).catalogs) == (fault == "before")
+
+
+def test_both_locks_span_publication_and_cleanup(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    import fcntl
+    import os
+
+    from spec_dock.runtime.application import canonical_unregister
+
+    _prepare(world, ["catalog"], "lock")
+    descriptors = [os.open(path, os.O_RDONLY) for path in (world.root, world.state / "cycle.lock")]
+    checked = []
+
+    def check_locks() -> None:
+        for fd in descriptors:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    original = canonical_unregister.remove_catalog_state
+
+    def write(root: Path, registry: SyncRegistry) -> None:
+        check_locks()
+        checked.append("write")
+        write_registry_locked(root, registry)
+
+    def remove(root: Path, catalog: str) -> bool:
+        check_locks()
+        checked.append("remove")
+        return original(root, catalog)
+
+    monkeypatch.setattr(canonical_unregister, "write_registry_locked", write)
+    monkeypatch.setattr(canonical_unregister, "remove_catalog_state", remove)
+    try:
+        world.run("--yes")
+        assert checked == ["write", "remove"]
+        for fd in descriptors:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        for fd in descriptors:
+            os.close(fd)
