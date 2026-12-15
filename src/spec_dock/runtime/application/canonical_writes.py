@@ -158,7 +158,7 @@ class WriteSession:
         if changes:
             self.reflect(changes, command=f"{self.command} (reread)")
 
-    def reread_parent(self, number: int) -> None:
+    def reread_parent(self, number: int, *, destination: bool = False) -> None:
         """Decide on the parent GitHub reports now; a non-Scope or foreign parent counts as no Scope parent."""
         parent = self.client.get_parent(number)
         if (
@@ -167,7 +167,9 @@ class WriteSession:
             and parent.number in self.scopes.snapshot.issues
         ):
             self.reflect([SetParent(number, parent.number)], command=f"{self.command} (reread)")
-        else:  # no parent, or one that is no Scope here: either way not the snapshot's Scope parent any more
+        elif destination and parent is not None:
+            raise ValueError(f"move destination #{number} has a parent outside the Scope hierarchy")
+        else:  # a missing or invalid old parent can be repaired by a move
             self.reflect([SetParent(number, None)], command=f"{self.command} (reread)")
 
     def reread_blockers(self, number: int) -> None:
@@ -186,6 +188,12 @@ class WriteSession:
 
     def reflect(self, changes: Sequence[StructureChange], *, command: str | None = None) -> None:
         reflection = self.service.reflect_writes(changes, command=command or self.command)
+        if (
+            command is not None
+            and self.command in ("dependency add", "scope move")
+            and (reflection.skipped or reflection.snapshot is None)
+        ):
+            raise ValueError(f"{self.command} could not reflect the GitHub reread")
         if reflection.skipped and not any(item.code == GITHUB_SNAPSHOT_STALE for item in self.warnings):
             self.warnings.append(Diagnostic(GITHUB_SNAPSHOT_STALE, SNAPSHOT_STALE_MESSAGE, {}))
         if reflection.snapshot is not None:

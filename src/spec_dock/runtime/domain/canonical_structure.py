@@ -45,7 +45,6 @@ RELATION_ANOMALY_CODES: Final = frozenset({
     DEPENDENCY_FOREIGN_REPOSITORY,
 })
 ELEMENT_ANOMALY_CODES: Final = FACT_ANOMALY_CODES | RELATION_ANOMALY_CODES
-_DEPENDENCY_CODES: Final = frozenset({DEPENDENCY_INVALID, DEPENDENCY_CYCLE})
 
 
 @dataclass(frozen=True)
@@ -1155,11 +1154,73 @@ def renamed_scope(snapshot: StructureSnapshot, scope_id: str) -> ScopeNode | Non
 
 
 def dependency_violations(snapshot: StructureSnapshot, number: int, blocker: int) -> tuple[StructureAnomaly, ...]:
-    """Preview the dependency anomalies that adding `number` blocked by `blocker` would introduce."""
-    before = {(item.number, item.code) for item in snapshot.anomalies if item.code in _DEPENDENCY_CODES}
-    preview = apply_changes(
-        snapshot, [AddBlockedBy(number, blocker)], at=snapshot.fetched_at, command="dependency preview"
-    )
-    return tuple(
-        item for item in preview.anomalies if item.code in _DEPENDENCY_CODES and (item.number, item.code) not in before
-    )
+    """Preview a direct declaration, even when it overlaps an inherited dependency."""
+    if blocker in snapshot.issues[number].blocked_by:
+        return ()
+    return _preview_wait_change(snapshot, AddBlockedBy(number, blocker), number, blocker)
+
+
+def move_violations(snapshot: StructureSnapshot, child: int, parent: int) -> tuple[StructureAnomaly, ...]:
+    return _preview_wait_change(snapshot, SetParent(child, parent), child, parent)
+
+
+def _preview_wait_change(
+    snapshot: StructureSnapshot, change: AddBlockedBy | SetParent, source: int, target: int
+) -> tuple[StructureAnomaly, ...]:
+    preview = apply_changes(snapshot, [change], at=snapshot.fetched_at, command="dependency preview")
+    before, after = wait_graph(snapshot), wait_graph(preview)
+    if not {source, target} <= after.vertices:
+        raise ValueError(f"#{source} -> #{target} requires valid Scope parent chains")
+    if isinstance(change, SetParent):
+        subtree = _reachable(
+            {source}, ((node.parent, n) for n, node in preview.issues.items() if node.parent is not None)
+        )
+        if not after.vertices.issuperset(subtree):
+            raise ValueError(f"moving #{source} to #{target} leaves an invalid parent chain in the subtree")
+    invalid = set(after.invalid) - set(before.invalid)
+    if invalid:
+        return tuple(
+            _anomaly(n, DEPENDENCY_INVALID, f"#{n} cannot wait for #{t} (self, ancestor or descendant)")
+            for n, t in sorted(invalid)
+        )
+    previous = {(e.source, e.target, e.kind) for e in before.edges}
+    for cycle in after.cycles:
+        for edge in cycle.edges:
+            if (edge.source, edge.target, edge.kind) not in previous:
+                return (_cycle_violation(cycle, edge),)
+    if isinstance(change, AddBlockedBy) and before.cycles:
+        affected = set(_reachable({source}, ((e.source, e.target) for e in before.edges if e.kind == "child")))
+        affected.add(target)
+        # Walk each direction separately. Reversing at a shared parent would reject independent siblings.
+        for reverse in (False, True):
+            paths = _reachable(
+                affected, ((e.target, e.source) if reverse else (e.source, e.target) for e in before.edges)
+            )
+            for cycle in before.cycles:
+                for member in cycle.members:
+                    if member in paths:
+                        return (_cycle_violation(cycle, cycle.edges[0], paths[member]),)
+    return ()
+
+
+def _reachable(starts: set[int], pairs: Iterable[tuple[int, int]]) -> dict[int, int]:
+    """Return a starting point witnessing each reachable vertex."""
+    adjacency: dict[int, list[int]] = {}
+    for source, target in pairs:
+        adjacency.setdefault(source, []).append(target)
+    roots = {v: v for v in sorted(starts)}
+    pending = list(roots)
+    while pending:
+        source = pending.pop()
+        for target in adjacency.get(source, []):
+            if target not in roots:
+                roots[target] = roots[source]
+                pending.append(target)
+    return roots
+
+
+def _cycle_violation(cycle: DependencyCycle, edge: WaitEdge, contact: int | None = None) -> StructureAnomaly:
+    members = ", ".join(f"#{n}" for n in cycle.members)
+    relation = f"#{edge.source} -> #{edge.target} ({edge.kind}, declared_by={edge.declared_by})"
+    detail = f" via #{contact}" if contact is not None else ""
+    return _anomaly(edge.source, DEPENDENCY_CYCLE, f"cycle among {members}: {relation}{detail}")
