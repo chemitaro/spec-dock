@@ -1,0 +1,110 @@
+{
+  "reviewed_repository": "/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00761",
+  "reviewed_branch": "chemitaro/iss-00761",
+  "reviewed_sha": "6b136f8d5ecff26f155645910f9baef3438accc0",
+  "status": "fail",
+  "coverage_complete": true,
+  "perspectives": [
+    {
+      "id": "functional-correctness",
+      "status": "complete",
+      "summary": "循環判定と変更前の観測を再確認した。先行再読だけの例は解消したが、取得中の書込みが同じ番号に触れると取得済みの依存が消える。"
+    },
+    {
+      "id": "requirements-closure",
+      "status": "complete",
+      "summary": "固定された正本3件と全差分を照合した。長鎖の構造表示は是正された。R-02、R-03、F-02の変更前判定と取得中の書込み保護に未達が残る。"
+    },
+    {
+      "id": "test-adequacy",
+      "status": "complete",
+      "summary": "追加された同一秒の試験と長鎖のHTTP試験を確認した。前者では取得済みの依存を持つ番号と同時書込みの対象が分離され、複数の全取得が重なる場合も検証されない。"
+    },
+    {
+      "id": "compatibility-regression",
+      "status": "complete",
+      "summary": "兄弟の循環判定、段、並び、通常時のCLIとDashboard応答、保存形式を確認した。同一秒に重なる全取得で、従来保護された確定済み書込みを失う回帰がある。"
+    },
+    {
+      "id": "reliability-recovery",
+      "status": "complete",
+      "summary": "履歴の切り詰め、取得完了順の逆転、保存失敗時の退避、同期結果の優先順位を確認した。FQG-003の順序では新しい観測が古い観測に戻る。"
+    },
+    {
+      "id": "integration-boundaries",
+      "status": "complete",
+      "summary": "GitHub全取得、SnapshotStoreの読み込みと排他更新、merge_refresh、変更判定、両同期の接続を追跡した。取得前後の履歴比較だけでは最新の関係を維持できない場合がある。"
+    },
+    {
+      "id": "api-contract",
+      "status": "complete",
+      "summary": "CLIの診断と終了値、structure・ganttの共通通知、長鎖のHTTP応答を確認した。出力形式は維持されるが、保存観測の欠落により循環診断が抜け得る。"
+    },
+    {
+      "id": "e2e-user-flow",
+      "status": "complete",
+      "summary": "追加・移動の拒否から同期、通知、解除、再取得まで確認した。長鎖でも通知を返せるようになった一方、観測の統合時に拒否条件を失う経路が残る。"
+    },
+    {
+      "id": "performance-capacity",
+      "status": "complete",
+      "summary": "兄弟グラフの強連結成分と段計算の反復化を確認した。依存鎖の長さに比例する再帰は解消され、全件とopen限定の段の意味も維持される。"
+    },
+    {
+      "id": "security-baseline",
+      "status": "complete",
+      "summary": "書込権限、変更前の期待値、Dashboardの受付制約、通知のエスケープ、ログの秘匿を確認した。今回の修正による独立したセキュリティ欠陥は認めない。"
+    },
+    {
+      "id": "repository-conformance",
+      "status": "complete",
+      "summary": "修正4ファイルとキャンペーン全体の配置、配布資料、inventory、正本のハッシュを確認した。git diff --checkにも問題はない。"
+    },
+    {
+      "id": "release-rollback",
+      "status": "complete",
+      "summary": "保存形式の維持、配布物、既知の旧版からの更新とバックアップを確認した。今回の修正による形式移行はないが、取得競合時の観測の後退が出荷を妨げる。"
+    }
+  ],
+  "findings": [
+    {
+      "id": "FQG-001",
+      "severity": "P1",
+      "perspective": "functional-correctness",
+      "title": "取得中の書込みが第三点を前提にすると、全取得したその点の依存が消える",
+      "location": "src/spec_dock/runtime/infra/github_snapshot.py:166-172",
+      "evidence": "新しいtest_refresh_distinguishes_prior_reread_from_concurrent_write_in_same_secondの取得中の変更をAddBlockedBy(3, 4)からAddBlockedBy(3, 6)に替えると、取得開始前に成立した6→4が失われる。canonical_structure.py:1029-1034は3→6の追加で3と6をともにLocalWrite.numbersへ入れる。修正後のcommit_refreshは先行再読を除いても、この追記を残す。merge_refreshの1107-1114行は6のノード全体を保存側の古い値で置き換えるため、6自身のblocked_byが空に戻る。canonical_dependency_write.py:37-47は4→5の追加時に6を再読せず、5→6→4の経路を見落とす。6→4自体は全取得前に成立し、その後も変更されていない。",
+      "impact": "別の操作が6を前提に追加しただけで、実行・予行とも4→5→6→4の新しい循環を許可し得る。同じ保存観測を使う移動判定や同期診断にも影響する。",
+      "root_cause": "修正は先行履歴と追記を区別したが、追記で参照された番号について、実際に変更していない依存関係まで古いノードから復元する処理が残っている。",
+      "recommendation": "R-02、R-03、F-02に従い、取得開始前に成立して全取得で確認できた依存関係と、取得中に確定した別の変更をともに維持し、新しい循環をGitHub変更前に拒否すること。"
+    },
+    {
+      "id": "FQG-003",
+      "severity": "P1",
+      "perspective": "reliability-recovery",
+      "title": "同一秒に重なる全取得の完了順が逆転すると確定済みの書込みが消える",
+      "location": "src/spec_dock/runtime/infra/github_snapshot.py:159-172",
+      "evidence": "同一秒に全取得Aが旧構造を読み、その後に依存追加Wが反映され、さらに全取得Bが開始してWを含む新構造を先に保存する場合、Bはbefore.local_writesにあるWを170-171行で除外する。続いてAが保存すると、両者のfetch_started_atは秒単位で等しいため159-162行の新しい取得を保護する条件を通過する。Bの保存した履歴にはWが残っておらず、merge_refreshはAの旧構造でWを消す。前回SHAのcommit_refreshは同一秒のWをBの履歴に維持していたため、Aの保存時にも保護できた。追加試験は全取得が1回だけで、この順序を扱っていない。",
+      "impact": "GitHubで成功して手元にも反映された依存追加や親変更が、後から完了した古い取得によって保存済み構造から消える。次の観測まで同期診断やDashboardが古い関係を示し得る。",
+      "root_cause": "ある全取得の開始前に存在した履歴を保存時に除去する際、同じ秒に開始して未完了の別の全取得がその履歴を必要とする場合を区別できない。",
+      "recommendation": "D-02〜04と既存のcommit_refreshの保護契約に従い、取得中に確定した書込みを維持し、同一秒の複数の全取得が逆順で完了しても、先に保存された新しい観測を古い取得で後退させないこと。"
+    }
+  ],
+  "unreviewed_areas": [],
+  "unresolved_items": [],
+  "prior_obligation_dispositions": [
+    {
+      "obligation_id": "finding:FQG-001",
+      "kind": "finding",
+      "status": "still_open",
+      "evidence": "github_snapshot.py:514-530と166-172で取得前の履歴を区別するため、前回の単独例は解消した。ただし追加試験の同時書込みを3→6にすると、canonical_structure.py:1034で6も追記対象となり、1111-1114行で取得済みの6→4が消える。変更前判定に必要な第三点の関係を失う問題は残る。"
+    },
+    {
+      "obligation_id": "finding:FQG-002",
+      "kind": "finding",
+      "status": "closed",
+      "evidence": "dashboard_model.py:454-465、476-509で強連結成分を明示的なスタックで求め、探索終了順で非循環点の段を計算している。兄弟間への集約、循環点の除外、model.orderedは維持される。test_dashboard_http.py:608-630の追加試験は再帰上限を100超える鎖をstructure GETに通し、HTTP 200、通知1件、末端2点、独立行と全件・open限定の段を検証する。"
+    }
+  ],
+  "summary": "再レビュー結果はfail。FQG-002は解消した。FQG-001は同時書込みが第三点を参照する場合に残り、今回の履歴除去により複数の全取得が重なる際の回帰FQG-003も生じている。P1は計2件。"
+}

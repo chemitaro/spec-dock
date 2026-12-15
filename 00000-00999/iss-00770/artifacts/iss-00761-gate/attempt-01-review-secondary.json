@@ -1,0 +1,97 @@
+{
+  "reviewed_repository": "/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00761",
+  "reviewed_branch": "chemitaro/iss-00761",
+  "reviewed_sha": "6b28de0950fa1c299c78626c6c22b529a75c6038",
+  "status": "fail",
+  "coverage_complete": true,
+  "perspectives": [
+    {
+      "id": "functional-correctness",
+      "status": "complete",
+      "summary": "強連結成分、継承元、禁止宣言、変更前後の内部辺、既存循環への双方向の到達条件を確認した。全取得結果が古い再読で上書きされ、循環を許可する経路が残る。"
+    },
+    {
+      "id": "requirements-closure",
+      "status": "complete",
+      "summary": "固定された正本3件のハッシュを照合し、R-01〜06、F-01〜04、S-01〜06と工程表への引き渡しを確認した。F-02の変更前判定とR-06の長い依存鎖での通知に未達がある。"
+    },
+    {
+      "id": "test-adequacy",
+      "status": "complete",
+      "summary": "ドメイン、CLI、隔離同期、HTTP、DOM、wheelの試験を確認した。同一秒の先行再読を伴う第三点の変更と、再帰上限を超える循環をstructure GETまで通す回帰を検出できない。"
+    },
+    {
+      "id": "compatibility-regression",
+      "status": "complete",
+      "summary": "既存のsnapshot形式、通常時の同期結果、重複宣言、依存解除、選択・リンク、既存Dashboard応答を照合した。長い鎖を保存できるようになった後も構造の図の応答生成には再帰制限が残る。"
+    },
+    {
+      "id": "reliability-recovery",
+      "status": "complete",
+      "summary": "保存失敗と循環の優先順位、取得失敗時の退避、304、解消後の再取得、常駐ログと継続を確認した。同一秒の観測の順序を区別できず、取得済みの変更を失う場合がある。"
+    },
+    {
+      "id": "integration-boundaries",
+      "status": "complete",
+      "summary": "GitHub全ページ取得と補完、SnapshotStoreの保存・再読、変更API、登録単位の同期、Dashboardの読み取り経路を追跡した。全取得と保存済み再読の統合にFQG-001の問題がある。"
+    },
+    {
+      "id": "api-contract",
+      "status": "complete",
+      "summary": "CLI v2の診断、終了値、effects、通常出力、Dashboardのrepository・revision・notices、工程表の範囲とJSON項目を確認した。長い依存鎖ではstructureが500となり、共通通知を取得できない。"
+    },
+    {
+      "id": "e2e-user-flow",
+      "status": "complete",
+      "summary": "追加・移動の拒否、同期、構造の図の通知、宣言元の確認、解除、再同期の経路を確認した。FQG-001では拒否が抜け、FQG-002では図からの確認ができない。"
+    },
+    {
+      "id": "performance-capacity",
+      "status": "complete",
+      "summary": "待ちグラフと工程表の反復探索、前提集合の計算量、追加通信、長鎖と537 Scopeの試験を確認した。structureの既存の段計算が長鎖で再帰上限に達する。"
+    },
+    {
+      "id": "security-baseline",
+      "status": "complete",
+      "summary": "書込権限、offline・期待値・種類の防御、DashboardのHost・非表示リポジトリ・HTTPメソッドの制約、通知のエスケープ、ログ項目を確認した。独立したセキュリティ欠陥は認めない。"
+    },
+    {
+      "id": "repository-conformance",
+      "status": "complete",
+      "summary": "providerの層別配置、配布資料とconsumerの一致、inventory、隔離試験、正本の引き渡し記録を確認した。git diff --checkにも問題はない。"
+    },
+    {
+      "id": "release-rollback",
+      "status": "complete",
+      "summary": "新旧の静的資産ハッシュ、通常インストール、更新・バックアップ・編集済み資料の保護を確認した。保存形式の移行はなく、指定のロールバック方針と整合する。"
+    }
+  ],
+  "findings": [
+    {
+      "id": "FQG-001",
+      "severity": "P1",
+      "perspective": "functional-correctness",
+      "title": "同一秒の先行再読が全取得した第三点の依存を消し、新しい循環を許可する",
+      "location": "src/spec_dock/runtime/domain/canonical_structure.py:1106-1114",
+      "evidence": "format_timestampは秒未満を切り捨てる。WriteSession.rereadは予行でもUpsertIssueをreflectし、_applyは対象番号をlocal_writesに記録する。次の全取得が同じ秒に始まると、merge_refreshは先行再読をat >= startedで採用し、取得したScopeNode全体を古いものに置き換える。例えば5→6がある状態で、8→6の追加予行が6を再読し、その後GitHub側で6→4が追加され、同じ秒に4→5の追加の全取得が始まると、取得済みの6→4が消える。canonical_dependency_write.py:37-47は4と5および4のblocked-byだけを再読するため、4→5→6→4を検出できない。後続の全取得開始前に成立した変更であり、観測後の競合という除外条件には該当しない。",
+      "impact": "実行と予行が新しい循環を許可し得る。scope moveでも第三点の関係が同様に失われる。強制同期でも取得した循環や解消が保存結果に反映されない場合がある。",
+      "root_cause": "秒単位の時刻と包含比較で先行再読と取得中の書込みを区別せず、再読で確認していない関係まで古いノードから復元している。",
+      "recommendation": "R-02、R-03、F-02に従い、全取得開始前に成立し取得結果に含まれる関係を変更判定に反映すること。取得中に確定した書込みの保護も維持し、同一秒の先行再読を含む場合でも新しい循環を変更前に拒否すること。"
+    },
+    {
+      "id": "FQG-002",
+      "severity": "P1",
+      "perspective": "performance-capacity",
+      "title": "長い依存鎖の末端にある循環を同期できてもstructure GETが再帰上限で失敗する",
+      "location": "src/spec_dock/runtime/domain/dashboard_model.py:454-466",
+      "evidence": "追加されたtest_dependency_long_chain_and_terminal_cycleは、再帰上限を超える同一親の兄弟を番号昇順に待たせ、末端を相互待ちにしている。この観測は新しいbuild_snapshotで保存できる。一方、presentation/dashboard_api.py:407-408のstructure_documentは応答を返す前にlayout_factsを呼び、同ファイル168行で全兄弟にchild_stagesを実行する。dashboard_model.py:482-515の_cyclic.connectは未訪問の次点へ再帰するため、この入力では末端までにRecursionErrorになる。非循環部分のdepthにも同じ制約がある。application/dashboard_http.py:401-404は例外を500 DASHBOARD_REPOSITORY_FAILEDに変換する。工程表側の反復探索はこの経路を保護しない。",
+      "impact": "同期で循環と独立したScopeを保存できても、同じ観測の構造の図では全体通知、該当番号、復旧コマンドと独立行を表示できない。工程表側も同じrevisionのstructureを取得できなくなる。",
+      "root_cause": "待ち関係の検査は反復探索に移行したが、structure応答に必須の兄弟間の循環検査と段計算が依存鎖の長さに比例して再帰する。",
+      "recommendation": "R-06とD-05に従い、T-01で受理する長い依存鎖と末端の循環でも、既存の段・配置の意味を維持しながらstructureが同じ観測の全体通知とScopeを返せること。"
+    }
+  ],
+  "unreviewed_areas": [],
+  "unresolved_items": [],
+  "prior_obligation_dispositions": [],
+  "summary": "固定SHAの全差分を12観点で静的に確認した。P1が2件あり、マージ不可。全取得した依存関係が先行再読で失われる問題と、長い依存鎖で構造の図の応答が失敗する問題が残る。"
+}

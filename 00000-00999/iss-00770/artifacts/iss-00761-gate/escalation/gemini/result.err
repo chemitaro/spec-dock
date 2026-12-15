@@ -1,0 +1,9 @@
+{"ev":"started","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":0,"kind":"task","model":"neon","thinking":null,"deadline_min":60}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":0,"phase":"connecting","health":"ok","sent":"not_sent","conv":null,"chars":0,"quiet":0}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":1,"phase":"waiting_lock","health":"ok","sent":"not_sent","conv":null,"chars":0,"quiet":0,"note":"送信の順番待ち"}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":1,"phase":"selecting","health":"ok","sent":"not_sent","conv":null,"chars":0,"quiet":0}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":8,"phase":"submitted","health":"ok","sent":"unknown","conv":null,"chars":0,"quiet":0}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":16,"phase":"working","health":"ok","sent":"sent","conv":"15fdb5d1ac3c59f6","chars":0,"quiet":0,"step":"思考しています…"}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":47,"phase":"working","health":"ok","sent":"sent","conv":"15fdb5d1ac3c59f6","chars":0,"quiet":25,"step":"思考しています…"}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":107,"phase":"working","health":"ok","sent":"sent","conv":"15fdb5d1ac3c59f6","chars":0,"quiet":85,"step":"思考しています…"}
+{"ev":"progress","req":"iss-00761-convergence-6b136f8d5","run":"r-240bbe97","t":155,"phase":"collecting","health":"ok","sent":"sent","conv":"15fdb5d1ac3c59f6","chars":11842,"quiet":0,"step":"Analyzed snapshot concurrency defects an"}

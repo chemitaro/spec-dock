@@ -1,0 +1,132 @@
+{
+  "reviewed_repository": "/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00761",
+  "reviewed_branch": "chemitaro/iss-00761",
+  "reviewed_sha": "f96a0121a7b284cd10c5d60aefd6590b027924fb",
+  "status": "fail",
+  "coverage_complete": true,
+  "perspectives": [
+    {
+      "id": "functional-correctness",
+      "status": "complete",
+      "summary": "依存の辺単位の統合と変更前の競合拒否を確認した。FQG-001は解消したが、複数の取得結果から実在しない循環を合成する経路がある。"
+    },
+    {
+      "id": "requirements-closure",
+      "status": "complete",
+      "summary": "固定された正本3件と全差分を照合した。R-02、R-03の競合時の拒否は改善された。R-04、R-05の観測保存と解消後の診断解除に未達が残る。"
+    },
+    {
+      "id": "test-adequacy",
+      "status": "complete",
+      "summary": "追加された関係別の統合、取得完了順の逆転、初回取得、競合拒否の試験を確認した。開始前と同じ関係に戻る変更、古い取得が先に完了する場合、初回取得同士の順方向の完了を検証していない。"
+    },
+    {
+      "id": "compatibility-regression",
+      "status": "complete",
+      "summary": "保存形式、公開結果、既存の直接呼出しとDashboardの段計算を確認した。取得結果の統合変更により、以前は採用できた新しい全取得を失う場合がある。"
+    },
+    {
+      "id": "reliability-recovery",
+      "status": "complete",
+      "summary": "取得開始順と完了順、書込み後の再取得、履歴保持、初期状態、保存失敗時の退避を確認した。確定済みの解除を復元する場合と、新しい観測を破棄する場合が残る。"
+    },
+    {
+      "id": "integration-boundaries",
+      "status": "complete",
+      "summary": "GitHub取得、SnapshotStoreの排他更新、merge_refresh、両同期と変更セッションを追跡した。concurrentによる拒否は追加・移動に限定され、同期では不整合な統合結果が保存される。"
+    },
+    {
+      "id": "api-contract",
+      "status": "complete",
+      "summary": "FreshSnapshot.concurrentが公開payloadに追加されないこと、CLIの診断・終了値、structureとganttの共通通知を確認した。取得結果の不整合により循環に関する終了値が誤る場合がある。"
+    },
+    {
+      "id": "e2e-user-flow",
+      "status": "complete",
+      "summary": "追加・移動時の再実行案内、循環の検出、解除、再同期、画面通知まで確認した。解除済みの循環が再表示される経路と、新しい循環が表示されない経路が残る。"
+    },
+    {
+      "id": "performance-capacity",
+      "status": "complete",
+      "summary": "関係差の計算、取得中のロックと通信回数、長鎖の反復探索、工程表の前提集合を確認した。今回の修正による追加のGitHub取得や取得中の排他保持は認めない。"
+    },
+    {
+      "id": "security-baseline",
+      "status": "complete",
+      "summary": "書込権限、期待値、競合拒否時のeffects、Dashboardの受付制約、出力の秘匿を確認した。独立したセキュリティ欠陥は認めない。"
+    },
+    {
+      "id": "repository-conformance",
+      "status": "complete",
+      "summary": "今回の修正5ファイル、層別配置、正本のハッシュ、配布資料とinventoryを確認した。git diff --checkにも問題はない。"
+    },
+    {
+      "id": "release-rollback",
+      "status": "complete",
+      "summary": "保存形式と配布物の互換性、既知の旧版からの更新、バックアップを確認した。形式移行は不要だが、保存観測の後退が出荷を妨げる。"
+    }
+  ],
+  "findings": [
+    {
+      "id": "FQG-003",
+      "severity": "P1",
+      "perspective": "reliability-recovery",
+      "title": "取得中に依存が開始前と同じ状態へ戻ると、確定済みの解除を古い取得が取り消す",
+      "location": "src/spec_dock/runtime/domain/canonical_structure.py:1134-1145",
+      "evidence": "保存済み構造に4→3だけがあり、GitHubで3→4が追加された後、全取得Aが循環を読む。Aの保存前にdependency removeが3→4を再読して解除し、同一秒に開始した全取得Bが解除後の構造を先に保存する。Aのbeforeとcurrentはいずれも3→4を持たないため、1135-1137行の差分にこの解除が現れない。Issueの他の属性が変わっていても、_merge_nodeの1107-1113行ではremovedが空となる。Aが後から保存すると3→4が復活する。recentに解除の履歴が残っていても、beforeがある場合はその履歴から解除を再適用しない。github_snapshot.py:175-178の時刻比較も同一秒では停止しない。",
+      "impact": "GitHubで解除され、新しい取得でも確認された循環が保存構造に復活する。両同期が誤って終了7を返し、Dashboardにも解消済みのエラーが残り得る。",
+      "root_cause": "取得中の確定済み変更を開始前と現在の純差分だけで再現しており、途中の状態を取得結果が含む場合に、最後の変更を識別できない。",
+      "recommendation": "D-02〜04と既存の取得中の書込み保護契約に従い、開始前と最終状態が一致する場合も、確定済みの追加・解除・親変更を古い取得で後退させないこと。"
+    },
+    {
+      "id": "FQG-004",
+      "severity": "P1",
+      "perspective": "functional-correctness",
+      "title": "古い全取得の観測差を新しい全取得に適用し、実在しない循環を作る",
+      "location": "src/spec_dock/runtime/domain/canonical_structure.py:1128-1145",
+      "evidence": "保存済み構造には3と4の間に辺がないとする。全取得AがGitHub上の3→4だけを読む。その後GitHubで3→4を解除して4→3を追加し、次の秒に全取得Bが開始する。Bのbeforeを読んだ後にAが先に保存し、Bが4→3だけを取得して保存すると、currentの取得開始時刻はBより古いためgithub_snapshot.py:175-178を通過する。merge_refreshはbeforeとcurrentの差である3→4を取得中の変更として扱い、_merge_nodeがBの4→3に加える。両観測とも非循環だが、保存結果は3⇄4になる。前回SHAではlocal_writesのない別の全取得の差をこのように再適用していなかった。",
+      "impact": "workspace sync --source githubやcanonical syncが存在しない循環を報告し、誤った構造と新しいprobeを保存する。以後の304でも誤診断を再利用し得る。",
+      "root_cause": "取得前後の構造差について、先に開始した別の全取得による更新と、取得中に確定した書込みを区別していない。",
+      "recommendation": "R-01、R-04、R-05に従い、新しい全取得が確認した関係を維持し、異なる時点の観測を混合して実在しない待ち関係や循環を作らないこと。"
+    },
+    {
+      "id": "FQG-005",
+      "severity": "P1",
+      "perspective": "reliability-recovery",
+      "title": "保存構造のない初回取得が重なると、明確に新しい取得でも先に保存された旧構造を返す",
+      "location": "src/spec_dock/runtime/infra/github_snapshot.py:173-179",
+      "evidence": "保存構造がない状態でAが循環なしの構造を読み、Aの保存前にGitHubで循環が成立し、次の秒にBが開始すると両者のbeforeはNoneになる。Aが先に保存し、Bが循環を含む全取得を完了しても、initialがTrueのため開始時刻の比較に関係なくcurrentを返す。539-548行はこの結果をstale=False、refreshed=Trueとして返す。concurrentを検査するのはcanonical_writes.py:343の追加・移動だけで、workspace syncとcanonical syncは旧構造で診断する。追加されたtest_delayed_fetch_keeps_newer_observation_and_subsequent_appendは新しい取得が先に完了する順序だけを扱う。",
+      "impact": "初回の強制同期で既に取得した循環を保存・報告せず、正常終了する場合がある。逆の変更では解消済みのエラーが残る。",
+      "root_cause": "取得前に保存構造がない場合、取得中に出現した観測を、開始時刻から新旧を判別できる場合も無条件に優先している。",
+      "recommendation": "R-04、R-05、F-03に従い、初回取得が重なる場合も確認できた新しい構造を採用し、古い観測を新しい取得の成功として扱わないこと。"
+    },
+    {
+      "id": "FQG-006",
+      "severity": "P2",
+      "perspective": "compatibility-regression",
+      "title": "取得中に新規作成された子の親側sub_issuesが欠落する",
+      "location": "src/spec_dock/runtime/domain/canonical_structure.py:1143-1158",
+      "evidence": "canonical_scope_create.py:162、190は新しい子をUpsertIssueで追加してSetParentを反映する。全取得がその作成前の構造を読んでいた場合、子はbeforeにも取得結果にもないため1149-1151行で現在のノードをコピーする。一方、既存の親は_merge_nodeで取得時のsub_issuesに戻り、新しい子はmovesに入らない。結果として子のparentには親番号があるが、親のsub_issuesには子がない。既存のtest_canonical_structure.py:354が確認している両方向の関係が保存時に崩れる。",
+      "impact": "次の全取得まで、同じ保存構造の親子関係をparentとsub_issuesのどちらから読むかで結果が異なる。今回の循環判定はparentを使うため、その判定自体には直接影響しない。",
+      "root_cause": "親側の逆参照を再構成する対象が、変更前後と取得結果のすべてに存在する子に限定されている。",
+      "recommendation": "情報提供のみ。是正対象外。"
+    }
+  ],
+  "unreviewed_areas": [],
+  "unresolved_items": [],
+  "prior_obligation_dispositions": [
+    {
+      "obligation_id": "finding:FQG-001",
+      "kind": "finding",
+      "status": "closed",
+      "evidence": "canonical_structure.py:1102-1114でblocked_byの追加・削除を辺単位で統合する。3→6の追加で6のblockingが変化しても、6自身の取得済み6→4は維持される。test_refresh_merges_concurrent_relations_without_losing_fetched_edgesが前提側、宣言者側、解除、移動の4例で6→4と4→5の拒否を検証する。canonical_writes.py:343-344も競合した追加・移動を変更前に拒否する。"
+    },
+    {
+      "obligation_id": "finding:FQG-003",
+      "kind": "finding",
+      "status": "still_open",
+      "evidence": "単一の追加が開始前との差として残る前回例は解消した。しかしcanonical_structure.py:1134-1145は開始前と現在の純差分を使うため、取得中に再読・解除されて開始前と同じ状態に戻った辺を保護できない。同一秒の新しい取得が先に解除を保存しても、遅延した取得が解除済みの辺を復活させる。"
+    }
+  ],
+  "summary": "再レビュー結果はfail。FQG-001は解消した。FQG-003は未解決で、今回の統合変更によるP1の回帰が2件ある。P1計3件、P2計1件。"
+}

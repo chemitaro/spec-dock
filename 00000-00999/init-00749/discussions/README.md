@@ -41,7 +41,7 @@
 
 配信は tailnet の中の http://100.85.74.8:8765/（milestone-gates.html、gantt-design.html など）。
 
-## 今どこまで（2026-12-15 18:45 JST 時点）
+## 今どこまで（2026-12-15 22:50 JST 時点）
 
 - 仕様：init-00749、epic-00750、epic-00751 は第5回までの決定で書き直し、spec-review に合格（主審 Opus 5.5 high、追加 GPT-6.3 Astra high）。子の採番後の再審査も合格。
 - 子の Issue：iss-00757「有効な依存と親の完了から全体の段・前提集合を求める」（strict）、iss-00758「工程表の範囲別データを Dashboard の読み取り API で渡す」（strict、757 を待つ）、iss-00759「工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く」（standard、758 を待つ）。
@@ -49,7 +49,7 @@
   - 第6回の決定を init-00749・epic-00750・00751 に入れ、再審査に合格（主審・追加とも1回目で pass、P0/P1 なし）。新しい Issue は不要。iss-00758 の受け入れに R-07（1つの repository、structure と同じ版の照合）、iss-00759 に R-05〜08・F-03（構造の図の外観、既存の ctx.orca からのエージェントの配置・稼働・集約、両端が自 repository の黄色い指揮線、537件の実測）を足した。iss-00757 は変わらない。残る P2：公開の契約と版の更新の担当、速さの数値基準、KIND_LABEL_MULTIPLE の端点の分類。
   - iss-00757：マージ済み（PR #762、687ea9002、Issue completed）。`src/spec_dock/runtime/domain/gantt.py`。
   - iss-00758：マージ済み（PR #768、5a01527b7、Issue completed）。範囲別の Gantt の読み取り API（`presentation/dashboard_api.py`、`application/dashboard_http.py`）。最終品質ゲートの追加審査の P2 2件（試験の抜け：`readiness.in_progress` の真偽値と整数の取り違えを検出しない、親の `counts.unknown` が0でない場合の変換を試していない）は、iss-00759 の実装の中で埋める（759 がこの API を読むので、受け入れに入れる。別の Issue は立てない）。
-  - iss-00761（循環の検出と表示、epic-00080 の下、759 が待つ）：Phase B 完了（S-01〜06、4a4f4014c）。Phase C（main の取り込みと最終品質ゲート）を開始。
+  - iss-00761（循環の検出と表示、epic-00080 の下、759 が待つ）：最終品質ゲートで追加審査の P1（全取得と書き込みが同じ秒に重なる同期の競合、761 以前からの merge_refresh の全置換）が回復後も残った。本人は A 案「今の版でマージして、同時同期は後続で直してください」（iss-00761/discussions/owner-decision-01.md）。回復 f96a0121a を revert し、主審と全 pytest を確かめて PR・マージへ。後続は iss-00770（#770、epic-00080 の下、strict）。757〜759 の版の公開は止めない。
 - 次：工程表（757〜759、761）の後に、Structure View の範囲「今」の決定（第12回）の Issue を立てて実装する（いまは立てない）。
 - 次（工程表）：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
 - サブ（決定済み、第12回）：Structure View の範囲「今」は、実施中・実施可能・ブロック中と、それらから上流へ全部たどってつながるもの（終わったものも含む）を表示し、つながらない終わったものは札にまとめる。Epic どうしの線は宣言された依存だけ。依存のない未完了は表示したまま。
