@@ -196,3 +196,42 @@ for (const status of ["off","loading","unreachable","ok"]) {
   assert.match(box(3).textContent,status==="ok"?/配置2体・2体稼働/:/配置不明/);
 }
 assert.equal(requests.length,beforeNews);
+const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").map(el=>el.dataset.id))].sort();
+assert.deepEqual(commands(), ["a>b","a>c"]);
+await click('[data-agents="3"]');
+assert.deepEqual(commands(), ["a>c"]);
+await click('[data-number="4"]');
+await click('[data-number="4"]');
+assert.deepEqual(commands(), ["a>c"]);
+const {createOrca} = await load("core/orca.js");
+let clock=0, expire, feed;
+const timed = ctx.orca = createOrca({enabled:true,origin:"http://example.invalid"}, {
+  now:()=>clock, setTimer:fn=>{expire=fn;return 1;}, clearTimer:()=>{}, addStylesheet:()=>{},
+  importModule:async()=>({...reader.marks(),watchWorktreeSummary:(_,hooks)=>{feed=hooks;return {stop(){}};}}),
+});
+await tick();
+render();
+const live = {...summary,connection:{state:"connected"}};
+feed.onDocument(live);
+await tick();
+assert.deepEqual(commands(),["a>c"]);
+clock=299999;
+feed.onError();
+await tick();
+assert.match(root.textContent,/前回の観測/);
+assert.match(box(3).textContent,/配置不明/);
+assert.deepEqual(commands(),["a>c"]);
+clock=300000;
+expire();
+await tick();
+assert.deepEqual(commands(),[]);
+feed.onDocument(live);
+await tick();
+assert.deepEqual(commands(),["a>c"]);
+assert.equal(requests.length,beforeNews);
+gantt.dispose();
+const disposed = root.innerHTML;
+feed.onError();
+await tick();
+assert.equal(root.innerHTML,disposed);
+timed.stop();

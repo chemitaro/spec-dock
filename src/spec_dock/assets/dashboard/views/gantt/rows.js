@@ -139,5 +139,5 @@ export function table(chart, open, layout) {
   const ticks = Array.from({length:axis.max}, (_,i) => `<b class="gt-tick" style="${spanStyle(axis.interval(i+1,i+1))}">段 ${i+1}</b>`);
   return `<div class="gt-scroll"><div class="gt-world" style="--track:${axis.width+182}px">
     <div class="gt-axis"><div class="gt-label">対象 · 作業帯 ━　完了 ◇</div><div class="gt-track">${ticks.join("")}<b style="left:${axis.width}px">未確定・集約</b></div></div>
-    ${layout.rows.map(row => rowHtml(row, chart, open)).join("")}<svg class="gt-links" aria-hidden="true"></svg></div></div>`;
+    <div class="gt-spacer"></div><div class="gx gt-overlay"><div class="gx-world"></div></div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}<svg class="gt-links" aria-hidden="true"></svg></div></div>`;
 }

@@ -37,3 +37,10 @@
 .gt-agents { font-size:11px; margin-top:4px; }
 .gt-marks .orca-marks { display:flex; flex-wrap:wrap; gap:5px; padding-top:8px; }
 .gt-orca { color:var(--ds-warn); margin-right:12px; }
+.gt-world .gt-overlay { inset:0; pointer-events:none; overflow:visible; z-index:2; }
+.gt-world .gt-overlay .gx-world { width:100%; height:100%; }
+.gt-history { color:var(--ds-warn); }
+.gt-world .gt-overlay .gx-band { pointer-events:none; }
+.gt-world .gx.gt-overlay { background:transparent; }
+.gt-world .gt-overlay .gx-world { pointer-events:none; }
+.gt-world .gt-overlay .gx-world button { padding:0; border:0; }

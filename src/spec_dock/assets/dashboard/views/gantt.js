@@ -1,3 +1,5 @@
+import { createMotion } from "./graph/command_view.js";
+import { paintCommands } from "./gantt/commands.js";
 import { createOrcaWatch } from "./_shared/orca_marks.js";
 import { paintAgents } from "./gantt/agents.js";
 import { indexEdges, paintSelection } from "./gantt/selection.js";
@@ -10,6 +12,7 @@ import { accept, available } from "./gantt/data.js";
 let screen;
 function mount(root, ctx) {
   const open = new Set();
+  const motion = createMotion(root);
   let layout, selected, frame;
   let dirty = true, placements;
   const watch = createOrcaWatch(() => { dirty = true; paint(); });
@@ -22,6 +25,7 @@ function mount(root, ctx) {
         dirty = false;
         placements = paintAgents(root, ctx, layout, open);
       }
+      paintCommands(root, ctx, layout, placements, motion);
       paintSelection(root, chart, layout, selected);
     });
   }
@@ -56,7 +60,7 @@ function mount(root, ctx) {
     layout = chart && visible(chart, open);
     const tools = chart?.nodes.length ? '<button data-expand>全展開</button><button data-collapse>折り畳む</button>' : "";
     root.innerHTML = `<div class="gt-tools">${tabs}${tools}${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}</div>`
-      + (chart ? (chart.nodes.length ? '<div class="gt-legend"><span class="gt-orca"></span> 直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
+      + (chart ? (chart.nodes.length ? '<div class="gt-legend"><span class="gt-orca"></span><strong class="gt-history"></strong> 直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
     resize?.disconnect();
     if (chart) {
@@ -144,6 +148,7 @@ function mount(root, ctx) {
     },
     dispose() {
       watch.stop();
+      motion.stop();
       token = null;
       resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);
@@ -153,7 +158,7 @@ function mount(root, ctx) {
   };
 }
 export default {
-  id: "gantt", title: "工程表", icon: "table", styles: ["/assets/views/gantt.css"],
+  id: "gantt", title: "工程表", icon: "table", styles: ["/assets/views/graph.css", "/assets/views/gantt.css"],
   render(root, ctx) {
     if (screen?.repository !== ctx.repository) {
       screen?.dispose();
