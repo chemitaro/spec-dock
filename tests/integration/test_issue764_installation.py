@@ -611,3 +611,99 @@ def test_interrupted_order(
     assert [e["target"] for e in residual["effects"][1:]] == ([LATE] if staged else []) + (
         [SKILL] if states[2] == "n" else []
     ) + ([MARKER] if states[3] == "n" else [])
+
+
+def test_external_wheel_roundtrip(tmp_path: Path) -> None:
+    check_distribution(Path(__file__).resolve().parents[2], tmp_path)
+
+
+def check_distribution(provider: Path, tmp_path: Path) -> None:
+    import hashlib
+    import shutil
+    import subprocess
+    import sys
+    import zipfile
+
+    from tests.integration.test_issue756_release_0_9_17 import CHANGED
+
+    source = tmp_path / "source"
+    shutil.copytree(provider / "src/spec_dock", source / "src/spec_dock", ignore=shutil.ignore_patterns("__pycache__"))
+    for filename in ("pyproject.toml", "setup.py", "README.md", "LICENSE"):
+        shutil.copyfile(provider / filename, source / filename)
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("PYTHONPATH", "VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "GH_TOKEN", "GITHUB_TOKEN")
+    }
+
+    def run(*argv, expected=0):
+        command = subprocess.run(argv, cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+        assert command.returncode == expected, (command.stdout, command.stderr)
+        return command
+
+    wheels = tmp_path / "wheels"
+    run("uv", "build", "--wheel", "--out-dir", str(wheels), str(source))
+    (wheel,) = wheels.glob("*.whl")
+    venv = tmp_path / "installed"
+    run(sys.executable, "-m", "venv", "--without-pip", str(venv))
+    python = venv / "bin/python"
+    run("uv", "pip", "install", "--python", str(python), str(wheel))
+    cli = venv / "bin/spec-dock"
+
+    def invoke(*args, expected=0):
+        command = run(str(cli), *args, "--json", expected=expected)
+        assert not command.stderr
+        return json.loads(command.stdout)
+
+    version = invoke("--version")["data"]["version"]
+    assert (
+        version
+        == run(
+            str(python), "-I", "-c", "from importlib.metadata import version; print(version('spec-dock'))"
+        ).stdout.strip()
+    )
+    with zipfile.ZipFile(wheel) as archive:
+        inventory = json.loads(archive.read("spec_dock/assets/static-inventory.json"))["files"]
+        (item,) = [entry for entry in inventory if entry["path"] == MARKER]
+        payload = archive.read("spec_dock/assets/" + item["source"])
+        assert payload == (version + "\n").encode() and item["sha256"] == hashlib.sha256(payload).hexdigest()
+    fresh = checkout(tmp_path / "fresh", installed=False)
+    invoke("installation", "init", str(fresh), "--yes")
+
+    def current(root):
+        shown = invoke("installation", "show", "--target", str(root))
+        data = shown["data"]["result"]
+        assert not shown["warnings"] and data["relation"] == "match"
+        assert data["version_file"] == data["package_version"] == version
+        classes = {a["path"]: a["classification"] for a in data["assets"]}
+        assert all(classes[a["path"]] == "current" for a in inventory if not a["init_only"])
+
+    current(fresh)
+    before = tree_digest(fresh)
+    root = checkout(tmp_path / "old")
+    for name, (_, fixture) in CHANGED.items():
+        (root / name).write_bytes(fixture.read_bytes())
+    declaration = root / "spec-dock/workspace.json"
+    original = declaration.read_bytes()
+    user = root / "user.txt"
+    user.write_bytes(b"untouched")
+    args = ["installation", "update", "--target", str(root)]
+    backup = tmp_path / "backup"
+    plan = invoke(*args, "--dry-run")
+    assert plan["status"] == "planned" and plan["data"]["result"]["planned_paths"] == sorted(CHANGED)
+    applied = invoke(*args, "--backup-dir", str(backup), "--yes")
+    assert applied["status"] == "succeeded" and applied["data"]["result"]["restore_verified"]
+    assert (backup / "static" / MARKER).read_bytes() == b"0.9.16\n"
+    current(root)
+    plan = invoke(*args, "--dry-run")
+    assert plan["status"] == "planned" and not plan["effects"]
+    for key in ("planned_paths", "planned_retired_paths"):
+        assert not plan["data"]["result"].get(key)
+    extra = tmp_path / "extra"
+    repeated = invoke(*args, "--backup-dir", str(extra), "--yes")
+    assert repeated["status"] == "unchanged" and not repeated["effects"] and not extra.exists()
+    (root / MARKER).write_bytes(b"999.0.0\n")
+    refused = invoke(*args, "--backup-dir", str(extra), "--yes", expected=3)
+    assert refused["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH" and not refused["effects"]
+    assert (root / MARKER).read_bytes() == b"999.0.0\n" and not extra.exists()
+    assert declaration.read_bytes() == original and user.read_bytes() == b"untouched" and tree_digest(fresh) == before
