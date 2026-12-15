@@ -20,6 +20,7 @@
 | 10:56 | `owner-decision-05.md` | 決定：画面は案C、どの行でも上流・下流の両方向の矢印、日付の横軸は将来（段の計算と描画を分ける）。追記：全 Initiative を含む全体、3つのスコープ（すべて・現在・これから）は Structure View と同じ、段はスコープごとに1から。 |
 | 11:18 | `owner-decision-06.md` | 決定：範囲は1つの repository（全プロジェクトのビューは将来）、公開は 757〜759 がそろってから1つの版で導入前に本人の承認、500件規模は 759 で確認。追加：Structure View のデザインの継承、Orca のエージェントをノードに出す（作業中と稼働を区別、黄色い線、折りたたみで「n体稼働」）。 |
 | 13:00頃 | `owner-answers-07.md` | 第7回の考え：工程表は Issue の依存で並べ、Epic・Initiative は属する Issue の最初から最後の帯をかぶせる（下から組む）。並びは階層の順と時系列の両立（完了の点で並べる案）。Structure View は案A（Issue の線で全体を数え直す）を基本にし、偽の循環は示さない。循環の安全装置の確認。直前の「推奨どおり（案C）」は誤送信。分析を依頼。 |
+| 14時台 | `owner-decision-08.md` | 第7回の答え：帯は Issue だけ＋親の ◇、並べ方は完了の点→開始の段→番号。Structure View の移行は単独の分かりやすい資料を作る（Opus）。循環はコマンドで作れない仕組みを維持し、見逃しも直し、同期でエラー＋Structure View・工程表の画面にエラー表示（別の Issue）。 |
 
 ## 資料（artifacts/）
 
@@ -42,5 +43,5 @@
   - 第6回の決定を init-00749・epic-00750・00751 に入れ、再審査に合格（主審・追加とも1回目で pass、P0/P1 なし）。新しい Issue は不要。iss-00758 の受け入れに R-07（1つの repository、structure と同じ版の照合）、iss-00759 に R-05〜08・F-03（構造の図の外観、既存の ctx.orca からのエージェントの配置・稼働・集約、両端が自 repository の黄色い指揮線、537件の実測）を足した。iss-00757 は変わらない。残る P2：公開の契約と版の更新の担当、速さの数値基準、KIND_LABEL_MULTIPLE の端点の分類。
   - iss-00757：Phase A 合格、Phase B 完了（S-01〜05、`src/spec_dock/runtime/domain/gantt.py` と `tests/unit/domain/test_gantt.py`、HEAD 0f2c2aa55、全 pytest 5874 passed）。Phase C（main 取り込み・最終品質ゲート・PR）を開始（dispatch ctx_24e2db67fbc0）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
-- 開いている問い：第7回の考え（工程表を Issue から組み立て、Epic・Initiative は子の帯、並べ方は開始か完了か、Structure View は案A、循環の安全装置）を GPT-6.3 Astra high で分析し、資料 http://100.85.74.8:8765/gantt-issue-first.html を CTO に報告。本人の4問（帯の範囲、並べ方、Structure View の移行の時期、既存の循環への追加の検査）の答え待ち。Structure View の直しは案C では進めない（前の「推奨どおり」は誤送信）。分析の結果で iss-00757〜00759 と Structure View の直しの範囲を見直す。上位の審査の P2：「これから」で範囲外の未完の前提が左0件でも blocked になり得る点、種類ラベルが競合する端点の分類。
+- 開いている問い：なし。第8回で決定。進行：Structure View の移行の単独資料（Opus）、循環の検出の Issue の仕様化、iss-00759 の帯と並べ方の改訂。
 - 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
