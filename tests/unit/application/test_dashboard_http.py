@@ -504,3 +504,102 @@ def test_favicon_is_the_mark_and_the_shell_points_at_it(env: Env) -> None:
         assert response.body.startswith(b"<svg")
     assert b'<link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">' in env.get("/").body
     assert env.get("/favicon.ico/x").status == 404
+
+
+def _cycle_structure(*, inherited: bool = True):
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
+
+    structure = snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        node(3, "epic", parent=1),
+        node(4, "issue", parent=2),
+        node(5, "issue", parent=3),
+        closed(6, "issue", parent=2),
+        closed(7, "issue", parent=3),
+        node(8, "issue", parent=2, title="<img src=x onerror=alert(1)>", in_progress=True),
+        node(9, "epic", parent=1),
+        closed(10, "issue", parent=9),
+        fetched_at="2026-11-04T08:00:00Z",
+    )
+    changes = [AddBlockedBy(6, 7), AddBlockedBy(7, 6)]
+    if inherited:
+        changes.extend([AddBlockedBy(2, 3), AddBlockedBy(5, 4)])
+    return apply_changes(structure, changes, at=structure.fetched_at, command="fixture")
+
+
+def test_dashboard_dependency_cycle_is_global_and_follows_last_readable_revision(env: Env) -> None:
+    path = "/api/v1/r/github.com/o/r/structure"
+    write_snapshot(env.state, _cycle_structure())
+    status, body = env.json(path)
+    assert status == 200
+    assert _codes(body)[:3] == ["SNAPSHOT_STALE", "DEPENDENCY_CYCLE", "STRUCTURE_ANOMALIES"]
+    assert _codes(body).count("DEPENDENCY_CYCLE") == 1
+    assert body["notices"][1] == {
+        "level": "error",
+        "code": "DEPENDENCY_CYCLE",
+        "text": "依存が循環しています（対象 5 件、#3、#4、#5 ほか）。",
+        "next_steps": ["spec-dock workspace sync --source github", "spec-dock workspace validate"],
+    }
+    assert [a["number"] for a in body["anomalies"] if a["code"] == "DEPENDENCY_CYCLE"] == [3, 4, 5, 6, 7]
+    write_snapshot(env.state, sample(), raw=b"{broken")
+    _, last = env.json(path)
+    assert _codes(last)[:3] == ["SNAPSHOT_UNREADABLE", "SNAPSHOT_STALE", "DEPENDENCY_CYCLE"]
+    assert last["anomalies"] == body["anomalies"]
+    write_snapshot(env.state, _cycle_structure(inherited=False))
+    _, closed_only = env.json(path)
+    assert closed_only["notices"][1]["text"] == "依存が循環しています（対象 2 件、#6、#7）。"
+    write_snapshot(env.state, sample())
+    _, repaired = env.json(path)
+    assert repaired["revision"] != body["revision"] and "DEPENDENCY_CYCLE" not in _codes(repaired)
+
+
+def test_dashboard_no_cycles_for_crossed_sibling_edges_or_unreadable_first_model(env: Env) -> None:
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
+
+    path = "/api/v1/r/github.com/o/s/structure"
+    write_snapshot(env.state, sample("github.com/o/s"), raw=b"{bad")
+    assert _codes(env.json(path)[1]) == ["SNAPSHOT_UNREADABLE"]
+    write_snapshot(env.state, _cycle_structure())
+    assert "DEPENDENCY_CYCLE" in _codes(env.json("/api/v1/r/github.com/o/r/structure")[1])
+    structure = snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        node(3, "epic", parent=1),
+        node(4, "issue", parent=2),
+        node(5, "issue", parent=3),
+        node(6, "issue", parent=2),
+        node(7, "issue", parent=3),
+    )
+    crossed = apply_changes(
+        replace(structure, repository="github.com/o/s"),
+        [AddBlockedBy(4, 5), AddBlockedBy(7, 6)],
+        at=structure.fetched_at,
+        command="fixture",
+    )
+    write_snapshot(env.state, crossed)
+    _, other = env.json(path)
+    assert len(other["scopes"]) == 7 and "DEPENDENCY_CYCLE" not in _codes(other)
+
+
+def test_dashboard_cycle_notice_in_the_graph_dom(env: Env, tmp_path: Path) -> None:
+    import subprocess
+
+    from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT, _node
+
+    path = "/api/v1/r/github.com/o/r/structure"
+    write_snapshot(env.state, _cycle_structure(inherited=False))
+    _, cyclic = env.json(path)
+    write_snapshot(env.state, sample())
+    _, fixed = env.json(path)
+    _, other = env.json("/api/v1/r/github.com/o/s/structure")
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps([cyclic, fixed, other]), encoding="utf-8")
+    result = subprocess.run(
+        [_node(), str(ROOT / "tests/js/dashboard_cycle_notices.mjs"), str(ASSETS), str(request)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

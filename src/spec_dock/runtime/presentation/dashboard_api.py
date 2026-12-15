@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Final
 
-from spec_dock.runtime.domain.canonical_structure import parse_timestamp
+from spec_dock.runtime.domain.canonical_structure import DEPENDENCY_CYCLE, parse_timestamp
 from spec_dock.runtime.domain.dashboard_model import (
     KINDS,
     child_stages,
@@ -95,6 +95,19 @@ def notices(view: RepositoryView, *, now: datetime) -> list[dict[str, object]]:
                     "warning",
                     f"構造が{_age(age)}前から更新されていません（定期の同期を確かめてください）。",
                     "spec-dock canonical status",
+                )
+            )
+        members = sorted({item.number for item in model.anomalies if item.code == DEPENDENCY_CYCLE})
+        if members:
+            examples = "、".join(f"#{number}" for number in members[:3])
+            more = " ほか" if len(members) > 3 else ""
+            found.append(
+                _notice(
+                    DEPENDENCY_CYCLE,
+                    "error",
+                    f"依存が循環しています（対象 {len(members)} 件、{examples}{more}）。",
+                    "spec-dock workspace sync --source github",
+                    "spec-dock workspace validate",
                 )
             )
         if model.anomalies:
