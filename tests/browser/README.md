@@ -32,3 +32,20 @@ no `.ds-unknown`, equal counts of fenced `plantuml` blocks, expected, rendered, 
 no diagram error, and no horizontal overflow at 390px. Output is one JSON line per scenario and a final
 `VALIDATED` or `FAILED`. Chrome is started with `--disable-features=MacAppCodeSignClone` and closed with CDP
 `Browser.close`.
+
+## 工程表の配布試験（iss-00759）
+
+macOS の Google Chrome、Python 3.11、uv を使う。リポジトリ直下で、未使用の出力先を指定する。
+Chrome を起動する最後の行はサンドボックス外で実行する。Chrome は自動化専用の一時プロファイルで起動し、CDP の Browser.close で終了する。
+
+```sh
+d="$(mktemp -d "$PWD/.workbench/gantt.XXXXXX")"
+uv build --wheel --out-dir "$d/dist"
+uv venv --python 3.11 "$d/env"
+uv pip install --python "$d/env/bin/python" "$d"/dist/*.whl pytest playwright
+"$d/env/bin/python" -m tests.browser.gantt "$d"
+```
+
+wheel の site-packages からロードしたことを確認し、一時の HOME、登録簿、人工のスナップショット、固定時計で DashboardServer と印の配信を loopback の空きポートに起動する。Git の読み取り結果は人工の StructureFacts に置き換える。通常のアプリが取得する設定・購読と同じ経路で模擬通知を渡す。実際の Orca、GitHub、利用中のカタログは使わない。
+
+明暗・通常幅と狭幅で構造の図と工程表の PNG を比較する。計測は 1440×900、キャッシュ無効、人工537件、6体、指揮5組。初期はナビゲーション開始、操作は入力時の performance.now() を起点に、対象の行・線・印が反映された次の requestAnimationFrame までを測る。通知は操作の間に同期的に差し込み、保持・復帰も検査する。各3回のミリ秒、50ms を超えたフレーム間隔の回数と最長、中央値と最大値を標準出力に出す。通常の pytest では Chrome は起動しない。

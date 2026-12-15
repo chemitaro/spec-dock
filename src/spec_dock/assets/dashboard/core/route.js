@@ -25,7 +25,7 @@ export function parseRoute(url) {
   } else if (rest[0] === "todos") {
     view = "todos";
     todo = rest[1] || null;
-  } else if (["graph", "board", "timeline"].includes(rest[0])) {
+  } else if (["graph", "gantt", "board", "timeline"].includes(rest[0])) {
     view = rest[0];
   }
   return { view, repository, scope, todo, params, embed, path: parsed.pathname + parsed.search };
