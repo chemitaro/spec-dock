@@ -40,6 +40,9 @@ def test_read_guidance(
     relation: str,
     reason: str | None,
 ) -> None:
+    from spec_dock.runtime.infra import static_assets
+
+    monkeypatch.setattr(static_assets, "package_static_assets", lambda: pytest.fail("unexpected asset scan"))
     marker = tmp_path / version_marker.VERSION_FILE
     marker.parent.mkdir(parents=True)
     (marker.parent / "other").write_text("modified")

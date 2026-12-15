@@ -40,3 +40,20 @@ def test_checkout_warning(command: str, name: str, package: str, marker: bytes) 
         assert 'target="$ROOT"' in err and "ROOT に別途設定" in err
         if name.startswith("ghp"):
             assert name not in encoded + err
+
+
+@pytest.mark.parametrize("marker", ["missing", b"0.9.9\n", b"1.0.1\n"])
+def test_non_utf8_checkout_warning_is_utf8_json(marker) -> None:
+    import os
+
+    root = Path(os.fsdecode(b"/tmp/repo-\xff-\x80"))
+    warning = version_diagnostic(root, compare_versions("1.0.0", marker), reading=True)
+    result = OperationResult(
+        "dashboard show", "succeeded", FamilyData("dashboard", {"hidden": False}), 0, warnings=(warning,)
+    )
+    wire = render_json_v2(result).encode("utf-8", "surrogateescape")
+    value = json.loads(wire.decode("utf-8"))
+    [notice] = value["warnings"]
+    assert notice["details"]["target"] == r"/tmp/repo-\xff-\x80"
+    assert 'target="$ROOT"' in notice["message"]
+    assert "repo-" not in notice["message"]

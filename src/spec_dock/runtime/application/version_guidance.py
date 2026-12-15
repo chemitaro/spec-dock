@@ -69,7 +69,9 @@ def version_diagnostic(
         "SPEC_DOCK_VERSION_UNVERIFIED" if version.reason else "SPEC_DOCK_VERSION_MISMATCH",
         f"target={argument} package={version.package or '不明'} checkout={version.checkout or '不明'} {version.reason or version.relation}。{step}",
         {
-            "target": target,
+            # As in commit_tree, display undecodable filename bytes as \xNN.
+            # Keep the original for the safety check so this is never a shell argument.
+            "target": target.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace"),
             "path": VERSION_FILE,
             "expected": version.package,
             "actual": version.checkout,

@@ -79,7 +79,13 @@ def test_result_preserved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case:
             FamilyData("scope", {"kept": True}),
             {"failure": 3, "partial": 6}.get(case, 0),
             warnings=(first, second),
-            effects=(Effect("test", "planned" if dry else "unchanged", "target"),),
+            effects=(
+                (Effect("test", "succeeded", "target"),)
+                if case == "partial"
+                else ()
+                if dry and case == "success"
+                else (Effect("test", "planned" if dry else "unchanged", "target"),)
+            ),
             error=None if case == "success" else first,
         )
 
@@ -87,6 +93,21 @@ def test_result_preserved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case:
     for ns.json in (True, False):
         marker(root, __version__)
         baseline = dispatch(ns, root)
+        if ns.json and case in ("success", "partial", "failure"):
+            expected_status, expected_exit, effect = {
+                "success": ("planned" if dry else "succeeded", 0, None if dry else "unchanged"),
+                "partial": ("partial", 6, "succeeded"),
+                "failure": ("failed", 3, "planned" if dry else "unchanged"),
+            }[case]
+            expected_effects = [] if effect is None else [{"kind": "test", "status": effect, "target": "target"}]
+            original = json.loads(baseline[1])
+            assert (baseline[0], original["status"], original["exit_code"], original["effects"]) == (
+                expected_exit,
+                expected_status,
+                expected_exit,
+                expected_effects,
+            )
+            assert [w["code"] for w in original["warnings"]] == ["FIRST", "SECOND"]
         marker(root, "0.1.0")
         code, out, err = dispatch(ns, root)
         if case in ("protected", "experiment"):
@@ -108,10 +129,15 @@ def test_root_and_freshness(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from spec_dock.cli import main
+    from spec_dock.runtime.infra.tree_backup import tree_digest
     from tests.support.canonical_scopes import CanonicalWorld
 
     world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
     other = world.worktree("other")
+
+    def state() -> tuple[bytes, str, str, str]:
+        return (world.gh.state.read_bytes(), tree_digest(world.main), tree_digest(other), tree_digest(world.state))
+
     monkeypatch.chdir(world.main / "spec-dock")
     monkeypatch.setenv("CI", "true")
     (world.main / VERSION_FILE).unlink(missing_ok=True)
@@ -128,7 +154,9 @@ def test_root_and_freshness(
             marker(target, version)
         for argv in (["active", "show"], ["worktree", "list"], ["experiment", "list"]):
             selection = ["--project", str(other)] if target == other else []
+            before = state()
             code = main([*argv, *selection, "--offline", "--json"])
+            assert state() == before
             out, err = capsys.readouterr()
             value = json.loads(out)
             assert code == value["exit_code"] and not err
