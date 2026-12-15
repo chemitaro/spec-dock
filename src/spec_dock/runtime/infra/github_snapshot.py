@@ -148,31 +148,38 @@ class SnapshotStore:
         memory_snapshot, memory_probe = _MEMORY.get(str(self.directory), (None, None))
         return disk_snapshot, disk_probe, memory_snapshot, memory_probe
 
-    def commit_refresh(
-        self, fresh: StructureSnapshot, probe: ProbeRecord, *, before: StructureSnapshot | None = None
-    ) -> StructureSnapshot:
-        """Write a refetch after overlaying writes reflected since it started; never replace a newer refetch."""
+    def commit_refresh(self, fresh: StructureSnapshot, probe: ProbeRecord) -> StructureSnapshot:
+        return self.commit_observation(fresh, probe, before=None, initial=False)[0]
+
+    def commit_observation(
+        self, fresh: StructureSnapshot, probe: ProbeRecord, *, before: StructureSnapshot | None, initial: bool
+    ) -> tuple[StructureSnapshot, bool]:
+        """Merge under the lock and report overlapping observations to decision callers."""
+        concurrent = False
 
         def change(
             current: StructureSnapshot | None, current_probe: ProbeRecord | None
         ) -> tuple[StructureSnapshot | None, ProbeRecord | None]:
-            if current is not None and parse_timestamp(current.fetch_started_at) > parse_timestamp(
-                fresh.fetch_started_at
+            nonlocal concurrent
+            # A full fetch spans multiple requests. If another observer changed the
+            # structure meanwhile, the log cannot order those requests against its writes.
+            concurrent = current is not before and (
+                current is None
+                or before is None
+                or current.local_writes != before.local_writes
+                or current.issues != before.issues
+                or current.fetch_started_at != before.fetch_started_at
+            )
+            # With no baseline, a snapshot that appeared during this fetch is
+            # already a complete observation. An older result cannot safely overlay it.
+            if current is not None and (
+                initial or parse_timestamp(current.fetch_started_at) > parse_timestamp(fresh.fetch_started_at)
             ):
                 return current, current_probe
-            # Timestamps only resolve seconds. Discard the log prefix already visible before
-            # fetching, keeping even same-second appends. If another refresh replaced the
-            # log, retain the conservative timestamp-based merge.
-            if current is not None and before is not None and before.local_writes:
-                count = len(before.local_writes)
-                if current.local_writes[:count] == before.local_writes:
-                    started = parse_timestamp(fresh.fetch_started_at)
-                    later = tuple(write for write in before.local_writes if parse_timestamp(write.at) > started)
-                    current = replace(current, local_writes=later + current.local_writes[count:])
-            return merge_refresh(current, fresh), probe
+            return merge_refresh(current, fresh, before=before), probe
 
         snapshot, _ = self._update(change)
-        return cast("StructureSnapshot", snapshot)
+        return cast("StructureSnapshot", snapshot), concurrent
 
     def commit_pull_requests(self, items: Iterable[PullRequest], *, fetched_at: str) -> StructureSnapshot | None:
         """Replace the pull requests of the current snapshot; keep a newer read and write nothing without one."""
@@ -403,6 +410,8 @@ class FreshSnapshot:
     graphql_cost: int | None = None
     pull_requests: PullRequestOutcome | None = None  # set by the "cycle" level only (iss-00537)
 
+    concurrent: bool = False
+
     def require(self) -> StructureSnapshot:
         if self.snapshot is None:
             raise GithubStructureError(GITHUB_UNAVAILABLE, "no structure snapshot is available")
@@ -527,13 +536,16 @@ class StructureSnapshotService:
                 ) from invalid
         except GithubStructureError as error:
             return self._degrade(level, snapshot, error)
-        written = self.store.commit_refresh(fresh, ProbeRecord(checked_at, result.etags, None), before=before)
+        written, concurrent = self.store.commit_observation(
+            fresh, ProbeRecord(checked_at, result.etags, None), before=before, initial=before is None
+        )
         return FreshSnapshot(
             written,
             False,
             "changed" if result.changed else "unchanged",
             True,
             graphql_cost=self.client.last_graphql_cost,
+            concurrent=concurrent,
         )
 
     def _degrade(

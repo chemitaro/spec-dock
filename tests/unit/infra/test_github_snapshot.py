@@ -735,3 +735,101 @@ def test_refresh_distinguishes_prior_reread_from_concurrent_write_in_same_second
     assert observed.issues[3].blocked_by == (4,)
     assert observed.issues[6].blocked_by == (4,)
     assert [item.code for item in dependency_violations(observed, 4, 5)] == ["DEPENDENCY_CYCLE"]
+
+
+@pytest.mark.parametrize("operation", ["target", "source", "remove", "move"])
+def test_refresh_merges_concurrent_relations_without_losing_fetched_edges(tmp_path: Path, operation: str) -> None:
+    from spec_dock.runtime.domain.canonical_structure import (
+        AddBlockedBy,
+        RemoveBlockedBy,
+        SetParent,
+        dependency_violations,
+    )
+
+    fake, service, _ = _world(tmp_path)
+    for number in range(4, 8):
+        fake.scope("issue", title=str(number), parent=2)
+    fake.scope("epic", title="destination", parent=1)
+    fake.block(5, by=6)
+    if operation == "remove":
+        fake.block(6, by=7)
+    service.refresh()
+    service.reread([6], command="dependency add")
+    fake.block(6, by=4)
+    fake.issue(6).title = "fetched"
+    fake.set_parent(7, 8)
+    fetch = service.client.fetch_structure
+
+    def concurrent_fetch() -> tuple[FetchedIssue, ...]:
+        fetched = fetch()
+        if operation == "target":
+            service.reflect([AddBlockedBy(3, 6)], command="dependency add")
+        elif operation == "source":
+            service.reflect([AddBlockedBy(6, 7)], command="dependency add")
+        elif operation == "remove":
+            service.reflect([RemoveBlockedBy(6, 7)], command="dependency remove")
+        else:
+            service.reflect([SetParent(6, 8)], command="scope move")
+        return fetched
+
+    service.client.fetch_structure = concurrent_fetch  # type: ignore[method-assign]
+    observed = service.refresh().require()
+    assert observed.issues[6].blocked_by == ((4, 7) if operation == "source" else (4,))
+    assert observed.issues[6].title == "fetched"
+    assert observed.issues[3].blocked_by == ((6,) if operation == "target" else ())
+    assert observed.issues[6].parent == (8 if operation == "move" else 2)
+    assert set(observed.issues[8].sub_issues) == ({6, 7} if operation == "move" else {7})
+    assert [item.code for item in dependency_violations(observed, 4, 5)] == ["DEPENDENCY_CYCLE"]
+
+
+@pytest.mark.parametrize("append", [False, True])
+def test_older_inflight_fetch_keeps_same_second_write_after_newer_refresh(tmp_path: Path, append: bool) -> None:
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy
+
+    fake, service, store = _world(tmp_path)
+    fake.scope("issue", title="four", parent=2)
+    fake.scope("issue", title="five", parent=2)
+    service.refresh()
+    fetch = service.client.fetch_structure
+
+    def delayed_fetch() -> tuple[FetchedIssue, ...]:
+        old = fetch()
+        fake.block(3, by=4)
+        service.reflect([AddBlockedBy(3, 4)], command="dependency add")
+        service.client.fetch_structure = fetch  # type: ignore[method-assign]
+        assert service.refresh().require().issues[3].blocked_by == (4,)
+        if append:
+            service.reflect([AddBlockedBy(5, 4)], command="dependency add")
+        return old
+
+    service.client.fetch_structure = delayed_fetch  # type: ignore[method-assign]
+    observed = service.refresh().require()
+    assert observed.issues[3].blocked_by == (4,)
+    assert observed.issues[5].blocked_by == ((4,) if append else ())
+    assert store.load()[0] == observed
+
+
+@pytest.mark.parametrize("seeded", [False, True])
+def test_delayed_fetch_keeps_newer_observation_and_subsequent_append(tmp_path: Path, seeded: bool) -> None:
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy
+
+    fake, service, _ = _world(tmp_path)
+    fake.scope("issue", title="four", parent=2)
+    fake.scope("issue", title="five", parent=2)
+    if seeded:
+        service.refresh()
+    fetch = service.client.fetch_structure
+
+    def delayed_fetch() -> tuple[FetchedIssue, ...]:
+        old = fetch()
+        fake.block(3, by=4)
+        service.client.fetch_structure = fetch  # type: ignore[method-assign]
+        assert service.refresh().require().issues[3].blocked_by == (4,)
+        service.reflect([AddBlockedBy(5, 4)], command="dependency add")
+        return old
+
+    service.client.fetch_structure = delayed_fetch  # type: ignore[method-assign]
+    result = service.refresh()
+    assert result.concurrent
+    assert result.require().issues[3].blocked_by == (4,)
+    assert result.require().issues[5].blocked_by == (4,)

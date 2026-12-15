@@ -209,3 +209,38 @@ def test_failed_full_fetch_refuses_even_with_a_saved_snapshot(world: WriteWorld,
 def test_missing_dependency_parent_chain(world: WriteWorld) -> None:
     world.edit(lambda fake: fake.set_parent(4, None))
     _reject(world, "dependency", "add", "--from", "iss-4", "--to", "iss-5", reason="parent")
+
+
+@pytest.mark.parametrize("move", [False, True])
+def test_ambiguous_concurrent_changes_refuse_the_write_without_refetching(
+    world: WriteWorld, monkeypatch: pytest.MonkeyPatch, move: bool
+) -> None:
+    from spec_dock.runtime.application import canonical_writes
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, RemoveBlockedBy
+
+    assert world.run("scope", "show", "iss-4")[0] == 0
+    factory = canonical_writes.writing_service
+    fetches = []
+
+    def concurrent_service(*args, **kwargs):
+        service = factory(*args, **kwargs)
+        fetch = service.client.fetch_structure
+
+        def overlap():
+            fetches.append(1)
+            rows = fetch()
+            service.reflect([AddBlockedBy(7, 8)], command="dependency add")
+            service.reflect([RemoveBlockedBy(7, 8)], command="dependency remove")
+            return rows
+
+        monkeypatch.setattr(service.client, "fetch_structure", overlap)
+        return service
+
+    monkeypatch.setattr(canonical_writes, "writing_service", concurrent_service)
+    args = (
+        ("scope", "move", "iss-4", "--parent", "epic-3")
+        if move
+        else ("dependency", "add", "--from", "iss-4", "--to", "iss-5")
+    )
+    _reject(world, *args, reason="retry")
+    assert len(fetches) == 2
