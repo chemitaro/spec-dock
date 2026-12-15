@@ -1099,24 +1099,7 @@ def _set_parent(
     return touched
 
 
-def _merge_node(base: ScopeNode, local: ScopeNode, fetched: ScopeNode) -> ScopeNode:
-    """Replay only changed facts and individual edges. Reverse dependencies are rebuilt by _finish."""
-    facts = replace(
-        local, parent=base.parent, sub_issues=base.sub_issues, blocked_by=base.blocked_by, blocking=base.blocking
-    )
-    added = set(local.blocked_by) - set(base.blocked_by)
-    removed = set(base.blocked_by) - set(local.blocked_by)
-    return replace(
-        fetched if facts == base else local,
-        parent=fetched.parent,
-        sub_issues=fetched.sub_issues,
-        blocked_by=tuple(sorted((set(fetched.blocked_by) - removed) | added)),
-    )
-
-
-def merge_refresh(
-    current: StructureSnapshot | None, fresh: StructureSnapshot, *, before: StructureSnapshot | None = None
-) -> StructureSnapshot:
+def merge_refresh(current: StructureSnapshot | None, fresh: StructureSnapshot) -> StructureSnapshot:
     """Overlay writes reflected at or after the refetch started, so a refresh never erases them."""
     if current is None or current.repository != fresh.repository:
         return fresh  # a refetch carries no pull requests; the periodic sync adds them (iss-00537)
@@ -1125,37 +1108,15 @@ def merge_refresh(
     issues = dict(fresh.issues)
     external = dict(fresh.external)
     element = {number: element_anomalies(fresh, number) for number in issues}
-    # Keep the log for other in-flight fetches. Replay the actual delta since
-    # our read, including changes saved by an overlapping refresh without a log entry.
-    newer: set[int] = set()
-    if before is None:
-        changed = {n for item in recent for n in item.numbers}
-    else:
-        newer = {n for item in before.local_writes if parse_timestamp(item.at) > started for n in item.numbers}
-        changed = {
-            n for n in before.issues.keys() | current.issues.keys() if before.issues.get(n) != current.issues.get(n)
-        }
-        external.update({n: item for n, item in current.external.items() if before.external.get(n) != item})
-    moves: list[SetParent] = []
-    for number in sorted(changed | newer):
-        base = before.issues.get(number) if before is not None and number not in newer else None
-        local = current.issues.get(number)
-        if base is not None and local is not None and number in issues:
-            issues[number] = _merge_node(base, local, issues[number])
-            if local.parent != base.parent:
-                moves.append(SetParent(number, local.parent))
-            if before is not None and element_anomalies(before, number) != element_anomalies(current, number):
-                element[number] = element_anomalies(current, number)
-        elif number in current.issues:
+    for number in {number for item in recent for number in item.numbers}:
+        if number in current.issues:
             issues[number] = current.issues[number]
             element[number] = element_anomalies(current, number)
         else:
             issues.pop(number, None)
             element.pop(number, None)
-        if before is None and number in current.external:
+        if number in current.external:
             external[number] = current.external[number]
-    for move in moves:
-        _set_parent(issues, element, move)
     finished = _finish(fresh.repository, fresh.fetched_at, fresh.fetch_started_at, issues, external, element, recent)
     return _keep_pull_requests(current, finished)
 

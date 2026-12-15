@@ -340,8 +340,6 @@ def open_write_session(
     repository = repository_for_checkout(context.root, timeout=namespace.timeout)
     service = (service_factory or writing_service)(repository, context.root, namespace.timeout)
     fresh = service.refresh() if refresh else service.ensure_fresh(level)
-    if refresh and namespace.command_path in ("dependency add", "scope move") and fresh.concurrent:
-        raise ValueError("Concurrent structure changes during refresh cannot be ordered. Please retry the command.")
     scopes = build_canonical_scopes(context, repository, fresh, catalog)
     return WriteSession(context, namespace.command_path, repository, service, catalog, scopes)
 
