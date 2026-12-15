@@ -603,3 +603,28 @@ def test_dashboard_cycle_notice_in_the_graph_dom(env: Env, tmp_path: Path) -> No
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_structure_serves_long_sibling_chain_with_terminal_cycle(env: Env) -> None:
+    import sys
+
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
+
+    last = sys.getrecursionlimit() + 100
+    structure = snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        *(node(i, "issue", parent=2, blocked_by=(i + 1,)) for i in range(3, last)),
+        node(last, "issue", parent=2),
+        node(last + 1, "issue", parent=2),
+    )
+    cycle = apply_changes(structure, [AddBlockedBy(last, last - 1)], at=structure.fetched_at, command="fixture")
+    write_snapshot(env.state, cycle)
+    status, body = env.json("/api/v1/r/github.com/o/r/structure")
+    assert status == 200
+    assert _codes(body).count("DEPENDENCY_CYCLE") == 1
+    assert [a["number"] for a in body["anomalies"] if a["code"] == "DEPENDENCY_CYCLE"] == [last - 1, last]
+    stages = {row["number"]: row["stage"] for row in body["scopes"]}
+    assert stages[last] == stages[last - 1] == {"all": None, "open": None}
+    assert stages[last + 1] == stages[last - 2] == {"all": 1, "open": 1}
+    assert stages[3] == {"all": last - 4, "open": last - 4}

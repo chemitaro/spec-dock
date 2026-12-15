@@ -451,23 +451,17 @@ def child_stages(model: DashboardModel, parent_id: str | None, *, open_only: boo
                         external.append((child, target))
                 elif holder != child:
                     edges[child].add(holder)
-    cyclic = _cyclic(children, edges)
+    finished, cyclic = _sibling_order(edges)
     stage: dict[str, int] = {}
-
-    def depth(item: str, path: tuple[str, ...] = ()) -> int:
-        if item in stage:
-            return stage[item]
-        before = [depth(dep, (*path, item)) for dep in edges[item] if dep not in cyclic and dep not in path]
-        stage[item] = 1 + max(before, default=0)
-        return stage[item]
-
+    levels: dict[int, list[str]] = {}
+    # Outside cycles DFS finishes every prerequisite before its dependents.
+    for item in finished:
+        if item not in cyclic:
+            stage[item] = 1 + max((stage[dep] for dep in edges[item] if dep not in cyclic), default=0)
     for child in children:
-        if child not in cyclic:
-            depth(child)
-    count = max(stage.values(), default=0)
-    stages = tuple(
-        model.ordered(item for item in children if stage.get(item) == level) for level in range(1, count + 1)
-    )
+        if child in stage:
+            levels.setdefault(stage[child], []).append(child)
+    stages = tuple(model.ordered(levels[level]) for level in sorted(levels))
     return ChildStages(stages, tuple(external), tuple(item for item in children if item in cyclic))
 
 
@@ -479,41 +473,40 @@ def _issue_open(snapshot: StructureSnapshot, number: int) -> bool:
     return external is None or external.state == "open"
 
 
-def _cyclic(items: tuple[str, ...], edges: Mapping[str, set[str]]) -> set[str]:
-    """Members of strongly connected components larger than one (Tarjan, iterative enough for sibling sets)."""
-    index: dict[str, int] = {}
-    low: dict[str, int] = {}
-    stack: list[str] = []
-    on_stack: set[str] = set()
-    found: set[str] = set()
-    counter = [0]
+def _sibling_order(edges: Mapping[str, set[str]]) -> tuple[list[str], set[str]]:
+    """Return DFS finish order and multi-child components of the projected sibling graph."""
+    reverse: dict[str, list[str]] = {item: [] for item in edges}
+    finished: list[str] = []
+    visited: set[str] = set()
+    for root in edges:
+        stack = [(root, False)]
+        while stack:
+            item, leaving = stack.pop()
+            if leaving:
+                finished.append(item)
+            elif item not in visited:
+                visited.add(item)
+                stack.append((item, True))
+                for target in edges[item]:
+                    reverse[target].append(item)
+                    stack.append((target, False))
 
-    def connect(item: str) -> None:
-        index[item] = low[item] = counter[0]
-        counter[0] += 1
-        stack.append(item)
-        on_stack.add(item)
-        for target in edges[item]:
-            if target not in index:
-                connect(target)
-                low[item] = min(low[item], low[target])
-            elif target in on_stack:
-                low[item] = min(low[item], index[target])
-        if low[item] == index[item]:
-            component: list[str] = []
-            while True:
-                member = stack.pop()
-                on_stack.discard(member)
-                component.append(member)
-                if member == item:
-                    break
-            if len(component) > 1:
-                found.update(component)
-
-    for item in items:
-        if item not in index:
-            connect(item)
-    return found
+    cyclic: set[str] = set()
+    visited.clear()
+    for root in reversed(finished):
+        if root in visited:
+            continue
+        component = []
+        pending = [root]
+        while pending:
+            item = pending.pop()
+            if item not in visited:
+                visited.add(item)
+                component.append(item)
+                pending.extend(reverse[item])
+        if len(component) > 1:
+            cyclic.update(component)
+    return finished, cyclic
 
 
 def upstream(model: DashboardModel, scope_id: str, *, open_only: bool = False) -> DependencyPath:
