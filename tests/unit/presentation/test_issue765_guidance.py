@@ -57,3 +57,21 @@ def test_non_utf8_checkout_warning_is_utf8_json(marker) -> None:
     assert notice["details"]["target"] == r"/tmp/repo-\xff-\x80"
     assert 'target="$ROOT"' in notice["message"]
     assert "repo-" not in notice["message"]
+
+
+@pytest.mark.parametrize("byte", [b"\xff", b"\x80"])
+@pytest.mark.parametrize("marker", ["missing", b"0.9.9\n", b"1.0.1\n"])
+def test_redact_before_displaying_filename_bytes(byte: bytes, marker) -> None:
+    import os
+
+    root = Path(os.fsdecode(b"/tmp/repo-" + byte + b"ghp_fakecredential"))
+    warning = version_diagnostic(root, compare_versions("1.0.0", marker), reading=True)
+    result = OperationResult("dashboard show", "succeeded", FamilyData("dashboard", {}), 0, warnings=(warning,))
+    wire = render_json_v2(result).encode("utf-8")
+    assert b"fakecredential" not in wire
+    [notice] = json.loads(wire.decode("utf-8"))["warnings"]
+    assert notice["details"]["target"] == f"/tmp/repo-\\x{byte.hex()}[redacted]"
+    assert 'target="$ROOT"' in notice["message"]
+    assert notice["details"]["redacted"] is True
+    assert notice["details"]["redaction_reasons"] == ["credential"]
+    assert "fakecredential" not in render_text(result)[1]

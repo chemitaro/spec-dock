@@ -181,14 +181,14 @@ def render_json_v2(result: OperationResult[object]) -> str:
     return json.dumps(_redact(payload), ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
+_CHECKOUT_VERSION_CODES = ("SPEC_DOCK_VERSION_MISMATCH", "SPEC_DOCK_VERSION_UNVERIFIED")
+
+
 def render_text(
     result: OperationResult[object], *, native_git: bool = False, dependency_view: str | None = None
 ) -> tuple[str, str]:
     def checkout_version(item: Diagnostic) -> bool:
-        return "relation" in item.details and item.code in (
-            "SPEC_DOCK_VERSION_MISMATCH",
-            "SPEC_DOCK_VERSION_UNVERIFIED",
-        )
+        return "relation" in item.details and item.code in _CHECKOUT_VERSION_CODES
 
     def message(item: Diagnostic) -> str:
         if checkout_version(item):
@@ -380,6 +380,12 @@ def _redact(value: object) -> object:
         if all(key in value for key in ("code", "message", "details")):
             details = rendered.get("details")
             reasons = _redaction_reasons((value["message"], value["details"]))
+            if isinstance(details, dict) and value["code"] in _CHECKOUT_VERSION_CODES and "relation" in details:
+                # Escape filename bytes only after redaction. A literal \xff can
+                # erase the word boundary before a credential in the original.
+                target = details.get("target")
+                if isinstance(target, str):
+                    details["target"] = target.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
             if isinstance(details, dict) and reasons:
                 details.update(redacted=True, redaction_reasons=sorted(reasons))
         if all(key in value for key in ("argv", "stderr", "redacted")):
