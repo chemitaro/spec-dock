@@ -711,3 +711,27 @@ def test_version_one_files_are_read_and_rewritten_as_version_two_without_a_struc
     assert {
         key: value for key, value in rewritten.items() if not key.startswith("pull_requests") and key != "version"
     } == {key: value for key, value in old.items() if key != "version"}
+
+
+def test_refresh_distinguishes_prior_reread_from_concurrent_write_in_same_second(tmp_path: Path) -> None:
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, dependency_violations
+
+    fake, service, _ = _world(tmp_path)
+    for number in range(4, 7):
+        fake.scope("issue", title=str(number), parent=2)
+    fake.block(5, by=6)
+    service.refresh()
+    service.reread([6], command="dependency add")
+    fake.block(6, by=4)
+    fetch = service.client.fetch_structure
+
+    def concurrent_fetch() -> tuple[FetchedIssue, ...]:
+        fetched = fetch()
+        service.reflect([AddBlockedBy(3, 4)], command="dependency add")
+        return fetched
+
+    service.client.fetch_structure = concurrent_fetch  # type: ignore[method-assign]
+    observed = service.refresh().require()
+    assert observed.issues[3].blocked_by == (4,)
+    assert observed.issues[6].blocked_by == (4,)
+    assert [item.code for item in dependency_violations(observed, 4, 5)] == ["DEPENDENCY_CYCLE"]

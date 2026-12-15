@@ -380,3 +380,118 @@ def test_sync_help_describes_readonly_observations_without_generations(capsys: p
     assert "specdock.cli/v2" in text
     assert "generation" not in text.lower()
     assert "None; this command only reads" in text
+
+
+def _web_cycles(world: CanonicalWorld) -> None:
+    world.scope("epic", 4, "Q", parent=1)
+    world.scope("issue", 5, "Y", parent=4)
+    for n in (6, 7, 8):
+        world.scope("issue", n, str(n), parent=4)
+
+    def edit(fake: FakeGithub) -> None:
+        fake.relation_limit = 1
+        fake.block(2, by=4)
+        fake.block(5, by=8)
+        fake.block(5, by=3)
+        fake.block(6, by=7)
+        fake.block(7, by=6)
+        fake.issue(8).title = "independent update"
+
+    world.edit(edit)
+
+
+def test_sync_cycles_include_inherited_edges_other_rows_and_saved_observations(world: CanonicalWorld) -> None:
+    _web_cycles(world)
+    code, result = world.run("workspace", "sync", "--source", "github")
+    assert (code, result["status"]) == (7, "partial"), result
+    assert result["error"]["code"] == "DEPENDENCY_CYCLE"
+    data = result["data"]
+    assert not data["complete"] and all(not row["complete"] for row in data["counts"])
+    assert all(not row["findings"] for row in data["worktrees"])
+    assert any("dependencies/blocked_by" in r.endpoint for r in world.fake().requests)
+    first, second = data["findings"]
+    assert first["details"] == {
+        "repository": "github.com/example/repo",
+        "fetched_at": data["snapshot"]["fetched_at"],
+        "stale": False,
+        "members": [3, 4, 5],
+        "edges": [
+            {"from": 3, "to": 4, "kind": "dependency", "declared_by": 2},
+            {"from": 4, "to": 5, "kind": "child", "declared_by": None},
+            {"from": 5, "to": 3, "kind": "dependency", "declared_by": 5},
+        ],
+    }
+    assert second["details"]["members"] == [6, 7]
+    for extra in ((), ("--dry-run",), ("--allow-invalid",), ("--offline",)):
+        requests = len(world.fake().requests)
+        code, reused = world.run("workspace", "sync", *extra)
+        assert (code, reused["status"], reused["error"]["code"]) == (7, "partial", "DEPENDENCY_CYCLE")
+        assert any(row["title"] == "independent update" for row in reused["data"]["scopes"])
+        assert [f["details"]["members"] for f in reused["data"]["findings"]] == [[3, 4, 5], [6, 7]]
+        if extra == ("--offline",):
+            assert len(world.fake().requests) == requests
+            assert reused["warnings"] and all(f["details"]["stale"] for f in reused["data"]["findings"])
+    assert main(["--project", str(world.main), "workspace", "sync", "--offline"]) == 7
+    output = world.capsys.readouterr()
+    assert output.out.count("finding [DEPENDENCY_CYCLE]") == 2 and '"declared_by": 2' in output.out
+    assert "DEPENDENCY_CYCLE" in output.err
+    world.edit(lambda fake: fake.issue(2).blocked_by.clear())
+    world.edit(lambda fake: fake.issue(6).blocked_by.clear())
+    code, fixed = world.run("workspace", "sync", "--source", "github")
+    assert code == 0 and fixed["data"]["complete"] and not fixed["data"]["findings"]
+
+
+def test_sync_worktree_errors_keep_priority_and_do_not_duplicate_global_cycles(world: CanonicalWorld) -> None:
+    _web_cycles(world)
+    linked = world.worktree("duplicate")
+    broken = world.worktree("broken")
+    for root in (world.main, linked, broken):
+        world.select("iss-00003", 3, checkout=root)
+    record_of(broken).write_bytes(b"broken")
+    code, result = world.run("workspace", "sync", "--source", "github")
+    assert (code, result["error"]["code"]) == (7, "SYNC_INCOMPLETE")
+    data = result["data"]
+    assert counts_of(data)["iss-00003"]["direct_selected_count"] == 2
+    assert not data["complete"] and len(data["worktrees"]) == 3
+    local = [finding for row in data["worktrees"] for finding in row["findings"]]
+    assert {i["code"] for i in local} == {"SELECTION_DUPLICATE", "WORKTREE_SELECTION_INVALID"}
+    assert data["findings"][:-2] == local
+    assert [i["code"] for i in data["findings"][-2:]] == ["DEPENDENCY_CYCLE"] * 2
+
+
+def test_sync_failed_display_probe_warns_with_stale_cycles_but_force_stops(
+    world: CanonicalWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+
+    from spec_dock.runtime.infra import github_snapshot
+
+    assert world.run("workspace", "sync", "--offline")[0] == 3
+    _web_cycles(world)
+    assert world.run("workspace", "sync")[0] == 7
+    monkeypatch.setattr(github_snapshot, "PROBE_INTERVAL", timedelta(seconds=-1))
+    world.edit(lambda fake: fake.inject(status=502, times=20))
+    code, result = world.run("workspace", "sync")
+    assert code == 7 and result["data"]["snapshot"]["stale"]
+    assert result["warnings"][0]["code"] == "GITHUB_SNAPSHOT_STALE"
+    assert all(f["details"]["stale"] for f in result["data"]["findings"])
+    code, result = world.run("workspace", "sync", "--source", "github")
+    assert code != 7 and result["status"] == "failed"
+
+
+def test_sync_preserves_validate_and_start_guards_and_ignores_invalid_only(world: CanonicalWorld) -> None:
+    world.scope("epic", 4, "other", parent=1)
+    world.scope("issue", 5, "independent", parent=4)
+    world.scope("epic", 6, "another", parent=1)
+    world.edit(lambda fake: fake.block(2, by=6))
+    world.edit(lambda fake: fake.block(6, by=2))
+    assert world.run("workspace", "sync")[0] == 7
+    code, result = world.run("workspace", "validate")
+    assert code == 7 and {f["code"] for f in result["data"]["result"]["findings"]} == {"DEPENDENCY_CYCLE"}
+    for target in ("epic-2", "iss-3", "iss-5"):
+        code, result = world.run("work", "start", target, "--base", "HEAD", "--dry-run")
+        assert code == (0 if target == "iss-5" else 3), result
+    world.edit(lambda fake: fake.issue(2).blocked_by.clear())
+    world.edit(lambda fake: fake.block(3, by=2))
+    code, result = world.run("workspace", "sync", "--source", "github")
+    assert code == 0 and not result["data"]["findings"]

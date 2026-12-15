@@ -20,6 +20,7 @@ from spec_dock.runtime.application.canonical_scopes import (
     refuse_old_ids,
 )
 from spec_dock.runtime.application.canonical_worktrees import is_catalog
+from spec_dock.runtime.application.dependency_cycles import cycle_findings
 from spec_dock.runtime.application.project_context import resolve_observed_context
 from spec_dock.runtime.application.scope_check import (
     CUE_DOCUMENTS,
@@ -349,6 +350,7 @@ def sync_workspace(namespace: argparse.Namespace, context: ProjectContext) -> Op
             )
         selected[record.scope_id] = row.path
     findings = tuple(finding for group in row_findings.values() for finding in group)
+    findings += cycle_findings(scopes.snapshot, stale=scopes.fresh.stale)
     complete = not findings
     data = CanonicalSyncData(
         datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -397,7 +399,9 @@ def sync_workspace(namespace: argparse.Namespace, context: ProjectContext) -> Op
             data,
             7,
             warnings=scopes.warnings(),
-            error=Diagnostic("SYNC_INCOMPLETE", "Some requested observations are incomplete", {}),
+            error=Diagnostic("SYNC_INCOMPLETE", "Some requested observations are incomplete", {})
+            if row_findings
+            else findings[0],
         )
     return OperationResult(namespace.command_path, "succeeded", data, 0, warnings=scopes.warnings())
 

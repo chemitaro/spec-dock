@@ -148,7 +148,9 @@ class SnapshotStore:
         memory_snapshot, memory_probe = _MEMORY.get(str(self.directory), (None, None))
         return disk_snapshot, disk_probe, memory_snapshot, memory_probe
 
-    def commit_refresh(self, fresh: StructureSnapshot, probe: ProbeRecord) -> StructureSnapshot:
+    def commit_refresh(
+        self, fresh: StructureSnapshot, probe: ProbeRecord, *, before: StructureSnapshot | None = None
+    ) -> StructureSnapshot:
         """Write a refetch after overlaying writes reflected since it started; never replace a newer refetch."""
 
         def change(
@@ -158,6 +160,15 @@ class SnapshotStore:
                 fresh.fetch_started_at
             ):
                 return current, current_probe
+            # Timestamps only resolve seconds. Discard the log prefix already visible before
+            # fetching, keeping even same-second appends. If another refresh replaced the
+            # log, retain the conservative timestamp-based merge.
+            if current is not None and before is not None and before.local_writes:
+                count = len(before.local_writes)
+                if current.local_writes[:count] == before.local_writes:
+                    started = parse_timestamp(fresh.fetch_started_at)
+                    later = tuple(write for write in before.local_writes if parse_timestamp(write.at) > started)
+                    current = replace(current, local_writes=later + current.local_writes[count:])
             return merge_refresh(current, fresh), probe
 
         snapshot, _ = self._update(change)
@@ -501,6 +512,7 @@ class StructureSnapshotService:
                 self.store.save_probe(ProbeRecord(checked_at, result.etags, None))
                 return FreshSnapshot(snapshot, False, "unchanged", False)
             started = format_timestamp(self.clock.now())
+            before, _ = self.store.load()
             fetched = self.client.fetch_structure()
             try:
                 fresh = build_snapshot(
@@ -515,7 +527,7 @@ class StructureSnapshotService:
                 ) from invalid
         except GithubStructureError as error:
             return self._degrade(level, snapshot, error)
-        written = self.store.commit_refresh(fresh, ProbeRecord(checked_at, result.etags, None))
+        written = self.store.commit_refresh(fresh, ProbeRecord(checked_at, result.etags, None), before=before)
         return FreshSnapshot(
             written,
             False,
