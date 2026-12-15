@@ -377,6 +377,17 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 - 保護のために各リポジトリの `installation update` は必須ではありません。0.9.15 から変わる配布資産は `spec-dock/docs/canonical.md`、`.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の4つです。手引きとスキルもそろえるには、CLI の更新後に通常のチェックアウトで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、差分を PR にまとめます。
 - 0.9.15 に戻すと実験の保護がなくなります。先に実験を止め、配布資産を更新した場合は更新の PR を取り消して4つとも元の内容に戻し、0.9.15 の wheel を入れ直してください。版のファイルだけを戻すと、旧版の `canonical check` が残りの変更を認識できません。
 
+## 0.9.17 への更新
+
+実験の操作を含め、全84コマンドになりました。外部 CLI を更新し、通常のチェックアウトで `spec-dock --version` が 0.9.17 を返すことを確認してください。
+
+- 実験の作業場所（#716）。`spec-dock experiment create` で実験用の worktree を作り、`experiment list` と `experiment show` で状態を、`experiment diff` で差分を確認できます。終了時は `experiment remove ID --path W --save` で保全と削除を計画し、対象を確かめてから `--yes` を付けて実行します。
+- 比較と採用（#717）。`experiment compare`（C80）で開始時の正本、今の正本、実験の案を比べます。競合があれば採用は止まります。`experiment adopt`（C81）で選べるのは実験だけが変更した対象 Issue の仕様3文書です。実行には採否の記録、候補に合う独立審査の記録、`--yes` が必要です。
+- 保全先の確認（#747）。削除時の `saved_ref` の `experiment_id` と対象 ID を照合し、同じ clone の Git 共通ディレクトリを基点に `relative` が示す `spec-dock-experiments/v1/saved/<ID>/` を確認します。表示上の絶対パスが伏せられていても、保全なしとは限りません。回収前に `record.json` の ID・基点、`manifest.json`、`patch.json` と `sidecar/` の写しを照合してください。
+- 提案と判断（#748）。`experiment request`（C82）で提案の版を固定し、`experiment record`（C83）で判断を追記します。`experiment history`（C84）で削除後も履歴を参照できます。記録だけで実行や採用が許可されることはありません。
+- 実験の操作に各リポジトリの `installation update` は必須ではありません。0.9.16 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の8件です。そろえるには CLI 更新後に通常のチェックアウトで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、差分を PR にまとめます。
+- 0.9.16 に戻すと、実験の操作や履歴の参照が使えなくなります。先に実験を止め、案と判断の記録を保全してください。配布資産を更新した場合は更新の PR を取り消すか退避先から8件すべてを復元し、0.9.16 の wheel を入れ直します。
+
 ## 新規導入
 
 ```sh
