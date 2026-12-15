@@ -43,12 +43,18 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         require_migrated,
         resolve_context,
     )
-    from spec_dock.runtime.commands.canonical_dispatch import dispatch_canonical, dispatch_repository_independent
+    from spec_dock.runtime.application.version_guidance import read_guidance
+    from spec_dock.runtime.commands.canonical_dispatch import (
+        VERSION_POLICY,
+        dispatch_canonical,
+        dispatch_repository_independent,
+    )
     from spec_dock.runtime.infra.git_process import GitProcessError
     from spec_dock.runtime.infra.github_structure import GithubStructureError
 
     result: OperationResult[object]
     admission = ExperimentAdmission(command, None)
+    version_warning: Diagnostic | None = None
 
     def render(result: OperationResult[object]) -> tuple[int, str, str]:
         marker = admission.marker
@@ -59,6 +65,8 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         elif result.error is not None and result.error.code == CANONICAL_EXPERIMENT_PROTECTED:
             # Values copied from the marker follow R-04 here too (R-01); the protected recovery stays.
             result = redirect_link_guidance(result)
+        elif version_warning is not None:
+            result = replace(result, warnings=(*result.warnings, version_warning))
         return _render_result(namespace, result)
 
     try:
@@ -104,6 +112,8 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             if catalog is not None:
                 raise inside_catalog_error(catalog) from None
             raise
+        if admission.marker is None and VERSION_POLICY.get(("canonical", command)) == "read":
+            version_warning = read_guidance(context.root)
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:
         result = canonical_not_migrated(command)
