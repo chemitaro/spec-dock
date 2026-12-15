@@ -100,3 +100,34 @@ phase_a_base edf8ac8412d3e30bfc2c23a924c29ee4331d843c と merge-base が一致�
 
 ## 完了
 S-04 の clean HEAD b04db0c24ad6a76d0464e40df31718cdf079bf85 で uv run pytest 1回、5897件収集、5890 passed / 7 skipped、exit 0、3347.03秒（full.log）。基点比で45件増、対象ステップの選択試験に skip なし。git diff --check edf8ac841..HEAD は exit 0。実装範囲の仕様変更なし、S-05・S-06、公開、実環境操作なし。正本への転記は統括担当。
+
+## Phase B S-05・S-06（統括の転記、担当の記録 .workbench/implement/iss-00761/report.md、2026-12-15）
+
+## S-05
+本人決定09を確認。構造の図の並び・段・工程表・画面コードを変更せず、structure の既存通知欄に1件のエラーを追加した。uv run pytest tests/unit/application/test_dashboard_http.py -k dependency_cycle -q --tb=short は初回に汎用警告だけのため 1 failed exit 1、実装後 1 passed exit 0。DOM の未選択確認はツールバーの選択と区別するため描画領域に限定。-k cycle は3 passed exit 0。uv run pytest tests/unit/presentation tests/unit/application tests/integration -k dashboard は 887 passed exit 0（s5.log）。
+### iss-00759 への引き渡し
+tests/unit/application/test_dashboard_http.py の _cycle_structure() は P=2、Q=3、X=4、Y=5 の 2→3 と 5→4、終了済みの 6⇄7。GET /api/v1/r/github.com/o/r/structure の anomalies で code が DEPENDENCY_CYCLE の number の集合は [3,4,5,6,7]。notices に level=error で「依存が循環しています（対象 5 件、#3、#4、#5 ほか）。」が1件。next_steps は spec-dock workspace sync --source github と spec-dock workspace validate。古さや全異常の警告と共存する。
+同じ repository・revision の工程表と組み合わせ、共通欄に一度だけ表示。版が違えば合成を待ち、揃えば最新に更新する。inherited=False の [6,7] は「これから」の全点が範囲外でも全体通知を残す。空・折り畳み・埋め込み・独立行選択は tests/js/dashboard_cycle_notices.mjs 参照。読取不能で最後のモデルがあればその通知と読取不能を併記、モデルがなければ循環を推定しない。正常版・他リポジトリに前の通知を残さない。工程表と実ブラウザでの確認は iss-00759 担当。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+45035d3cdca98e748befd2a71675feff3b498d48 feat(dashboard): 依存循環をエラー通知に表示
+src/spec_dock/runtime/presentation/dashboard_api.py
+tests/js/dashboard_cycle_notices.mjs
+tests/unit/application/test_dashboard_http.py
+
+## S-06
+UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。uv run pytest tests/integration/test_issue761_distribution.py -q --tb=short で新しい wheel を隔離環境に通常導入。試験側で通知本文を text に修正し、保存効果なしの正常な canonical sync は unchanged と照合。Red は dependency add の help に DEPENDENCY_CYCLE がなく 1 failed / 1 passed、exit 1。4 leaf の help、reference_cli.md、canonical.md と配布のハッシュを更新。統括の承認に基づき spec-dock/docs の同名2ファイルも配布元とバイト一致にし、各直前ハッシュを known_old_sha256 に追加。
+Green は uv run pytest tests/integration/test_issue761_distribution.py tests/cli_runtime/test_issue440_g4_sync.py -q --tb=short で 24 passed、exit 0。0.9.16 の既知2文書の更新・バックアップと編集済み文書での停止を確認。ローカル bare Git と gh stub で、追加と移動が変更前に止まり、Web 側相当の #7 と #8 の循環で両同期が partial / 7、structure_document に通知1件。宣言元・前提を確かめ、不要な宣言を外すと両同期が終了0で通知も消える。手順に合わせて dependency list --view declared と workspace validate、書込件数も試験に加え、同じ wheel 試験だけを再実行して 2 passed、exit 0。
+uv run pytest tests/unit/infra tests/cli_runtime tests/integration は 3413件収集、3406 passed / 7 skipped、exit 0（3059.04秒、s6.log）。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+4a4f4014c2267194890020c818b56892499552da docs(spec-dock): 依存循環の検出と解消手順を記載
+spec-dock/docs/canonical.md
+spec-dock/docs/reference_cli.md
+src/spec_dock/assets/spec_dock/docs/canonical.md
+src/spec_dock/assets/spec_dock/docs/reference_cli.md
+src/spec_dock/assets/static-inventory.json
+src/spec_dock/runtime/cli/catalog.py
+tests/integration/test_issue761_distribution.py
+
+## S-06 後の候補
+clean HEAD 4a4f4014c2267194890020c818b56892499552da で指定どおり uv run pytest は1回。5902件収集、5894 passed / 1 failed / 7 skipped、exit 1（4628.72秒、final.log）。スキップは基点と同じ test_help_completion_vnext.py の7件で、fish が PATH にない。失敗は tests/unit/presentation/test_dashboard_allgraph_rewrap_screen.py::test_the_frames_and_boxes_move_to_the_new_composition_in_200ms の332行。中間時点の middle["audit"]["animating"] が False。全体を繰り返さず、同じ HEAD で uv run pytest tests/unit/presentation/test_dashboard_allgraph_rewrap_screen.py -q --tb=short を実行して 25 passed、exit 0（rewrap.log）。tests/js/dashboard_allgraph_arrange_screen.mjs の92〜94・259〜261行は実時間に100msを加えて途中を観測するため負荷による時間超過が候補。原因は未確定。横断の図の実装、当該試験とハーネスは phase_a_base から差分なし。関連しない箇所に変更は加えず、最終ゲートの全試験 exit 0 の確認を統括に引き継ぐ。
+git diff --check edf8ac841..HEAD は終了0、git status は clean。3仕様の SHA-256 は合格時と一致。画面の並び・段、工程表、仕様への変更なし。実際の同期や公開は行っていない。
