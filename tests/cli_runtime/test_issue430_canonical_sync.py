@@ -14,6 +14,8 @@ from tests.support.canonical_sync import SyncPair, catalog_result
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from tests.support.fake_github import FakeGithub
+
 
 @pytest.fixture
 def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> SyncPair:
@@ -362,7 +364,7 @@ def test_a_rejected_push_is_retried_from_the_fetch_twice(pair: SyncPair, monkeyp
     assert calls.count(False) == 3 and pair.remote_file("retry.md") == "r"
 
 
-def _structure(pair: SyncPair, monkeypatch: pytest.MonkeyPatch) -> object:
+def _structure(pair: SyncPair, monkeypatch: pytest.MonkeyPatch) -> FakeGithub:
     from spec_dock.runtime.application import canonical_sync
     from spec_dock.runtime.infra.github_snapshot import clear_memory
     from spec_dock.runtime.infra.github_structure import GithubApi
@@ -389,15 +391,15 @@ def test_an_unchanged_structure_costs_only_the_304_probes_and_github_failures_ch
         "refreshed": True,
         "dashboards_written": 0,  # iss-00533: always 0 since the Markdown dashboard was removed
     }
-    start = len(fake.requests)  # type: ignore[attr-defined]
+    start = len(fake.requests)
     pair.write(pair.a, "x.md", "x\n")
     pair.advance(31)
     code, result = pair.sync(pair.a)
     assert code == 0 and catalog_result(result)["pushed"] is True
     assert result["data"]["repositories"][0]["probe"] == "unchanged"
-    requests = fake.requests[start:]  # type: ignore[attr-defined]
+    requests = fake.requests[start:]
     assert requests and all(request.status == 304 and request.method == "GET" for request in requests)
-    fake.inject(status=502, times=10)  # type: ignore[attr-defined]
+    fake.inject(status=502, times=10)
     pair.write(pair.a, "y.md", "y\n")
     pair.advance(31)
     code, result = pair.sync(pair.a)
@@ -998,3 +1000,180 @@ def test_deleting_25_saved_os_junk_files_is_saved_without_a_hold(pair: SyncPair)
     assert code == 0 and item["holds"] == [] and item["pushed"] is True, result
     tree = git(pair.remote, "ls-tree", "-r", "--name-only", "refs/heads/spec-dock/canonical").split("\n")
     assert not set(junk) & set(tree) and "plan.md" in tree
+
+
+def _cyclic_structure(pair: SyncPair, monkeypatch: pytest.MonkeyPatch) -> FakeGithub:
+    fake = _structure(pair, monkeypatch)
+    for number in range(3, 8):
+        fake.scope("issue", parent=2, number=number, title=f"private title {number}")
+    for source, target in ((3, 4), (4, 3), (5, 6), (6, 5)):
+        fake.block(source, by=target)
+    return fake
+
+
+@pytest.mark.parametrize("registered", [False, True])
+def test_canonical_sync_reports_cycles_after_saving_and_again_on_304(
+    pair: SyncPair, monkeypatch: pytest.MonkeyPatch, registered: bool
+) -> None:
+    from spec_dock.cli import main
+    from spec_dock.runtime.infra.github_snapshot import SnapshotStore
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    fake = _cyclic_structure(pair, monkeypatch)
+    extra = ("--registered",) if registered else ()
+    if registered:
+        for checkout in (pair.a, pair.b):
+            assert pair.run(checkout, "canonical", "link")[0] == 0
+    pair.write(pair.a, "draft.md", "saved\n")
+    pair.advance(31)
+    code, result = pair.sync(pair.a, *extra)
+    assert (code, result["status"]) == (7, "partial"), result
+    assert result["error"]["code"] == "DEPENDENCY_CYCLE"
+    assert result["effects"] and pair.remote_file("draft.md") == "saved"
+    assert any(item["pushed"] for item in result["data"]["catalogs"])
+    assert all(item["result"] == "ok" for item in result["data"]["catalogs"])
+    assert "spec-dock workspace validate" in result["recovery"]["instructions"]
+    assert "spec-dock workspace sync --source github" in result["recovery"]["instructions"]
+    (row,) = result["data"]["repositories"]
+    assert row["probe"] == "changed" and row["refreshed"]
+    assert [item["details"]["members"] for item in row["findings"]] == [[3, 4], [5, 6]]
+    assert row["findings"][0]["details"]["edges"] == [
+        {"from": 3, "to": 4, "kind": "dependency", "declared_by": 3},
+        {"from": 4, "to": 3, "kind": "dependency", "declared_by": 4},
+    ]
+    snapshot, _ = SnapshotStore(pair.state_root, GithubRepository.parse(row["repository"])).load()
+    assert snapshot and snapshot.issues[7].title == "private title 7"
+    if registered:
+        assert (pair.specs(pair.b) / "draft.md").read_text() == "saved\n"
+    code, reused = pair.sync(pair.a, *extra)
+    assert code == 7 and not reused["effects"]
+    (unchanged,) = reused["data"]["repositories"]
+    assert unchanged["probe"] == "unchanged" and unchanged["findings"] == row["findings"]
+    assert main(["--project", str(pair.a), "canonical", "sync", *extra]) == 7
+    output = pair.capsys.readouterr()
+    assert output.out.count("finding [DEPENDENCY_CYCLE]") == 2 and '"declared_by": 3' in output.out
+    assert "DEPENDENCY_CYCLE" in output.err
+    fake.issue(3).blocked_by.clear()
+    fake.issue(5).blocked_by.clear()
+    fake.touch(7)
+    code, fixed = pair.sync(pair.a, *extra)
+    assert code == 0 and "findings" not in fixed["data"]["repositories"][0]
+
+
+def test_canonical_sync_preview_of_saved_cycles_survives_probe_errors(
+    pair: SyncPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.runtime.infra import github_snapshot
+
+    fake = _cyclic_structure(pair, monkeypatch)
+    assert pair.sync(pair.a)[0] == 7
+    fake.inject(status=502, times=10)
+    code, result = pair.sync(pair.a)
+    assert code == 7 and result["data"]["repositories"][0]["probe"] == "failed"
+    assert all(f["details"]["stale"] for f in result["data"]["repositories"][0]["findings"])
+
+    def after_refresh(*args, **kwargs):
+        raise OSError("cannot finish reading the response")
+
+    monkeypatch.setattr(github_snapshot, "ensure_fresh", after_refresh)
+    pair.write(pair.a, "during.md", "saved despite probe failure")
+    pair.advance(31)
+    code, result = pair.sync(pair.a)
+    assert code == 7 and pair.remote_file("during.md") == "saved despite probe failure"
+    (row,) = result["data"]["repositories"]
+    assert row["probe"] == "failed" and not row["refreshed"]
+    assert len(row["findings"]) == 2 and all(f["details"]["stale"] for f in row["findings"])
+
+
+def test_canonical_sync_catalog_failure_has_priority_over_dependency_cycles(
+    pair: SyncPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _cyclic_structure(pair, monkeypatch)
+    for checkout in (pair.a, pair.b):
+        assert pair.run(checkout, "canonical", "link")[0] == 0
+    git(pair.remote, "update-ref", "-d", "refs/heads/spec-dock/canonical")
+    for expected in (3, 6):
+        code, result = pair.sync(pair.a, "--registered")
+        assert code == expected and result["error"]["code"] == "remote_deleted"
+        assert bool(result["effects"]) == (expected == 6)
+        assert "spec-dock canonical status" in result["recovery"]["instructions"]
+        (row,) = result["data"]["repositories"]
+        assert row["findings"][0]["details"]["edges"][0]["declared_by"] == 3
+        if expected == 3:
+            pair.run(pair.b, "canonical", "resume", "--push-local")
+            pair.write(pair.b, "other.md", "survives\n")
+            pair.advance(31)
+    assert pair.remote_file("other.md") == "survives"
+
+
+def test_resident_sync_logs_only_cycles_and_runs_again(pair: SyncPair, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import canonical_sync
+    from spec_dock.runtime.domain.canonical_scheduler import LOG_FILE
+
+    fake = _cyclic_structure(pair, monkeypatch)
+    assert pair.run(pair.a, "canonical", "link")[0] == 0
+    root = pair.state_root
+    first = canonical_sync.run_cycle_once(root)
+    assert first and first.repositories[0].findings
+    log = root / LOG_FILE
+    (line,) = [line for line in log.read_text().splitlines() if "DEPENDENCY_CYCLE" in line]
+    assert all(
+        part in line
+        for part in ("error", "github.com/example/repo", "stale=false", "components=2", "3 -> 4", "declared_by=3")
+    )
+    assert "private title" not in line
+    with monkeypatch.context() as patch:
+
+        def fail(*args, **kwargs):
+            raise TimeoutError("log locked")
+
+        patch.setattr(canonical_sync, "append_log", fail)
+        assert canonical_sync.run_cycle_once(root)
+    fake.issue(3).blocked_by.clear()
+    fake.issue(5).blocked_by.clear()
+    fake.touch(7)
+    last = canonical_sync.run_cycle_once(root)
+    assert last and not last.repositories[0].findings
+    assert log.read_text().count("DEPENDENCY_CYCLE") == 1
+    assert last.catalogs[0].result == "ok"
+
+
+def test_canonical_sync_no_snapshot_is_not_a_cycle_and_pr_failure_preserves_cycles(
+    pair: SyncPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.runtime.infra.github_structure import GithubStructureClient, GithubStructureError
+
+    fake = _cyclic_structure(pair, monkeypatch)
+    fake.inject(status=502, times=10)
+    code, result = pair.sync(pair.a)
+    (row,) = result["data"]["repositories"]
+    assert code == 0 and row["probe"] == "failed" and "findings" not in row
+    fake.clear_faults()
+
+    def fail_pr(_client):
+        raise GithubStructureError("GITHUB_UNAVAILABLE", "failed PR read")
+
+    monkeypatch.setattr(GithubStructureClient, "fetch_pull_requests", fail_pr)
+    code, result = pair.sync(pair.a)
+    (row,) = result["data"]["repositories"]
+    assert code == 7 and row["refreshed"] and row["probe"] == "changed"
+    assert len(row["findings"]) == 2 and not row["findings"][0]["details"]["stale"]
+
+
+def test_canonical_sync_keeps_catalog_error_and_displays_cycle_details(
+    pair: SyncPair, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.cli import main
+    from spec_dock.runtime.infra.canonical_state import catalog_state_dir
+
+    _cyclic_structure(pair, monkeypatch)
+    directory = catalog_state_dir(pair.state_root, os.path.realpath(pair.catalog(pair.a)))
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "state.json").write_text("{broken")
+    code, result = pair.sync(pair.a)
+    assert code == 3 and result["error"]["code"] == "CANONICAL_STATE_UNREADABLE"
+    assert catalog_result(result)["result"] == "error"
+    assert len(result["data"]["repositories"][0]["findings"]) == 2
+    assert main(["--project", str(pair.a), "canonical", "sync"]) == 3
+    output = pair.capsys.readouterr()
+    assert "CANONICAL_STATE_UNREADABLE" in output.err and output.out.count("finding [DEPENDENCY_CYCLE]") == 2
