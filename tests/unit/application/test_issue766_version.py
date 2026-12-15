@@ -5,7 +5,7 @@ import pytest
 
 from spec_dock.runtime.application import version_guidance as guidance
 from spec_dock.runtime.domain.installation_version import compare_versions
-from spec_dock.runtime.presentation.command_data import DiagnosticData
+from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, render_json_v2, render_text
 
 
@@ -63,3 +63,38 @@ def test_stop(location: str, payload: bytes, name: str) -> None:
         assert "HEAD" in step and "再送" in step
     if location == "remove":
         assert "保存" in step
+
+
+@pytest.mark.parametrize(("operation", "action"), [("create", "add"), ("remove", "unlock")])
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("token=sensitive-value", "[redacted]"),
+        ("normal", "/tmp/normal/next"),
+        ("a\udcff", r"/tmp/a\xff/next"),
+        ("\udcffghp_sensitivevalue", r"/tmp/\xff[redacted]/next"),
+    ],
+)
+def test_partial_worktree(operation: str, action: str, name: str, expected: str) -> None:
+    root = Path("/tmp") / name / "next"
+    diagnostic = guidance.version_diagnostic(
+        root, compare_versions("0.9.10", "missing"), location="remove" if action == "unlock" else "after_checkout"
+    )
+    result = guidance.version_stop(
+        f"worktree {operation}",
+        diagnostic,
+        data=FamilyData("worktree", {"path": str(root), "changed": True}),
+        effects=(
+            Effect(f"git.worktree.{action}", "succeeded", str(root)),
+            Effect("git.worktree.remove", "planned", str(root)),
+        ),
+    )
+    raw = render_json_v2(result)
+    stdout, stderr = render_text(result)
+    assert b"sensitive-value" not in (raw + stdout + stderr).encode()
+    out = json.loads(raw)
+    assert out["exit_code"] == 6 and out["status"] == "partial"
+    assert out["data"]["result"]["path"] == expected
+    assert [e["target"] for e in out["effects"]] == [expected, expected]
+    assert [e["status"] for e in out["effects"]] == ["succeeded", "not_attempted"]
+    assert "再送" in out["recovery"]["instructions"][0]

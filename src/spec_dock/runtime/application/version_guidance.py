@@ -11,7 +11,7 @@ import spec_dock
 from spec_dock.runtime.domain.installation_version import compare_versions
 from spec_dock.runtime.infra import version_marker
 from spec_dock.runtime.infra.version_marker import VERSION_FILE
-from spec_dock.runtime.presentation.command_data import DiagnosticData
+from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import (
     Diagnostic,
     Effect,
@@ -42,6 +42,17 @@ def read_guidance(root: Path) -> Diagnostic | None:
     return version_diagnostic(root, version, reading=True)
 
 
+def _sensitive_target(target: str) -> bool:
+    return re.search(r"(?i)(?:token|password|secret|api[_-]?key|authorization|cookie)\s*=", target) is not None
+
+
+def _display_target(target: str) -> str:
+    if _sensitive_target(target):
+        return "[redacted]"
+    # Escape filename bytes after redaction to preserve credential word boundaries.
+    return redact_text(target).encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+
+
 def version_diagnostic(
     root: Path,
     version: VersionComparison,
@@ -53,7 +64,7 @@ def version_diagnostic(
     commit: str | None = None,
 ) -> Diagnostic:
     target = str(root)
-    sensitive = location and re.search(r"(?i)(?:token|password|secret|api[_-]?key|authorization|cookie)\s*=", target)
+    sensitive = location and _sensitive_target(target)
     if sensitive:
         target = "[redacted]"
     # Redaction can also consume the next token across the argument boundary.
@@ -129,6 +140,14 @@ def version_stop(
     partial = any(item.status in ("succeeded", "unknown") for item in effects)
     if partial:
         assert data is not None
+        if isinstance(data, FamilyData) and data.kind == "worktree":
+            path = data.result.get("path")
+            if isinstance(path, str):
+                data = replace(data, result={**data.result, "path": _display_target(path)})
+            effects = tuple(
+                replace(item, target=_display_target(item.target)) if item.target is not None else item
+                for item in effects
+            )
         effects = tuple(replace(item, status="not_attempted") if item.status == "planned" else item for item in effects)
         prefix = "再送せず effects と現物の HEAD・branch・選択・作成先・登録・ロック・保全物を照合。"
         error = replace(
