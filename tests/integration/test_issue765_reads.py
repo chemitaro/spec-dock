@@ -71,6 +71,7 @@ def test_installation_keeps_its_own_diagnostics(
             diagnostics = [*value["warnings"], *([value["error"]] if value["error"] else [])]
             assert [item["code"] for item in diagnostics].count(MISMATCH) == 1
             assert code == (0 if verb == "show" else 3)
-    for args in (["init", str(tmp_path / "new")], ["uninstall"]):
-        _, value = world.run("installation", *args, "--dry-run")
-        assert MISMATCH not in str(value)
+    _, value = world.run("installation", "init", str(tmp_path / "new"), "--dry-run")
+    assert MISMATCH not in str(value)
+    code, value = world.run("installation", "uninstall", "--dry-run")
+    assert code == 3 and value["error"]["code"] == MISMATCH and not value["warnings"]
