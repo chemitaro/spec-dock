@@ -456,3 +456,158 @@ def test_publication_uses_bounded_marker_reader(
     assert main([*args, "--backup-dir", str(tmp_path / "backup"), "--yes"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert not result["warnings"] and path.read_bytes() == (__version__ + "\n").encode()
+
+
+LATE = "spec-dock/templates/cue/issue/design.cue"
+SKILL = ".claude/skills/spec-dock/SKILL.md"
+
+
+def mixed_checkout(root: Path, marker: str) -> Path:
+    from tests.integration.test_issue421_claude_skill_retirement import DISTRIBUTED
+    from tests.integration.test_issue756_release_0_9_17 import CHANGED
+
+    checkout(root)
+    (root / SKILL).parent.mkdir(parents=True)
+    (root / SKILL).write_bytes(DISTRIBUTED[SKILL])
+    (root / OTHER).write_bytes(CHANGED[OTHER][1].read_bytes())
+    (root / OTHER).chmod(0o600)
+    (root / LATE).unlink()
+    if marker == "old":
+        (root / MARKER).write_bytes(b"0.9.16\n")
+    if marker == "missing":
+        (root / MARKER).unlink()
+    return root
+
+
+@pytest.mark.parametrize("marker", ["old", "missing", "current"])
+def test_update_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], marker: str
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+
+    root = mixed_checkout(tmp_path / "root", marker)
+    backup = tmp_path / "backup"
+    expected = [OTHER, LATE, SKILL] + ([] if marker == "current" else [MARKER])
+    before = {name: (root / name).read_bytes() for name in expected if (root / name).exists()}
+    calls = []
+    publish = update.publish_file
+    retire = update.retire_file
+
+    def record(path, *args, **kwargs):
+        calls.append(path.relative_to(root).as_posix())
+        assert backup.is_dir()
+        (retire if path == root / SKILL else publish)(path, *args, **kwargs)
+
+    monkeypatch.setattr(update, "publish_file", record)
+    monkeypatch.setattr(update, "retire_file", record)
+    for dry in (True, False):
+        flags = ["--dry-run"] if dry else ["--yes", "--backup-dir", str(backup)]
+        assert main(["installation", "update", "--target", str(root), "--json", *flags]) == 0
+        result = json.loads(capsys.readouterr().out)
+        data = result["data"]["result"]
+        assert [e["target"] for e in result["effects"][1:]] == expected
+        assert [w["code"] for w in result["warnings"]] == ["CLAUDE_SKILL_LINK_MISSING"]
+        if dry:
+            assert data["planned_paths"] == [name for name in expected if name != SKILL]
+            assert data["planned_retired_paths"] == [SKILL] and not calls
+        else:
+            assert calls == expected and data["retired_paths"] == [SKILL]
+            assert data["created_paths"] == [LATE] + ([MARKER] if marker == "missing" else [])
+            assert data["changed_paths"] == [OTHER] + ([MARKER] if marker == "old" else [])
+    assert (root / OTHER).stat().st_mode & 0o777 == 0o600
+    assert (backup / "static" / OTHER).stat().st_mode & 0o777 == 0o600
+    for name in expected:
+        saved = backup / "static" / name
+        assert saved.read_bytes() == before[name] if name in before else not saved.exists()
+
+
+@pytest.mark.parametrize("marker", ["old", "missing"])
+@pytest.mark.parametrize(
+    ("fault", "states"),
+    [
+        ("ordinary", "sunn"),
+        ("before_retire", "ssnn"),
+        ("retire_unknown", "ssun"),
+        ("retire_confirmed", "sssn"),
+        ("before_marker", "sssn"),
+        ("marker_unknown", "sssu"),
+        ("marker_confirmed", "ssss"),
+        ("final", "ssss"),
+    ],
+)
+def test_interrupted_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    marker: str,
+    fault: str,
+    states: str,
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete, FileRetirementIncomplete
+
+    root = mixed_checkout(tmp_path / "root", marker)
+    backup = tmp_path / "backup"
+    publish = update.publish_file
+    retire = update.retire_file
+    staged = []
+
+    def interrupt_publish(path, payload, **kwargs):
+        if path == root / LATE and fault == "ordinary":
+            stage = path.parent / kwargs["stage_name"]
+            stage.write_bytes(payload)
+            staged.append(stage)
+            raise FilePublicationIncomplete("injected")
+        if path == root / MARKER and fault == "before_marker":
+            raise ValueError("injected")
+        publish(path, payload, **kwargs)
+        if path == root / MARKER:
+            if fault in ("marker_unknown", "marker_confirmed"):
+                raise FilePublicationIncomplete("injected", confirmed=fault == "marker_confirmed")
+            if fault == "final":
+                (backup / "static" / OTHER).write_bytes(b"tampered")
+
+    def interrupt_retire(path, **kwargs):
+        if fault == "before_retire":
+            raise ValueError("injected")
+        retire(path, **kwargs)
+        if fault in ("retire_unknown", "retire_confirmed"):
+            raise FileRetirementIncomplete("injected", confirmed=fault == "retire_confirmed")
+
+    monkeypatch.setattr(update, "publish_file", interrupt_publish)
+    monkeypatch.setattr(update, "retire_file", interrupt_retire)
+    args = ["installation", "update", "--target", str(root), "--json"]
+    assert main([*args, "--backup-dir", str(backup), "--yes"]) == 6
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "partial" and result["error"]["code"] == "INSTALLATION_INCOMPLETE"
+    data = result["data"]["result"]
+    assert data["backup_verified"] and data["restore_verified"] and data["backup_path"] == str(backup)
+    assert result["effects"][0] == {"target": str(backup), "kind": "backup", "status": "succeeded"}
+    effects = [e for e in result["effects"][1:] if e["kind"] != "installation.stage"]
+    assert [e["target"] for e in effects] == [OTHER, LATE, SKILL, MARKER]
+    assert [e["status"] for e in effects] == [
+        {"s": "succeeded", "u": "unknown", "n": "not_attempted"}[s] for s in states
+    ]
+    assert data["retired_paths"] == ([SKILL] if states[2] == "s" else [])
+    assert data["changed_paths"] == [OTHER] + ([MARKER] if marker == "old" and states[3] == "s" else [])
+    assert data["created_paths"] == ([LATE] if states[1] == "s" else []) + (
+        [MARKER] if marker == "missing" and states[3] == "s" else []
+    )
+    assert [w["code"] for w in result["warnings"]] == (["CLAUDE_SKILL_LINK_MISSING"] if states[2] == "s" else [])
+    assert (root / SKILL).exists() == (states[2] == "n")
+    assert (backup / "static" / SKILL).is_file()
+    if staged:
+        assert (
+            staged[0].exists()
+            and {"target": staged[0].relative_to(root).as_posix(), "kind": "installation.stage", "status": "unknown"}
+            in result["effects"]
+        )
+    if states[3] == "n":
+        assert (root / MARKER).read_bytes() == b"0.9.16\n" if marker == "old" else not (root / MARKER).exists()
+    else:
+        assert (root / MARKER).read_text() == __version__ + "\n"
+    assert main([*args, "--dry-run"]) == 0
+    residual = json.loads(capsys.readouterr().out)
+    assert [e["target"] for e in residual["effects"][1:]] == ([LATE] if staged else []) + (
+        [SKILL] if states[2] == "n" else []
+    ) + ([MARKER] if states[3] == "n" else [])

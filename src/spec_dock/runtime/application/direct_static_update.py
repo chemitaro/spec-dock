@@ -115,6 +115,13 @@ def update_static_assets(
             retired.append(retired_asset.path)
         else:
             inputs[retired_asset.path] = None
+    # A published marker must never precede ordinary changes or retirements.
+    replacements = {asset.path: asset for asset in changed}
+    order = [name for name in replacements if name != VERSION_FILE]
+    order.extend(retired)
+    kinds.update(dict.fromkeys(retired, "installation.retire"))
+    if VERSION_FILE in replacements:
+        order.append(VERSION_FILE)
     inventory = worktree_list(git.root, timeout=namespace.timeout)
     if not inventory or any(item.inventory_error is not None for item in inventory):
         raise ValueError("native Git worktree inventory is incomplete")
@@ -159,7 +166,7 @@ def update_static_assets(
         data.update({
             "can_apply": True,
             "blockers": (),
-            "planned_paths": tuple(asset.path for asset in changed),
+            "planned_paths": tuple(name for name in order if name in replacements),
             "planned_retired_paths": tuple(retired),
             "required_apply_arguments": ("--backup-dir ABS", "--yes"),
         })
@@ -170,8 +177,7 @@ def update_static_assets(
             0,
             effects=(
                 Effect("backup", "planned", str(backup) if backup is not None else None),
-                *(Effect(kinds[asset.path], "planned", asset.path) for asset in changed),
-                *(Effect("installation.retire", "planned", name) for name in retired),
+                *(Effect(kinds[name], "planned", name) for name in order),
             ),
             warnings=_missing_skill_links(git.root, retired, uninstall=uninstall),
         )
@@ -181,7 +187,7 @@ def update_static_assets(
             captured = Path(temporary).resolve(strict=True)
             descriptor = open_guarded_directory(captured)
             try:
-                for name in (*tuple(asset.path for asset in changed), *retired):
+                for name in order:
                     backup_snapshot = inputs[name]
                     if backup_snapshot is not None:
                         copy_bytes_at(descriptor, Path(name), backup_snapshot.payload, backup_snapshot.mode)
@@ -197,8 +203,7 @@ def update_static_assets(
             data,
             [
                 Effect("backup", "succeeded" if error.backup_verified else "unknown", str(backup)),
-                *(Effect(kinds[asset.path], "not_attempted", asset.path) for asset in changed),
-                *(Effect("installation.retire", "not_attempted", name) for name in retired),
+                *(Effect(kinds[name], "not_attempted", name) for name in order),
             ],
             error,
         )
@@ -211,8 +216,7 @@ def update_static_assets(
             data,
             [
                 Effect("backup", "succeeded", str(backup)),
-                *(Effect(kinds[asset.path], "not_attempted", asset.path) for asset in changed),
-                *(Effect("installation.retire", "not_attempted", name) for name in retired),
+                *(Effect(kinds[name], "not_attempted", name) for name in order),
             ],
             error,
         )
@@ -230,8 +234,18 @@ def update_static_assets(
         effects.append(Effect("installation.directory", "succeeded", relative))
 
     try:
-        for asset in changed:
-            attempted = asset.path
+        for name in order:
+            attempted = name
+            if name not in replacements:
+                removal_snapshot = inputs[name]
+                assert removal_snapshot is not None
+                retire_file(git.root / name, expected=removal_snapshot, verify=verify)
+                removed.append(name)
+                effects.append(Effect(kinds[name], "succeeded", name))
+                attempted = None
+                inputs[name] = None
+                continue
+            asset = replacements[name]
             path = git.root / asset.path
             create_missing_parents(git.root, path, on_created=created_directory)
             stage = path.parent / f".install-{secrets.token_hex(16)}.tmp"
@@ -254,15 +268,6 @@ def update_static_assets(
             if published.payload != asset.payload:
                 raise ValueError(f"published static bytes changed: {asset.path}")
             inputs[asset.path] = published
-        for name in retired:
-            attempted = name
-            removal_snapshot = inputs[name]
-            assert removal_snapshot is not None
-            retire_file(git.root / name, expected=removal_snapshot, verify=verify)
-            removed.append(name)
-            effects.append(Effect("installation.retire", "succeeded", name))
-            attempted = None
-            inputs[name] = None
         verify()
     except (OSError, ValueError, RuntimeError) as error:
         if isinstance(error, FilePublicationIncomplete) and attempted is not None:
@@ -275,14 +280,12 @@ def update_static_assets(
             effects.append(Effect("installation.retire", "succeeded" if error.confirmed else "unknown", attempted))
         if stage is not None and os.path.lexists(stage):
             effects.append(Effect("installation.stage", "unknown", stage.relative_to(git.root).as_posix()))
-        covered = {item.target for item in effects if item.kind in ("installation.change", "installation.create")}
-        effects.extend(
-            Effect(kinds[asset.path], "not_attempted", asset.path) for asset in changed if asset.path not in covered
-        )
-        covered_retirements = {item.target for item in effects if item.kind == "installation.retire"}
-        effects.extend(
-            Effect("installation.retire", "not_attempted", name) for name in retired if name not in covered_retirements
-        )
+        covered = {
+            item.target
+            for item in effects
+            if item.kind in ("installation.change", "installation.create", "installation.retire")
+        }
+        effects.extend(Effect(kinds[name], "not_attempted", name) for name in order if name not in covered)
         data["changed_paths"] = tuple(applied)
         data["created_paths"] = tuple(created)
         data["retired_paths"] = tuple(removed)
