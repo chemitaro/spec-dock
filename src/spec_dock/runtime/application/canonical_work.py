@@ -242,13 +242,9 @@ def _mutate_git(
 
 
 def _branch_tip(context: ProjectContext, branch: str, *, timeout: float) -> str:
-    return (
-        run_git(
-            context.root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", timeout=timeout, missing_ok=True
-        )
-        .decode()
-        .removesuffix("\n")
-    )
+    from spec_dock.runtime.application.canonical_branches import _branch_tip as exact_tip
+
+    return exact_tip(context, branch, timeout) or ""
 
 
 def start_work(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:

@@ -11,7 +11,27 @@ from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, render_j
 
 @pytest.mark.parametrize("location", ["source", "bootstrap", "remove", "commit", "after_checkout"])
 @pytest.mark.parametrize("payload", [b"0.9.9\n", b"0.9.11\n", b"bad-secret"])
-@pytest.mark.parametrize("name", ["a b'c", "a\nb", "a\udcff", "token=sensitive-value"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a b'c",
+        "a\nb",
+        "a\udcff",
+        *[
+            f"{key}=sensitive-value"
+            for key in (
+                "token",
+                "access_token",
+                "CLIENT-SECRET",
+                "api_key",
+                "authorization",
+                "cookie",
+                "password",
+                "secret",
+            )
+        ],
+    ],
+)
 def test_stop(location: str, payload: bytes, name: str) -> None:
     oid = "a" * 40 if location in ("commit", "after_checkout") else None
     item = guidance.version_diagnostic(

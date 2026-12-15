@@ -100,11 +100,18 @@ def test_change_during_selection(world: WriteWorld, monkeypatch: pytest.MonkeyPa
         assert records(root) == ([old] if stage == "before_clear" else [])
 
 
-def test_switch_moved_under_lock(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("args", [START, SWITCH])
+@pytest.mark.parametrize("alias", [False, True])
+def test_switch_moved_under_lock(
+    world: WriteWorld, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...], alias: bool
+) -> None:
     from spec_dock.runtime.infra.start_lock import StartLock
 
     root = world.main
     git(root, "branch", "next")
+    if alias:
+        git(root, "tag", "refs/heads/next")
+        git(root, "tag", "next")
     original = StartLock.__enter__
 
     def changed(self):
@@ -113,7 +120,7 @@ def test_switch_moved_under_lock(world: WriteWorld, monkeypatch: pytest.MonkeyPa
         return lock
 
     monkeypatch.setattr(StartLock, "__enter__", changed)
-    code, out = world.run(*SWITCH)
+    code, out = world.run(*args)
     assert code == 3 and out["effects"] == [], out
     assert git(root, "branch", "--show-current") == "main"
 

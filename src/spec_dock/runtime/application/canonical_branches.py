@@ -307,10 +307,27 @@ def _observe_switch_failure(
 
 
 def _branch_tip(context: ProjectContext, name: str, timeout: float) -> str | None:
+    # rev-parse can resolve a missing refs/heads/X to refs/tags/refs/heads/X.
+    ref = f"refs/heads/{name}"
     observed = run_git(
-        context.root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", timeout=timeout, missing_ok=True
+        context.root,
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)%00%(objectname)",
+        "--",
+        ref,
+        timeout=timeout,
+        require_clean_stderr=True,
     )
-    return parse_commit_oid(observed) if observed else None
+    if not observed:
+        return None
+    actual, separator, oid = observed.partition(b"\0")
+    if not separator:
+        raise ValueError("invalid branch observation")
+    if actual != ref.encode("ascii"):
+        # A directory prefix can match a child ref.
+        return None
+    return parse_commit_oid(oid)
 
 
 def _planned(

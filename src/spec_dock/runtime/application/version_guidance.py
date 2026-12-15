@@ -53,7 +53,7 @@ def version_diagnostic(
     commit: str | None = None,
 ) -> Diagnostic:
     target = str(root)
-    sensitive = location and re.search(r"(?i)\b(?:token|password|secret|api[_-]?key)=", target)
+    sensitive = location and re.search(r"(?i)(?:token|password|secret|api[_-]?key|authorization|cookie)\s*=", target)
     if sensitive:
         target = "[redacted]"
     # Redaction can also consume the next token across the argument boundary.
