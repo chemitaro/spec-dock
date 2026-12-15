@@ -33,6 +33,7 @@
 | `milestone-gates.html` | 第3回：ゲートの Issue、新しい機能なしの案、階層を越える Milestone の評価。推奨は既存の階層と依存、追加は工程表だけ | 実体 |
 | `gantt-design.md` | 画面の4案（推奨・採用は案C） | 札（実体は Git の外。taikyohiyou_project の実データを含むため） |
 | `gantt-issue-first.md` | 第7回の分析：Issue から組み立てる案、並べ方（完了の ◇ の順を推奨）、案A の共用、循環の安全装置の確認 | 札（実体は Git の外） |
+| `structure-compact.md` | サブ：Structure View をコンパクトに見せる案（推奨は案1＋案2：終わったものを完了札に、Epic をまたぐ線を1本に） | 札（実体は Git の外） |
 | `structure-migration.md` | Structure View の移行だけの分かりやすい資料（前後の図、何が変わるか、なぜ別の Issue か、工程表とどう共有するか） | 札（実体は Git の外） |
 | `structure-bug.md` | Structure View の段の不具合の説明（推奨は C：757・758 の後に別の Issue で Structure View も工程表の段を使う） | 札（実体は Git の外。同上） |
 
@@ -47,6 +48,6 @@
   - iss-00757：マージ済み（PR #762、687ea9002、Issue completed）。`src/spec_dock/runtime/domain/gantt.py`。
   - iss-00758：仕様化（Phase A）を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00758`、基点 687ea9002）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
-- サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料を Opus 5.5 high で作成中（.workbench/coordinate/structure-compact/）。
+- サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料（http://100.85.74.8:8765/structure-compact/）を CTO に報告。本人の2問の答え待ち。実装は本人が選んでから。
 - 開いている問い：なし。Structure View は移さず、段から外れた Epic が段1に並ぶ見え方も残す（第9回と追記、本人「修正不要です」）。進行：iss-00757 の最終品質ゲート、iss-00761 の実装、iss-00758・00759 は順に（759 の仕様化で帯・並べ方（第8回）と循環のエラー表示・実ブラウザの試験を受け入れに入れる）。
 - 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
