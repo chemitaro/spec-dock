@@ -734,3 +734,105 @@ def test_pull_requests_map_to_the_scopes_their_branches_name() -> None:
         "iss-100000": 58,
         "init-00001": 60,
     }
+
+
+def test_dependency_long_chain_and_terminal_cycle() -> None:
+    import sys
+
+    from spec_dock.runtime.domain.canonical_structure import dependency_violations
+
+    last = sys.getrecursionlimit() + 100
+    chain = [_scope(1, "initiative"), _scope(2, "epic", parent=_ref(1))]
+    chain.extend(_scope(i, "issue", parent=_ref(2), blocked_by=(_ref(i + 1),)) for i in range(3, last))
+    snapshot = _build(*chain, _scope(last, "issue", parent=_ref(2)))
+    assert not snapshot.anomalies
+    assert {item.code for item in dependency_violations(snapshot, last, last - 1)} == {"DEPENDENCY_CYCLE"}
+    cycle = _build(*chain, _scope(last, "issue", parent=_ref(2), blocked_by=(_ref(last - 1),)))
+    assert [(a.number, a.code) for a in cycle.anomalies] == [(last - 1, "DEPENDENCY_CYCLE"), (last, "DEPENDENCY_CYCLE")]
+
+
+def test_dependency_cycles_include_all_internal_waits_and_nearest_declarations() -> None:
+    from spec_dock.runtime.domain.canonical_structure import DependencyCycle, WaitEdge, wait_graph
+
+    rows = [
+        _scope(1, "initiative"),
+        _scope(2, "epic", parent=_ref(1), blocked_by=(_ref(3),)),
+        _scope(3, "epic", parent=_ref(1)),
+        _scope(4, "issue", parent=_ref(2)),
+        _scope(5, "issue", parent=_ref(3), blocked_by=(_ref(4),)),
+        _scope(6, "issue", parent=_ref(3), blocked_by=(_ref(7),), state="closed"),
+        _scope(7, "issue", parent=_ref(3), blocked_by=(_ref(6),), state="closed"),
+        _scope(8, "issue", parent=_ref(2), blocked_by=(_ref(3),)),
+    ]
+    snapshot = _build(*rows)
+    before = snapshot.to_json()
+    graph = wait_graph(snapshot)
+    assert graph.cycles == (
+        DependencyCycle(
+            (3, 4, 5), (WaitEdge(3, 5, "child", None), WaitEdge(4, 3, "dependency", 2), WaitEdge(5, 4, "dependency", 5))
+        ),
+        DependencyCycle((6, 7), (WaitEdge(6, 7, "dependency", 6), WaitEdge(7, 6, "dependency", 7))),
+    )
+    assert [e for e in graph.edges if e.source == 8] == [WaitEdge(8, 3, "dependency", 8)]
+    assert graph == wait_graph(_build(*reversed(rows)))
+    assert snapshot.to_json() == before
+    assert [a.number for a in snapshot.anomalies if a.code == "DEPENDENCY_CYCLE"] == [3, 4, 5, 6, 7]
+
+
+def test_dependency_false_parent_cycle_invalid_and_external_edges_do_not_hide_real_cycle() -> None:
+    from spec_dock.runtime.domain.canonical_structure import wait_graph
+
+    snapshot = _build(
+        _scope(1, "initiative"),
+        _scope(2, "epic", parent=_ref(1), blocked_by=(_ref(4),)),
+        _scope(3, "epic", parent=_ref(1)),
+        _scope(
+            4, "issue", parent=_ref(2), blocked_by=(_ref(5), _ref(4), _ref(1), _ref(8), _ref(9), _ref(10, state="open"))
+        ),
+        _scope(5, "issue", parent=_ref(3), blocked_by=(_ref(4, "other/repo"),)),
+        _scope(6, "issue", parent=_ref(2)),
+        _scope(7, "issue", parent=_ref(3), blocked_by=(_ref(6),)),
+        _scope(8, "issue", blocked_by=(_ref(4),)),
+        _scope(9, "issue", extra=("spec-dock:epic",), blocked_by=(_ref(4),)),
+        _scope(10, "", blocked_by=(_ref(4),)),
+        _scope(11, "issue", parent=_ref(3), blocked_by=(_ref(12),)),
+        _scope(12, "issue", parent=_ref(3), blocked_by=(_ref(11),)),
+    )
+    graph = wait_graph(snapshot)
+    assert [cycle.members for cycle in graph.cycles] == [(11, 12)]
+    assert graph.invalid == ((2, 4), (4, 1), (4, 4))
+    assert not graph.vertices.intersection({8, 9, 10})
+    assert {(a.number, a.code) for a in snapshot.anomalies} == {
+        (2, "DEPENDENCY_INVALID"),
+        (4, "DEPENDENCY_INVALID"),
+        (5, "DEPENDENCY_FOREIGN_REPOSITORY"),
+        (8, "PARENT_MISSING"),
+        (9, "KIND_LABEL_MULTIPLE"),
+        (11, "DEPENDENCY_CYCLE"),
+        (12, "DEPENDENCY_CYCLE"),
+    }
+
+
+def test_dependency_findings_preserve_the_observation_and_wait_direction() -> None:
+    from spec_dock.runtime.application.dependency_cycles import cycle_findings
+
+    snapshot = _build(
+        _scope(1, "initiative"),
+        _scope(2, "epic", parent=_ref(1), blocked_by=(_ref(3),)),
+        _scope(3, "epic", parent=_ref(1)),
+        _scope(4, "issue", parent=_ref(2)),
+        _scope(5, "issue", parent=_ref(3), blocked_by=(_ref(4),)),
+    )
+    (finding,) = cycle_findings(snapshot, stale=True)
+    assert finding.code == "DEPENDENCY_CYCLE"
+    assert finding.details == {
+        "repository": snapshot.repository,
+        "fetched_at": snapshot.fetched_at,
+        "stale": True,
+        "members": [3, 4, 5],
+        "edges": [
+            {"from": 3, "to": 5, "kind": "child", "declared_by": None},
+            {"from": 4, "to": 3, "kind": "dependency", "declared_by": 2},
+            {"from": 5, "to": 4, "kind": "dependency", "declared_by": 5},
+        ],
+    }

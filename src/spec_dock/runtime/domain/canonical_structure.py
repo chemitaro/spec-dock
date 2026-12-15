@@ -7,13 +7,11 @@ from datetime import datetime, timezone
 import re
 from typing import TYPE_CHECKING, Final, Literal, cast
 
-from spec_dock.runtime.domain.dependency_vnext import dependency_listing, validate_dependency_graph
 from spec_dock.runtime.domain.ids import CANONICAL_ID_RE, format_id
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from spec_dock.runtime.application.scope_query import ScopeView
     from spec_dock.runtime.domain.selectors import ScopeKind
 
 KIND_LABELS: Final[Mapping[ScopeKind, str]] = {
@@ -785,19 +783,58 @@ def _finish(
     )
 
 
+@dataclass(frozen=True, order=True)
+class WaitEdge:
+    source: int
+    target: int
+    kind: Literal["child", "dependency"]
+    declared_by: int | None
+
+
 @dataclass(frozen=True)
-class _GraphNode:
-    id: str
-    parent_id: str | None
+class DependencyCycle:
+    members: tuple[int, ...]
+    edges: tuple[WaitEdge, ...]
+
+
+@dataclass(frozen=True)
+class WaitGraph:
+    vertices: frozenset[int]
+    edges: tuple[WaitEdge, ...]
+    invalid: tuple[tuple[int, int], ...]
+    cycles: tuple[DependencyCycle, ...]
+
+
+def wait_graph(snapshot: StructureSnapshot) -> WaitGraph:
+    """Reconstruct the same graph from a persisted observation, without interpreting anomaly messages."""
+    foreign = {item.number for item in snapshot.anomalies if item.code == PARENT_FOREIGN_REPOSITORY}
+    return _wait_graph(snapshot.issues, foreign)[0]
 
 
 def _structure_anomalies(
     issues: Mapping[int, ScopeNode], element: Mapping[int, tuple[StructureAnomaly, ...]]
 ) -> list[StructureAnomaly]:
-    found: list[StructureAnomaly] = []
-    foreign_parent = {
+    foreign = {
         number for number, items in element.items() if any(item.code == PARENT_FOREIGN_REPOSITORY for item in items)
     }
+    graph, found = _wait_graph(issues, foreign)
+    for number, target in graph.invalid:
+        found.append(
+            _anomaly(
+                number,
+                DEPENDENCY_INVALID,
+                f"#{number} is blocked by #{target}, which is itself, an ancestor or a descendant",
+            )
+        )
+    for cycle in graph.cycles:
+        for number in cycle.members:
+            others = ", ".join(f"#{item}" for item in cycle.members if item != number)
+            found.append(_anomaly(number, DEPENDENCY_CYCLE, f"#{number} is in a dependency cycle with {others}"))
+    return found
+
+
+def _wait_graph(issues: Mapping[int, ScopeNode], foreign_parent: set[int]) -> tuple[WaitGraph, list[StructureAnomaly]]:
+    found: list[StructureAnomaly] = []
     broken = set(foreign_parent)
     for number, node in issues.items():
         if node.kind is None:
@@ -836,91 +873,83 @@ def _structure_anomalies(
         return valid[number]
 
     graph = [number for number in issues if is_valid(number)]
-    ids = {number: cast("str", issues[number].id) for number in graph}
-    numbers = {scope: number for number, scope in ids.items()}
+    ancestors: dict[int, list[int]] = {}
+    for number in graph:
+        ancestors[number] = []
+        ancestor = issues[number].parent
+        while ancestor is not None:
+            ancestors[number].append(ancestor)
+            ancestor = issues[ancestor].parent
 
-    def ancestors(number: int) -> set[int]:
-        chain: set[int] = set()
-        parent = issues[number].parent
-        while parent is not None:
-            chain.add(parent)
-            parent = issues[parent].parent
-        return chain
-
-    raw: dict[str, list[str]] = {scope: [] for scope in numbers}
+    invalid: list[tuple[int, int]] = []
+    direct: dict[int, list[int]] = {number: [] for number in graph}
     for number in graph:
         for target in issues[number].blocked_by:
-            if target not in ids:
+            if target not in ancestors:
                 continue
-            if target == number or target in ancestors(number) or number in ancestors(target):
-                found.append(
-                    _anomaly(
-                        number,
-                        DEPENDENCY_INVALID,
-                        f"#{number} is blocked by #{target}, which is itself, an ancestor or a descendant",
-                    )
-                )
-                continue
-            raw[ids[number]].append(ids[target])
-    nodes = tuple(_GraphNode(ids[number], ids.get(cast("int", issues[number].parent))) for number in graph)
-    edges = {scope: tuple(targets) for scope, targets in raw.items()}
-    try:
-        validate_dependency_graph(cast("tuple[ScopeView, ...]", nodes), edges)
-    except ValueError as error:
-        members = _cycle_members(nodes, edges)
-        for scope in sorted(members, key=numbers.__getitem__):
-            others = ", ".join(f"#{numbers[item]}" for item in sorted(members[scope], key=numbers.__getitem__))
-            found.append(
-                _anomaly(numbers[scope], DEPENDENCY_CYCLE, f"#{numbers[scope]} is in a dependency cycle with {others}")
-            )
-        if not members:
-            found.append(_anomaly(min(graph), DEPENDENCY_CYCLE, str(error)))
-    return found
+            if target == number or target in ancestors[number] or number in ancestors[target]:
+                invalid.append((number, target))
+            else:
+                direct[number].append(target)
+
+    edges: list[WaitEdge] = []
+    for number, chain in ancestors.items():
+        if chain:
+            edges.append(WaitEdge(chain[0], number, "child", None))
+        declared: dict[int, int] = {}
+        for owner in (number, *chain):
+            for target in direct[owner]:
+                declared.setdefault(target, owner)
+        edges.extend(WaitEdge(number, target, "dependency", owner) for target, owner in declared.items())
+    edges.sort()
+    return WaitGraph(frozenset(graph), tuple(edges), tuple(sorted(invalid)), _cycles(graph, edges)), found
 
 
-def _cycle_members(nodes: tuple[_GraphNode, ...], edges: dict[str, tuple[str, ...]]) -> dict[str, set[str]]:
-    """Strongly connected components over the same effective-dependency and child edges the rule visits."""
-    views = cast("tuple[ScopeView, ...]", nodes)
-    children: dict[str, list[str]] = {node.id: [] for node in nodes}
-    for node in nodes:
-        if node.parent_id is not None:
-            children[node.parent_id].append(node.id)
-    successors = {
-        node.id: [edge.target_id for edge in dependency_listing(views, edges, node.id).effective] + children[node.id]
-        for node in nodes
-    }
-    index: dict[str, int] = {}
-    low: dict[str, int] = {}
-    stack: list[str] = []
-    on_stack: set[str] = set()
-    members: dict[str, set[str]] = {}
+def _cycles(vertices: list[int], edges: list[WaitEdge]) -> tuple[DependencyCycle, ...]:
+    """Iterative Kosaraju traversal. A dependency chain may exceed Python's recursion limit."""
+    forward: dict[int, list[int]] = {v: [] for v in vertices}
+    reverse: dict[int, list[int]] = {v: [] for v in vertices}
+    for edge in edges:
+        forward[edge.source].append(edge.target)
+        reverse[edge.target].append(edge.source)
 
-    def connect(scope: str) -> None:
-        index[scope] = low[scope] = len(index)
-        stack.append(scope)
-        on_stack.add(scope)
-        for target in successors[scope]:
-            if target not in index:
-                connect(target)
-                low[scope] = min(low[scope], low[target])
-            elif target in on_stack:
-                low[scope] = min(low[scope], index[target])
-        if low[scope] == index[scope]:
-            component: set[str] = set()
-            while True:
-                item = stack.pop()
-                on_stack.discard(item)
-                component.add(item)
-                if item == scope:
-                    break
-            if len(component) > 1:
-                for item in component:
-                    members[item] = component - {item}
+    finished: list[int] = []
+    visited: set[int] = set()
+    for start in vertices:
+        stack = [(start, False)]
+        while stack:
+            vertex, leaving = stack.pop()
+            if leaving:
+                finished.append(vertex)
+            elif vertex not in visited:
+                visited.add(vertex)
+                stack.append((vertex, True))
+                stack.extend((target, False) for target in forward[vertex] if target not in visited)
 
-    for node in nodes:
-        if node.id not in index:
-            connect(node.id)
-    return members
+    groups: dict[int, list[int]] = {}
+    owner: dict[int, int] = {}
+    for start in reversed(finished):
+        if start in owner:
+            continue
+        members = []
+        pending = [start]
+        while pending:
+            vertex = pending.pop()
+            if vertex not in owner:
+                owner[vertex] = start
+                members.append(vertex)
+                pending.extend(reverse[vertex])
+        if len(members) > 1 or start in forward[start]:
+            groups[start] = sorted(members)
+    internal: dict[int, list[WaitEdge]] = {key: [] for key in groups}
+    for edge in edges:
+        key = owner[edge.source]
+        if key in groups and key == owner[edge.target]:
+            internal[key].append(edge)
+    return tuple(
+        DependencyCycle(tuple(group), tuple(internal[key]))
+        for key, group in sorted(groups.items(), key=lambda pair: pair[1][0])
+    )
 
 
 @dataclass(frozen=True)
