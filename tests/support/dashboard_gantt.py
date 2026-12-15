@@ -307,3 +307,53 @@ class GanttExamples:
             assert [(e["from"], e["boundary"]) for e in chart["edges"] if e["from"] >= 70] == [(70, "external")] * 2 + [
                 (71, "missing")
             ] * 2 + [(72, "missing")] * 2
+
+
+def graph_next():
+    """Observation behind test_dashboard_graph_range._next."""
+    return snapshot(
+        node(1, "epic"),  # open, with an open and a done child
+        node(2, "issue", parent=1),
+        closed(3, "issue", parent=1),  # done inside an open parent: grey in now, gone in next
+        node(4, "issue", parent=1, blocked_by=(3,)),  # waits for a done one: no line in next
+        node(5, "issue", parent=1, blocked_by=(2,)),  # waits for an open one: a line
+        node(10, "epic"),  # a: open, every child done
+        closed(11, "issue", parent=10),
+        closed(12, "issue", parent=10),
+        closed(20, "epic", blocked_by=(61,)),  # b with a doing descendant: a frame only
+        node(21, "issue", parent=20, in_progress=True),
+        node(22, "issue", parent=20),  # c (blocked by its closed parent): not shown
+        node(23, "issue", parent=20, blocked_by=(61,)),  # c and yellow (blocked by an open one): not shown either
+        closed(30, "epic"),  # b holding only a candidate: not shown
+        node(31, "issue", parent=30),  # c
+        node(40, "epic", blocked_by=(20,)),  # waits for the done frame 20: no line in next
+        node(41, "issue", parent=40),
+        closed(50, "epic"),  # done with nothing open
+        closed(51, "issue", parent=50),
+        node(60, "epic"),
+        node(61, "issue", parent=60),
+    )
+
+
+def graph_parents():
+    """Observation behind test_dashboard_graph_range._parents."""
+    return snapshot(
+        node(70, "initiative"),  # init-00002 of orca-web: open, holding only candidates a
+        node(71, "epic", parent=70),
+        closed(72, "issue", parent=71),
+        node(73, "epic", parent=70),
+        closed(74, "issue", parent=73),
+        node(80, "initiative"),  # three levels: 82 is a, so 81 and 80 go too (from below)
+        node(81, "epic", parent=80),
+        node(82, "epic", parent=81),
+        closed(83, "issue", parent=82),
+        node(90, "initiative"),  # not sliced yet: still shown
+        node(91, "epic"),
+        node(95, "initiative"),  # an open child that is not a candidate: a frame
+        node(96, "epic", parent=95),
+        closed(97, "issue", parent=96),
+        node(98, "issue", parent=95),
+        node(110, "issue"),  # Issues are never candidates: 111 is open, its only child done
+        node(111, "issue", parent=110),
+        closed(112, "issue", parent=111),
+    )
