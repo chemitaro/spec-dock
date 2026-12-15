@@ -131,7 +131,7 @@ function rowHtml(row, chart, open) {
       <div class="gt-box ${parent ? "gt-parent" : "gt-end"}">${point}${mark}
       ${n ? `#${n.number} ${n.id ? esc(STATES[n.state].label) : esc(n.lifecycle)}` : "集約"}
       ${n?.unknown ? `<div>${n.start ? "判明分・" : ""}未確定 ${n.unknown}件</div>` : ""}
-      </div></div></div></div>`;
+      ${n && !n.id ? "" : '<div class="gt-agents"></div>'}</div></div></div></div>`;
 }
 
 export function table(chart, open, layout) {

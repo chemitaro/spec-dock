@@ -1,3 +1,5 @@
+import { createOrcaWatch } from "./_shared/orca_marks.js";
+import { paintAgents } from "./gantt/agents.js";
 import { indexEdges, paintSelection } from "./gantt/selection.js";
 import { prepare, visible, table } from "./gantt/rows.js";
 import { gantt } from "../core/api.js";
@@ -9,11 +11,18 @@ let screen;
 function mount(root, ctx) {
   const open = new Set();
   let layout, selected, frame;
+  let dirty = true, placements;
+  const watch = createOrcaWatch(() => { dirty = true; paint(); });
   function paint() {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = null;
-      if (token && chart && current()) paintSelection(root, chart, layout, selected);
+      if (!token || !chart || !current()) return;
+      if (dirty) {
+        dirty = false;
+        placements = paintAgents(root, ctx, layout, open);
+      }
+      paintSelection(root, chart, layout, selected);
     });
   }
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
@@ -43,10 +52,11 @@ function mount(root, ctx) {
       `<button data-range="${key}" title="${hint}" aria-pressed="${key === range}">${label}</button>`).join("");
     const age = chart && (chart.snapshot.stale || chart.notices.some(n => n.code === "SNAPSHOT_STALE"));
     const scroll = root.querySelector(".gt-scroll");
+    dirty = true;
     layout = chart && visible(chart, open);
     const tools = chart?.nodes.length ? '<button data-expand>全展開</button><button data-collapse>折り畳む</button>' : "";
     root.innerHTML = `<div class="gt-tools">${tabs}${tools}${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}</div>`
-      + (chart ? (chart.nodes.length ? '<div class="gt-legend">直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
+      + (chart ? (chart.nodes.length ? '<div class="gt-legend"><span class="gt-orca"></span> 直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
     resize?.disconnect();
     if (chart) {
@@ -91,6 +101,13 @@ function mount(root, ctx) {
       request();
     } else if (chart && button) {
       const b = button.dataset;
+      if (b.agents) {
+        const id = chart.byNumber.get(Number(b.agents)).id;
+        if (!open.delete(id)) open.add(id);
+        dirty = true;
+        paint();
+        return;
+      }
       if ("expand" in b) {
         open.clear();
         for (const n of chart.nodes) if (n.id) {
@@ -116,6 +133,7 @@ function mount(root, ctx) {
     repository,
     update(next) {
       ctx = next;
+      watch.follow(ctx.orca);
       if (!available(ctx)) {
         token = chart = null;
         root.textContent = "構造を取得できません。ページを再読込してください。";
@@ -125,6 +143,7 @@ function mount(root, ctx) {
       } else draw();
     },
     dispose() {
+      watch.stop();
       token = null;
       resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);

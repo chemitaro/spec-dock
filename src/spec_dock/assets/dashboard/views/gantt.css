@@ -34,3 +34,6 @@
 .gt-note { color:var(--ds-accent); font-size:11px; }
 .gt-prereq { position:absolute; bottom:4px; height:6px; background:var(--ds-accent); border-radius:3px; }
 .gt-hidden { position:absolute; top:3px; left:5px; color:var(--ds-accent); }
+.gt-agents { font-size:11px; margin-top:4px; }
+.gt-marks .orca-marks { display:flex; flex-wrap:wrap; gap:5px; padding-top:8px; }
+.gt-orca { color:var(--ds-warn); margin-right:12px; }

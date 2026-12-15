@@ -151,3 +151,48 @@ assert.ok(!lines().some(el=>el.querySelector("[stroke-dasharray]")));
 assert.equal(root.querySelectorAll(".gt-hidden").length,1);
 await click('[data-number="6"]');
 assert.equal(root.querySelectorAll(".gt-hidden").length,0);
+const { fakeOrca } = await import("./fake_dom.mjs");
+const reader = ctx.orca = fakeOrca({}, {command:true});
+const staffed = structuredClone(examples.join);
+const items = [3,4,5,9].map(i=>({path:"/w/"+i,branch:"b"+i}));
+staffed.structure.worktrees = {status:"ok", paths:items.map(i=>i.path), items};
+for (const s of staffed.structure.scopes) s.worktrees = items.filter(i=>i.branch==="b"+s.number);
+const agent = (id,mark,parent) => ({id,mark,parent:parent ? {id:parent} : null,w:28});
+const wt = (id,path,branch,agents,project="p") => ({id,path,branch,agents,project:{id:project}});
+const summary = {schema:"orca-web.worktree-summary/v1",worktrees:[
+  wt("x","/w/3/","b4",[agent("a","working"),agent("b","idle","a")]),
+  wt("y","/alias","b4",[agent("c","idle","a"),agent("a","idle")]),
+  wt("z","/other","b5",[agent("other","working","b")],"foreign"),
+]};
+reader.set({summary});
+await show(staffed);
+const box = id => root.querySelector(`[data-number="${id}"]`).querySelector(".gt-box");
+assert.match(box(1).textContent,/配置3体・1体稼働/);
+await click('[data-toggle="1"]');
+assert.match(box(2).textContent,/配置3体・1体稼働/);
+await click('[data-toggle="2"]');
+assert.match(box(3).textContent,/配置2体・1体稼働/);
+assert.match(box(4).textContent,/配置1体・0体稼働/);
+assert.match(box(5).textContent,/配置0体・0体稼働/);
+const beforeNews = requests.length;
+await click('[data-agents="3"]');
+assert.equal(root.querySelectorAll(".orca-mark").length,2);
+assert.equal(lines().length,0);
+summary.worktrees[0].agents[1].mark="working";
+reader.news();
+await tick();
+assert.match(box(3).textContent,/配置2体・2体稼働/);
+assert.equal(requests.length,beforeNews);
+summary.worktrees.push(wt("more","/w/5","b5",[agent("d","done"),agent("","working")]));
+reader.news();
+await tick();
+assert.match(box(5).textContent,/配置1体・0体稼働/);
+assert.match(root.textContent,/一部の配置が不明/);
+assert.equal(root.querySelectorAll(".orca-mark").length,2);
+for (const status of ["off","loading","unreachable","ok"]) {
+  reader.setStatus(status);
+  reader.news();
+  await tick();
+  assert.match(box(3).textContent,status==="ok"?/配置2体・2体稼働/:/配置不明/);
+}
+assert.equal(requests.length,beforeNews);
