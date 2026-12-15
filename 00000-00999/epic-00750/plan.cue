@@ -11,11 +11,11 @@ slices: {
 		check:      "uv run pytest tests/unit/domain"
 	}
 	"iss-00758": {
-		covers: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "F-01", "F-02"]
+		covers: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "R-07", "F-01", "F-02"]
 		after: ["iss-00757"]
 		session:    "coord"
 		text:       "A2 は iss-00757 の計算を読み取り API で提供する。"
-		acceptance: "D-05・06。3範囲の対象を tests/unit/presentation/test_dashboard_graph_range.py の例と照合。実際の HTTP 境界で A1 の人工例を往復し、番号・状態・版・診断・入出辺・帯の集合を検証。空・古さ・503・404・405、既存 API 不変、追加通信と書き込みなし。537 Scope・宣言626本の人工例を B1（iss-00759）に渡す。"
+		acceptance: "D-05〜07。3範囲の対象を tests/unit/presentation/test_dashboard_graph_range.py の例と照合。実際の HTTP 境界で A1 の人工例を往復し、番号・状態・版・診断・入出辺・帯の集合を検証。空・古さ・503・404・405、既存 API 不変、追加通信と書き込みなし。2リポジトリに同番号・異なる題名と依存を置いて混入なし、同じ観測の structure とリポジトリ・版・Scope 対応が一致、Orca の有無で応答不変。537 Scope・宣言626本の人工例と照合用の structure を B1（iss-00759）に渡す。"
 		check:      "uv run pytest tests/unit/application tests/unit/presentation tests/integration"
 	}
 }
@@ -24,7 +24,7 @@ verification: """
 	計算の判定表を API の実装前に確定し、HTTP のアクセス制御・既存応答との互換性を別に検証する。A2 が結合責任を持つ。全体・いま・これからで対象と番号を照合し、「これから」に完了端の依存が混じらないことを確かめる。
 	"""
 rollback: "表示が利用中なら先に入口を戻し、次に GET、最後に計算を戻す。データ移行なし。"
-exit:     "A1・A2 の全条件を満たし、同一観測の人工例と JSON の読み方を表示側に引き渡す。"
+exit:     "A1・A2 の全条件を満たし、同一観測の人工例と JSON の読み方を表示側に引き渡す。ここで計算・API の受け入れを完了できる。単独で公開せず、iss-00759 の実測と結合を経た3件一括の公開・本人承認後の導入は init-00749 の計画に従う。"
 
 execution: {
 	sessions: {

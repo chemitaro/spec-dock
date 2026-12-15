@@ -59,4 +59,12 @@ design: {
 			継承を全体で確定してから対象の両端を持つ有効辺と完了用の辺を残し、範囲外を飛び越す辺は足さない。done 端の除外は依存だけに適用する。対象への通常 Issue・未観測の境界辺は残すが next では closed の通常 Issue または done の Scope に接する境界辺を除く。境界点は残る辺が参照するものだけ。範囲外の相手は段・矢印・前提集合に入れず、全観測の readiness と理由は維持する。範囲内の最初の確定 Scope は段1。全件未確定や空なら段を捏造しない。
 			"""
 	}
+	"D-07": {
+		title: "リポジトリと観測の照合を既存の structure に合わせる"
+		satisfies: ["R-05", "R-07", "F-02"]
+		text: """
+			iss-00758 では D-05 の URL で解決した1リポジトリの view に限る。runtime/presentation/dashboard_api.py の structure_document と同じ repository の識別情報・revision を使い、Scope は同じモデルの id・number で対応付ける。境界点は Scope に結合しない。別リポジトリの同番号を探索しない。
+			既存の structure が渡す worktrees と各 Scope の対応・進捗を利用できる。Orca は画面が単独で購読しており更新時点も違うため、工程表の計算・GET に取り込まない。iss-00759 が画面で照合し、配置・稼働・指揮を重ねる。iss-00757 の入力・計算・出力は従来のまま。
+			"""
+	}
 }

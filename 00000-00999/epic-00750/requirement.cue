@@ -3,8 +3,8 @@ package spec
 schema: "specdock/v1"
 assurance: {level: "strict", reason: "複数階層の依存と完了の誤集計は計画全体に伝わる。既存の判定との照合と画面へのデータ契約を固定する。"}
 purpose: "一つの構造スナップショットから、指定範囲の全 Initiative に共通の順序と、任意の行の前後を説明できるデータを渡す。"
-decisions: ["init-00749/discussions/owner-decision-04.md と owner-decision-05.md（本人、2026-12-15）と本 Epic の discussions/restructure-2026-12-15.md を採用。"]
-excludes: ["Milestone、日付・見積もり、書き込み CLI、構造の取得・保存形式と readiness の変更、範囲の選択操作・座標・描画"]
+decisions: ["init-00749/discussions/owner-decision-04.md、owner-decision-05.md、owner-decision-06.md（本人、2026-12-15）と本 Epic の discussions/restructure-2026-12-15.md を採用。"]
+excludes: ["Milestone、日付・見積もり、書き込み CLI、構造の取得・保存形式と readiness の変更、範囲の選択操作・座標・描画、Orca の取得と集約", "将来は横断の構造の図と同様に全プロジェクトをチェックで表示・非表示にできる全体ビューを検討する。今回はリポジトリ横断を扱わない。"]
 requirements: {
 	"R-01": {
 		title: "有効な依存を先行から後続へ一意に向ける"
@@ -29,6 +29,10 @@ requirements: {
 	"R-06": {
 		title: "構造の図の3範囲ごとに対象を決め、起点から数え直す"
 		acceptance: ["全体・いま・これからで構造の図の focus なしの対象と突合する。完了した親、開いた親の完了した子、片付け候補、子のために残る枠、不明、子なし、空集合を含む。", "開いた親の完了 A→未完 B→未完 C と別系統の未完 D があれば、全体といまで A・D=1、B=2、C=3。これからは B・D=1、C=2。全体番号の空列を詰めるだけではこの条件を満たさない。"]
+	}
+	"R-07": {
+		title: "一つのリポジトリの構造の図と照合できる"
+		acceptance: ["同一観測の structure と repository・revision・対象 Scope の id と number が一致する。別リポジトリに同じ番号があっても題名・関係・状態が混じらない。", "工程表の API は Orca への接続を要さず、エージェント情報・指揮関係・worktree 情報を複製しない。Orca の停止や更新によって段や API の結果が変わらない。"]
 	}
 }
 failures: {
