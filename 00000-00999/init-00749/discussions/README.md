@@ -44,7 +44,8 @@
 - 子の Issue：iss-00757「有効な依存と親の完了から全体の段・前提集合を求める」（strict）、iss-00758「工程表の範囲別データを Dashboard の読み取り API で渡す」（strict、757 を待つ）、iss-00759「工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く」（standard、758 を待つ）。
 - 進行中：
   - 第6回の決定を init-00749・epic-00750・00751 に入れ、再審査に合格（主審・追加とも1回目で pass、P0/P1 なし）。新しい Issue は不要。iss-00758 の受け入れに R-07（1つの repository、structure と同じ版の照合）、iss-00759 に R-05〜08・F-03（構造の図の外観、既存の ctx.orca からのエージェントの配置・稼働・集約、両端が自 repository の黄色い指揮線、537件の実測）を足した。iss-00757 は変わらない。残る P2：公開の契約と版の更新の担当、速さの数値基準、KIND_LABEL_MULTIPLE の端点の分類。
-  - iss-00757：Phase A 合格、Phase B 完了（S-01〜05、`src/spec_dock/runtime/domain/gantt.py` と `tests/unit/domain/test_gantt.py`、HEAD 0f2c2aa55、全 pytest 5874 passed）。Phase C（main 取り込み・最終品質ゲート・PR）を開始（dispatch ctx_24e2db67fbc0）。
+  - iss-00757：マージ済み（PR #762、687ea9002、Issue completed）。`src/spec_dock/runtime/domain/gantt.py`。
+  - iss-00758：仕様化（Phase A）を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00758`、基点 687ea9002）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
 - サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料を Opus 5.5 high で作成中（.workbench/coordinate/structure-compact/）。
 - 開いている問い：なし。Structure View は移さず、段から外れた Epic が段1に並ぶ見え方も残す（第9回と追記、本人「修正不要です」）。進行：iss-00757 の最終品質ゲート、iss-00761 の実装、iss-00758・00759 は順に（759 の仕様化で帯・並べ方（第8回）と循環のエラー表示・実ブラウザの試験を受け入れに入れる）。
