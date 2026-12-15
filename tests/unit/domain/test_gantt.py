@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from spec_dock.runtime.domain.dashboard_model import build_model
-from tests.support.dashboard import NOW, node, snapshot
+from tests.support.dashboard import NOW, closed, node, snapshot
 
 
 def chart(*rows, span="all", **kwargs):
@@ -213,3 +213,99 @@ def test_boundary_classification(state):
         (71, "missing"),
         (72, "missing"),
     ]
+
+
+@pytest.mark.parametrize("changed", [1, 10, 11, 12])
+@pytest.mark.parametrize("reason", ["open", "completed", "not_planned", None])
+def test_readiness_and_dashboard_state(changed, reason):
+    from spec_dock.runtime.domain.canonical_readiness import evaluate_readiness
+    from spec_dock.runtime.domain.canonical_structure import ExternalIssue
+    from spec_dock.runtime.domain.gantt import build_gantt
+
+    rows = [
+        node(1, "initiative"),
+        node(10, "epic", parent=1),
+        node(11, "issue", parent=10, blocked_by=(70,)),
+        node(12, "issue", parent=10, blocked_by=(11,)),
+        node(13, "issue", parent=10, in_progress=True, blocked_by=(70,)),
+        node(14, "issue", parent=10, blocked_by=(71,)),
+    ]
+    for state in ("open", "closed"):
+        data = snapshot(
+            *(
+                replace(r, state="closed", state_reason=reason) if r.number == changed and reason != "open" else r
+                for r in rows
+            ),
+            external=(ExternalIssue(70, "Z", state),),
+        )
+        model = build_model(data, now=NOW)
+        for n in build_gantt(model, "all").nodes:
+            if n.id is None:
+                continue
+            row = model.scopes[n.id]
+            assert (n.state, n.reason, n.keep_visible) == (row.state, row.reason, row.keep_visible)
+            assert n.readiness == row.readiness == evaluate_readiness(data, n.id)
+            assert n.cleanup_codes == tuple(sorted({c.code for c in model.cleanup if c.scope_id == n.id}))
+            if n.number == 12 and changed == 11 and reason == "completed":
+                assert n.readiness.state == "READY"
+
+
+def indexed(result):
+    return {n.number: n for n in result.nodes}
+
+
+def test_closing_and_descendant_stages():
+    from spec_dock.runtime.application.scope_completion_plan import require_descendants_settled
+
+    for grandchild in (
+        closed(11, "issue", parent=10),
+        node(11, "issue", parent=10),
+        replace(closed(11, "issue", parent=10), state_reason=None),
+    ):
+        rows = indexed(
+            chart(
+                node(1, "initiative"),
+                closed(10, "epic", parent=1),
+                grandchild,
+                closed(12, "issue", parent=10, reason="not_planned"),
+            )
+        )
+        summary = rows[1].summary
+        assert summary.counts == (0, 1, 0, 0)
+        assert (summary.min_stage, summary.max_stage, summary.unplaced) == (1, 2, 0)
+        assert summary.closing == (rows[11].lifecycle == "completed")
+        assert not rows[10].summary.closing
+        states = [rows[i].lifecycle for i in (10, 11, 12)]
+        if summary.closing:
+            require_descendants_settled(states)
+        else:
+            with pytest.raises(ValueError, match="DESCENDANT_NOT_COMPLETED"):
+                require_descendants_settled(states)
+    for parent, ready in [
+        (node(10, "epic", parent=1), False),
+        (closed(10, "epic", parent=1), True),
+        (closed(10, "epic", parent=1, reason="not_planned"), False),
+    ]:
+        rows = indexed(
+            chart(
+                node(1, "initiative"),
+                parent,
+                closed(11, "issue", parent=10),
+                closed(12, "issue", parent=10, reason="not_planned"),
+                node(20, "epic", parent=1, blocked_by=(10,)),
+            )
+        )
+        assert rows[20].readiness.ready == ready
+        assert rows[20].summary.empty and not rows[20].summary.closing
+        assert rows[10].summary.closing == (parent.state == "open")
+        assert rows[10].summary.counts == (0, 1, 1, 0)
+    rows = indexed(
+        chart(
+            node(1, "initiative"),
+            node(10, "epic", parent=1),
+            node(11, "issue", parent=10, blocked_by=(99,)),
+            node(20, "epic", parent=1),
+        )
+    )
+    assert (rows[10].summary.min_stage, rows[10].summary.max_stage, rows[10].summary.unplaced) == (None, None, 1)
+    assert (rows[1].summary.min_stage, rows[1].summary.max_stage, rows[1].summary.unplaced) == (1, 1, 2)

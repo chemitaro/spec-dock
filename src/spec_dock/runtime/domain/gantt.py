@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from spec_dock.runtime.domain import canonical_structure as cs
 from spec_dock.runtime.domain.lifecycle import observe_github_state
@@ -12,7 +12,8 @@ from spec_dock.runtime.domain.lifecycle import observe_github_state
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from spec_dock.runtime.domain.dashboard_model import DashboardModel, ScopeModel
+    from spec_dock.runtime.domain.canonical_readiness import ScopeReadiness
+    from spec_dock.runtime.domain.dashboard_model import DashboardModel, DashboardState, ScopeModel, ScopeReason
 
 Span = Literal["all", "now", "next"]
 
@@ -32,6 +33,23 @@ class Diagnostic:
     cause: int
 
 
+class Counts(NamedTuple):
+    open: int
+    completed: int
+    not_planned: int
+    unknown: int
+
+
+@dataclass(frozen=True)
+class Summary:
+    counts: Counts
+    min_stage: int | None
+    max_stage: int | None
+    unplaced: int
+    closing: bool
+    empty: bool
+
+
 @dataclass(frozen=True)
 class Node:
     number: int
@@ -42,6 +60,12 @@ class Node:
     stage: int | None
     diagnostics: tuple[Diagnostic, ...]
     lifecycle: str
+    state: DashboardState | None = None
+    reason: ScopeReason | None = None
+    readiness: ScopeReadiness | None = None
+    keep_visible: bool = False
+    cleanup_codes: tuple[str, ...] = ()
+    summary: Summary | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +227,26 @@ def _dependencies(
     return edges, boundaries
 
 
+def _summary(
+    n: int, children: dict[int, list[int]], states: dict[int, str], visible: set[int], stages: dict[int, int]
+) -> Summary:
+    direct = [states[c] for c in children[n]]
+    counts = Counts(
+        direct.count("open"), direct.count("completed"), direct.count("not-planned"), direct.count("unknown")
+    )
+    descendants = list(children[n])
+    for child in children[n]:
+        descendants.extend(children[child])
+    closing = (
+        states[n] == "open"
+        and bool(descendants)
+        and all(states[c] in ("completed", "not-planned") for c in descendants)
+    )
+    placed = [stages[c] for c in descendants if c in stages]
+    unplaced = sum(c in visible and c not in stages for c in descendants)
+    return Summary(counts, min(placed, default=None), max(placed, default=None), unplaced, closing, not direct)
+
+
 def build_gantt(model: DashboardModel, span: Span) -> Gantt:
     rows = {s.number: s for s in model.scopes.values()}
     issues = model.snapshot.issues
@@ -215,6 +259,14 @@ def build_gantt(model: DashboardModel, span: Span) -> Gantt:
     _propagate(set(rows) | set(boundaries), links, problems)
     known = {n for n in rows if not problems[n]}
     stages = _stages(known, {(u, v) for u, v in links if u in known and v in known})
+    cleanup: dict[str, set[str]] = defaultdict(set)
+    for candidate in model.cleanup:
+        cleanup[candidate.scope_id].add(candidate.code)
+    children: dict[int, list[int]] = defaultdict(list)
+    for child, parent in parents.items():
+        children[parent].append(child)
+    states: dict[int, str] = {n: observe_github_state(issues[n].state, issues[n].state_reason) for n in rows}
+    visible = set(rows)
     nodes = []
     for n in sorted(set(rows) | set(boundaries)):
         diagnostics = tuple(sorted(problems[n], key=lambda d: (d.code, d.cause)))
@@ -223,6 +275,23 @@ def build_gantt(model: DashboardModel, span: Span) -> Gantt:
             nodes.append(Node(n, None, kind, title, None, None, diagnostics, state))
         else:
             row = rows[n]
-            lifecycle = observe_github_state(issues[n].state, issues[n].state_reason)
-            nodes.append(Node(n, row.id, row.kind, row.title, parents.get(n), stages.get(n), diagnostics, lifecycle))
+            summary = _summary(n, children, states, visible, stages) if row.kind != "issue" else None
+            nodes.append(
+                Node(
+                    n,
+                    row.id,
+                    row.kind,
+                    row.title,
+                    parents.get(n),
+                    stages.get(n),
+                    diagnostics,
+                    states[n],
+                    row.state,
+                    row.reason,
+                    row.readiness,
+                    row.keep_visible,
+                    tuple(sorted(cleanup[row.id])),
+                    summary,
+                )
+            )
     return Gantt(span, tuple(nodes), tuple(sorted(edges, key=lambda e: (e.source, e.target))))
