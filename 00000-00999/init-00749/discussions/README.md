@@ -1,0 +1,45 @@
+# 依存の工程表（Gantt Chart）の経緯と再開の入口
+
+この Initiative（init-00749）を、議論と資料の格納の場所にする（本人の依頼、2026-12-15、CTO の handoff msg_fdf55be6d5b0）。統括を引き継ぐときは、このファイルを読み、下の「今どこまで」から再開する。
+
+- 統括：SpecDock の開発の統括（Orca Run `run_47b7f9db827f`、CTO の配下の task `task_b1815763a916`）。本人の言葉は CTO（orca_session_id:698a1674…）経由で届く。
+- 運用：本人の原文を受け取るたびに `owner-decision-NN.md`（決定）か `owner-answers-NN.md`（答え・考え）に保存する。節目（決定・資料・Issue の作成やマージ）ごとに、このファイルの「今どこまで」を直す。
+- 構造：init-00749 → epic-00750（段の計算と API）→ iss-00757、iss-00758／epic-00751（表示）→ iss-00759。
+
+## 経緯（時系列）
+
+| 日時（2026-12-15） | ファイル | 要点 |
+|---|---|---|
+| 00:18 | `request.md` | 本人の元の依頼：Milestone による段階的な計画と、工程表（Roadmap View）。 |
+| 00:18 | `investigation.md` | 事前の調査（GitHub Milestone の能力、SpecDock の今の実装、衝突点）。 |
+| 01:00 | `owner-answers-01.md` | 第1回の答え：Description に機械情報を置かない、owner の概念なし、順序は GitHub の情報だけ、Milestone の順で開始を止めない、親子の受け継ぎ・上書きの案。 |
+| 01:08 | `premises-v2.md` | 第1回の答えで直した前提（worker が作成）。 |
+| 09:37 | `owner-answers-02.md` | 第2回の考え：Gantt は依存が主体、Milestone は補助、順序を守らせるなら「Milestone のゲート」の Issue に依存を集める。Q-A〜Q-C は保留。 |
+| 09:39 | `owner-answers-03.md` | 第3回の考え：新しい機能なしで、Milestone は Epic や題名付き Issue で表せる。追記：階層を越える Milestone は破綻しやすい。 |
+| 09:52 | `owner-decision-04.md` | 決定：Milestone は作らず Gantt Chart だけ。日付・見積もりなし、節目は Epic と題名付き Issue、GitHub Milestone と連携しない、節目の Issue は人が確かめて閉じる。Scope の題名を変えた。 |
+| 10:56 | `owner-decision-05.md` | 決定：画面は案C、どの行でも上流・下流の両方向の矢印、日付の横軸は将来（段の計算と描画を分ける）。追記：全 Initiative を含む全体、3つのスコープ（すべて・現在・これから）は Structure View と同じ、段はスコープごとに1から。 |
+| 11:18 | `owner-decision-06.md` | 決定：範囲は1つの repository（全プロジェクトのビューは将来）、公開は 757〜759 がそろってから1つの版で導入前に本人の承認、500件規模は 759 で確認。追加：Structure View のデザインの継承、Orca のエージェントをノードに出す（作業中と稼働を区別、黄色い線、折りたたみで「n体稼働」）。 |
+
+## 資料（artifacts/）
+
+| ファイル | 中身 | 置き方 |
+|---|---|---|
+| `milestone-decisions.html` | 第1回の判断の資料（Milestone の前提と問い） | 実体 |
+| `milestone-inheritance.html` | 第2回：受け継ぎ・上書きと順序の方式 | 実体 |
+| `milestone-gates.html` | 第3回：ゲートの Issue、新しい機能なしの案、階層を越える Milestone の評価。推奨は既存の階層と依存、追加は工程表だけ | 実体 |
+| `gantt-design.md` | 画面の4案（推奨・採用は案C） | 札（実体は Git の外。taikyohiyou_project の実データを含むため） |
+| `structure-bug.md` | Structure View の段の不具合の説明 | 札（作成中。同上） |
+
+配信は tailnet の中の http://100.85.74.8:8765/（milestone-gates.html、gantt-design.html など）。
+
+## 今どこまで（2026-12-15 11:30 JST 時点）
+
+- 仕様：init-00749、epic-00750、epic-00751 は第5回までの決定で書き直し、spec-review に合格（主審 Opus 5.5 high、追加 GPT-6.3 Astra high）。子の採番後の再審査も合格。
+- 子の Issue：iss-00757「有効な依存と親の完了から全体の段・前提集合を求める」（strict）、iss-00758「工程表の範囲別データを Dashboard の読み取り API で渡す」（strict、757 を待つ）、iss-00759「工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く」（standard、758 を待つ）。
+- 進行中：
+  - 第6回の決定（デザインの継承、エージェントの表示、範囲、公開）を init-00749・epic-00750・00751 に入れて再審査中（dispatch ctx_0c043dbca802）。子の Issue の受け入れの変更や新しい Issue の要否は、その提案を受けて統括が決める。
+  - iss-00757 の仕様化（Phase A、worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00757`、dispatch ctx_036826a6652c）。
+  - Structure View の不具合の資料（dispatch ctx_27fdee0c4e38）。
+- 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
+- 開いている問い：なし（第6回で残りは決まった）。上位の審査の P2：「これから」で範囲外の未完の前提が左0件でも blocked になり得る点、種類ラベルが競合する端点の分類。
+- 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
