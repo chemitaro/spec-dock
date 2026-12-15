@@ -6,8 +6,13 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from spec_dock.runtime.domain import canonical_structure as cs
+from spec_dock.runtime.domain.lifecycle import observe_github_state
+
 if TYPE_CHECKING:
-    from spec_dock.runtime.domain.dashboard_model import DashboardModel
+    from collections.abc import Mapping
+
+    from spec_dock.runtime.domain.dashboard_model import DashboardModel, ScopeModel
 
 Span = Literal["all", "now", "next"]
 
@@ -22,6 +27,12 @@ class Edge:
 
 
 @dataclass(frozen=True)
+class Diagnostic:
+    code: str
+    cause: int
+
+
+@dataclass(frozen=True)
 class Node:
     number: int
     id: str | None
@@ -29,6 +40,8 @@ class Node:
     title: str
     parent: int | None
     stage: int | None
+    diagnostics: tuple[Diagnostic, ...]
+    lifecycle: str
 
 
 @dataclass(frozen=True)
@@ -56,31 +69,160 @@ def _stages(numbers: set[int], links: set[tuple[int, int]]) -> dict[int, int]:
     return stages
 
 
-def build_gantt(model: DashboardModel, span: Span) -> Gantt:
-    rows = {s.number: s for s in model.scopes.values()}
+def _cycles(numbers: set[int], following: dict[int, set[int]]) -> set[int]:
+    """Kosaraju's two passes, using explicit stacks even for long chains."""
+    reverse: dict[int, set[int]] = defaultdict(set)
+    for source, targets in following.items():
+        for target in targets:
+            reverse[target].add(source)
+    order = []
+    seen = set()
+    for root in numbers:
+        stack = [(root, False)]
+        while stack:
+            n, finished = stack.pop()
+            if finished:
+                order.append(n)
+            elif n not in seen:
+                seen.add(n)
+                stack.append((n, True))
+                stack.extend((v, False) for v in following[n] if v not in seen)
+    cyclic = set()
+    while order:
+        root = order.pop()
+        if root not in seen:
+            continue
+        component = set()
+        pending = [root]
+        while pending:
+            n = pending.pop()
+            if n in seen:
+                seen.remove(n)
+                component.add(n)
+                pending.extend(reverse[n])
+        if len(component) > 1 or root in following[root]:
+            cyclic.update(component)
+    return cyclic
+
+
+def _propagate(numbers: set[int], links: set[tuple[int, int]], problems: dict[int, set[Diagnostic]]) -> None:
+    following: dict[int, set[int]] = defaultdict(set)
+    for u, v in links:
+        following[u].add(v)
+    for n in _cycles(numbers, following):
+        problems[n].add(Diagnostic("DEPENDENCY_CYCLE", n))
+    queue = deque((n, d) for n in numbers for d in problems[n])
+    while queue:
+        u, d = queue.popleft()
+        for v in following[u]:
+            if d not in problems[v]:
+                problems[v].add(d)
+                queue.append((v, d))
+
+
+def _parents(
+    rows: dict[int, ScopeModel], issues: Mapping[int, cs.ScopeNode], problems: dict[int, set[Diagnostic]]
+) -> dict[int, int]:
+    """Only valid direct links. Kinds strictly decrease in depth toward each root."""
+    parents = {}
+    for n, row in rows.items():
+        expected = cs.PARENT_KINDS[row.kind]
+        parent = issues[n].parent
+        if Diagnostic(cs.PARENT_FOREIGN_REPOSITORY, n) in problems[n]:
+            continue
+        if parent is None:
+            if expected is not None:
+                problems[n].add(Diagnostic(cs.PARENT_MISSING, n))
+        elif parent not in rows or rows[parent].kind != expected:
+            problems[n].add(Diagnostic(cs.PARENT_INVALID, n))
+        else:
+            parents[n] = parent
+    return parents
+
+
+def _dependencies(
+    model: DashboardModel, rows: dict[int, ScopeModel], parents: dict[int, int], problems: dict[int, set[Diagnostic]]
+) -> tuple[list[Edge], dict[int, tuple[str, str, str]]]:
     issues = model.snapshot.issues
-    parents = {n: p for n in rows if (p := issues[n].parent) is not None}
     chains = {}
     for n in rows:
         chain = [n]
         while chain[-1] in parents:
             chain.append(parents[chain[-1]])
         chains[n] = chain
+    declared: dict[int, set[int]] = defaultdict(set)
+    for n, chain in chains.items():
+        for u in issues[n].blocked_by:
+            if u in chain or n in chains.get(u, []):
+                problems[n].add(Diagnostic(cs.DEPENDENCY_INVALID, n))
+            else:
+                declared[n].add(u)
+    boundaries: dict[int, tuple[str, str, str]] = {}
+    unknown = {
+        n
+        for n, chain in chains.items()
+        if rows[chain[-1]].kind != "initiative" or any(d.code.startswith("PARENT_") for k in chain for d in problems[k])
+    }
     edges = []
     for n, chain in chains.items():
         seen = set()
         for owner in chain:
-            for u in issues[owner].blocked_by:
+            if owner != n:
+                problems[n].update(
+                    d
+                    for d in problems[owner]
+                    if d.cause == owner
+                    and (
+                        d.code.startswith("PARENT_")
+                        or d.code in (cs.DEPENDENCY_INVALID, cs.DEPENDENCY_FOREIGN_REPOSITORY)
+                    )
+                )
+            for u in declared[owner]:
                 if u in seen:
                     continue
                 seen.add(u)
-                if chains[u][-1] != chain[-1]:
+                if u not in rows:
+                    external = model.snapshot.external.get(u)
+                    if u not in issues and external:
+                        boundary = "external"
+                        boundaries[u] = (boundary, external.title, external.state)
+                    else:
+                        boundary = "missing"
+                        boundaries[u] = (boundary, "", "unknown")
+                        if not problems[u]:
+                            problems[u].add(Diagnostic("DEPENDENCY_NOT_IN_SNAPSHOT", u))
+                elif u in unknown or n in unknown:
+                    boundary = "unknown"
+                elif chains[u][-1] != chain[-1]:
                     boundary = "other_initiative"
                 elif len(chain) > 1 and len(chains[u]) > 1 and chains[u][-2] == chain[-2]:
                     boundary = "same_epic"
                 else:
                     boundary = "other_epic"
                 edges.append(Edge(u, n, owner, owner != n, boundary))
-    stages = _stages(set(rows), {(e.source, e.target) for e in edges} | set(parents.items()))
-    nodes = tuple(Node(n, rows[n].id, rows[n].kind, rows[n].title, parents.get(n), stages[n]) for n in sorted(rows))
-    return Gantt(span, nodes, tuple(sorted(edges, key=lambda e: (e.source, e.target))))
+    return edges, boundaries
+
+
+def build_gantt(model: DashboardModel, span: Span) -> Gantt:
+    rows = {s.number: s for s in model.scopes.values()}
+    issues = model.snapshot.issues
+    problems: dict[int, set[Diagnostic]] = defaultdict(set)
+    for anomaly in model.snapshot.anomalies:
+        problems[anomaly.number].add(Diagnostic(anomaly.code, anomaly.number))
+    parents = _parents(rows, issues, problems)
+    edges, boundaries = _dependencies(model, rows, parents, problems)
+    links = {(e.source, e.target) for e in edges} | set(parents.items())
+    _propagate(set(rows) | set(boundaries), links, problems)
+    known = {n for n in rows if not problems[n]}
+    stages = _stages(known, {(u, v) for u, v in links if u in known and v in known})
+    nodes = []
+    for n in sorted(set(rows) | set(boundaries)):
+        diagnostics = tuple(sorted(problems[n], key=lambda d: (d.code, d.cause)))
+        if n in boundaries:
+            kind, title, state = boundaries[n]
+            nodes.append(Node(n, None, kind, title, None, None, diagnostics, state))
+        else:
+            row = rows[n]
+            lifecycle = observe_github_state(issues[n].state, issues[n].state_reason)
+            nodes.append(Node(n, row.id, row.kind, row.title, parents.get(n), stages.get(n), diagnostics, lifecycle))
+    return Gantt(span, tuple(nodes), tuple(sorted(edges, key=lambda e: (e.source, e.target))))

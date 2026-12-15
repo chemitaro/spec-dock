@@ -115,3 +115,101 @@ def test_nearest_declaration_and_completion():
             assert {(ids[e.source], ids[e.declared_by]) for e in result.edges if e.target == row.number} == {
                 (e.target_id, e.declared_by) for e in expected
             }
+
+
+def diagnostics(result, number):
+    return {(d.code, d.cause) for d in next(n for n in result.nodes if n.number == number).diagnostics}
+
+
+def test_cycle_causes_follow_completion_without_spreading_to_siblings():
+    roots = (node(1, "initiative"), node(10, "epic", parent=1), node(2, "initiative"), node(20, "epic", parent=2))
+    a = node(11, "issue", parent=10, blocked_by=(12,))
+    rest = (
+        node(12, "issue", parent=10, blocked_by=(11,)),
+        node(13, "issue", parent=10, blocked_by=(12,)),
+        node(14, "issue", parent=10),
+        node(21, "issue", parent=20, blocked_by=(10,)),
+    )
+    result = chart(*roots, a, *rest)
+    assert stages(result) == dict.fromkeys([1, 2, 10, 11, 12, 13, 20, 21]) | {14: 1}
+    for n in stages(result):
+        assert diagnostics(result, n) == (set() if n == 14 else {("DEPENDENCY_CYCLE", 11), ("DEPENDENCY_CYCLE", 12)})
+    assert stages(chart(*roots, replace(a, blocked_by=()), *rest))[21] == 5
+    result = chart(
+        *roots,
+        replace(a, blocked_by=(20,)),
+        node(21, "issue", parent=20, blocked_by=(11,)),
+        node(22, "issue", parent=20),
+    )
+    assert diagnostics(result, 1) == {("DEPENDENCY_CYCLE", n) for n in (11, 20, 21)}
+    assert stages(result)[22] == 1
+
+
+def test_bad_parent_links_and_invalid_declarations():
+    from spec_dock.runtime.domain.canonical_structure import StructureAnomaly
+
+    for parent, code in [
+        (None, "PARENT_MISSING"),
+        (99, "PARENT_INVALID"),
+        (2, "PARENT_INVALID"),
+        (11, "PARENT_INVALID"),
+    ]:
+        result = chart(
+            node(10, "epic", parent=parent),
+            node(11, "issue", parent=10, blocked_by=(21,)),
+            node(2, "epic", parent=1),
+            node(1, "initiative"),
+            node(21, "issue", parent=2),
+        )
+        assert diagnostics(result, 11) == {(code, 10)}
+        assert {n.number: n.parent for n in result.nodes} == {10: None, 11: 10, 2: 1, 1: None, 21: 2}
+        assert result.edges[0].boundary == "unknown"
+        assert stages(result)[21] == 1
+    for code in ("PARENT_FOREIGN_REPOSITORY", "SUB_ISSUE_FOREIGN_REPOSITORY", "DEPENDENCY_FOREIGN_REPOSITORY"):
+        result = chart(
+            node(10, "epic", parent=None if code.startswith("PARENT") else 1),
+            node(1, "initiative"),
+            node(11, "issue", parent=10),
+            anomalies=(StructureAnomaly(10, code, "foreign"),),
+        )
+        assert diagnostics(result, 10) == {(code, 10)}
+        assert diagnostics(result, 11) == (set() if code.startswith("SUB") else {(code, 10)})
+        assert not result.edges and set(stages(result)) == {1, 10, 11}
+    result = chart(
+        node(1, "initiative", parent=10),
+        node(10, "epic", parent=1, blocked_by=(1, 10, 11)),
+        node(11, "issue", parent=10),
+        node(12, "issue", parent=10, blocked_by=(1,)),
+    )
+    assert not result.edges
+    assert diagnostics(result, 11) == {("PARENT_INVALID", 1), ("DEPENDENCY_INVALID", 10)}
+    assert diagnostics(result, 1) == diagnostics(result, 11) | {("DEPENDENCY_INVALID", 12)}
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_boundary_classification(state):
+    from spec_dock.runtime.domain.canonical_structure import ExternalIssue, StructureAnomaly
+
+    result = chart(
+        node(1, "initiative"),
+        node(10, "epic", parent=1),
+        node(11, "issue", parent=10, blocked_by=(70,)),
+        node(12, "issue", parent=10, blocked_by=(70, 71, 72)),
+        node(13, "issue", parent=10, blocked_by=(12,)),
+        replace(node(71, "issue"), id=None, kind=None),
+        external=(ExternalIssue(70, "regular", state), ExternalIssue(71, "collision", "closed")),
+        anomalies=(StructureAnomaly(71, "KIND_LABEL_MULTIPLE", "conflict"),),
+    )
+    assert stages(result) == {1: None, 10: None, 11: 1, 12: None, 13: None, 70: None, 71: None, 72: None}
+    assert [(n.number, n.kind, n.title, n.lifecycle) for n in result.nodes if n.id is None] == [
+        (70, "external", "regular", state),
+        (71, "missing", "", "unknown"),
+        (72, "missing", "", "unknown"),
+    ]
+    assert diagnostics(result, 13) == {("KIND_LABEL_MULTIPLE", 71), ("DEPENDENCY_NOT_IN_SNAPSHOT", 72)}
+    assert [(e.source, e.boundary) for e in result.edges if e.source >= 70] == [
+        (70, "external"),
+        (70, "external"),
+        (71, "missing"),
+        (72, "missing"),
+    ]
