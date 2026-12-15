@@ -21,7 +21,7 @@ function requireValid(ok) {
 export function accept(doc, data, range) {
   requireValid(doc?.schema === schema && doc.repository === data.repository && string(doc.revision)
     && doc.snapshot?.status === "ok" && string(doc.snapshot.fetched_at) && bool(doc.snapshot.stale)
-    && Array.isArray(doc.notices) && doc.gantt?.range === range);
+    && list(doc.notices, n => string(n?.code)) && doc.gantt?.range === range);
   if (doc.revision !== data.revision) throw Error("構造の図と同期待ちです");
   const { nodes, edges, focus } = doc.gantt;
   requireValid(Array.isArray(nodes) && Array.isArray(edges) && Array.isArray(focus));
@@ -33,7 +33,8 @@ export function accept(doc, data, range) {
       && n.stage <= nodes.length && string(n.lifecycle) && list(n.diagnostics, d => string(d?.code) && positive(d.cause)));
     byNumber.set(n.number, n);
     if (n.id === null) {
-      requireValid(["external", "missing"].includes(n.kind) && n.parent === null && n.stage === null);
+      requireValid(["external", "missing"].includes(n.kind) && n.parent === null && n.stage === null
+        && !Object.hasOwn(n, "state") && !Object.hasOwn(n, "summary"));
       continue;
     }
     const s = byId.get(n.id), r = n.readiness, m = n.summary;

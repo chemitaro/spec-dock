@@ -60,9 +60,12 @@ export function paintCommands(root, ctx, layout, live, motion) {
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
   const html = layersHtml(model);
   const next = html.cmd + html.top + html.band;
-  if (host.lastLayers === next) return;
-  host.lastLayers = next;
-  host.innerHTML = next;
-  paintBandMarks(host.querySelector(".gx-band"),model,ctx.orca.marks(),new WeakMap());
-  motion.watch(host);
+  const changed = host.lastLayers !== next;
+  if (changed) {
+    host.lastLayers = next;
+    host.innerHTML = next;
+  }
+  // The band skeleton does not encode activity. Cache rendered marks by slot instead.
+  paintBandMarks(host.querySelector(".gx-band"),model,ctx.orca.marks(),host.markCache ??= new WeakMap());
+  if (changed) motion.watch(host);
 }

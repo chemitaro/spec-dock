@@ -28,7 +28,7 @@
 .gt-info { overflow:auto; max-height:20vh; flex-shrink:0; color:var(--ds-accent-strong); }
 .gt-info details { cursor:pointer; }
 .gt-links { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; color:var(--ds-accent); overflow:visible; }
-.gt-link text { font-size:11px; fill:currentColor; paint-order:stroke; stroke:var(--ds-bg); stroke-width:3px; }
+.gt-bundle { display:inline-block; padding:2px 5px; margin:2px; border:1px solid currentColor; border-radius:4px; }
 .gt-row[data-highlight="selected"] { background:var(--ds-accent-soft); }
 .gt-row[data-highlight="direct"] .gt-box,.gt-row[data-highlight="selected"] .gt-box { outline:3px solid var(--ds-accent); }
 .gt-row[data-highlight="indirect"] .gt-box { outline:2px dashed var(--ds-accent); }

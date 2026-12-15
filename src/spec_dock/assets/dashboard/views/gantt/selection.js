@@ -92,8 +92,14 @@ export function paintSelection(root, chart, layout, n) {
     target.querySelector(".gt-anchor").innerHTML = '<span class="gt-hidden">◆</span>';
   }
   const descriptions = bundles.map(b => esc(description(chart,b)));
+  // Keep labels in normal flow even when many arrows terminate at the same point.
+  const labels = bundles.map(b => {
+    const edge = b.edges[0];
+    const peer = b.direction === "入" ? b.from : b.to;
+    return `<span class="gt-bundle">${b.direction}${b.edges.length} ${boundaries[edge.boundary]} ${edge.inherited ? "継承" : "本人"} ${b.done ? "終了" : "待ち"} · ${esc(peer.n ? "#"+peer.n.number : peer.key)}</span>`;
+  });
   info.dataset.number = n.number;
-  info.innerHTML = `${text} <details><summary>依存の内訳 ${bundles.length}束</summary>${descriptions.join("<br>")}</details>`;
+  info.innerHTML = `${text} ${labels.join(" ")} <details><summary>依存の内訳 ${bundles.length}束</summary>${descriptions.join("<br>")}</details>`;
   info.querySelector("details").open = expanded;
   const origin = world.getBoundingClientRect();
   function point(row, hidden, side) {
@@ -105,14 +111,26 @@ export function paintSelection(root, chart, layout, n) {
     return {side, x:r.left-origin.left+r.width/2, y:(side > 0 ? r.bottom : r.top)-origin.top,
       turn:(above ? r.top-9 : side > 0 ? box.bottom+12 : box.top-12)-origin.top, gutter:box.right-origin.left+6};
   }
+  const lanes = new Map();
+  for (const b of bundles) {
+    const key = JSON.stringify([b.from.key,b.a,b.to.key,b.b]);
+    b.routeKey = key;
+    b.lane = lanes.get(key) ?? 0;
+    lanes.set(key, b.lane + 1);
+  }
   layer.innerHTML = bundles.map((b,i) => {
     const side = elements.get(b.from.key).getBoundingClientRect().top <= elements.get(b.to.key).getBoundingClientRect().top ? 1 : -1;
     const a = point(b.from,b.a,side), z = point(b.to,b.b,-side);
+    const count = lanes.get(b.routeKey);
+    const offset = (b.lane - (count-1)/2) * Math.min(5, 9/Math.max(1,count-1));
+    a.gutter += offset;
+    a.turn += offset;
+    z.turn += offset;
     const path = `M${a.x},${a.y} V${a.turn} H${a.gutter} V${z.turn} H${z.x} V${z.y}`;
     const pairs = b.edges.map(e=>`${e.from}→${e.to}`).join(",");
     return `<g class="gt-link" data-pairs="${pairs}" data-direction="${b.direction}"><title>${descriptions[i]}</title>
       <path d="${path}" fill="none" stroke="currentColor" stroke-width="3" ${b.done ? 'stroke-dasharray="4 3"' : ""}/>
       <path d="M${z.x},${z.y} l-5,${z.side*9} h10 Z" fill="currentColor"/>
-      <text x="${z.x+8}" y="${z.turn+4}">${b.direction}${b.edges.length} ${boundaries[b.edges[0].boundary]}${b.edges[0].inherited ? " 継承" : ""}</text></g>`;
+      </g>`;
   }).join("");
 }

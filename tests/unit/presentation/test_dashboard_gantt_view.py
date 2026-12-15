@@ -66,6 +66,16 @@ def test_dashboard_gantt_view():
     )
     examples["cycle"] = documents(_cycle_structure())
     examples["pair"] = documents(_cycle_structure(inherited=False))
+    examples["parallel"] = documents(
+        snapshot(
+            node(1, "initiative"),
+            node(2, "epic", parent=1),
+            node(3, "issue", parent=2),
+            closed(4, "issue", parent=2),
+            node(5, "epic", parent=1, blocked_by=(3,)),
+            node(6, "issue", parent=5, blocked_by=(4,)),
+        )
+    )
     examples["fold"] = documents(
         snapshot(
             node(1, "initiative"),

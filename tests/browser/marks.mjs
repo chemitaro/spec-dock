@@ -13,11 +13,12 @@ export function renderAgentMarks(slot,w) {
   slot.replaceChildren(marks);
 }
 export function watchWorktreeSummary(origin,{onDocument,onError}) {
-  window.news = (active=true)=>onDocument({
+  window.news = (active=true,extra=0)=>onDocument({
     schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
     worktrees:[4,22,58,59,218,219].map((n,i)=>({
       id:"w"+n,project:{id:"p"},path:"/example/"+n,branch:"branch-"+n,
-      agents:[{id:"a"+n,mark:i%2 || !active?"idle":"working",parent:i?{id:i<4?"a4":"a22"}:null}],
+      agents:[{id:"a"+n,mark:i%2 || !active?"idle":"working",parent:i?{id:i<4?"a4":"a22"}:null},
+        ...Array.from({length:n===58 ? extra : 0},(_,j)=>({id:"waiting-"+j,mark:"idle"}))],
     })),
   });
   window.offline=onError;

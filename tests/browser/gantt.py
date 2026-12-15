@@ -71,6 +71,13 @@ def colors():
     )
 
 
+def closed_cycle():
+    from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
+
+    data = snapshot(closed(6, "initiative"), closed(7, "initiative"))
+    return apply_changes(data, [AddBlockedBy(6, 7), AddBlockedBy(7, 6)], at=data.fetched_at, command="fixture")
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors = []
@@ -98,7 +105,7 @@ def exercise(browser, base, output, state):
         page.locator("a.tab:visible").first.click()
         page.wait_for_selector(".gx-box")
         page.screenshot(path=output / f"reference-{width}.png")
-        for repo, count in [("pair", 2), ("cycle", 5), ("empty", 0)]:
+        for repo, count in [("pair", 2), ("cycle", 5), ("hidden", 2), ("empty", 0)]:
             for embed in ("", "?embed=1"):
                 page.goto(f"{base}/r/github.com/o/{repo}/gantt{embed}")
                 page.wait_for_selector("[data-range]")
@@ -109,6 +116,15 @@ def exercise(browser, base, output, state):
                     if count:
                         text = notices.inner_text()
                         assert f"対象 {count} 件" in text and "workspace validate" in text and "workspace sync" in text
+                        if repo == "hidden" and span == "next":
+                            assert "対象なし" in page.locator("#view").inner_text()
+                        if repo in ("pair", "cycle"):
+                            page.locator("[data-expand]").click()
+                            page.locator('[data-number="8"]').click()
+                            page.wait_for_selector('[data-number="8"][data-highlight="selected"]')
+                            assert notices.count() == 1 and notices.inner_text() == text
+                            page.locator("[data-collapse]").click()
+                            assert notices.count() == 1
                     else:
                         assert "対象なし" in page.locator("#view").inner_text()
                 if repo == "cycle" and not embed:
@@ -121,6 +137,18 @@ def exercise(browser, base, output, state):
                     page.wait_for_selector(".gt-world")
                     page.go_forward()
                     page.wait_for_selector('[data-view="graph"]')
+    page.goto(f"{base}/r/github.com/o/colors/gantt")
+    uniform = page.evaluate("window.checkScale(false)")
+    page.locator("a.tab:visible").first.click()
+    page.wait_for_selector(".gx-box")
+    page.evaluate("""async () => {
+        const view = (await import("/assets/views/gantt.js")).default;
+        const render = view.render;
+        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 170 : 260});
+    }""")
+    page.locator('a.tab:visible[href$="/gantt"]').click()
+    page.wait_for_selector(".gt-world")
+    assert page.evaluate("window.checkScale(true)") == uniform
     page.goto(f"{base}/r/github.com/o/cycle/gantt")
     page.wait_for_selector('[data-code="DEPENDENCY_CYCLE"]')
     write_snapshot(state, replace(colors(), repository="github.com/o/cycle"))
@@ -158,6 +186,7 @@ def main():
             ("cycle", _cycle_structure()),
             ("pair", _cycle_structure(inherited=False)),
             ("empty", snapshot()),
+            ("hidden", closed_cycle()),
         ]:
             key = f"github.com/o/{name}"
             register(state, key, root / name / "catalog")

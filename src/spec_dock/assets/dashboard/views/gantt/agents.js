@@ -12,17 +12,17 @@ export function placements(data, summary, layout) {
   if (!summaryValid(summary) || git?.status !== "ok" || !Array.isArray(git.paths) || !Array.isArray(git.items)) return null;
   const paths = git.paths.map(path).filter(Boolean);
   const structure = { ...data, worktrees:{...git,paths}, scopes:[] };
-  const index = new Map(), ambiguous = new Set();
+  const index = new Map(), uncertain = new Set();
   let warning = false;
   for (const s of data.scopes) {
     const worktrees = [];
     for (const record of Array.isArray(s.worktrees) ? s.worktrees : []) {
       const p = path(record?.path), branch = valid(record?.branch) ? record.branch : null;
-      if (!p || !paths.includes(p)) { warning = true; continue; }
+      if (!p || !paths.includes(p)) { uncertain.add(s.id); continue; }
       worktrees.push({path:p,branch});
       for (const key of [p,branch && "branch:"+branch].filter(Boolean)) {
-        if (index.has(key) && index.get(key) !== s.id) ambiguous.add(key);
-        index.set(key,s.id);
+        if (!index.has(key)) index.set(key,new Set());
+        index.get(key).add(s.id);
       }
     }
     structure.scopes.push({...s, worktrees});
@@ -33,12 +33,17 @@ export function placements(data, summary, layout) {
   })) };
   const seen = new Set(), worktrees = [];
   for (const w of ownWorktrees(structure, clean)) {
-    if (ambiguous.has(w.path) || (!index.has(w.path) && ambiguous.has("branch:"+w.branch)) || !Array.isArray(w.agents)) {
+    const candidates = index.get(w.path) ?? index.get("branch:"+w.branch) ?? [];
+    function markUnknown() {
       warning = true;
+      for (const id of candidates) uncertain.add(id);
+    }
+    if (candidates.size > 1 || !Array.isArray(w.agents)) {
+      markUnknown();
       continue;
     }
     const agents = w.agents.filter(a => {
-      if (!valid(a?.id)) { warning = true; return false; }
+      if (!valid(a?.id)) { markUnknown(); return false; }
       if (seen.has(a.id)) return false;
       seen.add(a.id);
       return true;
@@ -49,13 +54,18 @@ export function placements(data, summary, layout) {
   const {byScope} = matchWorktrees(structure,local);
   const byId = new Map(data.scopes.map(s=>[s.id,s]));
   const buckets = new Map(), assigned = new Map(), outside = new Map();
-  for (const [id,list] of byScope) {
+  function owner(id) {
     let s = byId.get(id);
     const visited = new Set();
     while (s && !layout.owners.has(s.number) && !visited.has(s.id)) {
       visited.add(s.id);
       s = byId.get(s.parent_id);
     }
+    return s;
+  }
+  const unknown = new Set([...uncertain].map(id=>layout.owners.get(owner(id)?.number)?.key));
+  for (const [id,list] of byScope) {
+    const s = owner(id);
     const key = layout.owners.get(s?.number)?.key;
     for (const w of list) assigned.set(w,key);
     if (!key) continue;
@@ -63,7 +73,7 @@ export function placements(data, summary, layout) {
     buckets.get(key).push(...list);
     if (s.id !== id) outside.set(key,(outside.get(key)||0)+list.reduce((sum,w)=>sum+w.agents.length,0));
   }
-  return { structure, summary:local, buckets, assigned, outside, warning };
+  return { structure, summary:local, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
 }
 
 export function paintAgents(root, ctx, layout, open) {
@@ -79,15 +89,18 @@ export function paintAgents(root, ctx, layout, open) {
     if (!state) { slot.dataset.content = ""; slot.textContent = "配置不明"; continue; }
     const agents = (state.buckets.get(key) || []).flatMap(w => w.agents);
     const extra = state.outside.get(key);
-    const count = `配置${agents.length}体・${agents.filter(a=>a.mark === "working").length}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
+    const count = state.unknown.has(key) && !agents.length ? "配置不明" :
+      (state.unknown.has(key) ? "一部不明・確認分 " : "") + `配置${agents.length}体・${agents.filter(a=>a.mark === "working").length}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
     const n = Number(slot.closest("[data-row]").dataset.number);
     const issue = layout.owners.get(n)?.n?.kind === "issue";
-    const expanded = open.has(key);
+    const expanded = layout.owners.get(n)?.n != null && open.has(key);
     const html = (issue && agents.length ? `<button data-agents="${n}" aria-expanded="${expanded}">${count} ${expanded ? "−" : "＋"}</button>` : count)
       + (expanded && agents.length ? `<div class="gt-marks sd-orca" data-orca-scope="${esc(key)}" data-orca-max="all"></div>` : "");
     if (slot.dataset.content !== html) {
+      const focused = slot.contains(document.activeElement);
       slot.innerHTML = html;
       slot.dataset.content = html;
+      if (focused) (slot.querySelector("button") ?? slot.closest("[data-row]")).focus({preventScroll:true});
     }
   }
   if (state) {

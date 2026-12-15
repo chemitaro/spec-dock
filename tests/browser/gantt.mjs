@@ -87,6 +87,71 @@ window.geometry = ()=>{
     check(Math.abs(center(row.querySelector(".gt-end"))-center(ticks[stage-1]))<1,"off-center #"+row.dataset.number);
   }
 };
+// Compare painted SVG endpoints in screen coordinates with independently measured DOM boxes.
+function checkLines(folded=false) {
+  const rect = el=>el.getBoundingClientRect();
+  const center = r=>(r.left+r.right)/2;
+  const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
+  const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
+  for (const line of all(".gt-link")) {
+    const path = line.querySelector("path");
+    const pair = line.dataset.pairs.split(",")[0].split("→");
+    pair.forEach((id,i)=>{
+      const r = rect(find(`[data-number="${id}"] .gt-end`) || find(".gt-hidden"));
+      const p = point(path,i);
+      near(p.x,center(r),"dependency x #"+id);
+      near(p.y,Math.abs(p.y-r.top)<1 ? r.top : r.bottom,"dependency y #"+id);
+    });
+  }
+  const paths = all(".gx-cmd .cl-glow");
+  check(paths.length>0,"command geometry");
+  for (const path of paths) {
+    const {parent,child} = path.parentElement.dataset;
+    [parent,child].forEach((id,i)=>{
+      const mark = find(`.gt-marks [data-agent-id="${id}"]`);
+      const box = mark?.closest(".gt-box") || (folded && find('[data-number="4"] .gt-box'));
+      check(box,"command box "+id);
+      const p = point(path,i);
+      near(p.x,center(rect(mark || box)),"command x "+id);
+      near(p.y,rect(box).top,"command y "+id);
+    });
+  }
+}
+window.checkScale=async uneven=>{
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>commands()===5,"scale commands");
+  hit('[data-number="218"]');
+  await until(()=>picked(218)&&all(".gt-link").length===2,"scale selection");
+  const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
+  check(ticks.length>=2 && ticks.every((t,i)=>t.width===(uneven ? (i%2 ? 260 : 170) : 182)),"scale widths");
+  window.geometry();
+  for (const band of all(".gt-work,.gt-prereq")) {
+    const [a,z]=band.dataset.interval.split("-").map(Number);
+    const r=band.getBoundingClientRect();
+    check(Math.abs(r.left-ticks[a-1].left)<1 && Math.abs(r.right-ticks[z-1].right)<1,"band");
+  }
+  check(find(".gt-prereq") && find(".gt-work"),"both bands");
+  await frame(); await frame();
+  checkLines();
+  const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
+    all(".gt-link").map(el=>el.dataset.pairs)];
+  const before=signature();
+  // Make the marks wrap, forcing a block-size change and a second measurement.
+  const slot=()=>find('[data-number="58"] .gt-marks');
+  window.news(true,6);
+  await until(()=>slot().querySelectorAll(".orca-mark").length===7,"more agents");
+  await frame(); await frame();
+  const marks=slot().querySelectorAll(".orca-mark");
+  check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
+  checkLines();
+  check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
+  window.news();
+  await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
+  await frame(); await frame();
+  checkLines();
+  return before;
+};
 window.checkColors=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
@@ -101,10 +166,19 @@ window.checkColors=async()=>{
   hit('[data-toggle="4"]');
   await until(()=>all(".gt-link").length===1,"folded");
   check(!find(".gt-link [stroke-dasharray]") && find(".gt-hidden"),"mixed solid");
+  await frame(); await frame();
+  checkLines(true);
   hit('[data-toggle="4"]');
   await until(()=>all(".gt-link").length===2,"expand again");
-  find('[data-number="218"]').dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
+  const button = find('[data-agents="58"]');
+  button.focus();
+  button.click();
+  await until(()=>find('[data-agents="58"]').ariaExpanded==="false","toggle marks");
+  check(document.activeElement===find('[data-agents="58"]'),"lost focus");
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
   await until(()=>!find(".gt-link") && commands()===5,"escape");
+  hit('[data-agents="58"]');
+  await until(()=>find('[data-agents="58"]').ariaExpanded==="true","restore marks");
   window.geometry();
   find('[data-number="58"]').scrollIntoView({block:"center"});
   await frame();

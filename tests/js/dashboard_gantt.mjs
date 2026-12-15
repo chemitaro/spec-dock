@@ -36,7 +36,8 @@ requests[0].resolve(json(band.now));
 requests[1].reject(new Error("late"));
 await tick();
 assert.match(root.textContent, /対象なし/);
-for (const bad of [null, { ...band.now, revision: "old" }, band.next, ...[
+for (const bad of [null, { ...band.now, notices:[null] }, { ...band.now, revision: "old" }, band.next, ...[
+  c => c.nodes.push({id:null,kind:"missing",number:999,title:"",parent:null,stage:null,lifecycle:"missing",diagnostics:[],state:'x" data-extra="bad'}),
   c => c.nodes.push(c.nodes[0]), c => c.nodes[0].id = "bad", c => c.nodes[0].readiness.in_progress = 1,
   c => c.edges.push({from: 99, to: 2}), c => c.focus[0].direct.push(999),
 ].map(mutate => { const doc = structuredClone(band.now); mutate(doc.gantt); return doc; })]) {
@@ -139,6 +140,16 @@ for (const [ex,count] of [[examples.cycle,5],[examples.pair,2]]) {
     if (span === "all") assert.match(root.textContent,/DEPENDENCY_CYCLE/);
   }
 }
+await show(examples.parallel, "all");
+await click("[data-expand]");
+await click('[data-number="6"]');
+await click('[data-toggle="2"]');
+assert.equal(lines().length,2);
+assert.equal(new Set(lines().map(el=>el.querySelector("path").getAttribute("d"))).size,2);
+const labels = root.querySelectorAll(".gt-bundle").map(el=>el.textContent);
+assert.equal(labels.length,2);
+assert.ok(labels.some(label=>/入1 別 Epic 継承 待ち/.test(label)));
+assert.ok(labels.some(label=>/入1 別 Epic 本人 終了/.test(label)));
 await show(examples.fold, "all");
 await click("[data-expand]");
 await click('[data-number="6"]');
@@ -164,7 +175,28 @@ const summary = {schema:"orca-web.worktree-summary/v1",worktrees:[
   wt("y","/alias","b4",[agent("c","idle","a"),agent("a","idle")]),
   wt("z","/other","b5",[agent("other","working","b")],"foreign"),
 ]};
+const ended = structuredClone(examples.counts);
+ended.structure.worktrees = staffed.structure.worktrees;
+for (const s of ended.structure.scopes) s.worktrees = items.filter(i=>i.branch==="b"+s.number);
+reader.set({summary:{...summary,worktrees:[
+  wt("p","/w/4","b4",[agent("parent","idle")]),
+  wt("c","/w/5","b5",[agent("child","working","parent")]),
+]}});
+await show(ended,"all");
+await click("[data-expand]");
+assert.ok(root.querySelector(".gx-cmd [data-id]"));
+await click('[data-group="epic-00002:done"]');
+assert.match(root.textContent,/配置2体・1体稼働/);
+assert.equal(root.querySelector(".gt-marks"),null);
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-group="epic-00002:done"]');
+assert.ok(root.querySelector(".gx-cmd [data-id]"));
+const conflict = structuredClone(staffed);
+conflict.structure.scopes.find(s=>s.number===5).worktrees.push(items[0]);
 reader.set({summary});
+await show(conflict);
+await click("[data-expand]");
+for (const n of [3,5]) assert.match(root.querySelector(`[data-number="${n}"]`).textContent,/配置不明/);
 await show(staffed);
 const box = id => root.querySelector(`[data-number="${id}"]`).querySelector(".gt-box");
 assert.match(box(1).textContent,/配置3体・1体稼働/);
@@ -174,6 +206,33 @@ await click('[data-toggle="2"]');
 assert.match(box(3).textContent,/配置2体・1体稼働/);
 assert.match(box(4).textContent,/配置1体・0体稼働/);
 assert.match(box(5).textContent,/配置0体・0体稼働/);
+for (const broken of [null, [agent("", "idle")]]) {
+  summary.worktrees.push(wt("bad","/w/5","b5",broken));
+  reader.news();
+  await tick();
+  assert.match(box(5).textContent,/配置不明/);
+  assert.doesNotMatch(box(5).textContent,/配置0体/);
+  assert.match(box(4).textContent,/配置1体/);
+  summary.worktrees.pop();
+}
+const free = wt("free","/w/9","b9",[agent("unlinked","idle")]);
+const marks = reader.marks();
+const paintMarks = marks.renderAgentMarks;
+marks.renderAgentMarks = (slot, worktree, options) => {
+  paintMarks(slot,worktree,options);
+  slot.dataset.activity = worktree.agents[0].mark;
+};
+summary.worktrees.push(free);
+reader.news();
+await tick();
+assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"idle");
+free.agents[0].mark = "working";
+reader.news();
+await tick();
+assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"working");
+summary.worktrees.pop();
+reader.news();
+await tick();
 const beforeNews = requests.length;
 await click('[data-agents="3"]');
 assert.equal(root.querySelectorAll(".orca-mark").length,2);
