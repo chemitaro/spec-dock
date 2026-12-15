@@ -1,11 +1,13 @@
-"""Installation-only version diagnostics."""
+"""Installation and checkout version diagnostics."""
 
 from __future__ import annotations
 
 import shlex
 from typing import TYPE_CHECKING
 
+import spec_dock
 from spec_dock.runtime.domain.installation_version import compare_versions
+from spec_dock.runtime.infra import version_marker
 from spec_dock.runtime.infra.version_marker import VERSION_FILE
 from spec_dock.runtime.presentation.envelope import Diagnostic, redact_text
 
@@ -23,8 +25,21 @@ def compare_observation(package: str, observation: MarkerObservation) -> Version
     return compare_versions(package, observation.reason)
 
 
+def read_guidance(root: Path) -> Diagnostic | None:
+    # A distribution without a Version header can report None on Python 3.11.
+    version = compare_observation(spec_dock.__version__ or "", version_marker.observe_marker(root))
+    if version.relation == "match":
+        return None
+    return version_diagnostic(root, version, reading=True)
+
+
 def version_diagnostic(
-    root: Path, version: VersionComparison, *, uninstalled: bool = False, can_update: bool = False
+    root: Path,
+    version: VersionComparison,
+    *,
+    uninstalled: bool = False,
+    can_update: bool = False,
+    reading: bool = False,
 ) -> Diagnostic:
     target = str(root)
     # Redaction can also consume the next token across the argument boundary.
@@ -35,11 +50,18 @@ def version_diagnostic(
         step = '環境担当が対象と現物を手動照合し、検証済みの対応 wheel を設定した場合のみ uv tool install --reinstall "$WHEEL" を実行し spec-dock --version で確認'
     elif uninstalled:
         step = "spec-dock installation init --help で前提を確認"
-    elif can_update and version.relation == "checkout_older":
+    elif (reading or can_update) and version.relation == "checkout_older":
+        condition = (
+            f"spec-dock installation show --target {argument} --json で照合。凍結・未確認・改変を除き更新可能と確認した対象だけ"
+            if reading
+            else "凍結・未確認を除く更新対象なら"
+        )
         step = (
-            f"凍結・未確認を除く更新対象なら spec-dock installation update --target {argument} --dry-run で確認、"
+            f"{condition} spec-dock installation update --target {argument} --dry-run で確認、"
             '承認後は --dry-run を --backup-dir "$BACKUP" --yes に変更。BACKUP は全 worktree・Git 管理領域・パッケージ領域外の物理親に置く未使用の絶対パス'
         )
+    elif reading:
+        step = f"実体と権限を確認し spec-dock installation show --target {argument} --json で照合"
     else:
         step = f"退避・手動照合し、実体と権限を復旧後 spec-dock installation show --target {argument} --json で確認。欠損補充は対象と許可を確認後に行う"
     if not safe:

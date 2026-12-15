@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from tests.support.canonical_check import (
     assets_with_ignore_rules,
     code_repository,
     commit,
+    git,
     provider_root,
     source_checkout_with_ignore_rules,
 )
@@ -26,6 +28,11 @@ SCRIPT = PROVIDER / ".github/scripts/specdock-ci-check.sh"
 
 def test_the_check_script_hardens_the_source_before_building() -> None:
     """The hardening the retired specdock-ci-validate.sh shared (removed in 0.5.0, iss-00440) stays in this script."""
+    workflow = (PROVIDER / ".github/workflows/spec-dock-check.yml").read_text()
+    assert (
+        'run: bash .github/scripts/specdock-ci-check.sh "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE" "${{ github.sha }}"'
+        in workflow
+    )
     text = SCRIPT.read_text(encoding="utf-8")
     check = text.splitlines()
     assert check[-1] == '"$venv_root/bin/spec-dock" --project "$target_root" canonical check --json'
@@ -59,8 +66,10 @@ def test_the_script_passes_a_clean_tree_and_fails_a_tree_with_specs(tmp_path: Pa
 
     passed = _check(source, target, sha)
     assert passed.returncode == 0, passed.stdout + passed.stderr
-    assert f"SpecDock CI source={sha} wheel_sha256=" in passed.stdout
-    result = json.loads(passed.stdout.splitlines()[-1])
+    provenance, envelope = passed.stdout.splitlines()
+    assert re.fullmatch(rf"SpecDock CI source={sha} wheel_sha256=[a-f0-9]{{64}}", provenance)
+    result = json.loads(envelope)
+    assert result["data"]["result"]["commit"] == git(target, "rev-parse", "HEAD").strip()
     assert result["command"] == "canonical check" and result["data"]["result"]["valid"] is True
     assert result["warnings"] == []
 

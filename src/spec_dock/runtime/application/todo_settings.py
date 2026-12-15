@@ -17,10 +17,13 @@ from spec_dock.runtime.presentation.envelope import OperationResult
 
 if TYPE_CHECKING:
     import argparse
+    from collections.abc import Callable
     from pathlib import Path
 
 
-def show_settings(namespace: argparse.Namespace, cwd: Path) -> OperationResult[object]:
+def show_settings(
+    namespace: argparse.Namespace, cwd: Path, *, on_resolved: Callable[[Path], None] | None = None
+) -> OperationResult[object]:
     from spec_dock.runtime.application.canonical_experiment import refuse_experiment
     from spec_dock.runtime.application.project_context import WorkspaceNotMigrated, resolve_context
     from spec_dock.runtime.infra.git_process import GitProcessError
@@ -35,6 +38,8 @@ def show_settings(namespace: argparse.Namespace, cwd: Path) -> OperationResult[o
         if context is None:
             effective = resolve((read_user_todo_settings(), Layer("repository", None, "not_applicable", None, {})))
         else:
+            if on_resolved is not None:
+                on_resolved(context.root)
             effective = open_repository(context, namespace).settings
     except TodoError as error:
         raise command_error(error) from error

@@ -324,3 +324,16 @@ def test_next_separator_in_checkout_path_is_preserved(world: CanonicalWorld) -> 
     for diagnostic in (warning, refusal["error"]):
         assert diagnostic["details"]["checkout"] == str(root)
         assert diagnostic["details"]["marker"] == str(marker)
+
+
+def test_experiment_admission_skips_version(
+    world: CanonicalWorld, experiment: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spec_dock.runtime.application import version_guidance
+
+    monkeypatch.setattr(version_guidance, "read_guidance", lambda *_: pytest.fail("version in experiment"))
+    for cwd, target in [(world.main, experiment), (experiment, experiment), (experiment, world.main)]:
+        monkeypatch.chdir(cwd)
+        for argv in ("workspace doctor", "canonical status", "worktree list", "worktree show .", "active show"):
+            _, report = _run(world, target, *argv.split())
+            assert "SPEC_DOCK_VERSION_" not in report

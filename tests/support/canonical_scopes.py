@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from spec_dock import __version__
 from spec_dock.cli import main
 from spec_dock.runtime.domain.canonical_layout import scope_relative
 from spec_dock.runtime.infra import github_snapshot, runtime_environment
@@ -48,7 +49,12 @@ class CanonicalWorld:
         isolate_user_state(monkeypatch, tmp_path)
         monkeypatch.setattr(runtime_environment, "detect_runtime_environment", lambda *a, **k: environment())
         github_snapshot.clear_memory()
-        checkout = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
+        checkout = clone(
+            bare_remote(
+                tmp_path / "remote.git", files={"spec-dock/system/spec-dock-version": f"{__version__}\n".encode()}
+            ),
+            tmp_path / "main",
+        )
         world = cls(
             tmp_path,
             capsys,

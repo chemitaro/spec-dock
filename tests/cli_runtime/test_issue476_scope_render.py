@@ -169,3 +169,22 @@ def test_inline_without_the_design_system_stops_without_a_page(world: CanonicalW
 def test_an_unknown_design_system_mode_is_a_usage_error(world: CanonicalWorld) -> None:
     code, out, _ = text_run(world, "scope", "render", "iss-3", "--design-system", "relative")
     assert code != 0 and "<!doctype" not in out
+
+
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_version_warning_preserves_html(world: CanonicalWorld, incomplete: bool) -> None:
+    from spec_dock import __version__
+    from tests.cli_runtime.test_issue765_reads import MISMATCH, marker
+
+    give_design_system(world)
+    if incomplete:
+        plan = world.catalog / world.relative("issue", 3) / "plan.cue"
+        plan.write_text(plan.read_text().replace('status: "doing"', 'status: "nope"'))
+    marker(world.main, __version__)
+    baseline = text_run(world, "scope", "render", "iss-3")
+    marker(world.main, "0.1.0")
+    code, out, err = text_run(world, "scope", "render", "iss-3")
+    assert (code, out) == baseline[:2] and code == 0
+    assert err.startswith(baseline[2])
+    assert err[len(baseline[2]) :].startswith(f"warning [{MISMATCH}]")
+    assert len(err[len(baseline[2]) :].splitlines()) == 1
