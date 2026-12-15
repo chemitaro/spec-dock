@@ -51,7 +51,7 @@
   - iss-00758：マージ済み（PR #768、5a01527b7、Issue completed）。範囲別の Gantt の読み取り API（`presentation/dashboard_api.py`、`application/dashboard_http.py`）。最終品質ゲートの追加審査の P2 2件（試験の抜け：`readiness.in_progress` の真偽値と整数の取り違えを検出しない、親の `counts.unknown` が0でない場合の変換を試していない）は、iss-00759 の実装の中で埋める（759 がこの API を読むので、受け入れに入れる。別の Issue は立てない）。
   - iss-00761（循環の検出と表示）：マージ済み（PR #771、a2d995642、Issue completed）。本人の A 案（iss-00761/discussions/owner-decision-01.md）で回復 f96a0121a を revert（1c7ed6788）。同時同期の競合は後続 iss-00770（#770、epic-00080 の下、strict）。
   - epic-00750：子の 757・758 の完了で閉じた（completed）。
-  - iss-00759：Phase A（仕様）を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00759`、base a2d995642）。受け入れに第8回の帯・並び、761 の診断による循環のエラー表示と実ブラウザの試験、R-05〜08・F-03、537件の実測、758 の P2 2件の試験を入れる。
+  - iss-00759：Phase A 合格（Opus・Astra とも第1回 pass・指摘0。Gemini は仕様が Git の外のため未送信、理由を記録）。受け入れに第8回の帯・並び、761 の診断による循環のエラー表示と実ブラウザの試験、R-05〜08・F-03、537件の実測、758 の P2 2件の試験。Phase B（S-01〜07、codex astra medium）を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00759`）。
 - 次：工程表（757〜759、761）の後に、Structure View の範囲「今」の決定（第12回）の Issue を立てて実装する（いまは立てない）。
 - 次（工程表）：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
 - サブ（決定済み、第12回）：Structure View の範囲「今」は、実施中・実施可能・ブロック中と、それらから上流へ全部たどってつながるもの（終わったものも含む）を表示し、つながらない終わったものは札にまとめる。Epic どうしの線は宣言された依存だけ。依存のない未完了は表示したまま。
