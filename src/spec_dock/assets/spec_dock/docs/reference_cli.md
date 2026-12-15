@@ -1,6 +1,6 @@
 # CLI参照（Current）
 
-通常packageの外部 `spec-dock` が公開81 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
+通常packageの外部 `spec-dock` が公開84 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
 
 | 用途 | 入力 | 境界 |
 |---|---|---|
@@ -101,10 +101,15 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C79 | `experiment remove` | `ID --path ABS [--save\|--discard] [--yes]` | 照合できた1つの実験のworktreeとsidecarだけを消します。編集があれば`--save`（cloneの中の`spec-dock-experiments/v1/saved/ID/`に記録の写し、パッチ、sidecar全体を保全）か`--discard`が要り、製品の変更があればどちらでも止まります。`--save`の計画と結果は保全先を`saved_ref`（`base`は`git_common_dir`、`relative`は`spec-dock-experiments/v1/saved/ID`、`experiment_id`）と`disposition`で示し、秘匿で形の変わる場所では`saved`・`identity`・効果の対象を`null`にします（cwdや保全なしの意味ではありません）。確かめてから同じ指定に`--yes`を加えます。古い出力から回収する手順は[canonical モードの使い方](canonical.md)の「旧表示からの回収」です。`git clean -ffdx`や`git worktree remove --force`では印と仕様が保全なしに消えます。 | 保全先、worktreeとsidecarの削除、記録 |
 | C80 | `experiment compare` | `ID` | 同じcloneの普通のチェックアウトから、`ready`の1つの実験について、開始時の正本（Base）、今のローカルの正本のHEAD（Current）、実験の今の中身（`experiment diff`と同じ最終状態）を、対象Issueと祖先の範囲でパスごとに比べます。各行は`unchanged`、`current_only`、`experiment_only`、`same_change`、`conflict`のどれかと、採れるか（`eligible`）とその理由です。採れるのは、実験だけが変えた対象Issue直下の`requirement.cue`、`design.cue`、`plan.cue`だけです。比べた結果を固定する`comparison_sha256`を返します。競合も比べた結果で、終了コードは0です。本文は出しません。通信せず、同期を頼みません。`--yes`は使えません。 | 読取りのみ |
 | C81 | `experiment adopt` | `ID --decision ABS [--review ABS] [--yes]` | 統括の採否の記録（`--decision`）で選んだ文書だけを今の正本に重ねた候補を、3文書まとめて`scope check`相当で検査し、変わる受け入れ条件（`acceptance_changes`）と審査の鍵（`review_key`）を返します。`--yes`なしと`--dry-run`は計画だけです（`--offline`は計画だけで使えます）。実行には、`review_key`に合う独立者の審査の記録（`--review`）と`--yes`が要ります。実行は排他の中ですべてを照合し直してから、選んだ文書を1つずつ置き換え、1つの変更の束にして、通常の同期で保存とpushを確かめ（最大180秒）、保存版と候補が同じことを確かめてから成功を返します。両側の別の変更（`conflict`）が1つでもあれば計画から止まります。2つの記録は、実験、正本、Gitの管理の外にある、所有者だけが読める絶対パスのファイルです。 | 選んだIssueの文書、カタログの変更の束、通常の同期 |
+| C82 | `experiment request` | `ID --stdin [--yes]` | 同じcloneの普通のチェックアウトから、統括が通常の依頼に添える実験の条件（頭の項目、七欄、統括の確認）の一版を、標準入力のJSONで固定します。実験の作成の前でも固定でき、予約も作成もしません。版は1から1つずつ増やし、同じ版を上書きしません。七欄がそろっても許可にはならず、結果は常に`execution_authorized: false`で、今は提案で止めます。 | このcloneの非公開の履歴に1行 |
+| C83 | `experiment record` | `ID --stdin [--yes]` | 最新の依頼の版に対する判断を1件、標準入力のJSONで追記します。測定の判断（`measurement`）は登録済みで`ready`の実験と一致する依頼だけ、停止の判断（`stop`）は履歴にある依頼に未照合のまま結び付けます。判断は許可にならず、実験を始めません。 | このcloneの非公開の履歴に1行 |
+| C84 | `experiment history` | `ID [--ref H]` | その実験IDの履歴を保存の順に、または行のsha256がHの1件（判断ならその依頼を先に）を返します。実験を消した後も読めます。過去に入力された値で、今の実験との一致や許可を示しません。 | 読取りのみ |
 
 実験（C75〜C79）のエラー：知らないIDは`EXPERIMENT_NOT_FOUND`（4）、不正・重複・不整合・保全が要る・競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）。一部を変えてから止まれば同じコードで`partial`（6）。実験の中では5つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。
 
 実験（C80とC81）のエラー：知らないIDは`EXPERIMENT_NOT_FOUND`（4）。古い比較値、両側の別の変更、未保存の変更、記録・審査・候補の検査に通らない、秘匿で値が変わるときは`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）で、どれも何も変えません。保存を確かめられなければ`CANONICAL_SAVE_UNCONFIRMED`、保留があれば`CANONICAL_SAVE_HELD`です。置き換えてから止まれば`partial`（6）で、置き換えた文書、変更の束の名前、確かめた版を返します。実験の中では2つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。手順は[canonical モードの使い方](canonical.md)の「正本と比べて採る」にあります。
+
+実験（C82〜C84）のエラー：引数の誤りは2。登録のない測定の判断、履歴のない判断、履歴のない`history`、ない`--ref`は`EXPERIMENT_NOT_FOUND`（4）。入力の不備、版・登録の不一致、登録を要する操作での未完了・`removed`、危険な置き方、破損、秘匿で値が変わる、排他の競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）で、どれも何も変えません。公開の後で止まれば同じコードで`partial`（6）です。自動で再送せず、`experiment history`で直前の版と行を突き合わせます。実験の中では3つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。手順は[canonical モードの使い方](canonical.md)の「提案と判断の記録」にあります。
 
 ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical check、canonical unregisterは各leafの限定的なcontextを使います。
 

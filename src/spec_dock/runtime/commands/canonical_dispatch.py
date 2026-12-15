@@ -56,6 +56,7 @@ from spec_dock.runtime.application.dashboard_service import (
 )
 from spec_dock.runtime.application.dashboard_summary import summarize_checkout, summarize_named
 from spec_dock.runtime.application.experiment_adopt import run_adoption
+from spec_dock.runtime.application.experiment_history import run_history
 from spec_dock.runtime.application.experiments import run_experiment
 from spec_dock.runtime.application.project_context import ProjectContext
 from spec_dock.runtime.application.todo_aggregate import list_all, show_ref
@@ -87,6 +88,9 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "experiment adopt": run_adoption,
     "experiment diff": run_experiment,
     "experiment remove": run_experiment,
+    "experiment request": run_history,
+    "experiment record": run_history,
+    "experiment history": run_history,
     "worktree create": create_worktree_and_link,
     "canonical sync": run_canonical_sync,
     "canonical accept": run_canonical_accept,

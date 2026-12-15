@@ -74,6 +74,9 @@ LEAF_PATHS: tuple[str, ...] = (
     "experiment adopt",
     "experiment diff",
     "experiment remove",
+    "experiment request",
+    "experiment record",
+    "experiment history",
     "worktree create",
     "worktree list",
     "worktree show",
@@ -158,6 +161,9 @@ HELP_EFFECTS: dict[str, str] = {
     "experiment adopt": "With --yes and independent review, replace selected Issue documents and wait for normal sync and remote push.",
     "experiment diff": "Return the complete version 1 patch from the initial specification tree to disk.",
     "experiment remove": "Remove only the verified worktree and sidecar. Use --save to preserve an independent copy or --discard to lose edits and history.",
+    "experiment request": "Append one private proposal revision to this clone's history.",
+    "experiment record": "Append one measurement or unverified stop decision to this clone's history.",
+    "experiment history": "Read verified entries in order or one hash and its proposal.",
     "worktree create": "Create branch worktree/NAME from the fixed base and attach root/NAME using native Git; bootstrap is separate.",
     "worktree list": "Read native Git worktree inventory; no changes.",
     "worktree show": "Read one absolute path in the native Git worktree inventory; no changes.",
@@ -300,6 +306,9 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
     "experiment adopt": (_arg("experiment_id"), _required("--decision"), _arg("--review")),
     "experiment diff": (_arg("experiment_id"),),
     "experiment remove": (_arg("experiment_id"), _required("--path"), _flag("--save"), _flag("--discard")),
+    "experiment request": (_arg("experiment_id"), _required("--stdin", action="store_true")),
+    "experiment record": (_arg("experiment_id"), _required("--stdin", action="store_true")),
+    "experiment history": (_arg("experiment_id"), _arg("--ref", metavar="H")),
     "worktree create": (_arg("name"), _required("--base"), _arg("--root")),
     "worktree list": (),
     "worktree show": (_arg("worktree_ref"),),
@@ -445,6 +454,8 @@ RECOVERY_LEAF_COMMANDS: dict[str, str] = {
 MUTATING_LEAF_PATHS = frozenset({
     "experiment create",
     "experiment adopt",
+    "experiment request",
+    "experiment record",
     "experiment remove",
     "scope create initiative",
     "scope create epic",
@@ -542,6 +553,9 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "experiment adopt": "Use a normal checkout, private absolute record paths and verified sync. --offline is for plans only.",
     "experiment diff": "Stop editing first. A verified ready experiment is required.",
     "experiment remove": "Stop editing first. Match ID and absolute path. Product changes block removal even with --discard.",
+    "experiment request": "Normal schema-4 checkout. Pipe one private UTF-8 JSON proposal with all seven terms and coordinator checks.",
+    "experiment record": "Normal schema-4 checkout. Pipe one private UTF-8 JSON decision for the latest request. Measurement requires a verified ready experiment. Stop is unverified.",
+    "experiment history": "Normal schema-4 checkout. Use a saved experiment ID and optionally the lowercase SHA-256 of a row.",
     "worktree create": "A clean source, explicit lowercase NAME and fixed Git base are required. Placement uses --root, then SPEC_DOCK_WORKTREE_ROOT; the path and branch must be absent.",
     "worktree list": "The current clone must have readable native Git worktree inventory.",
     "worktree show": "An absolute worktree path must resolve in the same physical Git clone; aliases were retired.",
@@ -656,6 +670,10 @@ _JSON_DATA_BY_ROOT = {
 
 
 def _example(leaf: str) -> str:
+    if leaf in ("experiment request", "experiment record"):
+        return f"spec-dock {leaf} exp-a --stdin"
+    if leaf == "experiment history":
+        return "spec-dock experiment history exp-a"
     if leaf == "experiment create":
         return "spec-dock experiment create exp-a iss-716 --path /absolute/exp-a --base <canonical-sha>"
     if leaf == "experiment remove":
@@ -1046,6 +1064,16 @@ def _help_spec(leaf: str) -> HelpSpec:
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."
+    elif leaf in ("experiment request", "experiment record", "experiment history"):
+        target = "One explicit experiment ID in this clone's private history."
+        reads = "Local history only. Requests and measurements also check registration and any required checkout, without GitHub."
+        does_not = "Proposal only. Never starts or authorizes execution, even with --yes. Do not run experiments, even manually or in disposable environments, until iss-00718, iss-00715, iss-00719, iss-00716 and iss-00717 and effective isolation are verified and activation is separately decided. Each run also requires delegation or a decision and verified isolation."
+        json_data = "kind=experiment, result with version, experiment_id, execution_authorized=false and entries."
+        confirmation = (
+            "Read only. No confirmation."
+            if leaf == "experiment history"
+            else "Plan unless --yes without --dry-run. No terminal input or prompt."
+        )
     elif leaf in ("experiment compare", "experiment adopt"):
         reads = "Local experiment, Base, current catalog HEAD, saved hierarchy and files. Adoption also checks private records, types and sync state."
         json_data = "kind=experiment, result with rows, comparison_sha256 and, for adoption, candidate and review_key."
