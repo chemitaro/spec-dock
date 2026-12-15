@@ -12,7 +12,7 @@ current: """
 	direct_static_update.py は初期導入専用を除き、既知旧版・欠損と既知の退役対象を保全後に順次変更する。版印は一資産で、現状は更新全体の完了証ではない。
 	"""
 survey: """
-	2026-12-15 15:27 JST。canonical status の state_root の canonical-registry.json 全13登録を起点に、各 main_checkout を --project に指定して外部 spec-dock installation show --json を実行し、版印の実バイトを別に読んだ。全件成功。本体はすべて 0.9.17。dashboard list --json でも13行、registry_error なし。未登録・別 PC・各 linked worktree は分母に含まない。
+	2026-12-15 15:27 JST（15:36 JST に再集計して同じ結果）。canonical status の state_root の canonical-registry.json 全13登録を起点に、各 main_checkout を --project に指定して外部 spec-dock installation show --json を実行し、版印の実バイトを別に読んだ。全件成功。本体はすべて 0.9.17。dashboard list --json でも13行、registry_error なし。未登録・別 PC・各 linked worktree は分母に含まない。
 
 	| 登録先 | 版印 | current | known-old |
 	|---|---|---:|---:|
@@ -40,7 +40,7 @@ design: {
 		satisfies: ["R-01", "R-02", "F-01", "F-02"]
 		text: """
 			本体は起動したプロセスの __version__。作業対象は解決した root 直下の spec-dock/system/spec-dock-version（canonical_check.CI_VERSION_FILE と同じ相対パス）。PATH の再探索、実行場所の pyproject、最新タグ、別 clone の版は参照しない。
-			infra では file_publication の親をたどらない検査、単一リンクの通常ファイル、開いた実体・親の前後照合を保ち、版印だけを長さ制限付きで読む。64バイト上限は極端な入力を全読みしないための提案。読取り上限を1バイト超えたら不正。commit の blob にも同じ判定を使う。通常の処理は全 inventory の展開や GitHub 照会、永続キャッシュを増やさない。
+			infra では file_publication の親ディレクトリのリンクをたどらない検査、単一リンクの通常ファイル、開いた実体・親の前後照合を保ち、版印だけを長さ制限付きで読む。64バイト上限は極端な入力を全読みしないための提案。読取り上限を1バイト超えたら不正。commit の blob にも同じ判定を使う。上限超過でも show の分類は unknown、実体や読取りが安全でなければ unsafe。通常の処理は全 inventory の展開や GitHub 照会、永続キャッシュを増やさない。
 			domain は正式リリースの ASCII 数値3成分（各成分は 0 または非ゼロ始まり）を扱う。版印は配布元どおり末尾 LF 一つ。空白、複数行、先頭 v、BOM、壊れた文字、プレリリース、0.0.0+unknown は判定不能。版の完全一致を先に見て、方向は整数の組で比較する（0.9.10 > 0.9.9）。本体と同梱版印・inventory の一致は配布試験で担保する。
 			比較値 relation は match / checkout_older / package_older / undetermined。判定不能の reason は package_invalid / missing / invalid / unsafe / unreadable / changed。未検証の生バイトを診断に含めない。版印が古くてもそのハッシュが既知とは限らず、unknown が新しいことも保証されない。
 			代案は版印と init_only を除く全管理資産の照合。全件 current なら版差を許すが、毎回の読み取りが増え、古い本体には新規資産が見えない。known-old がゼロだけでは missing や unknown も見落とす。推奨は版番号を作業可否、全分類を復旧判断に使う。
@@ -77,7 +77,7 @@ design: {
 			| 残る MUTATING_LEAF_PATHS | 停止。work start / finish、active set / clear、Scope・依存・成果物・branch・worktree・実験・todo の変更を含む。dry-run、確認省略、計画だけの呼出しも同じ |
 			| 残る閲覧 | 警告して続行。scope show / check / render、active show、workspace sync / validate など。既存の snapshot 更新条件はそのまま |
 
-			先行する独立ハンドラが None を返す場合だけ通常系へ進む。同じコマンド名で分岐するため接頭辞だけでは決めない。警告のみの代案では変更を誤って実行でき、全面停止では凍結先の参照や復旧判断ができない。
+			現在の84 leaf のうち通常テーブルは68件（tests/cli_runtime/test_issue436_every_command.py）。installation は通常テーブルを通らないため、uninstall は installation_context と require_migrated の後、--expect-current の有無で分かれる前に判定する。show と update では両経路で合流する install_static_assets 以下で扱う。先行する独立ハンドラが None を返す場合だけ通常系へ進む。同じコマンド名で分岐するため接頭辞だけでは決めない。警告のみの代案では変更を誤って実行でき、全面停止では凍結先の参照や復旧判断ができない。
 			"""
 	}
 	"D-04": {
@@ -87,9 +87,9 @@ design: {
 			show は従来の data.result.target、package_version、workspace、assets 等を保ち、version_file（検証した値または null）、relation、reason（一致・方向既知なら null）を追加。版印は同じ読取りから値と SHA を得る。未導入でも調査可。宣言のない新規対象に update を案内しない。
 			既存の SPEC_DOCK_VERSION_MISMATCH を版差に、提案の SPEC_DOCK_VERSION_UNVERIFIED を判定不能に使用。停止は OperationResult(status=failed, exit_code=3, effects=[]) の error、一致以外の閲覧・show は warnings[]。診断 details は target、path、expected（本体）、actual（版印）、relation、reason、next_step、対象が commit の場合は commit。利用不能な値は null。既存の canonical check の形を変えない。
 			--json は render_json_v2 で一つの外枠に収める。停止時 recovery.instructions に同じ次手を1件、再開・自動復元不可。text は既存の結果要約を保ち、版の行に next_step を含め、重複する recovery 行を抑える。HTML の stdout に混入させない。引数はシェル用に引用し、制御文字・秘匿値のあるパスは実行例に展開しない。版印由来の未確認の文字列をコマンド化しない。
-			例（仮の絶対パス）。旧版の一行は誤適用を避けるため、まず無変更の確認を案内する。適用形は D-05。
-			- error [SPEC_DOCK_VERSION_MISMATCH] /p 本体0.9.17・配布0.9.16。更新対象なら spec-dock installation update --target /p --dry-run
-			- error [SPEC_DOCK_VERSION_MISMATCH] /p 本体0.9.16・配布0.9.17。検証済みの本体0.9.17に切り替え、spec-dock --version で確認
+			一行例。/p は対象 root、BACKUP は対象外に選んだ未使用の絶対パス、WHEEL は環境担当が別途検証済みの該当版 wheel を指す変数。未設定のまま適用しない。旧版は確認と適用形を同じ行に載せる。逆方向は uv 管理の例で、手元の版印からダウンロード先やコマンドを作らない。
+			- error [SPEC_DOCK_VERSION_MISMATCH] /p 本体0.9.17・配布0.9.16。更新対象なら spec-dock installation update --target /p --dry-run で確認、承認後は --dry-run を --backup-dir "$BACKUP" --yes に変更
+			- error [SPEC_DOCK_VERSION_MISMATCH] /p 本体0.9.16・配布0.9.17。環境担当が検証済み0.9.17で uv tool install --reinstall "$WHEEL"、spec-dock --version で確認
 			- error [SPEC_DOCK_VERSION_UNVERIFIED] /p 本体0.9.17・配布不明（missing）。spec-dock installation show --target /p --json で確認
 			切替先の不一致には現在の root の更新を促さず、例「git -C /p show <固定SHA>:spec-dock/system/spec-dock-version で確認し、同版の起点を選択」。本体不明は検証済み wheel の再導入、show 自身の失敗には原因の修復、判明した unknown / unsafe には退避・照合を案内し、同じ失敗を繰り返させない。
 			"""
@@ -98,7 +98,7 @@ design: {
 		title: "更新の向きと完了の確認"
 		satisfies: ["R-03", "R-04", "R-07", "F-01", "F-02", "F-04"]
 		text: """
-			installation update は通常の版停止を通らない。既存の宣言・writer・入力検査の中で、本体が古い、または本体版が不明なら適用・dry-run とも拒否。旧版・欠損・同版では既存の検査へ進む。改変、不正なリンク、未知の digest は従来どおり手動照合。判定できない版印の上書きは許さず、欠損の補充だけは可能。更新中に古いというだけの警告は出さず補修を妨げない。
+			installation update は通常の版停止を通らない。既存の宣言・writer・入力検査の中で、本体が古い、または本体版が不明なら適用・dry-run とも D-04 のエラーで拒否。旧版・欠損・同版では既存の検査へ進む。改変、不正なリンク、未知の digest は従来どおり手動照合。判定できない版印の上書きは許さず、欠損の補充だけは可能。update が不正な実体・未知の改変・I/O 障害で止まった場合は既存の固有診断と終了値を優先する。更新中に古いというだけの警告は出さず補修を妨げない。
 			先に show と update --dry-run。許可された対象で変更するときだけ、例として spec-dock installation update --target /p --backup-dir /backups/p-new --yes を使う。全 worktree 外の既存の物理親に未使用の絶対パスを選ぶ。外部保全と復元検証、入力の再照合、旧スキルの退役、既存の警告を保つ。
 			版を進める更新では版印を他の変更・退役の後に公開する案。予定と実績の順序を揃え、途中の失敗と不明の effects を保つ。版印の最後の公開だけで成功とはしない。部分失敗ではバックアップと現物を残し、show と dry-run で残差を調べる。再送、自動復元、版印だけの手編集は禁止。同版でも他資産のずれがあり得るため、更新の完了は終了値・全管理資産・退役残・対象の再検査で確認する。
 			"""
