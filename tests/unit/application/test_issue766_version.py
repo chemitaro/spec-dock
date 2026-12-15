@@ -1,0 +1,45 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from spec_dock.runtime.application import version_guidance as guidance
+from spec_dock.runtime.domain.installation_version import compare_versions
+from spec_dock.runtime.presentation.command_data import DiagnosticData
+from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, render_json_v2, render_text
+
+
+@pytest.mark.parametrize("location", ["source", "bootstrap", "remove", "commit", "after_checkout"])
+@pytest.mark.parametrize("payload", [b"0.9.9\n", b"0.9.11\n", b"bad-secret"])
+@pytest.mark.parametrize("name", ["a b'c", "a\nb", "a\udcff", "token=sensitive-value"])
+def test_stop(location: str, payload: bytes, name: str) -> None:
+    oid = "a" * 40 if location in ("commit", "after_checkout") else None
+    item = guidance.version_diagnostic(
+        Path("/tmp") / name, compare_versions("0.9.10", payload), location=location, commit=oid
+    )
+    partial = location == "after_checkout"
+    effects = (Effect("checkout", "succeeded", "main"), Effect("publish", "planned", None)) if partial else ()
+    warning = Diagnostic("OLD", "warning", {})
+    result = guidance.version_stop("work start", item, data=DiagnosticData(), effects=effects, warnings=(warning,))
+    raw = render_json_v2(result)
+    out = json.loads(raw.encode())
+    assert out["warnings"][0]["code"] == "OLD"
+    assert (out["status"], out["exit_code"]) == (("partial", 6) if partial else ("failed", 3))
+    assert [e["status"] for e in out["effects"]] == (["succeeded", "not_attempted"] if partial else [])
+    details = out["error"]["details"]
+    assert details["location"] == location and details.get("commit") == oid
+    step = details["next_step"]
+    assert out["recovery"] == {"instructions": [step], "can_resume": False, "can_rollback": False}
+    _, err = render_text(result)
+    assert len(err.splitlines()) == 2 and err.count(step) == 1 and f"location={location}" in err
+    assert "bad-secret" not in raw + err and "sensitive-value" not in raw + err
+    if name != "a b'c":
+        assert "ROOT" in err
+    if oid:
+        assert oid in err and "installation update" not in err
+    if location == "commit":
+        assert ("ls-tree" if payload == b"bad-secret" else "show") in step
+    if partial:
+        assert "HEAD" in step and "再送" in step
+    if location == "remove":
+        assert "保存" in step
