@@ -12,6 +12,7 @@ import tempfile
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.project_context import resolve_context
+from spec_dock.runtime.application.version_guidance import compare_observation, version_diagnostic
 from spec_dock.runtime.infra.file_publication import (
     FilePublicationIncomplete,
     FileRetirementIncomplete,
@@ -33,7 +34,8 @@ from spec_dock.runtime.infra.migration_backup import (
 )
 from spec_dock.runtime.infra.static_assets import RETIRED_SKILL_SLOTS, package_retired_assets
 from spec_dock.runtime.infra.tree_backup import copy_bytes_at, tree_digest
-from spec_dock.runtime.presentation.command_data import FamilyData
+from spec_dock.runtime.infra.version_marker import VERSION_FILE, MarkerObservation, observe_marker
+from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
 if TYPE_CHECKING:
@@ -54,19 +56,41 @@ def update_static_assets(
     inputs: dict[str, FileSnapshot | None] = {
         "spec-dock/workspace.json": read_regular_file(git.root / "spec-dock/workspace.json")
     }
+    if not uninstall:
+        marker = observe_marker(git.root)
+        version = compare_observation(str(data["package_version"]), marker)
+        if version.reason == "package_invalid" or version.relation == "package_older":
+            diagnostic = version_diagnostic(git.root, version)
+            return OperationResult(
+                namespace.command_path,
+                "failed",
+                DiagnosticData(),
+                3,
+                error=diagnostic,
+                recovery=RecoveryInstructions((str(diagnostic.details["next_step"]),)),
+            )
+        markers = [asset for asset in assets if asset.path == VERSION_FILE]
+        if len(markers) != 1 or markers[0].init_only or markers[0].payload != f"{version.package}\n".encode("ascii"):
+            raise ValueError("invalid package version marker")
+        inputs[VERSION_FILE] = _marker_input(marker)
+        if version.reason == "invalid":
+            raise ValueError(f"static resource is modified or unknown; merge manually: {VERSION_FILE}")
     changed: list[StaticAsset] = []
     retired: list[str] = []
     for asset in assets:
         if asset.init_only or (uninstall and asset.path == "spec-dock/.gitignore"):
             continue
-        path = git.root / asset.path
-        verify_existing_parent(path)
-        if not os.path.lexists(path):
+        if not uninstall and asset.path == VERSION_FILE:
+            snapshot = inputs[VERSION_FILE]
+        else:
+            path = git.root / asset.path
+            verify_existing_parent(path)
+            snapshot = _read_static_file(path) if os.path.lexists(path) else None
+        if snapshot is None:
             inputs[asset.path] = None
             if not uninstall:
                 changed.append(asset)
             continue
-        snapshot = _read_static_file(path)
         digest = hashlib.sha256(snapshot.payload).hexdigest()
         if digest != asset.sha256 and digest not in asset.known_old_sha256:
             raise ValueError(f"static resource is modified or unknown; merge manually: {asset.path}")
@@ -96,6 +120,8 @@ def update_static_assets(
         raise ValueError("native Git worktree inventory is incomplete")
     backup = _backup_destination(namespace.backup_dir, context, tuple(item.path for item in inventory))
     if not changed and not retired:
+        if not uninstall:
+            _verify_marker(git.root, inputs[VERSION_FILE])
         return OperationResult(
             namespace.command_path,
             "planned" if namespace.dry_run else "unchanged",
@@ -122,6 +148,9 @@ def update_static_assets(
         if verified is not None:
             verified.verify()
         for name, snapshot in inputs.items():
+            if not uninstall and name == VERSION_FILE:
+                _verify_marker(git.root, snapshot)
+                continue
             if os.path.lexists(git.root / name) if snapshot is None else read_regular_file(git.root / name) != snapshot:
                 raise ValueError(f"static update input changed: {name}")
 
@@ -215,12 +244,16 @@ def update_static_assets(
                 expected=original,
                 mode=original.mode if original is not None else asset.mode,
                 preserve_mode=True,
+                reader=_read_marker_file if asset.path == VERSION_FILE else read_regular_file,
             )
             (created if original is None else applied).append(asset.path)
             effects.append(Effect(kinds[asset.path], "succeeded", asset.path))
             attempted = None
             stage = None
-            inputs[asset.path] = read_regular_file(path)
+            published = _read_marker_file(path) if asset.path == VERSION_FILE else read_regular_file(path)
+            if published.payload != asset.payload:
+                raise ValueError(f"published static bytes changed: {asset.path}")
+            inputs[asset.path] = published
         for name in retired:
             attempted = name
             removal_snapshot = inputs[name]
@@ -310,6 +343,28 @@ def _linked_host_slot(root: Path, name: str) -> bool:
         if not directory.is_dir():
             return False
     return False
+
+
+def _marker_input(observation: MarkerObservation) -> FileSnapshot | None:
+    if observation.reason == "unreadable":
+        raise OSError("cannot read installation version marker") from observation.error
+    if observation.reason == "invalid":
+        raise ValueError(f"static resource is modified or unknown; merge manually: {VERSION_FILE}")
+    if observation.reason in ("unsafe", "changed"):
+        raise ValueError(f"installation version marker is {observation.reason}")
+    return observation.snapshot
+
+
+def _verify_marker(root: Path, expected: FileSnapshot | None) -> None:
+    if _marker_input(observe_marker(root)) != expected:
+        raise ValueError(f"static update input changed: {VERSION_FILE}")
+
+
+def _read_marker_file(path: Path) -> FileSnapshot:
+    snapshot = _marker_input(observe_marker(path.parents[2], name=path.name))
+    if snapshot is None:
+        raise ValueError("installation version marker disappeared")
+    return snapshot
 
 
 def _read_static_file(path: Path) -> FileSnapshot:

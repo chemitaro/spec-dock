@@ -207,3 +207,252 @@ def test_expectation_admission(
     assert code == 0 and result["data"]["result"]["relation"] == "package_older"
     code, result = world.run("installation", "show", "--dry-run", "--expect-current", "init-00002")
     assert code == 3 and result["error"]["code"] == "PRECONDITION_FAILED" and not result["warnings"]
+
+
+@pytest.mark.parametrize("mode", ["future", "invalid", "missing", "denied"])
+def test_update_version_refusal_precedes_asset_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+
+    root = checkout(tmp_path / "other")
+    cwd = checkout(tmp_path / "cwd")
+    monkeypatch.chdir(cwd)
+    backup = tmp_path / "backup"
+    path = root / MARKER
+    (root / OTHER).write_bytes(b"manual change")
+    if mode == "future":
+        path.write_bytes(b"99.0.0\n")
+    else:
+        monkeypatch.setattr("spec_dock.runtime.application.direct_installation.__version__", "0.0.0+unknown")
+        if mode == "invalid":
+            path.write_bytes(b"private-value")
+        if mode == "missing":
+            path.unlink()
+        if mode == "denied":
+            native = os.open
+
+            def deny(name, *args, **kwargs):
+                if name == path.name:
+                    raise PermissionError
+                return native(name, *args, **kwargs)
+
+            monkeypatch.setattr(os, "open", deny)
+    before = tree_digest(root)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("target assets touched before refusal")
+
+    for name in (
+        "_read_static_file",
+        "create_verified_backup",
+        "publish_file",
+        "retire_file",
+        "package_retired_assets",
+    ):
+        monkeypatch.setattr(update, name, unexpected)
+    for flags in (["--dry-run"], [], ["--yes", "--backup-dir", str(backup)]):
+        args = ["installation", "update", "--project", str(root), "--offline", *flags]
+        assert main([*args, "--json"]) == 3
+        output = capsys.readouterr()
+        assert not output.err and "private-value" not in output.out
+        result = json.loads(output.out)
+        assert result["status"] == "failed" and result["effects"] == []
+        error = result["error"]
+        details = error["details"]
+        assert error["code"] == ("SPEC_DOCK_VERSION_MISMATCH" if mode == "future" else "SPEC_DOCK_VERSION_UNVERIFIED")
+        assert details["reason"] == (None if mode == "future" else "package_invalid")
+        assert details["relation"] == ("package_older" if mode == "future" else "undetermined")
+        assert details["expected"] == (__version__ if mode == "future" else None)
+        assert details["actual"] == ("99.0.0" if mode == "future" else None)
+        assert details["target"] == str(root) and details["path"] == MARKER
+        step = details["next_step"]
+        assert result["recovery"] == {"instructions": [step], "can_resume": False, "can_rollback": False}
+        assert main(args) == 3
+        text = capsys.readouterr()
+        assert len(text.err.splitlines()) == 1 and text.err.count(step) == 1 and "$WHEEL" in step
+        assert not backup.exists() and tree_digest(root) == before
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "swap",
+        "grow",
+        "appear",
+        "old",
+        "denied",
+        "changed",
+        "link",
+        "invalid",
+        "oversize",
+        "unknown",
+        "distribution",
+        "absent",
+        "init_only",
+        "writer",
+        "modified",
+        "retired",
+    ],
+)
+def test_update_preserves_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+) -> None:
+    from dataclasses import replace
+
+    from spec_dock.runtime.application import direct_static_update as update
+
+    root = checkout(tmp_path / "root")
+    path = root / MARKER
+    backup = tmp_path / "backup"
+    if mode in ("old", "modified", "retired"):
+        path.write_bytes(b"0.9.16\n")
+    if mode == "modified":
+        (root / OTHER).write_bytes(b"manual")
+    if mode == "retired":
+        (root / "spec-dock/spec-dock.version").write_bytes(b"manual")
+    if mode == "writer":
+        (root / "spec-dock/workspace.json").write_text('{"schema_version":4,"writer_protocol":"specdock.writer/v1"}')
+        path.write_bytes(b"99.0.0\n")
+    if mode in ("appear", "link"):
+        path.unlink()
+    if mode == "link":
+        path.symlink_to("nonexistent")
+    if mode in ("invalid", "oversize", "unknown"):
+        path.write_bytes({"invalid": b"bad", "oversize": b"x" * 50000, "unknown": b"0.1.2\n"}[mode])
+    if mode in ("distribution", "absent", "init_only"):
+        assets = tuple(
+            a
+            if a.path != MARKER
+            else replace(a, payload=b"0.1.2\n")
+            if mode == "distribution"
+            else replace(a, init_only=True)
+            for a in package_static_assets()
+            if a.path != MARKER or mode != "absent"
+        )
+        monkeypatch.setattr("spec_dock.runtime.application.direct_installation.package_static_assets", lambda: assets)
+    observe = update.observe_marker
+    injected = False
+
+    def capture(root, **kwargs):
+        nonlocal injected
+        result = observe(root, **kwargs)
+        if not injected:
+            injected = True
+            if mode in ("swap", "old"):
+                other = tmp_path / "swap"
+                other.write_bytes(path.read_bytes())
+                other.replace(path)
+            if mode == "grow":
+                path.write_bytes(b"x" * 50000)
+            if mode == "appear":
+                path.write_bytes(b"0.9.16\n")
+        return result
+
+    monkeypatch.setattr(update, "observe_marker", capture)
+    native = os.open
+
+    def intercept(name, *args, **kwargs):
+        if name == path.name:
+            if mode == "denied":
+                raise PermissionError("private-value")
+            if mode == "changed":
+                raise FileNotFoundError
+        return native(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", intercept)
+    for flags in (["--dry-run"], ["--yes", "--backup-dir", str(backup)]):
+        injected = False
+        if mode == "appear" and path.exists():
+            path.unlink()
+        if mode == "grow":
+            path.write_text(__version__ + "\n")
+        code = main(["installation", "update", "--target", str(root), "--json", *flags])
+        result = json.loads(capsys.readouterr().out)
+        assert code == (5 if mode == "denied" else 3), result
+        assert result["error"]["code"] == ("LOCAL_IO_FAILED" if mode == "denied" else "PRECONDITION_FAILED")
+        assert result["effects"] == [] and not backup.exists() and "private-value" not in str(result)
+
+
+@pytest.mark.parametrize("fault", ["before", "backup", "restore", "tamper", "swap", "oversize"])
+def test_marker_backup_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fault: str
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+    from spec_dock.runtime.infra import migration_backup
+
+    root = checkout(tmp_path / "root")
+    path = root / MARKER
+    path.write_bytes(b"0.9.16\n")
+    backup = tmp_path / "backup"
+    copy = migration_backup.copy_tree_at
+    create = update.create_verified_backup
+
+    def interrupt(fd, relative, source):
+        if fault == "backup" or (fault == "restore" and source == backup / "static"):
+            raise OSError("injected")
+        copy(fd, relative, source)
+
+    def capture(*args, **kwargs):
+        if fault == "before":
+            raise OSError("injected")
+        result = create(*args, **kwargs)
+        if fault == "tamper":
+            (backup / "static" / MARKER).write_bytes(b"changed")
+        if fault == "swap":
+            other = tmp_path / "swap"
+            other.write_bytes(path.read_bytes())
+            other.replace(path)
+        if fault == "oversize":
+            path.write_bytes(b"x" * 100000)
+        return result
+
+    monkeypatch.setattr(migration_backup, "copy_tree_at", interrupt)
+    monkeypatch.setattr(update, "create_verified_backup", capture)
+    code = main(["installation", "update", "--target", str(root), "--backup-dir", str(backup), "--yes", "--json"])
+    result = json.loads(capsys.readouterr().out)
+    assert path.read_bytes() == (b"x" * 100000 if fault == "oversize" else b"0.9.16\n")
+    if fault == "before":
+        assert code == 5 and result["status"] == "failed" and not result["effects"] and not backup.exists()
+        return
+    assert code == 6 and result["status"] == "partial" and backup.is_dir()
+    verified = fault not in ("backup", "restore")
+    data = result["data"]["result"]
+    assert data["backup_verified"] is verified and data["restore_verified"] is verified
+    assert result["effects"] == [
+        {"kind": "backup", "status": "succeeded" if verified else "unknown", "target": str(backup)},
+        {"kind": "installation.change", "status": "not_attempted", "target": MARKER},
+    ]
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_publication_uses_bounded_marker_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], missing: bool
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+    from spec_dock.runtime.infra import file_publication
+
+    root = checkout(tmp_path / "root")
+    path = root / MARKER
+    if missing:
+        path.unlink()
+    else:
+        path.write_bytes(b"0.9.16\n")
+    native = file_publication.read_regular_file
+
+    def ordinary(candidate):
+        assert candidate != path and not candidate.name.startswith(".install-")
+        return native(candidate)
+
+    monkeypatch.setattr(update, "read_regular_file", ordinary)
+    monkeypatch.setattr(file_publication, "read_regular_file", ordinary)
+    args = ["installation", "update", "--project", str(root), "--json"]
+    assert main([*args, "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["result"]["planned_paths"] == [MARKER]
+    assert main([*args, "--backup-dir", str(tmp_path / "backup")]) == 3
+    assert json.loads(capsys.readouterr().out)["effects"] == []
+    assert main([*args, "--backup-dir", str(root / "backup"), "--yes"]) == 3
+    assert json.loads(capsys.readouterr().out)["effects"] == []
+    assert main([*args, "--backup-dir", str(tmp_path / "backup"), "--yes"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not result["warnings"] and path.read_bytes() == (__version__ + "\n").encode()

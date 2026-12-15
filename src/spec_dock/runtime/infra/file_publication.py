@@ -163,6 +163,7 @@ def publish_file(
     mode: int = 0o666,
     expected: FileSnapshot | WorkbenchEntry | None = None,
     preserve_mode: bool = False,
+    reader: Callable[[Path], FileSnapshot] | None = None,
 ) -> None:
     """Publish from a held same-directory stage, preserving an uncertain outcome.
 
@@ -176,11 +177,13 @@ def publish_file(
     descriptor: int | None = None
     attempted = confirmed = False
 
+    read_snapshot = reader or read_regular_file
+
     def verify_expected() -> None:
         if expected is None:
             return
         if isinstance(expected, FileSnapshot):
-            observed: FileSnapshot | WorkbenchEntry = read_regular_file(path)
+            observed: FileSnapshot | WorkbenchEntry = read_snapshot(path)
         else:
             from spec_dock.runtime.infra.workbench_snapshot import read_entry
 
@@ -212,7 +215,7 @@ def publish_file(
                 raise ValueError("publication parent identity changed")
         finally:
             os.close(fresh)
-        candidate = read_regular_file(path.parent / stage_name)
+        candidate = read_snapshot(path.parent / stage_name)
         staged = os.fstat(descriptor)
         if (
             candidate.identity != (staged.st_dev, staged.st_ino)
@@ -232,7 +235,7 @@ def publish_file(
                 raise ValueError("destination publication conflict") from error
             os.unlink(stage_name, dir_fd=parent)
         os.fsync(parent)
-        observed = read_regular_file(path)
+        observed = read_snapshot(path)
         staged = os.fstat(descriptor)
         if (
             observed.payload != payload
