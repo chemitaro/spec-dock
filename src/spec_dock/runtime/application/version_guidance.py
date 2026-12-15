@@ -147,3 +147,12 @@ def version_stop(
         error=error,
         recovery=RecoveryInstructions((step,)),
     )
+
+
+def commit_guidance(root: Path, tip: str, *, timeout: float) -> Diagnostic | None:
+    from spec_dock.runtime.infra.commit_marker import observe_commit
+
+    version = compare_versions(spec_dock.__version__ or "", observe_commit(root, tip, timeout=timeout))
+    if version.relation == "match":
+        return None
+    return version_diagnostic(root, version, location="commit", commit=tip)
