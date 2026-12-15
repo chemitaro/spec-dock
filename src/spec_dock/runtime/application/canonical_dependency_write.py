@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 def mutate_dependency(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
     context.require_writer()
     remove = namespace.command_path == "dependency remove"
-    session = open_write_session(context, namespace, link=False)
+    session = open_write_session(context, namespace, link=False, refresh=not remove)
     selection = session.selection()
     source = session.resolve(namespace.from_target, selection)
     destination = session.resolve(namespace.to_target, selection)
@@ -50,7 +50,7 @@ def mutate_dependency(namespace: argparse.Namespace, context: ProjectContext) ->
             raise ValueError(f"adding {source.id} blocked by {destination.id} is not allowed ({details})")
     edge = f"{source.id}->{destination.id}"
     if namespace.dry_run:
-        effect: EffectStatus = "planned" if changed else "unchanged"
+        effect: EffectStatus | None = "planned" if changed else ("unchanged" if remove else None)
         return _result(session, source.id, "planned", effect, edge, can_apply=True)
     if not changed:
         return _result(session, source.id, "unchanged", "unchanged", edge)
@@ -85,7 +85,7 @@ def _result(
     session: WriteSession,
     scope_id: str,
     status: ResultStatus,
-    effect: EffectStatus,
+    effect: EffectStatus | None,
     edge: str,
     *,
     can_apply: bool = False,
@@ -93,7 +93,7 @@ def _result(
     data = _data(session, scope_id, applied=False)
     if can_apply:
         data = FamilyData("dependency", {**data.result, "can_apply": True})
-    return session.result(status, data, effects=(Effect("dependency-edge", effect, edge),))
+    return session.result(status, data, effects=() if effect is None else (Effect("dependency-edge", effect, edge),))
 
 
 def _data(session: WriteSession, scope_id: str, *, applied: bool) -> FamilyData:

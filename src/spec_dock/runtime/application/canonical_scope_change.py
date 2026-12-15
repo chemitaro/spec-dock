@@ -38,6 +38,7 @@ from spec_dock.runtime.domain.canonical_structure import (
     RemoveBlockedBy,
     SetParent,
     UpsertIssue,
+    move_violations,
 )
 from spec_dock.runtime.infra.canonical_scaffold import remove_empty_bucket
 from spec_dock.runtime.infra.direct_json import _create_guarded_directory
@@ -169,7 +170,7 @@ def lifecycle_scope(namespace: argparse.Namespace, context: ProjectContext) -> O
 def move_scope(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
     """Change only the GitHub parent (replace_parent); the flat catalog directory stays where it is."""
     context.require_writer()
-    session = open_write_session(context, namespace, link=False)
+    session = open_write_session(context, namespace, link=False, refresh=True)
     selection = session.selection()
     target = session.resolve(namespace.target, selection)
     check_expectations(session, namespace, selection, target)
@@ -182,7 +183,7 @@ def move_scope(namespace: argparse.Namespace, context: ProjectContext) -> Operat
     child_number, parent_number = session.node(target.id).number, session.node(new_parent.id).number
     session.reread([child_number, parent_number])
     session.reread_parent(child_number)
-    session.reread_parent(parent_number)
+    session.reread_parent(parent_number, destination=True)
     session.require_kind_unchanged(target.id, *session.scopes.lineage(new_parent.id))
     parent_view = session.scopes.view(new_parent.id)
     if new_parent.id == target.id or target.id in {
@@ -192,6 +193,11 @@ def move_scope(namespace: argparse.Namespace, context: ProjectContext) -> Operat
     require_open_chain(session, new_parent.id)
     before = session.scopes.view(target.id).parent_id
     changed = before != new_parent.id
+    if changed:
+        violations = move_violations(session.scopes.snapshot, child_number, parent_number)
+        if violations:
+            details = "; ".join(f"{item.code}: {item.message}" for item in violations)
+            raise ValueError(f"moving {target.id} to {new_parent.id} is not allowed ({details})")
 
     def data(changed: bool) -> FamilyData:
         base = _scope_data(session, target.id, changed=changed)

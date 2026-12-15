@@ -9,7 +9,7 @@ state record. run_cycle runs every catalog without letting one failure stop the 
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import json
 import os
 from pathlib import Path
@@ -17,7 +17,7 @@ import socket
 import stat
 import subprocess
 import sys
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from spec_dock.runtime.application.canonical_errors import (
     ADOPT_HELD_NEXT_STEP,
@@ -48,6 +48,7 @@ from spec_dock.runtime.application.canonical_errors import (
     canonical_failure,
 )
 from spec_dock.runtime.application.canonical_unregister import preview_guidance
+from spec_dock.runtime.application.dependency_cycles import cycle_findings
 from spec_dock.runtime.domain.canonical_changeset import Changeset
 from spec_dock.runtime.domain.canonical_content import FORMAT_FILE, format_writable, read_format
 from spec_dock.runtime.domain.canonical_layout import (
@@ -105,7 +106,7 @@ from spec_dock.runtime.infra.github_structure import (
 )
 from spec_dock.runtime.infra.state_root import resolve_state_root
 from spec_dock.runtime.presentation.command_data import CanonicalCycleData, FamilyData
-from spec_dock.runtime.presentation.envelope import Effect, OperationResult
+from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
 if TYPE_CHECKING:
     import argparse
@@ -188,6 +189,7 @@ class RepositoryResult:
     probe: ProbeLabel
     refreshed: bool
     dashboards_written: int = 0
+    findings: tuple[Diagnostic, ...] = ()
 
     def to_json(self) -> dict[str, object]:
         return {
@@ -195,6 +197,7 @@ class RepositoryResult:
             "probe": self.probe,
             "refreshed": self.refreshed,
             "dashboards_written": self.dashboards_written,
+            **({"findings": [asdict(item) for item in self.findings]} if self.findings else {}),
         }
 
 
@@ -940,7 +943,7 @@ def refresh_structures(entries: Sequence[RegistryEntry], ctx: SyncContext) -> li
 
     Its failures stay in probe.json and never change steps 1-6.
     """
-    from spec_dock.runtime.infra.github_snapshot import ensure_fresh
+    from spec_dock.runtime.infra.github_snapshot import SnapshotStore, ensure_fresh
 
     results: list[RepositoryResult] = []
     seen: set[str] = set()
@@ -948,6 +951,8 @@ def refresh_structures(entries: Sequence[RegistryEntry], ctx: SyncContext) -> li
         if entry.repository is None or entry.repository in seen:
             continue
         seen.add(entry.repository)
+        findings: tuple[Diagnostic, ...] = ()
+        repository = None
         try:
             repository = GithubRepository.parse(entry.repository)
             fresh = ensure_fresh(
@@ -956,10 +961,17 @@ def refresh_structures(entries: Sequence[RegistryEntry], ctx: SyncContext) -> li
         except (GithubStructureError, OSError, ValueError, TimeoutError):
             probe: ProbeLabel = "failed"
             refreshed = False
+            if repository is not None:
+                with suppress(OSError, ValueError, TimeoutError):
+                    saved, _ = SnapshotStore(ctx.state_root, repository).load()
+                    if saved is not None:
+                        findings = cycle_findings(saved, stale=True)
         else:
             probe = "failed" if fresh.probe == "failed" else ("changed" if fresh.probe == "changed" else "unchanged")
             refreshed = fresh.refreshed
-        results.append(RepositoryResult(entry.repository, probe, refreshed))
+            if fresh.snapshot is not None:
+                findings = cycle_findings(fresh.snapshot, stale=fresh.stale)
+        results.append(RepositoryResult(entry.repository, probe, refreshed, findings=findings))
     return results
 
 
@@ -979,9 +991,21 @@ def cycle_operation_result(
             instructions.append(step)
     data = CanonicalCycleData(rows, [item.to_json() for item in cycle.repositories])
     if not failed:
+        if any(item.findings for item in cycle.repositories):
+            return OperationResult(
+                command,
+                "partial",
+                data,
+                7,
+                effects=effects,
+                error=Diagnostic("DEPENDENCY_CYCLE", "Dependency cycles found in the reported repositories", {}),
+                recovery=RecoveryInstructions((
+                    "spec-dock workspace sync --source github",
+                    "spec-dock workspace validate",
+                )),
+            )
         return OperationResult(command, "succeeded" if effects else "unchanged", data, 0, effects=effects)
     first = next(item.error for item in cycle.catalogs if item.result in ("paused", "error"))
-    from spec_dock.runtime.presentation.envelope import Diagnostic, RecoveryInstructions
 
     code = first.code if first else "SYNC_FAILED"
     diagnostic = Diagnostic(code, first.message if first else "a catalog could not be synced", {})
@@ -1037,7 +1061,20 @@ def run_cycle_once(root: Path) -> CycleResult | None:
         with suppress(OSError, TimeoutError):
             append_log(root, f"registry unreadable: {error}")
         return None
-    return run_cycle(entries, SyncContext(root), registered=True)
+    ctx = SyncContext(root)
+    cycle = run_cycle(entries, ctx, registered=True)
+    for row in cycle.repositories:
+        if not row.findings:
+            continue
+        details = row.findings[0].details
+        edge = cast("list[dict[str, object]]", details["edges"])[0]
+        _log_line(
+            ctx,
+            f"error DEPENDENCY_CYCLE repository={row.repository} stale={str(details['stale']).lower()} "
+            f"components={len(row.findings)} edge={edge['from']} -> {edge['to']} "
+            f"kind={edge['kind']} declared_by={edge['declared_by']}",
+        )
+    return cycle
 
 
 def run_canonical_sync(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:

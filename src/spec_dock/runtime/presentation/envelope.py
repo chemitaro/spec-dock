@@ -9,6 +9,7 @@ from typing import Generic, Literal, TypeVar, cast
 
 from spec_dock.runtime.presentation.command_data import (
     ActiveData,
+    CanonicalCycleData,
     CanonicalStatusData,
     DiagnosticData,
     FamilyData,
@@ -196,6 +197,13 @@ def render_text(
     stdout_lines = [f"spec-dock: {result.status} ({result.command})"]
     if isinstance(result.data, SyncData):
         stdout_lines.extend(_sync_text(result.data))
+    elif isinstance(result.data, CanonicalCycleData):
+        for row in result.data.repositories:
+            for finding in cast("list[dict[str, object]]", row.get("findings", [])):
+                stdout_lines.append(
+                    f"finding [{_field_text(finding['code'])}] {_text_escape(str(finding['message']))} "
+                    f"details={json.dumps(_redact(finding['details']), ensure_ascii=False)}"
+                )
     elif result.command == "dependency list" and isinstance(result.data, FamilyData):
         stdout_lines.append(f"scope_id={_field_text(result.data.result['scope_id'])}")
         for view in (dependency_view,) if dependency_view is not None else ("declared", "effective"):

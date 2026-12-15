@@ -527,6 +527,8 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 - `--offline` を付けた読むコマンドは、GitHub に何も送らず、保存したスナップショットを古いもの（警告 `GITHUB_SNAPSHOT_STALE`）として示します。`--source github --offline` は止まります。`canonical sync` と `canonical resume` は `--offline` を受け付けません。
 - GitHub につながらないとき、読むコマンドは古いスナップショットで示し、`GITHUB_SNAPSHOT_STALE` を警告に入れます。書くコマンドは書く前に止まります。
 
+構造の図の「依存が循環しています」は、リポジトリ全体のエラーです。`spec-dock workspace sync --source github --json` の `data.findings` を見ます。`details.edges` で `kind` が `dependency` の辺の `declared_by`（宣言元）と `to`（前提）を確かめ、不要な宣言だけを `spec-dock dependency remove` で外します。取り直して `spec-dock workspace validate` で確かめます。[依存の循環を調べて解消する](reference_cli.md#依存の循環を調べて解消する)に例があります。
+
 ## 制約
 
 - mainのチェックアウトが sparse-checkout だと、カタログがその設定を引き継ぎ、仕様が見えないことがあります。カタログでは sparse-checkout を使わないでください。
@@ -643,7 +645,9 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 | `READINESS_NOT_SATISFIED` | 3（`work start`） | `spec-dock dependency check <ID>` で止めているものを確かめ、前提を完了させる |
 | `READINESS_UNKNOWN`、`DEPENDENCY_NOT_IN_SNAPSHOT` | 警告（読むコマンド、`dependency check`） | `spec-dock workspace sync --source github` で取り直す。続くなら示した依存先を GitHub で確かめる |
 | `DEPENDENCY_NOT_SCOPE` | 警告 | Scope でない Issue への依存です。意図どおりならそのまま、違えば `spec-dock dependency remove` |
-| `DEPENDENCY_CYCLE`、`DEPENDENCY_INVALID`、`DEPENDENCY_FOREIGN_REPOSITORY` | 3（`dependency add`）／警告（構造の異常） | 循環や別のリポジトリへの依存を GitHub で外す（`spec-dock dependency remove`） |
+| `DEPENDENCY_CYCLE` | 3（`dependency add`、`scope move` の拒否理由）／7（両同期で循環だけのとき） | `canonical sync` の保存と push は `data.catalogs` と `effects` で、循環は `data.repositories[].findings` で確かめる。保存の失敗や一時停止は終了3または6が優先する |
+| `DEPENDENCY_INVALID` | 3（`dependency add`、`scope move` の拒否理由）／警告（構造の異常） | 自分自身・祖先・子孫への宣言を確かめる |
+| `DEPENDENCY_FOREIGN_REPOSITORY` | 3（`dependency add`）／警告（構造の異常） | 別のリポジトリへの依存を GitHub で確かめる |
 | `PARENT_MISSING`、`PARENT_INVALID`、`PARENT_FOREIGN_REPOSITORY`、`SUB_ISSUE_FOREIGN_REPOSITORY`、`KIND_LABEL_MULTIPLE` | 3（書くコマンド）／警告（構造の異常、`workspace validate`） | 示した Issue のラベルと親子を GitHub で直す（`spec-dock scope move <ID> --parent <親>` など） |
 | `DESCENDANT_STATUS_UNKNOWN` | 3（`scope close` など） | 子の Issue（別のリポジトリの sub-issue や、ID を決められない子）を GitHub で確かめて直す |
 | `SCOPE_KIND_CHANGED` | 3（書くコマンド、`work start`、`branch`）／警告（読むコマンド、`workspace validate`） | GitHub の種類のラベルを元に戻す。種類を変えるのが意図なら、`spec-dock scope create <新しい種類> --assurance <値> --assurance-reason <理由>` で作り直す（新しい Scope は CUE の Scope）。古い `requirement.md`、`design.md`、`plan.md` の中身は、新しい `requirement.cue`、`design.cue`、`plan.cue` に書き写す（`.md` をそのまま移すと `SCOPE_FORMAT_CONFLICT`）。`artifacts/`、`discussions/` などほかのファイルは新しい `<区切り>/<ID>/` に移し、`report.md` は新しいものに統合する。最後に古い Scope を今の ID で `spec-dock scope delete <今の ID>` |
