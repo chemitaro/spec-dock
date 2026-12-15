@@ -9,52 +9,33 @@
 <!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
 <script type="text/markdown" id="ds-source">
 ---
-title: この Scope の説明資料（題名を書き換えます）
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
-status: 下書き
+title: 本体と作業ツリーのどちらが古いかを調べる
+lead: SpecDock の本体を更新しても、作業ツリーの資料やスキルは自動では変わりません。更新する前に、対象の版とファイルの状態を確認します。
+category: iss-00764
+audience: 作業ツリーの更新を担当する人
+status: 仕様
 ---
 
-<!-- spec-dock:explanation-skeleton -->
-<!-- 雛形から書き換えたら、上の印の行を消します。印が残っていると、検査は「雛形のまま」と判定します。 -->
+## 版の向きを見る
 
-## この資料で分かること
+この仕様が入った本体で、調べたい作業ツリーの中から `spec-dock installation show --json` を実行します。`data.result` の `package_version` が本体、`version_file` が配布物の版です。次は隔離環境での例です。
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 短い Scope なら、1〜2項目でかまいません。
-:::
+| 本体 | 配布物 | relation | 確認すること |
+|---|---|---|---|
+| 0.9.10 | 0.9.10 | match | ほかの資産に改変がないか |
+| 0.9.10 | 0.9.9 | checkout_older | 更新が許可され、既知の旧版か |
+| 0.9.9 | 0.9.10 | package_older | 新しい配布物に合う検証済み本体があるか |
+| 0.9.10 | 不明 | undetermined | reason が欠損か、読取りや形式の問題か |
 
-## 背景と目的
+## 更新を判断する
 
-なぜこの Scope に取り組むのか、どの問題を解決するのかを具体的に説明します。
+本体が古い場合や本体の版が不明な場合は、更新の計画も適用も止まります。配布物が古くても、凍結中や許可を確認できない対象では更新を計画しません。編集されたファイルは `assets` の `unknown` を手掛かりに、退避して手動で照合します。
 
-## 全体の構成
+## 更新後に確かめる
 
-構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
+外部への保全と復元検証を済ませ、必要なファイルを入れ替え、旧ファイルを退役させてから、最後に版印を更新します。途中で止まったら、保全先と現物を残して `effects` を確認します。版印だけを手で書き換えないでください。
 
-```plantuml id=overview
-@startuml
-title 全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象の仕組み" as System
-database "データ" as Data
-User -> System : 操作する
-System -> Data : 読み書きする
-System --> User : 結果を返す
-@enduml
-```
-
-## 確認方法
-
-読者が手元で確かめられる手順を書きます。
-
-```sh
-spec-dock active show --json
-```
+終了値が 0 で、再度の調査で版が一致し、更新対象の資産がすべて `current` であることを確認します。許可された対象では `spec-dock installation update --dry-run` で退役を含む予定が残っていないことも確かめます。
 </script>
 <script src="../../../design-system/ds.js"></script>
 </head>
