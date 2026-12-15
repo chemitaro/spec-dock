@@ -36,7 +36,7 @@
 .gt-prereq { position:absolute; bottom:4px; height:6px; background:var(--ds-accent); border-radius:3px; }
 .gt-hidden { position:absolute; top:10px; left:15px; color:var(--ds-accent); }
 .gt-agents { font-size:11px; margin-top:4px; }
-.gt-marks .orca-marks { display:flex; flex-wrap:wrap; gap:5px; padding-top:8px; }
+.gt-marks { display:flex; min-width:0; padding-top:8px; }
 .gt-orca { color:var(--ds-warn); margin-right:12px; }
 .gt-world .gt-overlay { inset:0; pointer-events:none; overflow:visible; z-index:auto; }
 .gt-world .gt-overlay .gx-world { width:100%; height:100%; }

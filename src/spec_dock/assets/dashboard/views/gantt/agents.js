@@ -84,7 +84,7 @@ export function paintAgents(root, ctx, layout, open) {
     const issue = layout.owners.get(n)?.n?.kind === "issue";
     const expanded = open.has(key);
     const html = (issue && agents.length ? `<button data-agents="${n}" aria-expanded="${expanded}">${count} ${expanded ? "−" : "＋"}</button>` : count)
-      + (expanded && agents.length ? `<div class="gt-marks" data-orca-scope="${esc(key)}" data-orca-max="all"></div>` : "");
+      + (expanded && agents.length ? `<div class="gt-marks sd-orca" data-orca-scope="${esc(key)}" data-orca-max="all"></div>` : "");
     if (slot.dataset.content !== html) {
       slot.innerHTML = html;
       slot.dataset.content = html;

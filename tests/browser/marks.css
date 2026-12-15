@@ -1,2 +1,2 @@
-.orca-marks { display:inline-flex; gap:4px }
+.orca-marks { display:inline-flex; flex-wrap:wrap; gap:4px }
 .orca-mark { display:inline-block; font:12px monospace; border-radius:5px; padding:2px 4px; color:white; background:#3262b4 }
