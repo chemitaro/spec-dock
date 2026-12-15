@@ -2,43 +2,12 @@ package spec
 
 goal: "対象の観測→通常操作での通知→変更停止→更新と再開の順に、各段階を独立して検証できるようにする。2026-12-15 の本人決定 Q1〜Q5 を反映した。"
 planning: """
-	未起票。specdock/v1 の slices が数字のキーしか受け付けないため、下の20桁のキーは採番前の参照専用（末尾1〜4が A〜D）。Scope ID、採番予想、予約、依存登録ではない。CLI への入力や GitHub リンクに使わない。
-	仕様審査の合格後、統括が A〜D を起票する。GitHub が割り当てた実 ID へ slices のキーと after を一緒に置換し、親・依存・各保証理由を実物と照合する。scope check と変更後の仕様審査を経てから実装へ進む。
-	proposal は起票用の確定値。depends_on は先に完了する子を A〜D で表し、acceptance は slices の詳細を参照する。起票後の題名の正本は GitHub、保証レベルの正本は各子の requirement.cue とし、起票用の重複は置換時に取り除く。
+	統括が epic-00763 の直下に A（iss-00764）、B（iss-00765）、C（iss-00766）、D（iss-00767）を起票した。題名は GitHub、保証レベルと理由は各 Issue の requirement.cue が正本。
+	after は当該 Issue の開始に先立ち完了する直接の依存先を示す。各 Issue の親と依存は scope show と dependency list で照合する。coord が子ごとの実装割当と結合確認を統括する。
 	"""
-proposal: {
-	A: {
-		title: "本体と配布物の版を表示し、逆向きの更新を防ぐ"
-		assurance: "strict"
-		reason: "公開する診断と保全済み資産の更新順序を変えるため。"
-		depends_on: []
-		acceptance: slices["iss-99999999999999999991"].acceptance
-	}
-	B: {
-		title: "閲覧時に版ずれを知らせ、常駐・定期保存・CI の動作を保つ"
-		assurance: "strict"
-		reason: "公開出力と複数の登録先の保存・検査に影響するため。"
-		depends_on: ["A"]
-		acceptance: slices["iss-99999999999999999992"].acceptance
-	}
-	C: {
-		title: "版の合わない作業ツリーと切替先への変更を実行前に止める"
-		assurance: "strict"
-		reason: "作業の開始・完了を含む変更の可否を横断して変えるため。"
-		depends_on: ["B"]
-		acceptance: slices["iss-99999999999999999993"].acceptance
-	}
-	D: {
-		title: "凍結先を維持して本体と配布物を切り替える手順を配布し、結合を検証する"
-		assurance: "strict"
-		reason: "共有本体の切替と利用中の作業ツリーの互換性、凍結方針を同時に守るため。"
-		depends_on: ["C"]
-		acceptance: slices["iss-99999999999999999994"].acceptance
-	}
-}
 method: "sdd。要件前に13登録の版と分類、方式選択前に CLI の分岐とコミット検査、計画前に更新の順序と常駐の再起動条件を確認した。本人の運用判断は discussions/owner-decision-01.md による。性能の優劣や全リポジトリでの更新成功を仮定しない。"
 slices: {
-	"iss-99999999999999999991": {
+	"iss-00764": {
 		covers: ["R-01", "R-03", "R-04", "F-01", "F-02", "F-04"]
 		after: []
 		session: "coord"
@@ -46,25 +15,25 @@ slices: {
 		acceptance: "0.9.9 と 0.9.10 の両方向、版印だけ違う例、同版で他資産が unknown、未導入、欠損、不正入力、読取り中の交換を比較。show の既存分類・追加値と一行診断を照合。逆更新・未知改変・保全失敗は置換ゼロ。退役前後の障害で版印の公開順、残ったファイルと effects を照合。正常更新後は再実行で変更なし。"
 		check: "uv run pytest tests/unit/domain tests/unit/infra tests/unit/application tests/integration/test_issue413_assets.py tests/integration/test_issue421_claude_skill_retirement.py"
 	}
-	"iss-99999999999999999992": {
+	"iss-00765": {
 		covers: ["R-01", "R-03", "R-04", "R-05", "R-06", "F-01", "F-03", "F-05"]
-		after: ["iss-99999999999999999991"]
+		after: ["iss-00764"]
 		session: "coord"
 		text: "B｜対象を読むたびに版ずれを知らせ、常駐・同期・CI の既存動作を保つ。D-02〜04・06。全経路の分類と閲覧での通知を担う。変更の停止は C。"
 		acceptance: "全 leaf と引数による先行・通常の両経路を表に照合。閲覧の成功・既存失敗・HTML・JSON、実験と schema 3、補完、Git 外を確認。登録先混在のサーバー・登録同期と本体交換時の exit 75 を fake 時計で分ける。作業ツリーと指定コミットを逆にした2例、既知旧版・未知・欠損で 0 / 7、利用側見本と提供側 wheel の起動経路を確認。"
 		check: "uv run pytest tests/unit/commands tests/unit/presentation tests/unit/application/test_canonical_check.py tests/cli_runtime tests/integration/test_issue434_ci_check.py tests/integration/test_issue434_workflow_sample.py tests/integration/test_issue691_service_version_missing.py"
 	}
-	"iss-99999999999999999993": {
+	"iss-00766": {
 		covers: ["R-02", "R-03", "R-04", "R-05", "F-01", "F-02", "F-03", "F-04", "F-06"]
-		after: ["iss-99999999999999999992"]
+		after: ["iss-00765"]
 		session: "coord"
 		text: "C｜版の合わない作業ツリーと切替先への変更を実行前に拒否する。D-01〜05。B の分類を共有し、この段階で停止条件と復旧例外を確定する。"
 		acceptance: "本体が古い場合も含め、入口で失敗なら GitHub 呼出し・書き込み・hook がゼロ。CLI と shim の両方で終了3と一行、--json、--offline、--yes、dry-run、--project と cwd の逆転、--target 競合を確認。切替先だけ不一致、bootstrap 実行先・remove 対象だけ不一致、単独の canonical sync と登録同期の区別、実行途中の交換、進行中の finish、更新後の再試行を照合。例外で既存の実験・保全・確認条件を迂回できない。"
 		check: "uv run pytest tests/unit/commands tests/unit/application tests/cli_runtime tests/integration/test_issue413_shim.py tests/integration/test_issue440_g3_git_boundary.py"
 	}
-	"iss-99999999999999999994": {
+	"iss-00767": {
 		covers: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "R-07", "F-01", "F-02", "F-03", "F-04", "F-05", "F-06"]
-		after: ["iss-99999999999999999993"]
+		after: ["iss-00766"]
 		session: "coord"
 		text: "D｜凍結先を残して本体と利用中の作業ツリーを更新する手順を配布し、結合を確認する。D-01〜07。全体の受け入れ担当。実際の製品リポジトリや共有本体の更新は別作業。"
 		acceptance: "help、配布元の reference_cli.md・migration.md・関連スキル、変更資産の inventory と過去ハッシュを照合。新規 wheel と隔離した既存利用先で更新表を作成し、通常・旧版・逆方向・不正・凍結・未確認・別 clone・別 worktree を含む一巡を再現。同版でも凍結または台帳未確認なら変更割当と更新発行がゼロ、本人の解除決定後に台帳を更新し再検査して再開できる。更新前後と戻した後の版・分類、PR 検査、他の root の不変、未完了の worker の扱いを証跡化。"
@@ -104,5 +73,5 @@ gates: {
 	test_commands: ["make lint", "uv run pytest"]
 	record_paths: ["report.md"]
 	merge: "agent"
-	basis: "担当案は model-effort/policy.md §2。実装 PR のマージはリポジトリ AGENTS.md の 2026-12-12 本人指示に従い検証合格後。今回の担当は仕様審査まで。子の起票と実装は行わない。"
+	basis: "担当案は model-effort/policy.md §2。実装 PR のマージはリポジトリ AGENTS.md の 2026-12-12 本人指示に従い検証合格後。Epic の仕様担当は子の実装を兼ねない。"
 }
