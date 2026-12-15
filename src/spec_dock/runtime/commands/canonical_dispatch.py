@@ -71,6 +71,7 @@ from spec_dock.runtime.application.todo_commands import (
 )
 from spec_dock.runtime.application.todo_list import list_todos, show_todo
 from spec_dock.runtime.application.todo_settings import show_settings
+from spec_dock.runtime.cli.catalog import MUTATING_LEAF_PATHS
 from spec_dock.runtime.commands.pr import run_pr
 from spec_dock.runtime.presentation.envelope import OperationResult
 
@@ -168,6 +169,20 @@ REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
     "todo list": list_all,
     "todo show": show_ref,
     "todo settings": show_settings,
+}
+
+
+# Only the route that answered matters. A declined early handler has no policy
+# effect on the subsequent checkout command.
+VERSION_POLICY: dict[tuple[str, str], str] = {
+    **{("canonical", path): "change" if path in MUTATING_LEAF_PATHS else "read" for path in CANONICAL_HANDLERS},
+    **{("early", path): "independent" for path in REPOSITORY_INDEPENDENT_HANDLERS},
+    ("early", "canonical check"): "commit",
+    ("early", "todo settings"): "settings",
+    ("raw", "workspace doctor"): "diagnosis",
+    ("utility", "help"): "utility",
+    ("utility", "completion"): "utility",
+    **{("installation", f"installation {verb}"): verb for verb in ("init", "show", "update", "uninstall")},
 }
 
 
