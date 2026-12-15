@@ -49,3 +49,31 @@ ID: "iss-00758"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+## Phase B 実装の記録（ワーカーの代替記録 .workbench/implement/iss-00758/report.md から統括が転記、2026-12-15）
+
+## Phase B
+基点と環境は start.md 参照。正本は OS_ACCESS_DENIED のためこのファイルを統括が転記する。依頼書どおり plan.cue の status を含め契約3点は固定し、進捗はここに記録する。区切りの審査なし。
+
+### S-01 done 1c1268aee
+uv run pytest -q tests/unit/presentation/test_dashboard_gantt.py は gantt_document がなく2 failed exit 1 → 明示的な変換を追加し2 passed exit 0。T-01〜05 を共通の GanttExamples にまとめ、uv run pytest tests/unit/presentation tests/unit/domain -k gantt は41 passed、1671 deselected、exit 0。make lint と spec-dock scope check iss-00758 --json は各 exit 0。
+
+### S-02 done 3e9292317
+uv run pytest -q tests/integration/test_dashboard_gantt.py は404で1 failed → GET 追加で1 passed。uv run pytest -q tests/unit/application/test_dashboard_gantt.py は取得不能500で1 failed → summary と503を共有し1 passed。-k rejections は余分な階層で view 1回のため1 failed → 受付で404とし1 passed。各 Red exit 1、Green exit 0。T-06〜09、uv run pytest tests/unit/application tests/integration tests/cli_runtime/test_issue529_dashboard_server.py -k dashboard は190 passed、585 deselected、exit 0。make lint と spec-dock scope check iss-00758 --json は各 exit 0。
+
+### S-03 done 18858119c
+既存挙動の回帰試験。T-01〜05 共通8例を実 HTTP でも確認。T-10〜12 の負の対照として uv run python 内だけで build_gantt を常に all に固定し pytest.main の -k layout_membership で4件余分と検出、1 failed exit 1。通常の実装で uv run pytest tests/unit/application tests/unit/presentation tests/integration -k 'dashboard or gantt' は914 passed、616 deselected、exit 0。JS が3範囲を全て返す検査を追加後も同数。make lint と spec-dock scope check iss-00758 --json は各 exit 0。製品の追加変更なし。
+
+### B1（iss-00759）への引き渡し
+tests/support/dashboard_gantt.py の large_observation() は実データを使わない StructureSnapshot を返す。tests/integration/test_dashboard_gantt.py の server fixture は一時作業場所に隔離し、register で github.com/o/r と別リポジトリを登録、DashboardServer(port=0, probe=Probe(None)) を起動し固定時計 NOW に設定する。同テストの write_snapshot(server.site.state_root, large_observation()) で配置し、paired(server, span) で同版の structure と工程表文書を取得する。実行例は uv run pytest tests/integration/test_dashboard_gantt.py -k 'large_observation or work_band'。終了時は finally で stop。画面担当が同じ観測で試す場合も一時 state_root と人工カタログだけを使う。
+- GET /api/v1/r/github.com/o/r/structure と同じ接頭辞の gantt?range=all、now、next を使う。repository と revision が共に一致する文書だけを併用し、Scope は id と number で照合する。external と missing は照合しない。全体通知は structure、範囲内の原因は nodes[].diagnostics。worktree と進捗は structure にあり、Orca は別の購読を使う。
+- 3 Initiative × 18 Epic、各根の16 Epic に9 Issue、2 Epic に8 Issue。合計537。宣言は同親 Issue 417、同親 Epic 40、同じ根で別 Epic の Issue 間156、Issue が Epic を待つ3、Epic が Issue を待つ1、別の根の Issue 間9。計626。親から展開した363のうち4組は本人宣言を優先し、継承は359。全体で985本。all、now、next の順に nodes と focus は各537、513、420件、edges は985、931、643本、最大段は40、40、19。親子の完了は parent から復元し、edges に加算しない。
+- band_observation() の全体は番号順に1,2,3。Initiative 1 の summary は全子孫の段1〜2。parent をたどって kind=issue の確定段だけを集めた作業の帯は1〜1で、本人の stage が◇3。sibling_observation() の兄弟 Epic 2,4,6 の完了段は3,2,1。6 は子なしで作業の帯がなく◇1だけ。表示順は B1 が決める。focus の direct と indirect は互いに素で、childrenOfPrerequisites は説明の印なので再加算しない。
+
+### S-04 done ab72f9bed638ac8df28870508ea0cee2c4016b94
+uv run pytest -q tests/integration/test_dashboard_gantt.py -k large_observation は生成入口なしで1 failed exit 1 → 1 passed exit 0。-k 'large_observation or work_band' は帯の入口なしで1 failed 1 passed exit 1 → 2 passed exit 0。make lint は zip-instead-of-pairwise で exit 2 → pairwise に整理し exit 0。spec-dock scope check iss-00758 --json は exit 0。uv run pytest tests/unit/application tests/unit/presentation tests/integration は1532 passed、exit 0。T-01〜14 必須例の skip なし。契約3点の SHA-256 は実装後も一致し、画面、構造の図、ドメイン計算、静的資産は変更なし。
+最終 HEAD の uv run pytest は exit 0。================= 5910 passed, 7 skipped in 3164.40s (0:52:44) =================
+
+## 変更と引き継ぎ
+- src/spec_dock/runtime/presentation/dashboard_api.py と src/spec_dock/runtime/application/dashboard_http.py が製品の変更。tests/support/dashboard_gantt.py、tests/unit/presentation/test_dashboard_gantt.py、tests/unit/application/test_dashboard_gantt.py、tests/integration/test_dashboard_gantt.py が試験。
+- 基点5878 passed、7 skipped → 最終5910 passed、7 skipped。Python 3.11.10、UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。git diff --check は exit 0。最終 HEAD clean。仕様との差なし。正本の設定案内は [sandbox_workspace_write] の writable_roots = ["/Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical"]。設定変更なし。進捗はこの記録のみ。Phase C と正本への転記は統括側。
