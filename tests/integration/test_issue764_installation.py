@@ -447,6 +447,57 @@ def test_marker_backup_boundary(
     ]
 
 
+@pytest.mark.parametrize("timing", ["during_verify", "after_mkdir"])
+def test_moved_parent_stops_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], timing: str
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+
+    root = checkout(tmp_path / "root")
+    parent = root / ".agents"
+    (parent / "skills").rename(tmp_path / "saved")
+    outside = tmp_path / "outside"
+    mkdir = os.mkdir
+    create = update.create_missing_parents
+
+    def move_parent():
+        parent.rename(outside)
+        (parent / "skills").mkdir(parents=True)
+
+    def during_verify(base, path, *, on_created, verify):
+        def move_once():
+            if not outside.exists():
+                move_parent()
+            verify()
+
+        create(base, path, on_created=on_created, verify=move_once if parent in path.parents else verify)
+
+    def after_mkdir(path, mode=0o777, *, dir_fd=None):
+        mkdir(path, mode, dir_fd=dir_fd)
+        if path == "skills" and dir_fd is not None and (parent / "skills").is_dir() and not outside.exists():
+            move_parent()
+
+    if timing == "during_verify":
+        monkeypatch.setattr(update, "create_missing_parents", during_verify)
+    else:
+        monkeypatch.setattr(os, "mkdir", after_mkdir)
+    backup = tmp_path / "backup"
+    code = main(["installation", "update", "--target", str(root), "--backup-dir", str(backup), "--yes", "--json"])
+    result = json.loads(capsys.readouterr().out)
+    assert outside.is_dir()
+    assert code == 6 and result["status"] == "partial" and result["error"]["code"] == "INSTALLATION_INCOMPLETE"
+    assert not result["data"]["result"]["created_paths"]
+    assert result["effects"][0] == {"kind": "backup", "target": str(backup), "status": "succeeded"}
+    effects = result["effects"][1:]
+    if timing == "during_verify":
+        assert not (outside / "skills").exists()
+    else:
+        assert (outside / "skills").is_dir()
+        assert effects.pop(0) == {"kind": "installation.directory", "target": ".agents/skills", "status": "unknown"}
+    assert effects and all(e["kind"] == "installation.create" and e["status"] == "not_attempted" for e in effects)
+    assert not any((parent / "skills").iterdir())
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_publication_uses_bounded_marker_reader(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], missing: bool

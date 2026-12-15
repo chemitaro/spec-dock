@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from spec_dock.runtime.application.project_context import resolve_context
 from spec_dock.runtime.application.version_guidance import compare_observation, version_diagnostic
 from spec_dock.runtime.infra.file_publication import (
+    DirectoryCreationIncomplete,
     FilePublicationIncomplete,
     FileRetirementIncomplete,
     FileSnapshot,
@@ -267,7 +268,9 @@ def update_static_assets(
             inputs[asset.path] = published
         verify()
     except (OSError, ValueError, RuntimeError) as error:
-        if isinstance(error, FilePublicationIncomplete) and attempted is not None:
+        if isinstance(error, DirectoryCreationIncomplete):
+            effects.append(Effect("installation.directory", "unknown", error.path.relative_to(git.root).as_posix()))
+        elif isinstance(error, FilePublicationIncomplete) and attempted is not None:
             if error.confirmed:
                 (created if kinds[attempted] == "installation.create" else applied).append(attempted)
             effects.append(Effect(kinds[attempted], "succeeded" if error.confirmed else "unknown", attempted))

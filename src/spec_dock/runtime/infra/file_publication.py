@@ -134,10 +134,18 @@ def verify_existing_parent(path: Path) -> None:
     os.close(descriptor)
 
 
+class DirectoryCreationIncomplete(ValueError):
+    """mkdir succeeded but the directory could not be confirmed at its intended path."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__("created directory could not be verified")
+        self.path = path
+
+
 def create_missing_parents(
     root: Path, path: Path, *, on_created: Callable[[Path], None], verify: Callable[[], object] | None = None
 ) -> None:
-    """Create contained directories, reporting each before subsequent IO can fail."""
+    """Report each new directory only after confirming its parent and path."""
     directory = root
     for part in path.parent.relative_to(root).parts:
         parent = open_guarded_directory(directory)
@@ -148,9 +156,22 @@ def create_missing_parents(
             except FileNotFoundError:
                 if verify is not None:
                     verify()
+                _verify_file_parent(directory, parent)
                 os.mkdir(part, mode=0o755, dir_fd=parent)
+                try:
+                    created = os.stat(part, dir_fd=parent, follow_symlinks=False)
+                    opened = open_guarded_directory(directory)
+                    try:
+                        if not os.path.samestat(created, os.fstat(opened)):
+                            raise ValueError("created directory identity changed")
+                        _verify_file_parent(directory, parent)
+                    finally:
+                        os.close(opened)
+                except (OSError, ValueError, RuntimeError) as error:
+                    raise DirectoryCreationIncomplete(directory) from error
                 on_created(directory)
                 os.fsync(parent)
+                continue
             opened = open_guarded_directory(directory)
             os.close(opened)
         finally:
