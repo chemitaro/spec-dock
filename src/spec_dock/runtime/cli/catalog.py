@@ -169,7 +169,7 @@ HELP_EFFECTS: dict[str, str] = {
     "worktree show": "Read one absolute path in the native Git worktree inventory; no changes.",
     "worktree remove": "Remove one explicit native Git worktree directory; keep its branch.",
     "worktree bootstrap": "Run make init once in one explicit native worktree; hook output is omitted.",
-    "workspace sync": "Observe current Scope lifecycle and same-clone worktree selections without writing files.",
+    "workspace sync": "Observe Scope lifecycle, dependency cycles and same-clone worktree selections.",
     "workspace validate": "Validate the GitHub structure snapshot against the catalog directories and documents; no changes.",
     "workspace doctor": "Read current workspace evidence and explicit raw/legacy diagnostics; no repair.",
     "canonical link": "Find or create this clone's catalog, link this checkout, and register periodic sync.",
@@ -512,6 +512,12 @@ class HelpSpec:
     examples: str
 
 
+_CYCLE_RECOVERY = (
+    " For a cycle in Structure View, run spec-dock workspace sync --source github --json."
+    " For dependency edges, check the declaring Scope (declared_by) and prerequisite (to). Remove only an unwanted"
+    " declaration with dependency remove, then repeat the sync and run spec-dock workspace validate."
+)
+
 HELP_PRECONDITIONS: dict[str, str] = {
     "pr gate": "Requires GitHub read access to OWNER/REPO and an open PR number. No checkout required.",
     "pr link": "Use one canonical Issue branch or select --no-close.",
@@ -529,7 +535,12 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "scope close": "The Scope must resolve; completion requires every descendant to be completed or not planned (an open or unknown one stops it) and the expected state guards must match.",
     "scope reopen": "The Scope must resolve and its expected state guards must match.",
     "scope delete": "Require --backup-dir ABS for a new real backup; descendants require --recursive, incoming edges require --detach-dependencies, and a selected descendant requires --clear-active.",
-    "scope move": "--parent is required and must be the right kind and open, and not the Scope or one of its descendants.",
+    "scope move": (
+        "--parent is required and must be the right kind and open, and not the Scope or one of its descendants."
+        " Newly invalid dependencies on self, ancestors or descendants (DEPENDENCY_INVALID) or new cycle paths"
+        " (DEPENDENCY_CYCLE) through subtree inheritance or parents waiting for children stop before mutation"
+        " with PRECONDITION_FAILED, exit 3, including --dry-run. A move that only breaks a cycle is allowed."
+    ),
     "active show": "The selected worktree must have readable active-selection state.",
     "active set": "Only the same valid direct target is accepted; its selection stays unchanged. Use work start to acquire a selection.",
     "active clear": "--from requires a valid current chain; --all --yes permits discarding observed corrupt regular records. Unknown entries are preserved; ancestors are never promoted.",
@@ -540,7 +551,12 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "branch switch": "The existing branch must contain the target and ancestors; the worktree must be clean; the clone Start lock must be free within --lock-timeout, else START_LOCK_BUSY.",
     "dependency list": "The selected Scope must resolve in the current hierarchy.",
     "dependency check": "The selected Scope must resolve; --source github requires remote access.",
-    "dependency add": "Both endpoints must resolve and the edge must preserve dependency rules.",
+    "dependency add": (
+        "Both endpoints must resolve. New self or ancestor/descendant dependencies (DEPENDENCY_INVALID)"
+        " and new cycles (DEPENDENCY_CYCLE) stop before mutation with PRECONDITION_FAILED, exit 3, even"
+        " with --dry-run. This also blocks a new declaration if either endpoint or an inheriting descendant"
+        " is in, reaches or is reachable from an existing cycle. Repeating a declaration is unchanged."
+    ),
     "dependency remove": "Both endpoints must resolve; --missing-ok permits an absent declared edge.",
     "artifact create": "The owner must be an existing Scope or @root, and the Artifact type must be supported.",
     "artifact import file": "The owner must be an existing Scope or @root, and the regular source file must exist.",
@@ -561,7 +577,11 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "worktree show": "An absolute worktree path must resolve in the same physical Git clone; aliases were retired.",
     "worktree remove": "Use an absolute path in the same clone. Main/current/bare or dirty worktrees cannot be removed. Locked and ignored content require explicit opt-ins and confirmation.",
     "worktree bootstrap": "Use an absolute path in the same clone, a project-owned regular makefile, and --yes. Dry-run never runs make; offline apply is refused.",
-    "workspace sync": "Unknown schemas and unsafe paths are refused even with --allow-invalid; incomplete observations return exit 7.",
+    "workspace sync": (
+        "Unknown schemas and unsafe paths are refused even with --allow-invalid; incomplete observations return exit 7."
+        " Cycles in the observed snapshot (also --offline, --dry-run or --allow-invalid) return partial,"
+        " exit 7 with DEPENDENCY_CYCLE. Worktree findings take priority as SYNC_INCOMPLETE." + _CYCLE_RECOVERY
+    ),
     "workspace validate": "A schema-4 checkout whose catalog is linked; each Scope needs its spec-dock/initiatives/<bucket>/<ID>/ directory and documents, and document bodies are not judged. In CI, use canonical check instead. Invalid or incomplete structure returns exit 7.",
     "workspace doctor": "Use a Git worktree; --raw reports an unreadable workspace declaration instead of stopping, and --legacy only inspects retired files. GitHub probes require a fixed repository, PR and head SHA.",
     "canonical link": "A schema-4 workspace in a clone with a main checkout and Git 2.38 or later. Stops before writing when the catalog path, a link path or the spec-dock/canonical checkout is occupied, when the checkout looks mounted from another machine, or when this process cannot write where it must (including the state root and the periodic job). --no-schedule records the baseline but registers no periodic job.",
@@ -571,7 +591,10 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "installation update": "A schema-4 worktree-writer workspace and known static hashes are required. Changes need a new external --backup-dir under an existing physical parent and --yes; --dry-run writes nothing. Modified or unknown files require manual merge.",
     "installation uninstall": "Use a schema-4 worktree-writer workspace. Remove only known static hashes after a new external --backup-dir and --yes; --dry-run writes nothing. Modified files stop before changes.",
     "canonical check": "A Git checkout containing the commit (default HEAD); no catalog, network or GitHub token is required, and a schema-3 declaration is reported as one problem. Any problem in the commit tree returns exit 7 with each path and its next step.",
-    "canonical sync": "Without --registered: a schema-4 checkout whose catalog is linked. --registered needs no project and reads the registry of --state-root (default ${XDG_STATE_HOME:-~/.local/state}/spec-dock). --loop needs --registered and --detach needs --loop.",
+    "canonical sync": "Without --registered: a schema-4 checkout whose catalog is linked. --registered needs no project and reads the registry of --state-root (default ${XDG_STATE_HOME:-~/.local/state}/spec-dock). --loop needs --registered and --detach needs --loop."
+    " A dependency cycle in a fresh or saved observation returns partial, exit 7 (DEPENDENCY_CYCLE) after"
+    " catalog processing. Check catalogs and effects for saves and pushes. Catalog errors or pauses take"
+    " priority (exit 3 without effects, 6 with effects). --loop logs cycles and continues." + _CYCLE_RECOVERY,
     "canonical accept": "A linked schema-4 checkout; name existing catalog files (relative to spec-dock/initiatives) or --deletions for the held deletions.",
     "canonical restore": "A linked schema-4 checkout; every named path must be held (changes.holds) and exist in the catalog HEAD. Without paths, every held deletion is restored.",
     "canonical resume": "A linked schema-4 checkout whose catalog is paused; --adopt-remote for remote_rewritten or merge_failed, --push-local for remote_deleted.",
@@ -786,9 +809,10 @@ def _help_spec(leaf: str) -> HelpSpec:
     if leaf == "workspace sync":
         target = "The current Scope tree and main/linked worktrees in this Git clone."
         reads = "The GitHub structure snapshot, Git worktree inventory, direct records and their ancestors; --source github refetches the structure first."
+        writes = "None; this command only reads project data. It may refresh the GitHub structure snapshot in the state root."
         does_not = "Does not save derived state, acquire a Start lock, repair selections, or inspect Codex processes."
         json_version = "specdock.cli/v2"
-        json_data = "observed_at, source, complete, worktrees, scopes, counts, findings; process_state=not_observed."
+        json_data = "observed_at, source, complete, worktrees, scopes, counts, findings; process_state=not_observed. See data.findings[].details for members, edges, fetched_at and stale."
     if leaf == "scope check":
         reads = (
             "The Scope's requirement.cue, design.cue, plan.cue and explanation.html, the shipped type of its schema,"
@@ -882,7 +906,7 @@ def _help_spec(leaf: str) -> HelpSpec:
         reads = "The registry and each catalog's state.json, the catalog work tree and changesets, origin's spec-dock/canonical, and the GitHub structure probe (conditional requests)."
         writes = "Catalog commits (save and merge, never forced), the push to origin, state.json and the sync log in the state root, and the structure snapshot."
         does_not = "Does not force-push, rebase, leave conflict markers, or save held changes (mass deletions, secrets, files over 10 MiB)."
-        json_data = "catalogs[] (catalog, result, saved_commit, merged, pushed, conflicts, holds, blocking, skipped_reason, paused, error) and repositories[] (repository, probe, refreshed, dashboards_written (always 0; kept for compatibility))."
+        json_data = "catalogs[] (catalog, result, saved_commit, merged, pushed, conflicts, holds, blocking, skipped_reason, paused, error) and repositories[] (repository, probe, refreshed, dashboards_written (always 0; kept for compatibility)). With cycles, data.repositories[].findings includes members, edges, fetched_at and stale in details."
         confirmation = "No final confirmation is required; the periodic job runs this leaf."
     elif leaf == "canonical accept":
         target = "Held paths of this clone's catalog."
@@ -1037,7 +1061,7 @@ def _help_spec(leaf: str) -> HelpSpec:
         confirmation = "No final confirmation is required for a title edit."
     elif leaf == "scope move":
         reads = (
-            "The GitHub structure snapshot checked at decision freshness and the target and new parent Issues"
+            "A full GitHub structure refetch (also on --dry-run), then the target and new parent Issues"
             " and parents read again."
         )
         writes = (
@@ -1061,6 +1085,12 @@ def _help_spec(leaf: str) -> HelpSpec:
     elif leaf.startswith("dependency "):
         reads = "Blocked-by and inherited edges in the GitHub structure snapshot, and the direct record for selectors; --source github refetches the structure first."
         does_not = "Does not change direct selection or Git checkout, acquire a Start lock, or persist GitHub state."
+        if leaf == "dependency add":
+            reads = (
+                "A full GitHub structure refetch (also on --dry-run), both endpoints and the original blocked-by"
+                " list read again, and the direct record for selectors."
+            )
+            does_not = "Does not change direct selection or Git checkout, or acquire a Start lock."
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."

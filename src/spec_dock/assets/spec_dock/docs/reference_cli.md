@@ -42,7 +42,7 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C20 | `branch switch` | `TARGET [--name NAME]` | 同cloneのStart lock内でbranchへcheckoutし、selection取得/解除は行いません。lockを--lock-timeout内に取れなければSTART_LOCK_BUSYで止まります。 | Gitのみ |
 | C21 | `dependency list` | `TARGET [--view {declared,effective}]` | 宣言/継承依存を表示します。 | 読取りのみ |
 | C22 | `dependency check` | `TARGET [--source github]` | readinessと根拠を観測します。既定は構造のスナップショット、`--source github`は取り直してから判定します。 | 読取りのみ |
-| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。重複はunchangedです。 | GitHubの依存 |
+| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。重複はunchangedです。循環に関わる新規の宣言は終了3で止めます。 | GitHubの依存 |
 | C24 | `dependency remove` | `--from TARGET --to TARGET [--missing-ok]` | 指定のblocked-byをGitHubから外します。 | GitHubの依存 |
 | C25 | `artifact create` | `--scope ARTIFACT_SCOPE --type {blank,research,interview,disc,decision-candidate,adr} --title TITLE [--slug SLUG]` | templateから一件のMarkdownをno-replace公開します。 | Artifact |
 | C26 | `artifact import file` | `PATH --scope ARTIFACT_SCOPE` | 一件のregular fileをopaque evidenceとして保存します。 | Artifact |
@@ -53,7 +53,7 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C31 | `worktree show` | `ABS` | 一つのnative worktreeを表示します。 | 読取りのみ |
 | C32 | `worktree remove` | `ABS [--unlock] [--discard-ignored]` | 明示作業場を除去し、branchを残します。 | native Git、対象directory |
 | C33 | `worktree bootstrap` | `ABS` | project-owned make initを一回実行します。 | 任意project処理 |
-| C34 | `workspace sync` | `[--source github] [--allow-invalid]` | 複数WTの予約・論理active・祖先とlifecycleを都度観測します。 | 読取りのみ |
+| C34 | `workspace sync` | `[--source github] [--allow-invalid]` | 複数WTの予約・論理active・祖先とlifecycleを都度観測します。循環があれば終了7です。 | 読取りのみ（構造のスナップショットは更新することがあります） |
 | C35 | `workspace validate` | `[--require-nodes]` | 構造のスナップショットとカタログのディレクトリ・文書を照らして検証します。CIでは`canonical check`を使います。 | 読取りのみ |
 | C36 | `workspace doctor` | `[--raw] [--legacy] [--github-repo OWNER/REPO --github-pr NUMBER --github-head-sha SHA] [--github-extended]` | 明示した現在/旧状態・capabilityをread-only診断します。 | 読取り、明示時GitHub照会 |
 | C37 | `installation show` | `[--target ABS]` | package版と一つのWTのstatic資産分類を表示します。 | 読取りのみ |
@@ -65,12 +65,12 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C43 | `canonical check` | `[--commit REV]` | 指定commit（既定HEAD）のtreeに仕様のpath・`.meta.json`がなく、版4の宣言・static資産・ignore規則が揃うかをCI向けに検査します。問題はpathと次の1手付きでexit7です。workflow見本は `docs/ci/spec-dock-check.yml` です。 | 読取りのみ |
 | C44 | `canonical link` | `[--no-schedule]` | このcloneのカタログ（mainの`spec-dock/.canonical`）を探すか作ってlockし、除外の3行を足し、mainとこのチェックアウトの`spec-dock/initiatives`をカタログへのリンクにし、定期の同期に登録します（登録簿、定期の実行、基準）。`--no-schedule` は登録せず基準だけを記録します。何度実行しても同じ結果です。 | カタログのworktree、`info/exclude`、リンク、状態の置き場、定期の実行 |
 | C45 | `canonical status` | 共通optionのみ | カタログ、リンク、除外、読み書きの可否、ツールの設定の1行（Codex、Claude Code、Antigravity）、定期の同期、未保存と保留、形式、git、構造のスナップショットを示し、問題ごとに次の1手を示します。GitHubに問い合わせません。 | 読取りのみ |
-| C46 | `canonical sync` | `[--registered] [--state-root PATH] [--loop [--detach]]` | カタログの保存、取り込み、pushを1回行います（強制pushしません）。`--registered` は登録簿のすべてのカタログを処理し、`--loop` はsystemdのない環境の常駐のプロセスとして60秒ごとに動きます。日常は定期の実行が動かします。 | カタログのcommit、push、状態の置き場 |
+| C46 | `canonical sync` | `[--registered] [--state-root PATH] [--loop [--detach]]` | カタログの保存、取り込み、pushを1回行います（強制pushしません）。`--registered` は登録簿のすべてのカタログを処理し、`--loop` はsystemdのない環境の常駐のプロセスとして60秒ごとに動きます。日常は定期の実行が動かします。循環だけなら単発の実行は保存処理の後に終了7を返します。 | カタログのcommit、push、状態の置き場 |
 | C47 | `canonical accept` | `[PATH...] [--deletions]` | 保留した変更（秘密情報らしいもの、大きすぎるファイル、大量の削除）を、次の同期で保存してよいと記録します。中身が変われば効きません。 | `.runtime/accepted.json` |
 | C48 | `canonical restore` | `[PATH...]` | 保留中のパス（パスなしは保留中の削除）を、カタログのHEADの内容に戻します。commitしません。 | カタログの作業ツリー |
 | C49 | `canonical resume` | `--adopt-remote` \| `--push-local` | 一時停止したカタログの同期を、利用者が決めた扱いで再開します。 | 状態の置き場、`--push-local` はpush |
 | C50 | `canonical remove` | `[--yes]` | 未保存と未pushがないことを確かめてから、このcloneのリンク、カタログ、除外、定期の同期の登録を外します。ブランチは消しません。 | リンク、カタログ、`info/exclude`、状態の置き場、定期の実行 |
-| C51 | `scope move` | `TARGET --parent TARGET` | ScopeのGitHubの親だけを付け替えます（sub-issueの`replace_parent`）。カタログの平らなディレクトリは動きません。このチェックアウトが対象かその子孫を選んでいれば`spec-dock/active`のリンクを整えます。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | GitHubの親子、active link |
+| C51 | `scope move` | `TARGET --parent TARGET` | ScopeのGitHubの親だけを付け替えます（sub-issueの`replace_parent`）。新しい循環や禁止される依存を生む付け替えは終了3で止めます。カタログの平らなディレクトリは動きません。このチェックアウトが対象かその子孫を選んでいれば`spec-dock/active`のリンクを整えます。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | GitHubの親子、active link |
 | C52 | `scope check` | `TARGET` | 1つのScopeの仕様をインターネットなしで検査します。CUEのScope（`requirement.cue`）は、型・リポジトリの型（`spec-dock/cue/*.cue`）と一緒に`cue`（v0.17.1以上）で評価し、形の誤り（`CUE_INVALID`）、つながりの指摘（`SPEC_FINDINGS`）、保証レベルの置き場、説明資料の形を、ファイルと直し方つきで示します。誤りがあれば終了コード7（`SCOPE_CHECK_FAILED`）。MarkdownのScopeは`checked=false`で成功します。`work finish`も閉じる前に同じ検査をします。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | 読取りのみ |
 | C53 | `scope render` | `TARGET [--design-system MODE]` | 1つのCUEのScopeの要件・設計・計画を、インターネットなしでHTMLに描き、標準出力に出します（`--json`では`data.result.html`）。`scope check`と同じ評価を使い、検査の結果（つながりの指摘、形の誤り）をページの初めに、続けて要件、失敗・境界条件、設計、計画（手順の状態と数、実行の割り当て）を、番号のリンクで結んで示します。デザインシステムはそのチェックアウトの`spec-dock/design-system/`を`file:`のURLで、図の部品はCDNから読みます。`--design-system inline`（既定は`file`）では、`ds.css`、`ds.js`、`marked`をHTMLに埋め込み、別のPCでも崩れないページにします（デザインシステムがなければ`DESIGN_SYSTEM_MISSING`、終了コード3）。評価が通らなければ検査の結果だけのページで成功し`SCOPE_RENDER_INCOMPLETE`を警告します。MarkdownのScopeは終了コード7（`SCOPE_NOT_CUE`）。ダッシュボードなどは、Pythonの入口`spec_dock.runtime.application.scope_render.render_scope_html(ScopeRenderSource, *, design_system_base, vendor_base)`で、読み込み先のURLを渡して描けます（`timeout`秒、既定30。`embed_design_system`にデザインシステムのディレクトリを渡すと埋め込みます。返り値はHTMLの`str`。MarkdownのScopeは`CanonicalCommandError`の`SCOPE_NOT_CUE`、`cue`と型の版の問題は`scope check`と同じコードで止まります）。schema3では`CANONICAL_NOT_MIGRATED`で止まります。 | 読取りのみ |
 | C54 | `dashboard summary` | `[REPOSITORY]` | 1つのリポジトリのダッシュボードの要約（契約 `specdock.dashboard-summary/v1`）を返します。チェックアウトの中ではREPOSITORYを省けます（`origin`から決めます）。外では`owner/name`か`github.com/owner/name`で指します。利用者ごとの状態の置き場の構造のスナップショット（版1と版2）を自分で読み、GitHubにもダッシュボードのサーバーにも要求を送りません（在りかの記録の`pid`が生きているかだけを見ます）。サーバーが動いていなくても、隠したリポジトリでも動きます。`todos`には、そのリポジトリの人のタスクの数を、カタログの`todos/`から数えて出します（チェックアウトの中でリンクが正しければそのカタログ、ほかは登録簿のカタログ。読めなければ`todos.status`が`unavailable`で、要約は成功します）。`--json`では`data.result`が要約です。スナップショットがなければ`DASHBOARD_SNAPSHOT_MISSING`、壊れていれば`DASHBOARD_SNAPSHOT_UNREADABLE`、知らない版なら`DASHBOARD_SNAPSHOT_UNSUPPORTED`（どれも終了コード3）、REPOSITORYの形が違えば`DASHBOARD_REPOSITORY_INVALID`（終了コード2）。 | 読取りのみ |
@@ -112,6 +112,29 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 実験（C82〜C84）のエラー：引数の誤りは2。登録のない測定の判断、履歴のない判断、履歴のない`history`、ない`--ref`は`EXPERIMENT_NOT_FOUND`（4）。入力の不備、版・登録の不一致、登録を要する操作での未完了・`removed`、危険な置き方、破損、秘匿で値が変わる、排他の競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）で、どれも何も変えません。公開の後で止まれば同じコードで`partial`（6）です。自動で再送せず、`experiment history`で直前の版と行を突き合わせます。実験の中では3つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。手順は[canonical モードの使い方](canonical.md)の「提案と判断の記録」にあります。
 
 ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical check、canonical unregisterは各leafの限定的なcontextを使います。
+
+## 依存の循環を調べて解消する
+
+構造の図の上部に「依存が循環しています」と出たら、そのリポジトリで次の順に確かめます。図で隠れている行、完了・取りやめの Scope も対象です。
+
+1. `spec-dock workspace sync --source github --json` で構造を取り直します。循環があると終了7でも結果が返ります。`data.findings` から `DEPENDENCY_CYCLE` を探し、`details.members`（一周する番号のまとまり）と `details.edges`（その中の関係）を読みます。
+2. 各辺は `from` が `to` を待つ向きです。`kind=child` は親が子の完了を待つ関係で、`declared_by` は `null` です。`kind=dependency` では `declared_by` が実際に前提を宣言した番号です。継承した場合は `members` の外の祖先のこともあります。
+3. たとえば宣言元が Issue #7、前提が Issue #8 なら、`spec-dock dependency list iss-7 --view declared` で確認し、不要な場合だけ `spec-dock dependency remove --from iss-7 --to iss-8` で外します。別の循環が残っていても外せます。
+4. `spec-dock workspace sync --source github` で再取得し、`spec-dock workspace validate` で全体を確認します。解消を観測すると診断と図の通知が消えます。取得に失敗したときは接続を直して取り直してください。観測できないときに指摘がなくても、解消したとは限りません。
+
+### 同期の結果の読み方
+
+どちらの同期も保存済みの構造を使うときがあります。`details.fetched_at` と `details.stale` で観測時点と古さを確認します。循環だけなら単発の結果は `partial`、終了7、`error.code=DEPENDENCY_CYCLE` です。
+
+- `workspace sync` は既定で表示用の構造を使い、`--offline` では保存済みの構造だけを使います。循環があっても他の Scope や worktree、集計は残り、`data.complete` は `false` です。`--dry-run` や `--allow-invalid` でも終了7です。worktree の指摘もあれば `SYNC_INCOMPLETE` が優先します。
+- `canonical sync`（`--registered` を含む）は保存、取り込み、push を続けます。`data.repositories[].findings` でリポジトリごとの循環を、`data.catalogs` と `effects` で保存と push の成否を確認します。カタログの一時停止や失敗があればその復旧案内と終了値（効果なしは3、ありは6）が優先します。循環だけでカタログは一時停止しません。`--loop` はその回のエラーを記録して次の回を実行します。
+
+### 追加と移動を止める条件
+
+`dependency add` と `scope move` は `--dry-run` でも GitHub の構造全体を取り直します。観測の記録は更新されることがあります。自分自身・祖先・子孫への禁止された依存が新たに生じる場合（`DEPENDENCY_INVALID`）や、新しい循環経路ができる場合（`DEPENDENCY_CYCLE`）は GitHub を変更する前に `failed`、終了3、`PRECONDITION_FAILED` で止まります。理由は `error.message` に出ます。
+
+- 追加では、宣言元・前提・継承する子孫のどれかが既存の循環の中にある場合も、待つ向きをたどって循環に届くか循環から届く場合も止めます。すでに継承している前提の直接宣言も対象です。同じ直接宣言の再指定は変更なしです。
+- 移動では、移動する部分木全体の継承と、新旧の親が子の完了を待つ関係を付け替えた後の状態で調べます。同じ親の再指定や循環を解くだけの移動は、この検査で止めません。
 
 ## Start・Finishと排他
 
