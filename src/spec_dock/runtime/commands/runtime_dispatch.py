@@ -43,7 +43,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         require_migrated,
         resolve_context,
     )
-    from spec_dock.runtime.application.version_guidance import read_guidance
+    from spec_dock.runtime.application.version_guidance import change_guidance, read_guidance, version_stop
     from spec_dock.runtime.commands.canonical_dispatch import (
         VERSION_POLICY,
         dispatch_canonical,
@@ -88,6 +88,10 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
 
             target = installation_context(namespace, cwd, admit_root=admission.check_root)
             require_migrated(target.root)
+            if VERSION_POLICY.get(("installation", command)) == "uninstall":
+                refusal = change_guidance(target.root)
+                if refusal is not None:
+                    return render(version_stop(command, refusal))
             if namespace.expect_current is not None:
                 from spec_dock.runtime.application.canonical_worktrees import install_with_expectation
 
@@ -122,6 +126,10 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             raise
         if VERSION_POLICY.get(("canonical", command)) == "read":
             observe(context.root)
+        elif VERSION_POLICY.get(("canonical", command)) == "change":
+            refusal = change_guidance(context.root)
+            if refusal is not None:
+                return render(version_stop(command, refusal))
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:
         result = canonical_not_migrated(command)

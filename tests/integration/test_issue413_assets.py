@@ -647,9 +647,10 @@ def test_uninstall_preserves_workspace_specs_ignored_state_and_unknown_files(
         assert (backup / "static/spec-dock/docs/README.md").read_bytes() == old_bytes
         assert not any((backup / "static" / relative).exists() for relative in protected)
         assert run_git(target, "check-ignore", "--no-index", "--", "spec-dock/.agent/work-target/user-selected.json")
-        assert main(["installation", "uninstall", "--target", str(target), "--json"]) == 0
+        assert main(["installation", "uninstall", "--target", str(target), "--json"]) == 3
         again = json.loads(capsys.readouterr().out)
-        assert again["status"] == "unchanged" and again["effects"] == []
+        assert again["status"] == "failed" and again["effects"] == []
+        assert again["error"]["details"]["reason"] == "missing"
 
 
 def test_update_reports_a_created_backup_when_capture_cleanup_fails(

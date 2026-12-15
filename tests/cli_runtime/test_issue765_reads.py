@@ -27,6 +27,8 @@ UNKNOWN = "SPEC_DOCK_VERSION_UNVERIFIED"
 @pytest.mark.parametrize("command", sorted(READS | CHANGES))
 def test_checkout_boundary(command: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     root = _repository(tmp_path / "repo", 4)
+    if command in CHANGES:
+        marker(root, __version__)
     ns = _namespace(command, root, repository=None, registered=False, all_repositories=False, id="t-abcd", raw=False)
     calls: list[object] = []
     original = version_guidance.read_guidance
