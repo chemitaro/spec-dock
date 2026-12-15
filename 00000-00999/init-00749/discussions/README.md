@@ -22,6 +22,7 @@
 | 13:00頃 | `owner-answers-07.md` | 第7回の考え：工程表は Issue の依存で並べ、Epic・Initiative は属する Issue の最初から最後の帯をかぶせる（下から組む）。並びは階層の順と時系列の両立（完了の点で並べる案）。Structure View は案A（Issue の線で全体を数え直す）を基本にし、偽の循環は示さない。循環の安全装置の確認。直前の「推奨どおり（案C）」は誤送信。分析を依頼。 |
 | 14時台 | `owner-decision-08.md` | 第7回の答え：帯は Issue だけ＋親の ◇、並べ方は完了の点→開始の段→番号。Structure View の移行は単独の分かりやすい資料を作る（Opus）。循環はコマンドで作れない仕組みを維持し、見逃しも直し、同期でエラー＋Structure View・工程表の画面にエラー表示（別の Issue）。 |
 | 15時台 | `owner-decision-09.md` | Structure View は工程表に合わせて移さない（構造を示す図で、コンパクトさと一枚の全体を優先。工程表とは役割が違う）。移行の Issue は作らない。段から外れた Epic が段1に並ぶ件も「修正不要」（追記）。 |
+| 16時台 | `owner-answers-10.md` | サブの提案（急ぎでない）：Structure View をコンパクトで美しく見せる案。横に広がる原因を実データで示し、2〜3案を見本の図で。実装はせず本人が選んでから。 |
 
 ## 資料（artifacts/）
 
@@ -45,5 +46,6 @@
   - 第6回の決定を init-00749・epic-00750・00751 に入れ、再審査に合格（主審・追加とも1回目で pass、P0/P1 なし）。新しい Issue は不要。iss-00758 の受け入れに R-07（1つの repository、structure と同じ版の照合）、iss-00759 に R-05〜08・F-03（構造の図の外観、既存の ctx.orca からのエージェントの配置・稼働・集約、両端が自 repository の黄色い指揮線、537件の実測）を足した。iss-00757 は変わらない。残る P2：公開の契約と版の更新の担当、速さの数値基準、KIND_LABEL_MULTIPLE の端点の分類。
   - iss-00757：Phase A 合格、Phase B 完了（S-01〜05、`src/spec_dock/runtime/domain/gantt.py` と `tests/unit/domain/test_gantt.py`、HEAD 0f2c2aa55、全 pytest 5874 passed）。Phase C（main 取り込み・最終品質ゲート・PR）を開始（dispatch ctx_24e2db67fbc0）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
+- サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料を Opus 5.5 high で作成中（.workbench/coordinate/structure-compact/）。
 - 開いている問い：なし。Structure View は移さず、段から外れた Epic が段1に並ぶ見え方も残す（第9回と追記、本人「修正不要です」）。進行：iss-00757 の最終品質ゲート、iss-00761 の実装、iss-00758・00759 は順に（759 の仕様化で帯・並べ方（第8回）と循環のエラー表示・実ブラウザの試験を受け入れに入れる）。
 - 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
