@@ -106,7 +106,7 @@ function group(row) {
   const { type, members, closed, key } = row;
   const count = s => members.filter(n => n.lifecycle === s).length;
   const done = count("completed"), cancelled = count("not-planned");
-  return `<button data-group="${key}" aria-expanded="${!closed}">${closed ? "＋" : "−"} ${type === "cleanup" ? "片付け候補" : "終了 Issue"}
+  return `<button data-group="${esc(key)}" aria-expanded="${!closed}">${closed ? "＋" : "−"} ${type === "cleanup" ? "片付け候補" : "終了 Issue"}
     完了${done}・取りやめ${cancelled}・他${members.length-done-cancelled}</button>`;
 }
 
@@ -118,17 +118,18 @@ function rowHtml(row, chart, open) {
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button> ` : "";
   const label = n ? `${toggle}<b>#${n.number} ${esc(n.title)}</b> <small>${esc(n.kind)}</small>
     <div>${n.id ? summary(n) + details(n) : esc(n.lifecycle)}${esc(reason)}</div>` : group(row);
+  if (!n && !row.closed) return `<div class="gt-row"><div class="gt-label">${label}</div></div>`;
   const parent = n?.summary;
   const band = parent && n.start ? `<div class="gt-work" data-interval="${n.start}-${n.end}" style="${spanStyle(axis.interval(n.start,n.end))}"></div>` : "";
   const pos = n?.stage ? axis.interval(n.stage,n.stage) : { left:axis.width, width:182 };
   const mark = n?.id ? stateMark(byId.get(n.id), byId, {motion:true}) : "";
-  const point = parent ? `<strong class="gt-diamond gt-end" data-stage="${n.stage ?? ""}">◇</strong>` : "";
+  const point = parent ? `<strong class="gt-diamond gt-end" data-stage="${n.stage ?? ""}" title="${n.stage ? "完了段 " + n.stage : "未確定"}">◇</strong>` : "";
   return `<div class="gt-row" data-row="${esc(key)}" ${attrs} data-st="${n?.state ?? "unknown"}">
     <div class="gt-label" style="padding-left:${8+depth*12}px">${label}
       ${n?.id ? `<div class="gt-counts">${counts(n.incoming,"入")}${counts(n.outgoing,"出")}</div>` : ""}
       <strong class="gt-note"></strong></div>
-    <div class="gt-track">${band}<div class="gt-extra"></div><div class="gt-cell" style="${spanStyle(pos)}">
-      <div class="gt-box ${parent ? "gt-parent" : "gt-end"}">${point}${mark}
+    <div class="gt-track">${band}<div class="gt-extra"></div><div class="gt-cell" style="${spanStyle(pos)}">${point}<span class="gt-anchor"></span>
+      <div class="gt-box ${parent ? "gt-parent" : "gt-end"}">${mark}
       ${n ? `#${n.number} ${n.id ? esc(STATES[n.state].label) : esc(n.lifecycle)}` : "集約"}
       ${n?.unknown ? `<div>${n.start ? "判明分・" : ""}未確定 ${n.unknown}件</div>` : ""}
       ${n && !n.id ? "" : '<div class="gt-agents"></div>'}</div></div></div></div>`;

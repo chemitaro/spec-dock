@@ -21,11 +21,19 @@ function mount(root, ctx) {
     frame = requestAnimationFrame(() => {
       frame = null;
       if (!token || !chart || !current()) return;
-      if (dirty) {
-        dirty = false;
-        placements = paintAgents(root, ctx, layout, open);
+      // Keep dependency selection usable even when the optional marks component fails.
+      try {
+        if (dirty) {
+          dirty = false;
+          placements = paintAgents(root, ctx, layout, open);
+        }
+        paintCommands(root, ctx, layout, placements, motion);
+      } catch {
+        const label = root.querySelector(".gt-orca");
+        if (label) label.textContent = "Orca の印・指揮を表示できません";
+        root.querySelector(".gx-world")?.replaceChildren();
+        motion.watch(null);
       }
-      paintCommands(root, ctx, layout, placements, motion);
       paintSelection(root, chart, layout, selected);
     });
   }
@@ -52,6 +60,8 @@ function mount(root, ctx) {
       && live.data.revision === revision;
   };
   function draw() {
+    const focus = document.activeElement;
+    const focusRange = focus && root.contains(focus) && focus.dataset?.range;
     const tabs = RANGES.map(([key, label, , hint]) =>
       `<button data-range="${key}" title="${hint}" aria-pressed="${key === range}">${label}</button>`).join("");
     const age = chart && (chart.snapshot.stale || chart.notices.some(n => n.code === "SNAPSHOT_STALE"));
@@ -71,6 +81,7 @@ function mount(root, ctx) {
       for (const row of root.querySelectorAll(".gt-row")) resize?.observe(row);
       paint();
     }
+    if (focusRange) root.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
     const next = root.querySelector(".gt-scroll");
     if (scroll && next) {
       next.scrollLeft = scroll.scrollLeft;
@@ -79,17 +90,22 @@ function mount(root, ctx) {
   }
   async function request() {
     const task = token = {};
+    if (selected) selected = { id:selected.id, number:selected.number };
+    placements = null;
+    motion.watch(null);
     message = chart = null;
     draw();
     try {
       const doc = await gantt(repository, range);
-      if (task !== token || !current()) return;
+      if (task !== token) return;
+      if (!current()) { token = null; return; }
       const accepted = accept(doc, ctx.data, range);
       prepare(accepted, open, ctx.stageWidth);
       indexEdges(accepted);
       chart = accepted;
     } catch (error) {
-      if (task !== token || !current()) return;
+      if (task !== token) return;
+      if (!current()) { token = null; return; }
       message = `工程表を取得できません（${error.status || ""} ${error.message}）`;
     }
     draw();
@@ -139,7 +155,9 @@ function mount(root, ctx) {
       ctx = next;
       watch.follow(ctx.orca);
       if (!available(ctx)) {
-        token = chart = null;
+        token = chart = placements = layout = null;
+        resize?.disconnect();
+        motion.watch(null);
         root.textContent = "構造を取得できません。ページを再読込してください。";
       } else if (!token || revision !== ctx.data.revision) {
         revision = ctx.data.revision;

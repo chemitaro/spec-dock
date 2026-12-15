@@ -64,7 +64,9 @@ export function paintSelection(root, chart, layout, n) {
     el.removeAttribute("data-highlight");
     el.querySelector(".gt-note").textContent = "";
     el.querySelector(".gt-extra").innerHTML = "";
+    el.querySelector(".gt-anchor").innerHTML = "";
   }
+  const expanded = info.querySelector("details")?.open && Number(info.dataset.number) === n?.number;
   layer.innerHTML = info.innerHTML = "";
   if (!n) return;
   const {bundles,highlights,interval,text} = selection(chart,layout,n);
@@ -84,17 +86,24 @@ export function paintSelection(root, chart, layout, n) {
     ].filter(Boolean).join(" · ");
   }
   for (const bundle of bundles) for (const [row,hidden] of [[bundle.from,bundle.a],[bundle.to,bundle.b]]) {
-    if (hidden) { const target = elements.get(row.key); if (!target.hasAttribute("data-highlight")) target.setAttribute("data-highlight", "endpoint"); target.querySelector(".gt-extra").innerHTML = '<span class="gt-hidden">◆</span>'; }
+    if (!hidden) continue;
+    const target = elements.get(row.key);
+    if (!target.hasAttribute("data-highlight")) target.setAttribute("data-highlight", "endpoint");
+    target.querySelector(".gt-anchor").innerHTML = '<span class="gt-hidden">◆</span>';
   }
   const descriptions = bundles.map(b => esc(description(chart,b)));
+  info.dataset.number = n.number;
   info.innerHTML = `${text} <details><summary>依存の内訳 ${bundles.length}束</summary>${descriptions.join("<br>")}</details>`;
+  info.querySelector("details").open = expanded;
   const origin = world.getBoundingClientRect();
   function point(row, hidden, side) {
     const el = elements.get(row.key);
     const r = el.querySelector(hidden ? ".gt-hidden" : ".gt-end").getBoundingClientRect();
     const box = el.querySelector(".gt-box").getBoundingClientRect();
-    return {x:r.left-origin.left+r.width/2, y:(side > 0 ? r.bottom : r.top)-origin.top,
-      turn:(side > 0 ? box.bottom+12 : box.top-12)-origin.top, gutter:box.right-origin.left+6};
+    const above = hidden || row.n?.summary;
+    if (above) side = -1;
+    return {side, x:r.left-origin.left+r.width/2, y:(side > 0 ? r.bottom : r.top)-origin.top,
+      turn:(above ? r.top-9 : side > 0 ? box.bottom+12 : box.top-12)-origin.top, gutter:box.right-origin.left+6};
   }
   layer.innerHTML = bundles.map((b,i) => {
     const side = elements.get(b.from.key).getBoundingClientRect().top <= elements.get(b.to.key).getBoundingClientRect().top ? 1 : -1;
@@ -103,7 +112,7 @@ export function paintSelection(root, chart, layout, n) {
     const pairs = b.edges.map(e=>`${e.from}→${e.to}`).join(",");
     return `<g class="gt-link" data-pairs="${pairs}" data-direction="${b.direction}"><title>${descriptions[i]}</title>
       <path d="${path}" fill="none" stroke="currentColor" stroke-width="3" ${b.done ? 'stroke-dasharray="4 3"' : ""}/>
-      <path d="M${z.x},${z.y} l-5,${-side*9} h10 Z" fill="currentColor"/>
+      <path d="M${z.x},${z.y} l-5,${z.side*9} h10 Z" fill="currentColor"/>
       <text x="${z.x+8}" y="${z.turn+4}">${b.direction}${b.edges.length} ${boundaries[b.edges[0].boundary]}${b.edges[0].inherited ? " 継承" : ""}</text></g>`;
   }).join("");
 }

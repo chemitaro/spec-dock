@@ -9,7 +9,13 @@ from spec_dock.runtime.domain.gantt import Span, build_gantt
 from spec_dock.runtime.infra.github_structure import GithubRepository
 from spec_dock.runtime.presentation import dashboard_api
 from tests.support.dashboard import NOW, closed, node, snapshot
-from tests.support.dashboard_gantt import band_observation, graph_next, graph_parents, sibling_observation
+from tests.support.dashboard_gantt import (
+    band_observation,
+    graph_next,
+    graph_parents,
+    large_observation,
+    sibling_observation,
+)
 from tests.unit.application.test_dashboard_http import _cycle_structure
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT
 
@@ -30,6 +36,7 @@ def test_dashboard_gantt_view():
         k: documents(f())
         for k, f in (
             ("band", band_observation),
+            ("large", large_observation),
             ("next", graph_next),
             ("parents", graph_parents),
             ("siblings", sibling_observation),

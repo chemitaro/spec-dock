@@ -235,3 +235,88 @@ feed.onError();
 await tick();
 assert.equal(root.innerHTML,disposed);
 timed.stop();
+
+// Compare every bundle with the independent wire representation, including folded peers.
+const { accept } = await load("views/gantt/data.js");
+const { prepare, visible } = await load("views/gantt/rows.js");
+const { indexEdges, selection } = await load("views/gantt/selection.js");
+for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643]]) {
+  const ex = examples.large;
+  const chart = accept(structuredClone(ex[span]), ex.structure, span);
+  assert.equal(chart.nodes.length,size);
+  assert.equal(chart.edges.length,total);
+  if (span === "all") assert.equal(chart.edges.filter(e=>!e.inherited).length,626);
+  const open = new Set();
+  prepare(chart,open);
+  indexEdges(chart);
+  const wire = ex[span].gantt;
+  const key = e => [e.from,e.to,e.boundary,e.inherited,e.declaredBy].join("/");
+  for (const f of wire.focus) {
+    const n = chart.byNumber.get(f.number);
+    open.clear();
+    for (let p=n.parent;p;p=chart.byNumber.get(p).parent) open.add(chart.byNumber.get(p).id);
+    const layout = visible(chart,open);
+    const result = selection(chart,layout,n);
+    for (const [direction,end] of [["入","to"],["出","from"]]) {
+      const actual = result.bundles.filter(b=>b.direction===direction).flatMap(b=>b.edges.map(key)).sort();
+      assert.deepEqual(actual,wire.edges.filter(e=>e[end]===n.number).map(key).sort());
+    }
+    for (const kind of ["direct","indirect"]) {
+      assert.deepEqual([...result.highlights.values()].flatMap(h=>h[kind]).sort(),[...f[kind]].sort());
+    }
+  }
+}
+
+const {layout: nest} = await load("views/graph/layout.js");
+for (const ex of [examples.next,examples.parents]) for(const span of ["all","now","next"]) {
+  const graph=nest(ex.structure.scopes,ex.structure.cleanup,{mode:"nest",range:span});
+  const ids=new Set([...graph.nodes.map(n=>n.id),...graph.groups.flatMap(g=>g.ids)]);
+  assert.deepEqual(ids,new Set(ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.id)));
+}
+ctx.orca=null;
+await show(examples.join);
+await click("[data-expand]");
+await click('[data-number="6"]');
+const revision = (data,version)=>({...data,revision:version});
+ctx.data=revision(examples.join.structure,"two");
+render();
+const previous=requests.at(-1);
+ctx.data=revision(examples.join.structure,"three");
+render();
+await answer(revision(examples.join.now,"three"));
+previous.reject(Error("late"));
+await tick();
+assert.equal(lines().length,3);
+ctx.data=revision(band.structure,"four");
+render();
+await answer(revision(band.now,"four"));
+assert.equal(lines().length,0);
+assert.equal(root.querySelector("[data-highlight]"),null);
+gantt.dispose();
+
+// A response during a pending navigation must not strand a subsequent return.
+await show(band);
+await range("all");
+ctx.current=()=>null;
+await answer(band.all);
+assert.match(root.textContent,/読込/);
+ctx.current=()=>ctx;
+const count=requests.length;
+render();
+assert.equal(requests.length,count+1);
+await answer(band.all);
+assert.deepEqual(rows(),[1]);
+await range("next");
+const oldRepo=requests.at(-1);
+ctx.repository="github.com/o/else";
+ctx.data={...band.structure,repository:ctx.repository};
+render();
+await answer({...empty,repository:ctx.repository});
+oldRepo.resolve(json(band.next));
+await tick();
+assert.match(root.textContent,/対象なし/);
+assert.equal(rows().length,0);
+ctx.data=null;
+render();
+assert.match(root.textContent,/ページを再読込/);
+gantt.dispose();

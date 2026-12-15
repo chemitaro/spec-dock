@@ -30,19 +30,20 @@ export function accept(doc, data, range) {
   const scopes = new Set();
   for (const n of nodes) {
     requireValid(positive(n?.number) && !byNumber.has(n.number) && string(n.title) && stage(n.stage)
-      && string(n.lifecycle) && list(n.diagnostics, d => string(d?.code) && positive(d.cause)));
+      && n.stage <= nodes.length && string(n.lifecycle) && list(n.diagnostics, d => string(d?.code) && positive(d.cause)));
     byNumber.set(n.number, n);
     if (n.id === null) {
-      requireValid(["external", "missing"].includes(n.kind) && n.parent === null);
+      requireValid(["external", "missing"].includes(n.kind) && n.parent === null && n.stage === null);
       continue;
     }
     const s = byId.get(n.id), r = n.readiness, m = n.summary;
-    requireValid(s?.number === n.number && s.kind === n.kind && ["initiative","epic","issue"].includes(n.kind)
+    requireValid(string(n.id) && /^(init|epic|iss)-[0-9]+$/.test(n.id) && s?.number === n.number && s.kind === n.kind && ["initiative","epic","issue"].includes(n.kind)
       && ["ready","doing","blocked","unknown","done"].includes(n.state) && string(n.reason?.text)
       && string(n.reason.code) && list(n.reason.numbers, positive) && bool(n.keep_visible) && list(n.cleanupCodes, string)
       && r?.number === n.number && r.scope_id === n.id && string(r.state) && bool(r.ready) && bool(r.in_progress)
       && list(r.blockers, b => positive(b?.number) && string(b.role)) && list(r.unknown, u => string(u?.code) && string(u.message)));
-    if (n.kind !== "issue") requireValid(bool(m?.empty) && bool(m.closing) && stage(m.minStage) && stage(m.maxStage)
+    if (n.kind === "issue") requireValid(!m);
+    else requireValid(bool(m?.empty) && bool(m.closing) && stage(m.minStage) && stage(m.maxStage)
       && Number.isSafeInteger(m.unplaced) && ["open","completed","not-planned","unknown"].every(k =>
         Number.isSafeInteger(m.counts?.[k]) && m.counts[k] >= 0));
     scopes.add(n.number);
@@ -53,7 +54,7 @@ export function accept(doc, data, range) {
       && byId.get(n.id).parent_id === parent.id);
   }
   for (const e of edges) requireValid(byNumber.has(e?.from) && scopes.has(e.to) && byNumber.has(e.declaredBy)
-    && bool(e.inherited) && Object.hasOwn(boundaries, e.boundary));
+    && bool(e.inherited) && string(e.boundary) && Object.hasOwn(boundaries, e.boundary));
   for (const f of focus) requireValid(scopes.delete(f?.number) && [f.direct, f.indirect, f.childrenOfPrerequisites]
     .every(a => list(a, v => byNumber.has(v)) && new Set(a).size === a.length));
   requireValid(!scopes.size);

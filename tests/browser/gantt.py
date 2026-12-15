@@ -1,0 +1,197 @@
+"""Run as python -m tests.browser.gantt in an isolated wheel installation. See README."""
+
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import import_module
+import json
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+
+import pytest
+from tests.cli_runtime.test_issue529_dashboard_server import Probe
+from tests.support.canonical_repo import isolate_user_state
+from tests.support.dashboard import NOW, closed, node, snapshot
+from tests.support.dashboard_gantt import large_observation
+from tests.support.dashboard_site import register, write_snapshot
+from tests.unit.application.test_dashboard_http import _cycle_structure
+
+import spec_dock
+from spec_dock.runtime.application import dashboard_http
+from spec_dock.runtime.application.dashboard_scope_details import StructureFacts
+from spec_dock.runtime.domain.orca_web import OrcaWebSettings
+from spec_dock.runtime.infra.dashboard_server import DashboardServer
+
+HERE = Path(__file__).resolve().parent
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+SLOTS = {4: "epic", 22: "epic", 58: "iss", 59: "iss", 218: "iss", 219: "iss"}
+
+
+def worktree(n):
+    return {"path": f"/example/{n}", "branch": f"branch-{n}"}
+
+
+def facts(site, ids, cache):
+    readings: dict[str, dict[str, object]] = {}
+    for n, kind in SLOTS.items():
+        key = f"{kind}-{n:05}"
+        if key in ids:
+            readings[key] = {"worktrees": [worktree(n)]}
+    return StructureFacts(readings, "ok", tuple(worktree(n)["path"] for n in SLOTS), tuple(map(worktree, SLOTS)))
+
+
+class Marks(BaseHTTPRequestHandler):
+    def do_GET(self):
+        css = self.path.endswith(".css")
+        body = (HERE / ("marks.css" if css else "marks.mjs")).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/css" if css else "text/javascript")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+def colors():
+    return snapshot(
+        node(1, "initiative"),
+        node(4, "epic", parent=1),
+        node(22, "epic", parent=1),
+        node(58, "issue", parent=4, in_progress=True),
+        closed(59, "issue", parent=4),
+        node(218, "issue", parent=22, blocked_by=(58, 59)),
+        node(219, "issue", parent=22, blocked_by=(999,)),
+        node(220, "issue", parent=22),
+    )
+
+
+def exercise(browser, base, output, state):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
+    page.set_default_timeout(10000)
+    page.add_init_script(path=HERE / "gantt.mjs")
+    cdp = page.context.new_cdp_session(page)
+    cdp.send("Network.enable")
+    cdp.send("Network.setCacheDisabled", {"cacheDisabled": True})
+    print(
+        platform.platform(),
+        platform.machine(),
+        subprocess.check_output(["sysctl", "-n", "machdep.cpu.brand_string"], text=True).strip(),
+        browser.version,
+        flush=True,
+    )
+    for width, theme in [(1440, "light"), (390, "dark")]:
+        page.set_viewport_size({"width": width, "height": 900})
+        page.emulate_media(color_scheme=theme)
+        page.goto(f"{base}/r/github.com/o/colors/gantt")
+        page.wait_for_selector(".gt-world")
+        page.evaluate("window.checkColors()")
+        page.screenshot(path=output / f"colors-{width}.png")
+        page.locator("a.tab:visible").first.click()
+        page.wait_for_selector(".gx-box")
+        page.screenshot(path=output / f"reference-{width}.png")
+        for repo, count in [("pair", 2), ("cycle", 5), ("empty", 0)]:
+            for embed in ("", "?embed=1"):
+                page.goto(f"{base}/r/github.com/o/{repo}/gantt{embed}")
+                page.wait_for_selector("[data-range]")
+                for span in ("now", "next", "all"):
+                    page.evaluate("span=>window.checkRange(span)", span)
+                    notices = page.locator('#notices [data-code="DEPENDENCY_CYCLE"]')
+                    assert notices.count() == int(bool(count))
+                    if count:
+                        text = notices.inner_text()
+                        assert f"対象 {count} 件" in text and "workspace validate" in text and "workspace sync" in text
+                    else:
+                        assert "対象なし" in page.locator("#view").inner_text()
+                if repo == "cycle" and not embed:
+                    page.evaluate("window.expandCycle()")
+                    page.screenshot(path=output / f"cycle-{width}.png")
+                    page.locator("a.tab:visible").first.click()
+                    page.wait_for_selector('[data-view="graph"]')
+                    page.screenshot(path=output / f"graph-{width}.png")
+                    page.go_back()
+                    page.wait_for_selector(".gt-world")
+                    page.go_forward()
+                    page.wait_for_selector('[data-view="graph"]')
+    page.goto(f"{base}/r/github.com/o/cycle/gantt")
+    page.wait_for_selector('[data-code="DEPENDENCY_CYCLE"]')
+    write_snapshot(state, replace(colors(), repository="github.com/o/cycle"))
+    page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+    page.wait_for_selector('[data-code="DEPENDENCY_CYCLE"]', state="detached")
+    page.wait_for_selector(".gt-world")
+    print("ranges, embed, cycles, recovery, empty, history", errors, flush=True)
+    assert not errors
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.emulate_media(color_scheme="light")
+    values: dict[str, list[float]] = {}
+    for run in range(3):
+        page.goto(f"{base}/r/github.com/o/r/gantt")
+        result = page.evaluate("window.measureGantt()")
+        print(json.dumps(result), flush=True)
+        for key, value in result.items():
+            values.setdefault(key, []).append(value)
+        page.screenshot(path=output / f"large-{run}.png")
+    print("median/max", json.dumps({k: [statistics.median(v), max(v)] for k, v in values.items()}), flush=True)
+    assert not errors, errors
+
+
+def main():
+    assert Path(spec_dock.__file__).is_relative_to(Path(sys.prefix)) and "site-packages" in spec_dock.__file__
+    output = Path(sys.argv[1]).resolve()
+    with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
+        root = Path(folder)
+        isolate_user_state(patch, root)
+        patch.chdir(root)
+        patch.setattr(dashboard_http, "read_structure_facts", facts)
+        state = root / "state"
+        for name, data in [
+            ("r", large_observation()),
+            ("colors", colors()),
+            ("cycle", _cycle_structure()),
+            ("pair", _cycle_structure(inherited=False)),
+            ("empty", snapshot()),
+        ]:
+            key = f"github.com/o/{name}"
+            register(state, key, root / name / "catalog")
+            write_snapshot(state, replace(data, repository=key))
+        with ThreadingHTTPServer(("127.0.0.1", 0), Marks) as marks:
+            thread = threading.Thread(target=marks.serve_forever, daemon=True)
+            thread.start()
+            server = DashboardServer(state, port=0, probe=Probe(None))
+            server.site.now = lambda: NOW
+            patch.setattr(server.site, "orca_web", lambda: OrcaWebSettings(port=marks.server_port))
+            server.start()
+            try:
+                assert server.app
+                server.app.now = lambda: NOW
+                with import_module("playwright.sync_api").sync_playwright() as pw:
+                    browser = pw.chromium.launch(
+                        executable_path=CHROME,
+                        headless=True,
+                        args=[
+                            "--disable-features=MacAppCodeSignClone",
+                            "--disable-background-networking",
+                            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                        ],
+                    )
+                    cdp = browser.new_browser_cdp_session()
+                    try:
+                        exercise(browser, f"http://127.0.0.1:{server.port}", output, state)
+                    finally:
+                        cdp.send("Browser.close")
+            finally:
+                server.stop()
+                marks.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    main()
