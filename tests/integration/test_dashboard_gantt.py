@@ -366,3 +366,119 @@ def test_normalized_observations_are_order_independent(server, broken):
         return results
 
     assert charts(data) == charts(reverse) == charts(shuffled)
+
+
+def test_large_observation(server):
+    from tests.support import dashboard_gantt
+
+    data = dashboard_gantt.large_observation()
+    assert len(data.issues) == 537
+    assert sum(len(r.blocked_by) for r in data.issues.values()) == 626
+    write_snapshot(server.site.state_root, data)
+    chart = paired(server, "all")[1]["gantt"]
+    assert len(chart["nodes"]) == len(chart["focus"]) == 537
+    declared = {(u, r.number) for r in data.issues.values() for u in r.blocked_by}
+    assert len(declared) == 626
+    assert declaration_counts(data, declared) == {
+        "same_issue_parent": 417,
+        "same_epic_parent": 40,
+        "other_epic": 156,
+        "issue_waits_epic": 3,
+        "epic_waits_issue": 1,
+        "other_root": 9,
+    }
+    expanded = {(u, r.number) for r in data.issues.values() if r.parent for u in data.issues[r.parent].blocked_by}
+    assert len(expanded - declared) == 359 and len(expanded & declared) == 4
+    for inherited, expected in ((False, declared), (True, expanded - declared)):
+        assert {(e["from"], e["to"]) for e in chart["edges"] if e["inherited"] is inherited} == expected
+    check_against_domain(data, chart)
+    for span in ("now", "next"):
+        check_against_domain(data, paired(server, span)[1]["gantt"])
+
+
+def declaration_counts(data, pairs):
+    from collections import Counter
+
+    def category(a, b):
+        if a.kind != b.kind:
+            return f"{b.kind}_waits_{a.kind}"
+        if a.parent == b.parent:
+            return f"same_{a.kind}_parent"
+        return "other_epic" if data.issues[a.parent].parent == data.issues[b.parent].parent else "other_root"
+
+    return Counter(category(data.issues[u], data.issues[v]) for u, v in pairs)
+
+
+def check_against_domain(data, chart):
+    from dataclasses import asdict
+
+    from spec_dock.runtime.domain.dashboard_model import build_model
+    from spec_dock.runtime.domain.gantt import build_gantt
+
+    expected = build_gantt(build_model(data, now=NOW), chart["range"])
+    nodes = indexed(chart)
+    focus = indexed(chart, "focus")
+    assert list(nodes) == list(focus) == [n.number for n in expected.nodes]
+    for n in expected.nodes:
+        actual = nodes[n.number]
+        assert actual["parent"] is None or actual["parent"] in nodes
+        for key in ("id", "kind", "title", "parent", "stage", "lifecycle", "state", "keep_visible"):
+            assert actual[key] == getattr(n, key)
+        assert actual["cleanupCodes"] == list(n.cleanup_codes)
+        assert actual["diagnostics"] == [asdict(d) for d in n.diagnostics]
+        assert n.reason and n.readiness
+        assert actual["reason"] == json.loads(json.dumps(asdict(n.reason)))
+        assert actual["readiness"] == json.loads(json.dumps(asdict(n.readiness)))
+        if n.summary:
+            summary = actual["summary"]
+            assert summary["counts"] == dict(
+                zip(("open", "completed", "not-planned", "unknown"), n.summary.counts, strict=True)
+            )
+            assert (
+                summary["minStage"],
+                summary["maxStage"],
+                summary["unplaced"],
+                summary["closing"],
+                summary["empty"],
+            ) == (n.summary.min_stage, n.summary.max_stage, n.summary.unplaced, n.summary.closing, n.summary.empty)
+    pairs = [(e["from"], e["to"]) for e in chart["edges"]]
+    assert pairs == sorted(set(pairs))
+    assert len(pairs) == len(expected.edges)
+    for edge, e in zip(chart["edges"], expected.edges, strict=True):
+        assert edge == {
+            "from": e.source,
+            "to": e.target,
+            "declaredBy": e.declared_by,
+            "inherited": e.inherited,
+            "boundary": e.boundary,
+        }
+        assert e.source in nodes and e.target in nodes and e.declared_by in nodes
+        if chart["range"] == "next":
+            assert nodes[e.source]["state"] != "done" and nodes[e.target]["state"] != "done"
+    for f in expected.focus:
+        for key, values in (
+            ("direct", f.direct),
+            ("indirect", f.indirect),
+            ("childrenOfPrerequisites", f.children_of_prerequisites),
+        ):
+            assert focus[f.number][key] == list(values) == sorted(set(values))
+            assert set(values) <= nodes.keys()
+
+
+def test_work_band_and_completion(server):
+    from tests.support import dashboard_gantt
+
+    data = dashboard_gantt.band_observation()
+    write_snapshot(server.site.state_root, data)
+    chart = paired(server, "all")[1]["gantt"]
+    nodes = indexed(chart)
+    assert list(nodes) == [1, 2, 3]
+    assert (nodes[1]["summary"]["minStage"], nodes[1]["summary"]["maxStage"]) == (1, 2)
+    assert [n["stage"] for n in nodes.values() if n["kind"] == "issue"] == [1]
+    assert nodes[1]["stage"] == 3 and nodes[3]["parent"] == 2 and nodes[2]["parent"] == 1
+    write_snapshot(server.site.state_root, dashboard_gantt.sibling_observation())
+    siblings = indexed(paired(server, "all")[1]["gantt"])
+    assert [(i, n["stage"]) for i, n in siblings.items() if n["parent"] == 1] == [(2, 3), (4, 2), (6, 1)]
+    empty = siblings[6]["summary"]
+    assert empty["empty"] and empty["minStage"] is empty["maxStage"] is None
+    assert not any(n["parent"] == 6 for n in siblings.values())

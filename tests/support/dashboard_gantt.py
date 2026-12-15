@@ -357,3 +357,57 @@ def graph_parents():
         node(111, "issue", parent=110),
         closed(112, "issue", parent=111),
     )
+
+
+def large_observation():
+    """537 synthetic Scopes, with dependencies pointing forward in each tree and between trees."""
+    from collections import defaultdict
+    from itertools import islice, pairwise
+
+    roots = range(1, 4)
+    groups = [list(range(i, i + 18)) for i in (4, 22, 40)]
+    rows = [node(r, "initiative") for r in roots]
+    children: dict[int, list[int]] = {}
+    next_issue = 58
+    for root, epics in zip(roots, groups, strict=True):
+        for i, epic in enumerate(epics):
+            rows.append((closed if i == 17 else node)(epic, "epic", parent=root))
+            children[epic] = list(range(next_issue, next_issue + (9 if i < 16 else 8)))
+            next_issue += len(children[epic])
+            for n in children[epic]:
+                if i == 17 or n % 5 == 0:
+                    rows.append(closed(n, "issue", parent=epic, reason="not_planned" if n % 7 == 0 else "completed"))
+                else:
+                    rows.append(node(n, "issue", parent=epic, in_progress=n % 13 == 0))
+    waits: dict[int, list[int]] = defaultdict(list)
+    chains = ((u, v) for ids in children.values() for u, v in pairwise(ids))
+    for u, v in islice(chains, 417):
+        waits[v].append(u)
+    # The first nine Epics supply prerequisites to the last nine. Vary both endpoints.
+    for index, epics in enumerate(groups):
+        for j in range(14 if index == 0 else 13):
+            waits[epics[9 + j % 9]].append(epics[(j % 9 + j // 9) % 9])
+        for j in range(52):
+            source = children[epics[j % 9]][j // 9]
+            target = children[epics[9 + j % 9]][j // 9]
+            waits[target].append(source)
+        waits[children[epics[9]][0]].append(epics[0])
+    waits[groups[0][9]].append(children[groups[0][0]][0])
+    for j in range(9):
+        waits[children[groups[2][j]][0]].append(children[groups[0][9 + j]][-1])
+    return snapshot(*(replace(row, blocked_by=tuple(sorted(waits[row.number]))) for row in rows))
+
+
+def band_observation():
+    return snapshot(node(1, "initiative"), node(2, "epic", parent=1), node(3, "issue", parent=2))
+
+
+def sibling_observation():
+    return snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        node(3, "issue", parent=2, blocked_by=(5,)),
+        node(4, "epic", parent=1),
+        node(5, "issue", parent=4),
+        node(6, "epic", parent=1),
+    )
