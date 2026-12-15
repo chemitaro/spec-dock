@@ -38,3 +38,15 @@ ID: "epic-00763"
 ### P2 の記録
 
 主審は所管の凍結台帳の特定方法と旧版 worktree 削除時の復旧経路、追加審査は複数 root のリンク操作の検証と uninstall 後の再実行の互換性を指摘した。いずれも非阻害のため記録のみ。採番後の実 ID への置換は別作業。
+
+### 採番後の再審査（2026-12-15）
+
+子4件の起票後、`plan.cue` の仮キーを実 ID に置き換え、起票用の proposal を取り除いた。各 Issue の covers、受け入れ条件、検証方法、session は引き継いだ。
+
+- `scope show` と `dependency list` で、4件とも親が epic-00763、保証レベルが strict、題名が起票内容と一致することを確認した。iss-00764 の先行依存はなく、iss-00765、iss-00766、iss-00767 はそれぞれ直前の1件に依存する。宣言した依存と実効依存は一致し、外部依存はない。
+- `spec-dock scope check epic-763` はエラー・警告ともに0件。R-01〜07 と F-01〜06 を網羅し、子4件の計12文書は変更していない。
+- 審査の基点は前回と同じ main `687ea9002cc6b61d857fe0b7548c12072b165f8a`。審査対象6資料のうち、`plan.cue` の SHA-256 だけが `c971d651002aeafa87930a622ee03096b4ffdae8ac34dd9081657f587055c803` に変わった。
+- 主審 anthropic claude-opus-5-5 high は pass。P0/P1/P2/P3 は 0/0/0/1。`.workbench/spec-review/epic-00763/round-2.json`。前回セッションを復元できず、同じ指定で新規審査した。主審がシェルで確認できなかったハッシュ、作業ツリー、親子・依存は実行側で照合した。
+- 追加 openai gpt-6.3-astra high は前回から再開して pass。P0/P1/P2/P3 は 0/0/2/0。`.workbench/spec-review/epic-00763/secondary/round-2.json`。両結果とも `validate-review.py` で再検証した。
+
+主審は説明資料に採番前の記述が残る点を P3 とした。追加審査では複数の作業ツリーに書き込むリンク操作の検証と、uninstall 完了後の再実行の互換性について前回の P2 が残った。いずれも合格を妨げないため、今回は記録にとどめた。
