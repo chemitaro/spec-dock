@@ -53,3 +53,63 @@ Opus と Astra は review-run が同一モデルの subscription に自動で切
 - `iss-00766/requirement.cue`　`40c937efdb184a6cbf41c7ab2a8c51882a898876464104d1b22ed65ba87266c4`
 - `iss-00766/design.cue`　`a4f7370908a17fb66482ec64f1d315aea27a8ff218720b8705b1e1d812836be2`
 - `iss-00766/plan.cue`　`af5db9b1ccada47e068386c58551f36489413f71d68e8fc6cf75f72e32a2fac8`
+
+## Phase B 実装の記録（統括の転記、担当の記録 .workbench/implement/iss-00766/report.md、2026-12-16）
+
+Python 3.11.10、UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。開始点は start.md。正本3件の SHA-256 は Phase A 記録と一致。全 pytest は依頼により最後のみ。
+S-01 5671d91998257b4eff10754ba312299fd8913141。uv run pytest -q tests/unit/application/test_issue765_guidance.py -x で change_guidance 未定義 exit 1 → 28 passed exit 0。test_issue766_version.py -x は commit 引数未対応、次に秘密パス露出で exit 1。修正後 uv run pytest tests/unit/application tests/unit/presentation tests/unit/domain/test_issue764_versions.py tests/unit/infra/test_issue764_marker.py 1327 passed exit 0。make lint と spec-dock scope check iss-00766 --offline 成功。
+S-02 8dc28a8f2fc9d9f85e87b218fa7d50b9c9da8936。test_issue766_admission.py -x で欠損でも業務成功 exit 1 → 8 passed exit 0。uv run pytest tests/unit/commands tests/cli_runtime/test_issue436_every_command.py tests/cli_runtime/test_issue765_reads.py tests/cli_runtime/test_issue440_schema3_stops.py tests/cli_runtime/test_issue715_experiment_guidance.py tests/integration/test_issue413_assets.py tests/integration/test_issue764_installation.py は 338 passed exit 0 (s2.log)。追加 -k resolution 4 passed exit 0。make lint と scope check --offline 成功。
+S-03 acdb5a1ab006e29e72c03269a0dbd659706848c1。test_issue766_commit.py -qx は未定義 exit 1 → 20 passed、-k responses 旧Gitと異常mode 2 failed exit 1 → uv run pytest tests/unit/infra tests/unit/application -k 'version or marker or issue766' 222 passed exit 0。scope check --offline と make lint 成功。
+S-04 cd4f219893e7c315e9e860cb96a5f26d9989e804。test_issue766_switch.py は計画成功・診断欠落・選択変更とref消失・ロック中の元変更の各Red exit 1 → 9、4、4、3件成功。移動baseの注入はmainに固定。uv run pytest tests/cli_runtime/test_issue440_g1_work_start.py tests/cli_runtime/test_issue440_g1_branch_lock.py tests/cli_runtime/test_issue440_g3_branch.py tests/integration/test_issue440_g3_git_boundary.py tests/integration/test_issue440_g1_start_processes.py tests/cli_runtime/test_issue766_switch.py は初回137件、最終140件成功 exit 0。make lint は重複挿入除去後 exit 0、scope check --offline 成功。
+K1 R1 .workbench/code-review/iss-00766-k1/{round-1,secondary/round-1,gemini/code-1}.json は順に pass 0、fail 10、pass 0、全件再検証済み。Gemini は code 制限で正本なし、追跡14件と全差分。P1二件を a95342267ed5ac580002faa2141c4695f54ccf37 で修正。test_issue766_switch.py -k moved 2失敗 → 4成功、test_issue766_version.py -x access_token露出 → 165成功。uv run pytest tests/cli_runtime/test_issue440_g1_work_start.py tests/cli_runtime/test_issue440_g1_branch_lock.py tests/cli_runtime/test_issue440_g3_branch.py tests/integration/test_issue440_g3_git_boundary.py tests/integration/test_issue440_g1_start_processes.py tests/cli_runtime/test_issue766_switch.py tests/cli_runtime/test_issue431_branch.py tests/cli_runtime/test_issue432_branch_followups.py tests/unit/application/test_issue766_version.py は327件成功 exit 0。make lint、scope check --offline 成功。詳細は review-response.md。
+K1 R2 a95342267ed5ac580002faa2141c4695f54ccf37。全範囲 --resume、.workbench/code-review/iss-00766-k1/{round-2,secondary/round-2,gemini/code-2}.json 全員 pass exit 0、validate-review.py 有効、P0/P1 なし。Astra の既出 P2 のみ。Gemini は正本なしで追跡14件・全差分・前回からの差分を確認。両回とも予約解放。
+S-05 83f5cbed3b71fd7481128523d27580733b5f0fc0 test_issue766_worktrees.py 9 failed exit 1 → 9 passed、-k 'changes or protection' 6 failed exit 1 → 6 passed。uv run pytest tests/cli_runtime/test_issue440_g3_worktree.py tests/cli_runtime/test_issue440_g3_worktree_bootstrap.py tests/cli_runtime/test_issue440_g3_worktree_remove.py tests/cli_runtime/test_issue429_canonical_link.py tests/cli_runtime/test_issue766_worktrees.py 188 passed exit 0。make lint と scope check --offline 成功。
+S-06 6493882571103e40b0310527edb9228a6a7e8b62 test_issue765_reads.py -k installation 旧uninstall期待で exit 1 → test_cli_entrypoint_vnext.py と test_issue765_reads.py 16 passed exit 0。finish -k version_repair 成功。uv run pytest tests/unit/commands tests/unit/application tests/cli_runtime tests/integration/test_issue413_shim.py tests/integration/test_issue440_g3_git_boundary.py 初回 2929 passed 1 failed 7 skipped exit 1（test_registered_saves の登録を同版で行い、その後旧版・欠損を作るよう変更し単独同期停止も確認）→ 個別1 passed → 同じ command 2930 passed 7 skipped exit 0。make lint と scope check --offline 成功。
+全 uv run pytest 6493882571103e40b0310527edb9228a6a7e8b62、1回のみ exit 0。================= 6581 passed, 7 skipped in 2872.63s (0:47:52) =================
+
+全試験ログは同じディレクトリの full.log。最終 HEAD で make lint、git diff --check 成功、作業ツリー clean。正本は指定どおり不変。実際の利用先・GitHub・常駐には変更なし。K1 第2回は各 latest.meta.json と meta が一致。Opus、Astra とも review-run の自動切替で subscription を使用。Gemini 送信承認 SHA-256 は第1回 f734b6a4bcd577021007021ca8df4dd068e7f87c618c97734ddddf38fa73cfa6、第2回 a986be998b5858f33b8b50907fbc3a0967d989811a0df2d808ede81b7ece7c19。Astra P2「固定 commit の実 Git 試験が利用者の Git 設定を継承する」は記録のみ。Phase C は統括担当。
+
+## コミットと変更パス
+
+### 5671d91998257b4eff10754ba312299fd8913141 fix(version-guidance): バージョン不一致時の停止案内を追加
+
+src/spec_dock/runtime/application/version_guidance.py
+tests/unit/application/test_issue765_guidance.py
+tests/unit/application/test_issue766_version.py
+### 8dc28a8f2fc9d9f85e87b218fa7d50b9c9da8936 fix(runtime): バージョン不一致時の変更操作を拒否
+
+src/spec_dock/runtime/commands/runtime_dispatch.py
+tests/cli_runtime/test_issue765_reads.py
+tests/integration/test_issue413_assets.py
+tests/support/canonical_repo.py
+tests/unit/commands/test_issue765_routes.py
+tests/unit/commands/test_issue766_admission.py
+### acdb5a1ab006e29e72c03269a0dbd659706848c1 feat(runtime): コミット時点のバージョン情報を検証する
+
+src/spec_dock/runtime/application/version_guidance.py
+src/spec_dock/runtime/infra/commit_marker.py
+tests/unit/infra/test_issue766_commit.py
+### cd4f219893e7c315e9e860cb96a5f26d9989e804 fix: checkout時のバージョン不一致を検出する
+
+src/spec_dock/runtime/application/canonical_branches.py
+src/spec_dock/runtime/application/canonical_work.py
+tests/cli_runtime/test_issue766_switch.py
+### a95342267ed5ac580002faa2141c4695f54ccf37 fix(runtime): ブランチ参照と機密情報の判定を修正
+
+src/spec_dock/runtime/application/canonical_branches.py
+src/spec_dock/runtime/application/canonical_work.py
+src/spec_dock/runtime/application/version_guidance.py
+tests/cli_runtime/test_issue766_switch.py
+tests/unit/application/test_issue766_version.py
+### 83f5cbed3b71fd7481128523d27580733b5f0fc0 fix(worktree): worktree操作時の版数変更と保護対象を検出
+
+src/spec_dock/runtime/application/canonical_worktrees.py
+src/spec_dock/runtime/application/direct_bootstrap.py
+src/spec_dock/runtime/application/direct_worktrees.py
+tests/cli_runtime/test_issue766_worktrees.py
+### 6493882571103e40b0310527edb9228a6a7e8b62 test(cli): checkoutバージョン不一致時の操作拒否を検証
+
+tests/cli_runtime/test_issue440_g1_work_finish.py
+tests/cli_runtime/test_issue765_resident.py
+tests/integration/test_cli_entrypoint_vnext.py
+tests/integration/test_issue765_reads.py
