@@ -5,6 +5,7 @@ import { repositoryPath, todosPath, withEmbed } from "./route.js";
 
 export const TABS = [
   ["graph", "構造の図", "layers"],
+  ["gantt", "工程表", "table"],
   ["board", "ボード", "table"],
   ["timeline", "時間の軸", "history"],
   ["todos", "人のタスク", "person"], // iss-00554

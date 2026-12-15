@@ -258,3 +258,4 @@ svg.ds-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentCo
 /* Shared mark slots in the graph, board and panel; visuals belong to orca-web. */
 .sd-orca { display: inline-flex; flex: none; margin-left: auto; }
 .sd-orca:empty { display: none; }
+.tabs, .mtabs { min-width: 0; overflow-x: auto; }

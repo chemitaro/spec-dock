@@ -46,3 +46,4 @@ export const todos = (status) => getJson(`/api/v1/todos${statusQuery(status)}`);
 export const todosRevision = () => getJson("/api/v1/todos/revision");
 export const repositoryTodos = (repository, status) => getJson(api(repository, "todos") + statusQuery(status));
 export const todo = (repository, todoId) => getJson(api(repository, `todos/${encodeURIComponent(todoId)}`));
+export const gantt = (repository, range) => getJson(api(repository, `gantt?range=${range}`));

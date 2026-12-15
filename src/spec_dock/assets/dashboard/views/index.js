@@ -18,9 +18,10 @@
 import allgraph from "./allgraph.js"; // iss-00614
 import board from "./board.js";
 import graph from "./graph.js";
+import gantt from "./gantt.js";
 import overview from "./overview.js";
 import scope from "./scope.js";
 import timeline from "./timeline.js";
 import todos from "./todos.js"; // iss-00554
 
-export const VIEWS = { graph, board, timeline, scope, overview, todos, allgraph };
+export const VIEWS = { graph, gantt, board, timeline, scope, overview, todos, allgraph };

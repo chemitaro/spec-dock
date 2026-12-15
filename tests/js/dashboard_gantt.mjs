@@ -1,0 +1,407 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { Element, install, json, settle } from "./fake_dom.mjs";
+
+const examples = JSON.parse(readFileSync(0, "utf8"));
+const { band } = examples;
+const load = path => import(pathToFileURL(process.argv[2] + "/" + path).href);
+const requests = [];
+const page = install({ fetch: url => new Promise((resolve, reject) => requests.push({ url, resolve, reject })) });
+const { parseRoute } = await load("core/route.js");
+const { repository } = band.structure;
+const route = parseRoute(`/r/${repository}/gantt?embed=1`);
+assert.equal(route.view, "gantt");
+assert.equal(route.embed, true);
+assert.equal(parseRoute("/gantt").view, "overview");
+assert.equal(parseRoute(`/r/${repository}/`).view, "graph");
+const { gantt } = (await load("views/index.js")).VIEWS;
+const root = new Element("main");
+const ctx = { repository, route, data: band.structure, current: () => ctx };
+const render = () => gantt.render(root, ctx);
+const tick = async () => { await settle(2); page.flushFrames(); };
+const click = async selector => { root.querySelector(selector).dispatch("click"); await tick(); };
+const range = value => click(`[data-range="${value}"]`);
+const answer = async (body, status) => { requests.at(-1).resolve(json(body, status)); await tick(); };
+render();
+render();
+assert.equal(requests.length, 1);
+assert.equal(requests[0].url, `/api/v1/r/${repository}/gantt?range=now`);
+await range("next");
+await range("now");
+assert.equal(requests.length, 3);
+const empty = { ...band.now, gantt: { range: "now", nodes: [], edges: [], focus: [] } };
+await answer(empty);
+requests[0].resolve(json(band.now));
+requests[1].reject(new Error("late"));
+await tick();
+assert.match(root.textContent, /対象なし/);
+for (const bad of [null, { ...band.now, notices:[null] }, { ...band.now, revision: "old" }, band.next, ...[
+  c => c.nodes.push({id:null,kind:"missing",number:999,title:"",parent:null,stage:null,lifecycle:"missing",diagnostics:[],state:'x" data-extra="bad'}),
+  c => c.nodes.push(c.nodes[0]), c => c.nodes[0].id = "bad", c => c.nodes[0].readiness.in_progress = 1,
+  c => c.edges.push({from: 99, to: 2}), c => c.focus[0].direct.push(999),
+].map(mutate => { const doc = structuredClone(band.now); mutate(doc.gantt); return doc; })]) {
+  await range("all");
+  await range("now");
+  await answer(bad);
+  assert.ok(root.querySelector("[data-retry]"));
+  assert.match(root.textContent, bad?.revision === "old" ? /同期待ち/ : /形式/);
+}
+for (const code of [404, 503, 0]) {
+  await click("[data-retry]");
+  if (code) await answer({}, code);
+  else { requests.at(-1).reject(Error("<img>")); await tick(); }
+  assert.ok(root.querySelector("[data-retry]"));
+  assert.equal(root.querySelector("img"), null);
+}
+await click("[data-retry]");
+await answer({ ...empty, snapshot: { ...empty.snapshot, stale: true } });
+assert.match(root.textContent, /古い/);
+await range("next");
+gantt.dispose();
+render();
+requests.at(-2).resolve(json(band.next));
+await tick();
+assert.match(root.textContent, /読込/);
+await answer(band.now);
+assert.match(root.textContent, /Scope 1/);
+gantt.dispose();
+
+async function show(example, span = "now") {
+  gantt.dispose();
+  ctx.data = example.structure;
+  render();
+  if (span !== "now") await range(span);
+  await answer(example[span]);
+  assert.equal(root.querySelector("[data-retry]"), null, root.textContent);
+}
+const rows = () => root.querySelectorAll("[data-number]").map(el => Number(el.dataset.number));
+const outside = structuredClone(band);
+const boundary = { id:null, title:"", parent:null, stage:null };
+outside.now.gantt.nodes.push(
+  { ...boundary, number:999, kind:"missing", lifecycle:"unknown", diagnostics:[{code:"DEPENDENCY_NOT_IN_SNAPSHOT", cause:999}] },
+  { ...boundary, number:998, kind:"external", lifecycle:"open", diagnostics:[] },
+  { ...boundary, number:997, kind:"external", lifecycle:"closed", diagnostics:[{code:"A", cause:1}, {code:"B", cause:2}] },
+);
+await show(outside);
+const outsideStatus = number => root.querySelector(`[data-row="outside-${number}"]`).querySelector(".gt-label").querySelector("div").textContent;
+assert.equal(outsideStatus(999), "unknown · DEPENDENCY_NOT_IN_SNAPSHOT #999");
+assert.equal(outsideStatus(998), "open");
+assert.equal(outsideStatus(997), "closed · A #1、B #2");
+await show(band);
+assert.deepEqual(rows(), [1]);
+await click("[data-expand]");
+assert.deepEqual(rows(), [1,2,3]);
+assert.deepEqual(root.querySelectorAll(".gt-work").map(el => el.dataset.interval), ["1-1","1-1"]);
+assert.deepEqual(root.querySelectorAll(".gt-diamond").map(el => el.dataset.stage), ["3","2"]);
+await show(examples.siblings, "all");
+await click("[data-expand]");
+assert.deepEqual(rows(), [1,6,4,5,2,3]);
+await click('[data-toggle="1"]');
+assert.deepEqual(rows(), [1]);
+await click('[data-toggle="1"]');
+assert.deepEqual(rows(), [1,6,4,5,2,3]);
+for (const ex of [examples.next, examples.parents]) for (const span of ["all","now","next"]) {
+  await show(ex, span);
+  await click("[data-expand]");
+  assert.deepEqual(rows().sort((a,b)=>a-b), ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.number));
+  assert.equal(root.querySelectorAll(".gt-tick").length, Math.max(...ex[span].gantt.nodes.map(n=>n.stage)));
+}
+const { scale } = await load("views/gantt/rows.js");
+assert.deepEqual(scale(3, i => i * 100).interval(2,3), {left:100, width:500});
+assert.equal(scale(3, i => i * 100).center(3),450);
+await show(examples.counts, "all");
+await click("[data-expand]");
+assert.match(root.textContent, /残り1 完了1 取りやめ1 不明2/);
+assert.doesNotMatch(root.textContent, /閉じ待ち/);
+assert.match(root.querySelector('[data-number="3"]').textContent, /作業中 はい/);
+assert.match(root.querySelector('[data-number="4"]').textContent, /作業中 いいえ/);
+assert.equal(root.querySelector("img"), null);
+await click('[data-group="epic-00002:done"]');
+assert.ok(!rows().includes(4) && !rows().includes(5));
+await click('[data-group="epic-00002:done"]');
+assert.equal(rows().length, 7);
+await show(examples.join);
+await click("[data-expand]");
+const lines = () => root.querySelectorAll(".gt-link");
+assert.equal(lines().length, 0);
+await click('[data-number="6"]');
+assert.equal(lines().length, 3);
+assert.match(root.textContent, /直接2・間接1・合計3/);
+assert.equal(root.querySelector(".gt-prereq").dataset.interval, "1-3");
+assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["4→6","5→6","6→7"]);
+root.querySelector('[data-number="4"]').dispatch("keydown", {key:"Enter"});
+await tick();
+assert.equal(lines().length,2);
+root.dispatch("keydown", {key:"Escape"});
+await tick();
+assert.equal(lines().length,0);
+await click('[data-number="6"]');
+await click('[data-toggle="2"]');
+assert.equal(lines().length,0);
+const {renderNotices} = await load("core/topbar.js");
+for (const [ex,count] of [[examples.cycle,5],[examples.pair,2]]) {
+  const notices = new Element("aside");
+  renderNotices(notices, ex.structure, null, null);
+  assert.equal(notices.querySelectorAll('[data-code="DEPENDENCY_CYCLE"]').length,1);
+  assert.ok(notices.textContent.includes(`対象 ${count} 件`));
+  for (const span of ["all","now","next"]) {
+    await show(ex, span);
+    await click("[data-expand]");
+    assert.equal(root.querySelectorAll('[data-code="DEPENDENCY_CYCLE"]').length,0);
+    if (span === "all") assert.match(root.textContent,/DEPENDENCY_CYCLE/);
+  }
+}
+await show(examples.parallel, "all");
+await click("[data-expand]");
+await click('[data-number="6"]');
+await click('[data-toggle="2"]');
+assert.equal(lines().length,2);
+assert.equal(new Set(lines().map(el=>el.querySelector("path").getAttribute("d"))).size,2);
+const labels = root.querySelectorAll(".gt-bundle").map(el=>el.textContent);
+assert.equal(labels.length,2);
+assert.ok(labels.some(label=>/入1 別 Epic 継承 待ち/.test(label)));
+assert.ok(labels.some(label=>/入1 別 Epic 本人 終了/.test(label)));
+await show(examples.fold, "all");
+await click("[data-expand]");
+await click('[data-number="6"]');
+assert.equal(lines().length,3);
+assert.ok(lines().some(el=>el.querySelector("[stroke-dasharray]")));
+await click('[data-toggle="2"]');
+assert.equal(lines().length,2);
+assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6,4→6","6→7"]);
+assert.ok(!lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.equal(root.querySelectorAll(".gt-hidden").length,1);
+await click('[data-number="6"]');
+assert.equal(root.querySelectorAll(".gt-hidden").length,0);
+const { fakeOrca } = await import("./fake_dom.mjs");
+const reader = ctx.orca = fakeOrca({}, {command:true});
+const staffed = structuredClone(examples.join);
+const items = [3,4,5,9].map(i=>({path:"/w/"+i,branch:"b"+i}));
+staffed.structure.worktrees = {status:"ok", paths:items.map(i=>i.path), items};
+for (const s of staffed.structure.scopes) s.worktrees = items.filter(i=>i.branch==="b"+s.number);
+const agent = (id,mark,parent) => ({id,mark,parent:parent ? {id:parent} : null,w:28});
+const wt = (id,path,branch,agents,project="p") => ({id,path,branch,agents,project:{id:project}});
+const summary = {schema:"orca-web.worktree-summary/v1",worktrees:[
+  wt("x","/w/3/","b4",[agent("a","working"),agent("b","idle","a")]),
+  wt("y","/alias","b4",[agent("c","idle","a"),agent("a","idle")]),
+  wt("z","/other","b5",[agent("other","working","b")],"foreign"),
+]};
+const ended = structuredClone(examples.counts);
+ended.structure.worktrees = staffed.structure.worktrees;
+for (const s of ended.structure.scopes) s.worktrees = items.filter(i=>i.branch==="b"+s.number);
+reader.set({summary:{...summary,worktrees:[
+  wt("p","/w/4","b4",[agent("parent","idle")]),
+  wt("c","/w/5","b5",[agent("child","working","parent")]),
+]}});
+await show(ended,"all");
+await click("[data-expand]");
+assert.ok(root.querySelector(".gx-cmd [data-id]"));
+await click('[data-group="epic-00002:done"]');
+assert.match(root.textContent,/配置2体・1体稼働/);
+assert.equal(root.querySelector(".gt-marks"),null);
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-group="epic-00002:done"]');
+assert.ok(root.querySelector(".gx-cmd [data-id]"));
+const conflict = structuredClone(staffed);
+conflict.structure.scopes.find(s=>s.number===5).worktrees.push(items[0]);
+reader.set({summary});
+await show(conflict);
+await click("[data-expand]");
+for (const n of [3,5]) assert.match(root.querySelector(`[data-number="${n}"]`).textContent,/配置不明/);
+const placement = n=>root.querySelector(`[data-number="${n}"] .gt-box`).textContent;
+assert.match(placement(4),/配置1体・0体稼働/);
+assert.deepEqual(root.querySelectorAll(".orca-mark").map(el=>el.dataset.agentId),["c"]);
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+const damaged = structuredClone(summary);
+damaged.worktrees[0].agents = null;
+reader.set({summary:damaged});
+await show(staffed);
+await click("[data-expand]");
+assert.match(placement(3),/配置不明/);
+assert.match(placement(4),/配置2体・0体稼働/);
+assert.match(placement(5),/配置0体・0体稼働/);
+assert.ok(root.querySelector('.gx-cmd [data-id="a>c"]'));
+reader.set({summary});
+await show(staffed);
+const box = id => root.querySelector(`[data-number="${id}"]`).querySelector(".gt-box");
+assert.match(box(1).textContent,/配置3体・1体稼働/);
+await click('[data-toggle="1"]');
+assert.match(box(2).textContent,/配置3体・1体稼働/);
+await click('[data-toggle="2"]');
+assert.match(box(3).textContent,/配置2体・1体稼働/);
+assert.match(box(4).textContent,/配置1体・0体稼働/);
+assert.match(box(5).textContent,/配置0体・0体稼働/);
+for (const broken of [null, [agent("", "idle")]]) {
+  summary.worktrees.push(wt("bad","/w/5","b5",broken));
+  reader.news();
+  await tick();
+  assert.match(box(5).textContent,/配置不明/);
+  assert.doesNotMatch(box(5).textContent,/配置0体/);
+  assert.match(box(4).textContent,/配置1体/);
+  summary.worktrees.pop();
+}
+const free = wt("free","/w/9","b9",[agent("unlinked","idle")]);
+const marks = reader.marks();
+const paintMarks = marks.renderAgentMarks;
+marks.renderAgentMarks = (slot, worktree, options) => {
+  paintMarks(slot,worktree,options);
+  slot.dataset.activity = worktree.agents[0].mark;
+};
+summary.worktrees.push(free);
+reader.news();
+await tick();
+assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"idle");
+free.agents[0].mark = "working";
+reader.news();
+await tick();
+assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"working");
+summary.worktrees.pop();
+reader.news();
+await tick();
+const beforeNews = requests.length;
+await click('[data-agents="3"]');
+assert.equal(root.querySelectorAll(".orca-mark").length,2);
+assert.equal(lines().length,0);
+summary.worktrees[0].agents[1].mark="working";
+reader.news();
+await tick();
+assert.match(box(3).textContent,/配置2体・2体稼働/);
+assert.equal(requests.length,beforeNews);
+summary.worktrees.push(wt("more","/w/5","b5",[agent("d","done"),agent("","working")]));
+reader.news();
+await tick();
+assert.match(box(5).textContent,/配置1体・0体稼働/);
+assert.match(root.textContent,/一部の配置が不明/);
+assert.equal(root.querySelectorAll(".orca-mark").length,2);
+for (const status of ["off","loading","unreachable","ok"]) {
+  reader.setStatus(status);
+  reader.news();
+  await tick();
+  assert.match(box(3).textContent,status==="ok"?/配置2体・2体稼働/:/配置不明/);
+}
+assert.equal(requests.length,beforeNews);
+const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").map(el=>el.dataset.id))].sort();
+assert.deepEqual(commands(), ["a>b","a>c"]);
+await click('[data-agents="3"]');
+assert.deepEqual(commands(), ["a>c"]);
+await click('[data-number="4"]');
+await click('[data-number="4"]');
+assert.deepEqual(commands(), ["a>c"]);
+const {createOrca} = await load("core/orca.js");
+let clock=0, expire, feed;
+const timed = ctx.orca = createOrca({enabled:true,origin:"http://example.invalid"}, {
+  now:()=>clock, setTimer:fn=>{expire=fn;return 1;}, clearTimer:()=>{}, addStylesheet:()=>{},
+  importModule:async()=>({...reader.marks(),watchWorktreeSummary:(_,hooks)=>{feed=hooks;return {stop(){}};}}),
+});
+await tick();
+render();
+const live = {...summary,connection:{state:"connected"}};
+feed.onDocument(live);
+await tick();
+assert.deepEqual(commands(),["a>c"]);
+clock=299999;
+feed.onError();
+await tick();
+assert.match(root.textContent,/前回の観測/);
+assert.match(box(3).textContent,/配置不明/);
+assert.deepEqual(commands(),["a>c"]);
+clock=300000;
+expire();
+await tick();
+assert.deepEqual(commands(),[]);
+feed.onDocument(live);
+await tick();
+assert.deepEqual(commands(),["a>c"]);
+assert.equal(requests.length,beforeNews);
+gantt.dispose();
+const disposed = root.innerHTML;
+feed.onError();
+await tick();
+assert.equal(root.innerHTML,disposed);
+timed.stop();
+
+// Compare every bundle with the independent wire representation, including folded peers.
+const { accept } = await load("views/gantt/data.js");
+const { prepare, visible } = await load("views/gantt/rows.js");
+const { indexEdges, selection } = await load("views/gantt/selection.js");
+for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643]]) {
+  const ex = examples.large;
+  const chart = accept(structuredClone(ex[span]), ex.structure, span);
+  assert.equal(chart.nodes.length,size);
+  assert.equal(chart.edges.length,total);
+  if (span === "all") assert.equal(chart.edges.filter(e=>!e.inherited).length,626);
+  const open = new Set();
+  prepare(chart,open);
+  indexEdges(chart);
+  const wire = ex[span].gantt;
+  const key = e => [e.from,e.to,e.boundary,e.inherited,e.declaredBy].join("/");
+  for (const f of wire.focus) {
+    const n = chart.byNumber.get(f.number);
+    open.clear();
+    for (let p=n.parent;p;p=chart.byNumber.get(p).parent) open.add(chart.byNumber.get(p).id);
+    const layout = visible(chart,open);
+    const result = selection(chart,layout,n);
+    for (const [direction,end] of [["入","to"],["出","from"]]) {
+      const actual = result.bundles.filter(b=>b.direction===direction).flatMap(b=>b.edges.map(key)).sort();
+      assert.deepEqual(actual,wire.edges.filter(e=>e[end]===n.number).map(key).sort());
+    }
+    for (const kind of ["direct","indirect"]) {
+      assert.deepEqual([...result.highlights.values()].flatMap(h=>h[kind]).sort(),[...f[kind]].sort());
+    }
+  }
+}
+
+const {layout: nest} = await load("views/graph/layout.js");
+for (const ex of [examples.next,examples.parents]) for(const span of ["all","now","next"]) {
+  const graph=nest(ex.structure.scopes,ex.structure.cleanup,{mode:"nest",range:span});
+  const ids=new Set([...graph.nodes.map(n=>n.id),...graph.groups.flatMap(g=>g.ids)]);
+  assert.deepEqual(ids,new Set(ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.id)));
+}
+ctx.orca=null;
+await show(examples.join);
+await click("[data-expand]");
+await click('[data-number="6"]');
+const revision = (data,version)=>({...data,revision:version});
+ctx.data=revision(examples.join.structure,"two");
+render();
+const previous=requests.at(-1);
+ctx.data=revision(examples.join.structure,"three");
+render();
+await answer(revision(examples.join.now,"three"));
+previous.reject(Error("late"));
+await tick();
+assert.equal(lines().length,3);
+ctx.data=revision(band.structure,"four");
+render();
+await answer(revision(band.now,"four"));
+assert.equal(lines().length,0);
+assert.equal(root.querySelector("[data-highlight]"),null);
+gantt.dispose();
+
+// A response during a pending navigation must not strand a subsequent return.
+await show(band);
+await range("all");
+ctx.current=()=>null;
+await answer(band.all);
+assert.match(root.textContent,/読込/);
+ctx.current=()=>ctx;
+const count=requests.length;
+render();
+assert.equal(requests.length,count+1);
+await answer(band.all);
+assert.deepEqual(rows(),[1]);
+await range("next");
+const oldRepo=requests.at(-1);
+ctx.repository="github.com/o/else";
+ctx.data={...band.structure,repository:ctx.repository};
+render();
+await answer({...empty,repository:ctx.repository});
+oldRepo.resolve(json(band.next));
+await tick();
+assert.match(root.textContent,/対象なし/);
+assert.equal(rows().length,0);
+ctx.data=null;
+render();
+assert.match(root.textContent,/ページを再読込/);
+gantt.dispose();

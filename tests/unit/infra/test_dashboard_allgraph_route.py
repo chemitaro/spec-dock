@@ -76,7 +76,8 @@ def test_the_tabs_without_a_repository_are_three_and_keep_embed(tmp_path: Path) 
     out = _run(
         TOP
         + """
-        for (const p of ["/", "/todos", "/graph", "/graph?embed=1", "/todos?embed=1", "/r/github.com/o/r/"]) out[p] = band(p);
+        for (const p of ["/", "/todos", "/graph", "/graph?embed=1", "/todos?embed=1", "/r/github.com/o/r/",
+                         "/r/github.com/o/r/gantt?embed=1"]) out[p] = band(p);
         """,
         tmp_path,
     )
@@ -89,8 +90,17 @@ def test_the_tabs_without_a_repository_are_three_and_keep_embed(tmp_path: Path) 
         assert out[path]["same"]
     for path in ("/graph?embed=1", "/todos?embed=1"):
         assert [t[1] for t in out[path]["tabs"]] == ["/?embed=1", "/graph?embed=1", "/todos?embed=1"], path
-    # a repository's screens keep their four tabs
-    assert [t[0] for t in out["/r/github.com/o/r/"]["tabs"]] == ["構造の図", "ボード", "時間の軸", "人のタスク"]
+    # The Gantt screen belongs only to a repository.
+    assert [t[0] for t in out["/r/github.com/o/r/"]["tabs"]] == [
+        "構造の図",
+        "工程表",
+        "ボード",
+        "時間の軸",
+        "人のタスク",
+    ]
+    embedded = out["/r/github.com/o/r/gantt?embed=1"]
+    assert embedded["same"]
+    assert [t for t in embedded["tabs"] if t[2] == "true"] == [["工程表", "/r/github.com/o/r/gantt?embed=1", "true"]]
 
 
 def test_the_shell_knows_the_screen_its_title_and_its_links() -> None:

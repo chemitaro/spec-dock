@@ -482,3 +482,14 @@ def test_work_band_and_completion(server):
     empty = siblings[6]["summary"]
     assert empty["empty"] and empty["minStage"] is empty["maxStage"] is None
     assert not any(n["parent"] == 6 for n in siblings.values())
+
+
+def test_gantt_screen_entry(server):
+    for suffix in ("", "?embed=1"):
+        connection = http.client.HTTPConnection("127.0.0.1", server.port, timeout=15)
+        try:
+            connection.request("GET", f"/r/{REPO}/gantt{suffix}")
+            response = connection.getresponse()
+            assert response.status == 200 and b'id="view"' in response.read()
+        finally:
+            connection.close()

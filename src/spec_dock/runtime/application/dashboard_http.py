@@ -67,7 +67,7 @@ if TYPE_CHECKING:
     from spec_dock.runtime.domain.dashboard_model import ScopeModel
 
 SEEN_HEADER: Final = "x-specdock-dashboard"
-SCREENS: Final = frozenset({"graph", "board", "timeline", "todos"})
+SCREENS: Final = frozenset({"graph", "gantt", "board", "timeline", "todos"})
 _SNAPSHOT_ERRORS: Final = {
     "missing": ("DASHBOARD_SNAPSHOT_MISSING", "spec-dock canonical link", "spec-dock canonical status"),
     "unreadable": ("DASHBOARD_SNAPSHOT_UNREADABLE", "spec-dock canonical status"),
