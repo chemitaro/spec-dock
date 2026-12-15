@@ -50,6 +50,7 @@ from spec_dock.runtime.application.start_plan import (
     plan_start,
 )
 from spec_dock.runtime.application.start_selection import StartSelectionError
+from spec_dock.runtime.application.version_guidance import change_guidance, commit_guidance, version_stop
 from spec_dock.runtime.application.work_start import (
     StartData,
     StartGitFailure,
@@ -250,7 +251,7 @@ def _branch_tip(context: ProjectContext, branch: str, *, timeout: float) -> str:
     )
 
 
-def start_work(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[StartData]:
+def start_work(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
     effects: list[Effect] = []
     warnings: list[Diagnostic] = []
     scope_id = namespace.target
@@ -332,6 +333,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
         if context.head is not None and len(tip) != len(context.head):
             raise ValueError("resolved commit OID differs from the repository object format")
         refuse_specs_at(context, tip, timeout=namespace.timeout)
+        refusal = commit_guidance(context.root, tip, timeout=namespace.timeout)
+        if refusal is not None:
+            return version_stop(namespace.command_path, refusal, warnings=(*session.warnings, *warnings))
         if run_git(context.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
             raise ValueError("worktree must be clean before Start")
         planned_selection, planned_inventory = _check_selection(context, views, target, timeout=namespace.timeout)
@@ -353,14 +357,29 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
         if selection_plan.action in ("replace_same_scope", "switch_scope"):
             assert planned_selection.record is not None
             old_scope_id = planned_selection.record.scope_id
+        planned_effects = [
+            Effect("git.branch.create", "planned", branch),
+            Effect("git.checkout", "planned", branch),
+        ]
+        if old_scope_id is not None:
+            planned_effects.append(Effect("selection.clear", "planned", old_scope_id))
+        planned_effects.append(Effect("selection.publish", "planned", target.id))
+
+        def checkout_stop() -> OperationResult[object] | None:
+            error = change_guidance(context.root, "after_checkout", commit=tip)
+            if error is None:
+                return None
+            done = {item.kind for item in effects}
+            pending = [item for item in planned_effects if item.kind not in done]
+            return version_stop(
+                "work start",
+                error,
+                data=StartData(scope_id, token is not None, context.branch, branch_after, token),
+                effects=(*effects, *pending),
+                warnings=(*session.warnings, *warnings),
+            )
+
         if namespace.dry_run:
-            planned_effects = [
-                Effect("git.branch.create", "planned", branch),
-                Effect("git.checkout", "planned", branch),
-            ]
-            if old_scope_id is not None:
-                planned_effects.append(Effect("selection.clear", "planned", old_scope_id))
-            planned_effects.append(Effect("selection.publish", "planned", target.id))
             return OperationResult(
                 "work start",
                 "planned",
@@ -380,6 +399,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
             current = _resolve_bound_context(context, root_handle, lock, timeout=namespace.timeout)
             if current.head != context.head or current.branch != context.branch:
                 raise ValueError("Start snapshot changed")
+            refusal = change_guidance(current.root)
+            if refusal is not None:
+                return version_stop("work start", refusal, warnings=(*session.warnings, *warnings))
             if run_git(current.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                 raise ValueError("worktree clean state changed before Start effects")
             selection, locked_inventory = _check_selection(current, views, target, timeout=namespace.timeout)
@@ -397,6 +419,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
             current_tip = _branch_tip(current, branch, timeout=namespace.timeout)
             if (create_branch and current_tip) or (not create_branch and current_tip != tip):
                 raise StartPrecondition("BRANCH_CHANGED", "branch presence or tip changed before Start effects")
+            refusal = change_guidance(current.root)
+            if refusal is not None:
+                return version_stop("work start", refusal, warnings=(*session.warnings, *warnings))
             if selection_plan.action == "unchanged":
                 assert selection.handle is not None
                 token = selection.handle.token
@@ -439,6 +464,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 lock.verify()
                 if after.branch != branch or after.head != tip:
                     raise ValueError("checkout target snapshot changed")
+                if (stop := checkout_stop()) is not None:
+                    return stop
                 if run_git(after.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                     raise StartPrecondition("WORKTREE_CHANGED", "worktree is no longer clean after checkout")
                 _check_private_state(after, namespace.timeout, proposed_token)
@@ -458,11 +485,15 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                     lock.verify()
                     _, publish_inventory = _check_selection(after, views, target, timeout=namespace.timeout)
                     _verify_inventory(after, checkout_inventory, publish_inventory)
+                    if (stop := checkout_stop()) is not None:
+                        return stop
                     if run_git(after.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                         raise StartPrecondition(
                             "WORKTREE_CHANGED", "worktree is no longer clean before selection change"
                         )
                     if selection.handle is not None and selection.record is not None:
+                        if (stop := checkout_stop()) is not None:
+                            return stop
                         phase = "selection.clear"
                         removed = store.remove_observed(selection.handle)
                         effects.append(
@@ -485,6 +516,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                         latest = _resolve_bound_context(context, root_handle, lock, timeout=namespace.timeout)
                         if latest.branch != branch or latest.head != tip:
                             raise StartPrecondition("BRANCH_CHANGED", "checkout changed before publication")
+                        if (stop := checkout_stop()) is not None:
+                            return stop
                         if run_git(latest.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                             raise StartPrecondition(
                                 "WORKTREE_CHANGED", "worktree is no longer clean before publication"
@@ -492,6 +525,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                         _check_private_state(latest, namespace.timeout, proposed_token)
                         _, cleared_inventory = _check_selection(latest, views, target, timeout=namespace.timeout)
                         _verify_inventory(latest, publish_inventory, cleared_inventory, cleared=True)
+                    if (stop := checkout_stop()) is not None:
+                        return stop
                     phase = "selection.publish"
                     handle = store.publish(record, token=proposed_token)
                     token = handle.token
@@ -502,6 +537,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                         raise SelectionPublicationUnknown(token, error) from error
                     effects.append(Effect(phase, "succeeded", target.id))
         # Outside the Start lock: the follow-ups never change the selection result (Epic design ch. 3).
+        if (stop := checkout_stop()) is not None:
+            return stop
         _follow_up_links(session, context, target.id, effects, warnings, timeout=namespace.timeout)
         _mark_in_progress(session, target.id, effects, warnings)
         status: ResultStatus = "succeeded" if any(effect.status == "succeeded" for effect in effects) else "unchanged"
