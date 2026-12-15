@@ -38,16 +38,20 @@ export function placements(data, summary, layout) {
       warning = true;
       for (const id of candidates) uncertain.add(id);
     }
-    if (candidates.size > 1 || !Array.isArray(w.agents)) {
-      markUnknown();
-      continue;
-    }
-    const agents = w.agents.filter(a => {
+    // Reserve the first local occurrence even when its placement is ambiguous.
+    const agents = (Array.isArray(w.agents) ? w.agents : []).filter(a => {
       if (!valid(a?.id)) { markUnknown(); return false; }
       if (seen.has(a.id)) return false;
       seen.add(a.id);
       return true;
     });
+    if (candidates.size > 1 || !Array.isArray(w.agents)) {
+      markUnknown();
+      // Both Scope and command matching reconstruct project membership from local paths.
+      // Retain this evidence without contributing any agents or command endpoints.
+      if (paths.includes(w.path) && w.project) worktrees.push({path:w.path,project:w.project,agents:[]});
+      continue;
+    }
     worktrees.push({...w, agents});
   }
   const local = { ...summary, worktrees };
@@ -64,7 +68,9 @@ export function placements(data, summary, layout) {
     return s;
   }
   const unknown = new Set([...uncertain].map(id=>layout.owners.get(owner(id)?.number)?.key));
-  for (const [id,list] of byScope) {
+  for (const [id,matches] of byScope) {
+    const list = matches.filter(w=>w.agents.length);
+    if (!list.length) continue;
     const s = owner(id);
     const key = layout.owners.get(s?.number)?.key;
     for (const w of list) assigned.set(w,key);
