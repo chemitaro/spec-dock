@@ -6,12 +6,14 @@ ID: "iss-00761"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
-# Result Summary
+# 依存の循環を見逃さないための仕様
 
-詳細: [Report Guide](../../../docs/authoring/report.md)
+本人は、コマンドで循環を防ぎ、同期したエージェントと両画面を見る人が気づけることを求めている。現行は取り込み時に異常を保存し、検査は終了7、本人や祖先に異常があれば開始不可。同期は循環だけでは失敗せず、構造の図は汎用の異常件数にとどまり、工程表は未実装。追加は同じ番号・コードのままの循環を見逃し、移動は付け替え後の依存を検査していない。
 
-## Outcome
+## Phase A
 
-## Verification
-
-## Residual Risks / Follow-ups
+- 基点は `edf8ac8412d3e30bfc2c23a924c29ee4331d843c`、ブランチは `chemitaro/iss-00761`。外部 CLI 0.9.17 で直接選択と親 init-00079 / epic-00080 を確認。本人決定は init-00749/discussions/owner-decision-08.md の4。
+- 依存追加は宣言と継承先を既存循環の前後まで検査する。移動は付け替え後の継承と親の完了待ちを検査する。両方とも予行を含む。import は既存関係の取り込みとして同期で通知する。
+- 両同期とも他の観測と保存を続け、循環を終了7で報告する。保存失敗の3/6と観測不完全の主診断は維持する。常駐はログに記録して続行する。
+- 統括回答 msg_7c1a63f278da、msg_57399608f8ae。構造の図と両画面共通の全体通知は本件。工程表の表示・実ブラウザ試験は統括が iss-00759 の受入に転記する（epic-00751/discussions/restructure-2026-12-15.md 末尾）。保存済みの dependency list --view effective で 759 が 758 と 761 を直接待ち、750 を継承することを確認。依存の追加は統括が実施。
+- 今回は仕様のみ。実装、GitHub 変更、commit、push、マージ、work finish なし。サンドボックスの通常権限では canonical status が OS_ACCESS_DENIED。設定を変えず、承認付きで本 Issue の文書に限定して書き込んだ。
