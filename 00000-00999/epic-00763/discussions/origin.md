@@ -21,3 +21,7 @@
 ## 追記：凍結した repository（CTO の handoff msg_a1bfd14a0f70）
 
 本人は generic-mona を開発停止・凍結とし、SpecDock は 0.9.0 のまま残すと決めた（2026-12-15、GM-input のチャット）。このように意図して古い版のまま残す repository がある。止める方式にするなら、凍結した repository をどう扱うか（読むだけのコマンドは通す、凍結の印で除外する、など）を推奨付きで示す。
+
+## 追記：全13件が 0.9.17 にそろった（CTO の handoff msg_d07387f29ef1、2026-12-15）
+
+本人の指示で generic-mona も 0.9.17 に更新された（chemitaro/generic-mona#26、8203dcd）。これで SpecDock を入れた登録先13件すべてが 0.9.17。上の「11件の配布物が古いまま（known-old 8）」と design.cue の survey の表（旧版8）は 2026-12-15 15:27 JST 時点の観測で、いまの実数は一致13、旧版0。generic-mona は開発停止（凍結）の扱いのままで、維持する版は 0.9.17。凍結の台帳の仕組みは決定（owner-decision-01 の Q3）どおり作る。
