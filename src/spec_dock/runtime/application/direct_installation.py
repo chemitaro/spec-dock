@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING
 
 from spec_dock import __version__
 from spec_dock.runtime.application.canonical_errors import CANONICAL_NOT_LINKED, CANONICAL_NOT_LINKED_RECOVERY
-from spec_dock.runtime.application.project_context import resolve_git_context
+from spec_dock.runtime.application.project_context import (
+    CANONICAL_WORKSPACE_SCHEMA,
+    NEW_WRITER_PROTOCOL,
+    resolve_git_context,
+)
+from spec_dock.runtime.application.version_guidance import compare_observation, version_diagnostic
+from spec_dock.runtime.domain.writer_admission import require_workspace_write
 from spec_dock.runtime.infra.file_publication import (
     FilePublicationIncomplete,
     FileSnapshot,
@@ -23,6 +29,7 @@ from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.json_store import open_guarded_directory
 from spec_dock.runtime.infra.legacy_reader import inspect_json_file
 from spec_dock.runtime.infra.static_assets import classify_static_digest, package_static_assets
+from spec_dock.runtime.infra.version_marker import VERSION_FILE, observe_marker
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult, RecoveryInstructions
 
@@ -75,19 +82,53 @@ def install_static_assets(namespace: argparse.Namespace, context: GitContext) ->
             if header.get("writer_protocol") in ("specdock.writer/v1", "specdock.worktree-writer/v1")
             else None,
         }
+        marker = observe_marker(context.root)
+        version = compare_observation(__version__, marker)
+        data.update(version_file=version.checkout, relation=version.relation, reason=version.reason)
+        can_update = (
+            type(header.get("schema_version")) is int
+            and header.get("schema_version") == CANONICAL_WORKSPACE_SCHEMA
+            and header.get("writer_protocol") == NEW_WRITER_PROTOCOL
+        )
+        try:
+            require_workspace_write(header)
+        except ValueError:
+            can_update = False
         observed: list[dict[str, object]] = []
         for asset in assets:
-            path = context.root / asset.path
-            try:
-                verify_existing_parent(path)
-                digest = hashlib.sha256(read_regular_file(path).payload).hexdigest() if os.path.lexists(path) else None
-            except (OSError, ValueError):
-                classification = "unsafe"
+            classification: str
+            if asset.path == VERSION_FILE:
+                if marker.snapshot is not None:
+                    classification = classify_static_digest(asset, hashlib.sha256(marker.snapshot.payload).hexdigest())
+                else:
+                    classification = {"missing": "missing", "invalid": "unknown"}.get(marker.reason or "", "unsafe")
             else:
-                classification = classify_static_digest(asset, digest)
+                path = context.root / asset.path
+                try:
+                    verify_existing_parent(path)
+                    digest = (
+                        hashlib.sha256(read_regular_file(path).payload).hexdigest() if os.path.lexists(path) else None
+                    )
+                except (OSError, ValueError):
+                    classification = "unsafe"
+                else:
+                    classification = classify_static_digest(asset, digest)
+            if not asset.init_only and classification in ("unsafe", "unknown"):
+                can_update = False
             observed.append({"path": asset.path, "classification": classification})
         data["assets"] = tuple(observed)
-        return OperationResult(namespace.command_path, "succeeded", FamilyData("installation", data), 0)
+        warnings = (
+            ()
+            if version.relation == "match"
+            else (
+                version_diagnostic(
+                    context.root, version, uninstalled=declaration.classification == "absent", can_update=can_update
+                ),
+            )
+        )
+        return OperationResult(
+            namespace.command_path, "succeeded", FamilyData("installation", data), 0, warnings=warnings
+        )
     if namespace.command_path in ("installation update", "installation uninstall"):
         from spec_dock.runtime.application.direct_static_update import update_static_assets
 

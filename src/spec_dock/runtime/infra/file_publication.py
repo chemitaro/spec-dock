@@ -134,20 +134,44 @@ def verify_existing_parent(path: Path) -> None:
     os.close(descriptor)
 
 
-def create_missing_parents(root: Path, path: Path, *, on_created: Callable[[Path], None]) -> None:
-    """Create contained directories, reporting each before subsequent IO can fail."""
+class DirectoryCreationIncomplete(ValueError):
+    """mkdir succeeded but the directory could not be confirmed at its intended path."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__("created directory could not be verified")
+        self.path = path
+
+
+def create_missing_parents(
+    root: Path, path: Path, *, on_created: Callable[[Path], None], verify: Callable[[], object] | None = None
+) -> None:
+    """Report each new directory only after confirming its parent and path."""
     directory = root
     for part in path.parent.relative_to(root).parts:
         parent = open_guarded_directory(directory)
         directory /= part
         try:
             try:
+                os.stat(part, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                if verify is not None:
+                    verify()
+                _verify_file_parent(directory, parent)
                 os.mkdir(part, mode=0o755, dir_fd=parent)
-            except FileExistsError:
-                pass
-            else:
+                try:
+                    created = os.stat(part, dir_fd=parent, follow_symlinks=False)
+                    opened = open_guarded_directory(directory)
+                    try:
+                        if not os.path.samestat(created, os.fstat(opened)):
+                            raise ValueError("created directory identity changed")
+                        _verify_file_parent(directory, parent)
+                    finally:
+                        os.close(opened)
+                except (OSError, ValueError, RuntimeError) as error:
+                    raise DirectoryCreationIncomplete(directory) from error
                 on_created(directory)
                 os.fsync(parent)
+                continue
             opened = open_guarded_directory(directory)
             os.close(opened)
         finally:
@@ -163,7 +187,8 @@ def publish_file(
     mode: int = 0o666,
     expected: FileSnapshot | WorkbenchEntry | None = None,
     preserve_mode: bool = False,
-) -> None:
+    reader: Callable[[Path], FileSnapshot] | None = None,
+) -> FileSnapshot:
     """Publish from a held same-directory stage, preserving an uncertain outcome.
 
     The stage contains the actual candidate bytes. A deterministic candidate name
@@ -176,11 +201,13 @@ def publish_file(
     descriptor: int | None = None
     attempted = confirmed = False
 
+    read_snapshot = reader or read_regular_file
+
     def verify_expected() -> None:
         if expected is None:
             return
         if isinstance(expected, FileSnapshot):
-            observed: FileSnapshot | WorkbenchEntry = read_regular_file(path)
+            observed: FileSnapshot | WorkbenchEntry = read_snapshot(path)
         else:
             from spec_dock.runtime.infra.workbench_snapshot import read_entry
 
@@ -212,7 +239,7 @@ def publish_file(
                 raise ValueError("publication parent identity changed")
         finally:
             os.close(fresh)
-        candidate = read_regular_file(path.parent / stage_name)
+        candidate = read_snapshot(path.parent / stage_name)
         staged = os.fstat(descriptor)
         if (
             candidate.identity != (staged.st_dev, staged.st_ino)
@@ -232,7 +259,7 @@ def publish_file(
                 raise ValueError("destination publication conflict") from error
             os.unlink(stage_name, dir_fd=parent)
         os.fsync(parent)
-        observed = read_regular_file(path)
+        observed = read_snapshot(path)
         staged = os.fstat(descriptor)
         if (
             observed.payload != payload
@@ -241,6 +268,7 @@ def publish_file(
         ):
             raise ValueError("published file readback changed")
         confirmed = True
+        return observed
     except (OSError, ValueError, RuntimeError) as error:
         if attempted:
             raise FilePublicationIncomplete(str(error), confirmed=confirmed) from error

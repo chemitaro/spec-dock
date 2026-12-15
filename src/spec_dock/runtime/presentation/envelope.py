@@ -244,7 +244,19 @@ def render_text(
     for effect in result.effects:
         target = f" target={_text_escape(effect.target)}" if effect.target is not None else ""
         stdout_lines.append(f"effect {effect.kind} status={effect.status}{target}")
-    stderr_lines = [f"warning [{item.code}] {_text_escape(item.message)}" for item in result.warnings]
+
+    def installation_version(item: Diagnostic) -> bool:
+        return result.command in ("installation show", "installation update") and item.code in (
+            "SPEC_DOCK_VERSION_MISMATCH",
+            "SPEC_DOCK_VERSION_UNVERIFIED",
+        )
+
+    def message(item: Diagnostic) -> str:
+        if installation_version(item):
+            return "".join(char if char.isprintable() else _text_escape(char) for char in redact_text(item.message))
+        return _text_escape(item.message)
+
+    stderr_lines = [f"warning [{item.code}] {message(item)}" for item in result.warnings]
     native_stderr = ""
     if result.error is not None:
         git_details = result.error.details.get("git")
@@ -252,7 +264,7 @@ def render_text(
             stderr_lines.append(f"error [{result.error.code}]")
             native_stderr = str(_redact(git_details["stderr"]))
         else:
-            stderr_lines.append(f"error [{result.error.code}] {_text_escape(result.error.message)}")
+            stderr_lines.append(f"error [{result.error.code}] {message(result.error)}")
         if result.command.startswith("experiment ") and "stage" in result.error.details:
             details = result.error.details
             stderr_lines.append(
@@ -269,7 +281,13 @@ def render_text(
                     + " ".join(f"{key}={_field_text(ref[key])}" for key in ("base", "relative", "experiment_id"))
                 )
     if isinstance(result.recovery, RecoveryInstructions):
-        stderr_lines.extend(f"recovery: {_guidance_text(item)}" for item in result.recovery.instructions)
+        stderr_lines.extend(
+            f"recovery: {_guidance_text(item)}"
+            for item in result.recovery.instructions
+            if not (
+                result.error and installation_version(result.error) and item == result.error.details.get("next_step")
+            )
+        )
     elif result.recovery is not None and result.recovery.blocked_reason:
         stderr_lines.append(f"recovery: {_text_escape(result.recovery.blocked_reason)}")
     return "\n".join(stdout_lines) + "\n", "\n".join(stderr_lines) + ("\n" if stderr_lines else "") + native_stderr
