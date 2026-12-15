@@ -184,6 +184,17 @@ def render_json_v2(result: OperationResult[object]) -> str:
 def render_text(
     result: OperationResult[object], *, native_git: bool = False, dependency_view: str | None = None
 ) -> tuple[str, str]:
+    def checkout_version(item: Diagnostic) -> bool:
+        return "relation" in item.details and item.code in (
+            "SPEC_DOCK_VERSION_MISMATCH",
+            "SPEC_DOCK_VERSION_UNVERIFIED",
+        )
+
+    def message(item: Diagnostic) -> str:
+        if checkout_version(item):
+            return "".join(char if char.isprintable() else _text_escape(char) for char in redact_text(item.message))
+        return _text_escape(item.message)
+
     if (
         result.command == "scope render"
         and result.status == "succeeded"
@@ -191,7 +202,7 @@ def render_text(
         and isinstance(result.data.result.get("html"), str)
     ):
         # The page alone on standard output (iss-00476), so it can be redirected to a file and opened.
-        warnings = "".join(f"warning [{item.code}] {_text_escape(item.message)}\n" for item in result.warnings)
+        warnings = "".join(f"warning [{item.code}] {message(item)}\n" for item in result.warnings)
         return str(result.data.result["html"]), warnings
     stdout_lines = [f"spec-dock: {result.status} ({result.command})"]
     if isinstance(result.data, SyncData):
@@ -245,17 +256,6 @@ def render_text(
         target = f" target={_text_escape(effect.target)}" if effect.target is not None else ""
         stdout_lines.append(f"effect {effect.kind} status={effect.status}{target}")
 
-    def installation_version(item: Diagnostic) -> bool:
-        return result.command in ("installation show", "installation update") and item.code in (
-            "SPEC_DOCK_VERSION_MISMATCH",
-            "SPEC_DOCK_VERSION_UNVERIFIED",
-        )
-
-    def message(item: Diagnostic) -> str:
-        if installation_version(item):
-            return "".join(char if char.isprintable() else _text_escape(char) for char in redact_text(item.message))
-        return _text_escape(item.message)
-
     stderr_lines = [f"warning [{item.code}] {message(item)}" for item in result.warnings]
     native_stderr = ""
     if result.error is not None:
@@ -284,9 +284,7 @@ def render_text(
         stderr_lines.extend(
             f"recovery: {_guidance_text(item)}"
             for item in result.recovery.instructions
-            if not (
-                result.error and installation_version(result.error) and item == result.error.details.get("next_step")
-            )
+            if not (result.error and checkout_version(result.error) and item == result.error.details.get("next_step"))
         )
     elif result.recovery is not None and result.recovery.blocked_reason:
         stderr_lines.append(f"recovery: {_text_escape(result.recovery.blocked_reason)}")
