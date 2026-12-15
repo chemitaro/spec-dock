@@ -247,10 +247,10 @@ def update_static_assets(
                 continue
             asset = replacements[name]
             path = git.root / asset.path
-            create_missing_parents(git.root, path, on_created=created_directory)
+            create_missing_parents(git.root, path, on_created=created_directory, verify=verify)
             stage = path.parent / f".install-{secrets.token_hex(16)}.tmp"
             original = inputs[asset.path]
-            publish_file(
+            published = publish_file(
                 path,
                 asset.payload,
                 stage_name=stage.name,
@@ -264,9 +264,6 @@ def update_static_assets(
             effects.append(Effect(kinds[asset.path], "succeeded", asset.path))
             attempted = None
             stage = None
-            published = _read_marker_file(path) if asset.path == VERSION_FILE else read_regular_file(path)
-            if published.payload != asset.payload:
-                raise ValueError(f"published static bytes changed: {asset.path}")
             inputs[asset.path] = published
         verify()
     except (OSError, ValueError, RuntimeError) as error:

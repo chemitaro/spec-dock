@@ -27,7 +27,9 @@ def version_diagnostic(
     root: Path, version: VersionComparison, *, uninstalled: bool = False, can_update: bool = False
 ) -> Diagnostic:
     target = str(root)
-    safe = target.isprintable() and redact_text(target) == target
+    # Redaction can also consume the next token across the argument boundary.
+    context = f"{shlex.quote(target)} --dry-run"
+    safe = target.isprintable() and redact_text(target) == target and redact_text(context) == context
     argument = shlex.quote(target) if safe else '"$ROOT"'
     if version.reason == "package_invalid" or version.relation == "package_older":
         step = '環境担当が対象と現物を手動照合し、検証済みの対応 wheel を設定した場合のみ uv tool install --reinstall "$WHEEL" を実行し spec-dock --version で確認'

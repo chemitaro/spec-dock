@@ -134,7 +134,9 @@ def verify_existing_parent(path: Path) -> None:
     os.close(descriptor)
 
 
-def create_missing_parents(root: Path, path: Path, *, on_created: Callable[[Path], None]) -> None:
+def create_missing_parents(
+    root: Path, path: Path, *, on_created: Callable[[Path], None], verify: Callable[[], object] | None = None
+) -> None:
     """Create contained directories, reporting each before subsequent IO can fail."""
     directory = root
     for part in path.parent.relative_to(root).parts:
@@ -142,10 +144,11 @@ def create_missing_parents(root: Path, path: Path, *, on_created: Callable[[Path
         directory /= part
         try:
             try:
+                os.stat(part, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                if verify is not None:
+                    verify()
                 os.mkdir(part, mode=0o755, dir_fd=parent)
-            except FileExistsError:
-                pass
-            else:
                 on_created(directory)
                 os.fsync(parent)
             opened = open_guarded_directory(directory)
@@ -164,7 +167,7 @@ def publish_file(
     expected: FileSnapshot | WorkbenchEntry | None = None,
     preserve_mode: bool = False,
     reader: Callable[[Path], FileSnapshot] | None = None,
-) -> None:
+) -> FileSnapshot:
     """Publish from a held same-directory stage, preserving an uncertain outcome.
 
     The stage contains the actual candidate bytes. A deterministic candidate name
@@ -244,6 +247,7 @@ def publish_file(
         ):
             raise ValueError("published file readback changed")
         confirmed = True
+        return observed
     except (OSError, ValueError, RuntimeError) as error:
         if attempted:
             raise FilePublicationIncomplete(str(error), confirmed=confirmed) from error

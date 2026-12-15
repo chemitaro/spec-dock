@@ -131,6 +131,20 @@ def test_show(
         assert tree_digest(root) == before
 
 
+@pytest.mark.parametrize("name", ["Bearer", "repo-BEARER"])
+def test_guidance_survives_redaction(tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str) -> None:
+    root = checkout(tmp_path / name)
+    (root / MARKER).write_bytes(b"0.9.16\n")
+    args = ["installation", "show", "--target", str(root)]
+    assert main(args) == 0
+    message = capsys.readouterr().err
+    assert f"package={__version__} checkout=0.9.16" in message
+    assert main([*args, "--json"]) == 0
+    step = json.loads(capsys.readouterr().out)["warnings"][0]["details"]["next_step"]
+    assert step in message
+    assert '--target "$ROOT" --dry-run' in step and "ROOT に別途設定" in step
+
+
 @pytest.mark.parametrize(
     "name", ["a 'b\" \\ $(test);$HOME", "line\nbreak", "separator\u2028path", "ghp_fakecredential", "hidden\u200bpath"]
 )
@@ -374,7 +388,7 @@ def test_update_preserves_inputs(
         assert result["effects"] == [] and not backup.exists() and "private-value" not in str(result)
 
 
-@pytest.mark.parametrize("fault", ["before", "backup", "restore", "tamper", "swap", "oversize"])
+@pytest.mark.parametrize("fault", ["before", "backup", "restore", "tamper", "swap", "oversize", "swap_missing_parent"])
 def test_marker_backup_boundary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fault: str
 ) -> None:
@@ -385,6 +399,9 @@ def test_marker_backup_boundary(
     path = root / MARKER
     path.write_bytes(b"0.9.16\n")
     backup = tmp_path / "backup"
+    missing = root / "spec-dock/templates/artifacts"
+    if fault == "swap_missing_parent":
+        missing.rename(tmp_path / "artifacts")
     copy = migration_backup.copy_tree_at
     create = update.create_verified_backup
 
@@ -399,7 +416,7 @@ def test_marker_backup_boundary(
         result = create(*args, **kwargs)
         if fault == "tamper":
             (backup / "static" / MARKER).write_bytes(b"changed")
-        if fault == "swap":
+        if fault in ("swap", "swap_missing_parent"):
             other = tmp_path / "swap"
             other.write_bytes(path.read_bytes())
             other.replace(path)
@@ -419,6 +436,11 @@ def test_marker_backup_boundary(
     verified = fault not in ("backup", "restore")
     data = result["data"]["result"]
     assert data["backup_verified"] is verified and data["restore_verified"] is verified
+    if fault == "swap_missing_parent":
+        assert not missing.exists()
+        assert not data["created_paths"]
+        assert all(effect["status"] == "not_attempted" for effect in result["effects"][1:])
+        return
     assert result["effects"] == [
         {"kind": "backup", "status": "succeeded" if verified else "unknown", "target": str(backup)},
         {"kind": "installation.change", "status": "not_attempted", "target": MARKER},
@@ -496,7 +518,7 @@ def test_update_order(
     def record(path, *args, **kwargs):
         calls.append(path.relative_to(root).as_posix())
         assert backup.is_dir()
-        (retire if path == root / SKILL else publish)(path, *args, **kwargs)
+        return (retire if path == root / SKILL else publish)(path, *args, **kwargs)
 
     monkeypatch.setattr(update, "publish_file", record)
     monkeypatch.setattr(update, "retire_file", record)
@@ -533,6 +555,8 @@ def test_update_order(
         ("marker_unknown", "sssu"),
         ("marker_confirmed", "ssss"),
         ("final", "ssss"),
+        ("swap_marker", "ssss"),
+        ("swap_asset", "snnn"),
     ],
 )
 def test_interrupted_order(
@@ -560,12 +584,19 @@ def test_interrupted_order(
             raise FilePublicationIncomplete("injected")
         if path == root / MARKER and fault == "before_marker":
             raise ValueError("injected")
-        publish(path, payload, **kwargs)
+        published = publish(path, payload, **kwargs)
+        if (fault == "swap_marker" and path == root / MARKER) or (fault == "swap_asset" and path == root / OTHER):
+            replacement = tmp_path / "replacement"
+            replacement.write_bytes(payload)
+            replacement.chmod(path.stat().st_mode)
+            replacement.replace(path)
         if path == root / MARKER:
             if fault in ("marker_unknown", "marker_confirmed"):
                 raise FilePublicationIncomplete("injected", confirmed=fault == "marker_confirmed")
             if fault == "final":
                 (backup / "static" / OTHER).write_bytes(b"tampered")
+
+        return published
 
     def interrupt_retire(path, **kwargs):
         if fault == "before_retire":
@@ -608,7 +639,7 @@ def test_interrupted_order(
         assert (root / MARKER).read_text() == __version__ + "\n"
     assert main([*args, "--dry-run"]) == 0
     residual = json.loads(capsys.readouterr().out)
-    assert [e["target"] for e in residual["effects"][1:]] == ([LATE] if staged else []) + (
+    assert [e["target"] for e in residual["effects"][1:]] == ([LATE] if staged or fault == "swap_asset" else []) + (
         [SKILL] if states[2] == "n" else []
     ) + ([MARKER] if states[3] == "n" else [])
 
