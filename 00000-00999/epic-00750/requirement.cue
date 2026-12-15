@@ -3,7 +3,7 @@ package spec
 schema: "specdock/v1"
 assurance: {level: "strict", reason: "複数階層の依存と完了の誤集計は計画全体に伝わる。既存の判定との照合と画面へのデータ契約を固定する。"}
 purpose: "一つの構造スナップショットから、表示範囲に左右されない順序と、任意の行の前後を説明できるデータを渡す。"
-decisions: ["init-00749/discussions/owner-decision-04.md・05相当の owner-decision-05.md（本人、2026-12-15）と本 Epic の discussions/restructure-2026-12-15.md を採用。"]
+decisions: ["init-00749/discussions/owner-decision-04.md と owner-decision-05.md（本人、2026-12-15）と本 Epic の discussions/restructure-2026-12-15.md を採用。"]
 excludes: ["Milestone、日付・見積もり、書き込み CLI、構造の取得・保存形式と readiness の変更、画面の絞り込み・座標・描画"]
 requirements: {
 	"R-01": {
