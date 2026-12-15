@@ -65,3 +65,46 @@ assert.match(root.textContent, /読込/);
 await answer(band.now);
 assert.match(root.textContent, /Scope 1/);
 gantt.dispose();
+
+async function show(example, span = "now") {
+  gantt.dispose();
+  ctx.data = example.structure;
+  render();
+  if (span !== "now") await range(span);
+  await answer(example[span]);
+  assert.equal(root.querySelector("[data-retry]"), null, root.textContent);
+}
+const rows = () => root.querySelectorAll("[data-number]").map(el => Number(el.dataset.number));
+await show(band);
+assert.deepEqual(rows(), [1]);
+await click("[data-expand]");
+assert.deepEqual(rows(), [1,2,3]);
+assert.deepEqual(root.querySelectorAll(".gt-work").map(el => el.dataset.interval), ["1-1","1-1"]);
+assert.deepEqual(root.querySelectorAll(".gt-diamond").map(el => el.dataset.stage), ["3","2"]);
+await show(examples.siblings, "all");
+await click("[data-expand]");
+assert.deepEqual(rows(), [1,6,4,5,2,3]);
+await click('[data-toggle="1"]');
+assert.deepEqual(rows(), [1]);
+await click('[data-toggle="1"]');
+assert.deepEqual(rows(), [1,6,4,5,2,3]);
+for (const ex of [examples.next, examples.parents]) for (const span of ["all","now","next"]) {
+  await show(ex, span);
+  await click("[data-expand]");
+  assert.deepEqual(rows().sort((a,b)=>a-b), ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.number));
+  assert.equal(root.querySelectorAll(".gt-tick").length, Math.max(...ex[span].gantt.nodes.map(n=>n.stage)));
+}
+const { scale } = await load("views/gantt/rows.js");
+assert.deepEqual(scale(3, i => i * 100).interval(2,3), {left:100, width:500});
+assert.equal(scale(3, i => i * 100).center(3),450);
+await show(examples.counts, "all");
+await click("[data-expand]");
+assert.match(root.textContent, /残り1 完了1 取りやめ1 不明2/);
+assert.doesNotMatch(root.textContent, /閉じ待ち/);
+assert.match(root.querySelector('[data-number="3"]').textContent, /作業中 はい/);
+assert.match(root.querySelector('[data-number="4"]').textContent, /作業中 いいえ/);
+assert.equal(root.querySelector("img"), null);
+await click('[data-group="epic-00002:done"]');
+assert.ok(!rows().includes(4) && !rows().includes(5));
+await click('[data-group="epic-00002:done"]');
+assert.equal(rows().length, 7);
