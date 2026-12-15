@@ -23,6 +23,27 @@ def indexed(chart, key="nodes"):
 
 
 class GanttExamples:
+    def test_progress_flags_and_direct_counts(self, render):
+        data = snapshot(
+            node(1, "initiative"),
+            node(2, "epic", parent=1),
+            node(3, "issue", parent=2, in_progress=True),
+            closed(4, "issue", parent=2),
+            closed(5, "issue", parent=2, reason="not_planned"),
+            node(6, "issue", parent=2, state="closed"),
+            node(7, "issue", parent=2, state="closed"),
+        )
+        rows = indexed(render(data))
+        assert rows[3]["readiness"]["in_progress"] is True
+        assert rows[4]["readiness"]["in_progress"] is False
+        for number, expected in (
+            (2, {"open": 1, "completed": 1, "not-planned": 1, "unknown": 2}),
+            (1, {"open": 1, "completed": 0, "not-planned": 0, "unknown": 0}),
+        ):
+            counts = rows[number]["summary"]["counts"]
+            assert counts == expected
+            assert all(type(count) is int for count in counts.values())
+
     @pytest.mark.parametrize("separate", [False, True])
     def test_crossing_and_join(self, render, separate):
         rows = [
