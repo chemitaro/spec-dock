@@ -309,3 +309,118 @@ def test_closing_and_descendant_stages():
     )
     assert (rows[10].summary.min_stage, rows[10].summary.max_stage, rows[10].summary.unplaced) == (None, None, 1)
     assert (rows[1].summary.min_stage, rows[1].summary.max_stage, rows[1].summary.unplaced) == (1, 1, 2)
+
+
+def test_ranges_recompute_stages():
+    rows = (
+        node(1, "initiative"),
+        node(10, "epic", parent=1),
+        closed(11, "issue", parent=10),
+        node(12, "issue", parent=10, blocked_by=(11,)),
+        node(13, "issue", parent=10, blocked_by=(12,)),
+        node(14, "issue", parent=10),
+        node(20, "epic", parent=1),
+        closed(21, "issue", parent=20),
+        node(30, "epic", parent=1),
+        closed(2, "initiative"),
+        closed(40, "epic", parent=2),
+    )
+    full = chart(*rows)
+    assert stages(full) == {1: 5, 10: 4, 11: 1, 12: 2, 13: 3, 14: 1, 20: 2, 21: 1, 30: 1, 2: 2, 40: 1}
+    now = chart(*rows, span="now")
+    assert stages(now) == {1: 5, 10: 4, 11: 1, 12: 2, 13: 3, 14: 1, 20: 1, 30: 1}
+    summary = indexed(now)[20].summary
+    assert not summary.empty and summary.closing and (summary.min_stage, summary.max_stage) == (None, None)
+    future = chart(*rows, span="next")
+    assert stages(future) == {1: 4, 10: 3, 12: 1, 13: 2, 14: 1, 30: 1}
+    assert [(e.source, e.target) for e in future.edges] == [(12, 13)]
+    assert full == chart(*rows)
+    assert not chart(*rows[-2:], span="next").nodes
+    assert not chart().nodes
+
+
+def test_next_frames_and_inheritance():
+    rows = (
+        node(1, "epic"),  # open, with an open and a done child
+        node(2, "issue", parent=1),
+        closed(3, "issue", parent=1),  # done inside an open parent: grey in now, gone in next
+        node(4, "issue", parent=1, blocked_by=(3,)),  # waits for a done one: no line in next
+        node(5, "issue", parent=1, blocked_by=(2,)),  # waits for an open one: a line
+        node(10, "epic"),  # a: open, every child done
+        closed(11, "issue", parent=10),
+        closed(12, "issue", parent=10),
+        closed(20, "epic", blocked_by=(61,)),  # b with a doing descendant: a frame only
+        node(21, "issue", parent=20, in_progress=True),
+        node(22, "issue", parent=20),  # c (blocked by its closed parent): not shown
+        node(23, "issue", parent=20, blocked_by=(61,)),  # c and yellow (blocked by an open one): not shown either
+        closed(30, "epic"),  # b holding only a candidate: not shown
+        node(31, "issue", parent=30),  # c
+        node(40, "epic", blocked_by=(20,)),  # waits for the done frame 20: no line in next
+        node(41, "issue", parent=40),
+        closed(50, "epic"),  # done with nothing open
+        closed(51, "issue", parent=50),
+        node(60, "epic"),
+        node(61, "issue", parent=60),
+    )
+    result = chart(*rows, span="next")
+    assert set(stages(result)) == {1, 2, 4, 5, 20, 21, 40, 41, 60, 61}
+    assert [(e.source, e.target, e.declared_by, e.inherited) for e in result.edges] == [
+        (2, 5, 5, False),
+        (61, 21, 20, True),
+    ]
+    assert indexed(result)[21].parent == 20
+    all_rows = indexed(chart(*rows))
+    assert not all_rows[23].keep_visible
+    assert all_rows[20].keep_visible and all_rows[30].keep_visible
+    assert {code for r in all_rows.values() for code in r.cleanup_codes} == {
+        "all_descendants_closed",
+        "closed_with_open_descendants",
+        "open_under_closed_parent",
+    }
+    unknown = chart(
+        node(1, "initiative"), node(10, "epic", parent=1), node(11, "issue", parent=10, blocked_by=(99,)), span="next"
+    )
+    assert indexed(unknown)[11].state == "unknown"
+
+
+def test_exclusions_preserve_blockers_cycles_and_missing():
+    from spec_dock.runtime.domain.canonical_structure import ExternalIssue
+
+    base = (
+        node(1, "initiative"),
+        node(10, "epic", parent=1),
+        closed(11, "issue", parent=10),
+        node(20, "epic", parent=1),
+    )
+    result = chart(*base, node(21, "issue", parent=20, blocked_by=(10,)), span="next")
+    y = indexed(result)[21]
+    assert (y.stage, y.state, y.reason.numbers) == (1, "blocked", (10,))
+    assert [b.number for b in y.readiness.blockers] == [10]
+    assert not result.edges
+    rows = (
+        *base,
+        node(21, "issue", parent=20, blocked_by=(22,)),
+        closed(22, "issue", parent=20, blocked_by=(21, 23, 99)),
+        node(23, "issue", parent=20),
+    )
+    result = chart(*rows, span="next")
+    assert not result.edges and stages(result)[21] is None
+    assert diagnostics(result, 21) == {
+        ("DEPENDENCY_CYCLE", 21),
+        ("DEPENDENCY_CYCLE", 22),
+        ("DEPENDENCY_NOT_IN_SNAPSHOT", 99),
+    }
+    result = chart(
+        *base,
+        node(21, "issue", parent=20, blocked_by=(70, 71, 72)),
+        closed(30, "epic", parent=1, blocked_by=(73, 74)),
+        node(31, "issue", parent=30, in_progress=True),
+        external=(
+            ExternalIssue(70, "open", "open"),
+            ExternalIssue(71, "closed", "closed"),
+            ExternalIssue(73, "frame", "open"),
+        ),
+        span="next",
+    )
+    assert [(e.source, e.target) for e in result.edges] == [(70, 21), (72, 21), (73, 31), (74, 31)]
+    assert 71 not in stages(result)

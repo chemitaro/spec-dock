@@ -247,6 +247,32 @@ def _summary(
     return Summary(counts, min(placed, default=None), max(placed, default=None), unplaced, closing, not direct)
 
 
+def _visible(model: DashboardModel, span: Span, cleanup: dict[str, set[str]]) -> set[int]:
+    rows = model.scopes
+    if span == "all":
+        return {s.number for s in rows.values()}
+    # Match the dashboard's nesting even where a link cannot certify completion.
+    parents = {key: p for key, row in rows.items() if (p := row.parent_id) is not None and p != key and p in rows}
+    if span == "now":
+        seeds = {
+            key
+            for key, row in rows.items()
+            if row.open
+            or (key in parents and rows[parents[key]].open and "all_descendants_closed" not in cleanup[parents[key]])
+        }
+    else:
+        frames = set(parents.values())
+        seeds = {key for key, row in rows.items() if row.open and key not in frames and not cleanup[key]}
+    visible = set()
+    for key in seeds:
+        while key not in visible:
+            visible.add(key)
+            if key not in parents:
+                break
+            key = parents[key]
+    return {rows[key].number for key in visible}
+
+
 def build_gantt(model: DashboardModel, span: Span) -> Gantt:
     rows = {s.number: s for s in model.scopes.values()}
     issues = model.snapshot.issues
@@ -257,18 +283,29 @@ def build_gantt(model: DashboardModel, span: Span) -> Gantt:
     edges, boundaries = _dependencies(model, rows, parents, problems)
     links = {(e.source, e.target) for e in edges} | set(parents.items())
     _propagate(set(rows) | set(boundaries), links, problems)
-    known = {n for n in rows if not problems[n]}
-    stages = _stages(known, {(u, v) for u, v in links if u in known and v in known})
     cleanup: dict[str, set[str]] = defaultdict(set)
     for candidate in model.cleanup:
         cleanup[candidate.scope_id].add(candidate.code)
+    visible = _visible(model, span, cleanup)
+    edges = [e for e in edges if e.target in visible and (e.source in visible or e.source in boundaries)]
+    if span == "next":
+        edges = [
+            e
+            for e in edges
+            if rows[e.target].open
+            and (rows[e.source].open if e.source in rows else boundaries[e.source][2] != "closed")
+        ]
+    included = visible | {e.source for e in edges}
+    completion = {child: p for child, p in parents.items() if child in visible and p in visible}
+    links = {(e.source, e.target) for e in edges} | set(completion.items())
+    known = {n for n in visible if not problems[n]}
+    stages = _stages(known, {(u, v) for u, v in links if u in known and v in known})
     children: dict[int, list[int]] = defaultdict(list)
     for child, parent in parents.items():
         children[parent].append(child)
     states: dict[int, str] = {n: observe_github_state(issues[n].state, issues[n].state_reason) for n in rows}
-    visible = set(rows)
     nodes = []
-    for n in sorted(set(rows) | set(boundaries)):
+    for n in sorted(included):
         diagnostics = tuple(sorted(problems[n], key=lambda d: (d.code, d.cause)))
         if n in boundaries:
             kind, title, state = boundaries[n]
@@ -282,7 +319,7 @@ def build_gantt(model: DashboardModel, span: Span) -> Gantt:
                     row.id,
                     row.kind,
                     row.title,
-                    parents.get(n),
+                    completion.get(n),
                     stages.get(n),
                     diagnostics,
                     states[n],
