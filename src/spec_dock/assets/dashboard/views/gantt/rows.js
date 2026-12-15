@@ -117,7 +117,7 @@ function rowHtml(row, chart, open) {
   const reason = n?.diagnostics.map(d => `${d.code} #${d.cause}`).join("、");
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button> ` : "";
   const label = n ? `${toggle}<b>#${n.number} ${esc(n.title)}</b> <small>${esc(n.kind)}</small>
-    <div>${n.id ? summary(n) + details(n) : esc(n.lifecycle)}${esc(reason)}</div>` : group(row);
+    <div>${n.id ? summary(n) + details(n) : esc(n.lifecycle) + (reason ? " · " : "")}${esc(reason)}</div>` : group(row);
   if (!n && !row.closed) return `<div class="gt-row"><div class="gt-label">${label}</div></div>`;
   const parent = n?.summary;
   const band = parent && n.start ? `<div class="gt-work" data-interval="${n.start}-${n.end}" style="${spanStyle(axis.interval(n.start,n.end))}"></div>` : "";

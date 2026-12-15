@@ -76,6 +76,18 @@ async function show(example, span = "now") {
   assert.equal(root.querySelector("[data-retry]"), null, root.textContent);
 }
 const rows = () => root.querySelectorAll("[data-number]").map(el => Number(el.dataset.number));
+const outside = structuredClone(band);
+const boundary = { id:null, title:"", parent:null, stage:null };
+outside.now.gantt.nodes.push(
+  { ...boundary, number:999, kind:"missing", lifecycle:"unknown", diagnostics:[{code:"DEPENDENCY_NOT_IN_SNAPSHOT", cause:999}] },
+  { ...boundary, number:998, kind:"external", lifecycle:"open", diagnostics:[] },
+  { ...boundary, number:997, kind:"external", lifecycle:"closed", diagnostics:[{code:"A", cause:1}, {code:"B", cause:2}] },
+);
+await show(outside);
+const outsideStatus = number => root.querySelector(`[data-row="outside-${number}"]`).querySelector(".gt-label").querySelector("div").textContent;
+assert.equal(outsideStatus(999), "unknown · DEPENDENCY_NOT_IN_SNAPSHOT #999");
+assert.equal(outsideStatus(998), "open");
+assert.equal(outsideStatus(997), "closed · A #1、B #2");
 await show(band);
 assert.deepEqual(rows(), [1]);
 await click("[data-expand]");
