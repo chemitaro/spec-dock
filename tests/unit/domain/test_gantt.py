@@ -369,6 +369,7 @@ def test_next_frames_and_inheritance():
         (61, 21, 20, True),
     ]
     assert indexed(result)[21].parent == 20
+    assert focus(result, 20) == ((), (21, 61), (21,))
     all_rows = indexed(chart(*rows))
     assert not all_rows[23].keep_visible
     assert all_rows[20].keep_visible and all_rows[30].keep_visible
@@ -424,3 +425,181 @@ def test_exclusions_preserve_blockers_cycles_and_missing():
     )
     assert [(e.source, e.target) for e in result.edges] == [(70, 21), (72, 21), (73, 31), (74, 31)]
     assert 71 not in stages(result)
+
+
+def focus(result, n):
+    row = next(f for f in result.focus if f.number == n)
+    return row.direct, row.indirect, row.children_of_prerequisites
+
+
+def test_diamond_and_completion_explanations():
+    base = (node(1, "initiative"), node(10, "epic", parent=1))
+    for extra in ((), (11,)):
+        result = chart(
+            *base,
+            node(11, "issue", parent=10),
+            node(12, "issue", parent=10, blocked_by=(11,)),
+            node(13, "issue", parent=10, blocked_by=(11,)),
+            node(14, "issue", parent=10, blocked_by=(*extra, 12, 13)),
+            node(15, "issue", parent=10, blocked_by=(14,)),
+        )
+        assert focus(result, 14) == ((*extra, 12, 13), () if extra else (11,), ())
+        assert [(e.target, e.declared_by) for e in result.edges if e.source == 14] == [(15, 15)]
+        assert focus(result, 10) == ((), (11, 12, 13, 14, 15), (11, 12, 13, 14, 15))
+        assert not any(10 in (e.source, e.target) for e in result.edges)
+    for extra in ((), (11,)):
+        result = chart(
+            *base,
+            node(11, "issue", parent=10, blocked_by=(21,)),
+            node(2, "initiative"),
+            node(20, "epic", parent=2),
+            node(21, "issue", parent=20),
+            node(22, "issue", parent=20, blocked_by=(10, *extra)),
+            node(3, "initiative", blocked_by=(1,)),
+            node(30, "epic", parent=3),
+            node(4, "initiative", blocked_by=(3,)),
+        )
+        assert focus(result, 22) == ((10, *extra), (21,) if extra else (11, 21), (11,))
+        assert focus(result, 3) == ((1,), (10, 11, 21, 30), (10, 11, 30))
+        assert focus(result, 4) == ((3,), (1, 10, 11, 21, 30), (10, 11, 30))
+        assert [(e.source, e.target, e.declared_by) for e in result.edges if e.source in (1, 3)] == [
+            (1, 3, 3),
+            (1, 30, 3),
+            (3, 4, 4),
+        ]
+
+
+def test_focus_excludes_self_and_out_of_range():
+    from spec_dock.runtime.domain.canonical_structure import ExternalIssue
+
+    base = (node(1, "initiative"), node(10, "epic", parent=1))
+    rows = (
+        *base,
+        node(11, "issue", parent=10, blocked_by=(12,)),
+        node(12, "issue", parent=10, blocked_by=(11, 70, 71)),
+        node(13, "issue", parent=10, blocked_by=(12,)),
+    )
+    result = chart(*rows, external=(ExternalIssue(70, "Z", "open"),))
+    assert focus(result, 11) == ((12,), (70, 71), ())
+    assert focus(result, 12) == ((11, 70, 71), (), ())
+    assert focus(result, 13) == ((12,), (11, 70, 71), ())
+    result = chart(
+        *base,
+        node(11, "issue", parent=10, blocked_by=(20,)),
+        node(20, "epic", parent=1),
+        node(21, "issue", parent=20, blocked_by=(11,)),
+    )
+    assert focus(result, 21) == ((11,), (20,), ())
+    assert focus(result, 11) == ((20,), (21,), (21,))
+    result = chart(
+        *base,
+        closed(11, "issue", parent=10),
+        node(20, "epic", parent=1),
+        node(21, "issue", parent=20, blocked_by=(10, 11)),
+        span="next",
+    )
+    assert focus(result, 21) == ((), (), ())
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_normalization_stability_and_input_immutability(broken):
+    from copy import deepcopy
+
+    from spec_dock.runtime.domain.canonical_structure import FetchedIssue, IssueFacts, RelatedIssue, build_snapshot
+    from spec_dock.runtime.domain.gantt import build_gantt
+    from tests.support.dashboard import FETCHED
+
+    def fetch(row):
+        facts = IssueFacts(
+            row.number,
+            row.database_id,
+            row.title,
+            row.state,
+            row.state_reason,
+            row.labels,
+            row.assignees,
+            row.updated_at,
+            row.url,
+            row.created_at,
+            row.closed_at,
+        )
+        return FetchedIssue(
+            facts,
+            RelatedIssue(row.parent, "o/r") if row.parent else None,
+            (),
+            tuple(RelatedIssue(n, "o/r", str(n), "open") for n in row.blocked_by),
+        )
+
+    rows = [
+        fetch(r)
+        for r in (
+            node(1, "initiative"),
+            node(10, "epic", parent=1),
+            node(11, "issue", parent=10, blocked_by=(70, 71)),
+            node(12, "issue", parent=10, blocked_by=(11, 70, 71)),
+        )
+    ]
+    if broken:
+        rows[-1] = replace(
+            rows[-1],
+            blocked_by=(*rows[-1].blocked_by, RelatedIssue(42, "foreign/repo")),
+            parent=RelatedIssue(99, "foreign/repo"),
+        )
+
+    def observe(items):
+        return build_snapshot("github.com/o/r", items, fetched_at=FETCHED, fetch_started_at=FETCHED)
+
+    original = observe(rows)
+    reverse = observe([replace(r, blocked_by=tuple(reversed(r.blocked_by))) for r in reversed(rows)])
+    shuffled = replace(
+        original,
+        issues=dict(reversed(list(original.issues.items()))),
+        external=dict(reversed(list(original.external.items()))),
+    )
+    for span in ("all", "now", "next"):
+        model = build_model(original, now=NOW)
+        before = deepcopy(model)
+        result = build_gantt(model, span)
+        assert model == before
+        assert (
+            result
+            == build_gantt(build_model(reverse, now=NOW), span)
+            == build_gantt(build_model(shuffled, now=NOW), span)
+        )
+        assert result.range == span
+        numbers = [n.number for n in result.nodes]
+        assert numbers == sorted(set(numbers))
+        assert [f.number for f in result.focus] == [n.number for n in result.nodes if n.id]
+        pairs = [(e.source, e.target) for e in result.edges]
+        assert pairs == sorted(set(pairs))
+        assert all(u in numbers and v in numbers for u, v in pairs)
+        for f in result.focus:
+            for group in (f.direct, f.indirect, f.children_of_prerequisites):
+                assert list(group) == sorted(set(group)) and set(group) <= set(numbers)
+        for n in result.nodes:
+            assert n.parent is None or n.parent in numbers
+            assert [(d.code, d.cause) for d in n.diagnostics] == sorted(diagnostics(result, n.number))
+        if broken:
+            assert not {42, 99}.intersection(numbers)
+            assert diagnostics(result, 12) == {("PARENT_FOREIGN_REPOSITORY", 12), ("DEPENDENCY_FOREIGN_REPOSITORY", 12)}
+
+
+def test_many_paths_count_once():
+    rows = [node(1, "initiative"), node(10, "epic", parent=1), node(11, "issue", parent=10)]
+    for n in range(12, 102, 3):
+        rows.extend([
+            node(n, "issue", parent=10, blocked_by=(n - 1,)),
+            node(n + 1, "issue", parent=10, blocked_by=(n - 1,)),
+            node(n + 2, "issue", parent=10, blocked_by=(n, n + 1)),
+        ])
+    result = chart(*rows)
+    assert focus(result, 101) == ((99, 100), tuple(range(11, 99)), ())
+    assert stages(result)[101] == 61
+
+
+def test_deep_chain_is_iterative():
+    rows = [node(1, "initiative"), node(10, "epic", parent=1), node(11, "issue", parent=10)]
+    rows.extend(closed(n, "issue", parent=10, blocked_by=(n - 1,)) for n in range(12, 1051))
+    result = chart(*rows)
+    assert stages(result)[1] == 1042
+    assert focus(result, 1050) == ((1049,), tuple(range(11, 1049)), ())

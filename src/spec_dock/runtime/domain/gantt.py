@@ -69,10 +69,19 @@ class Node:
 
 
 @dataclass(frozen=True)
+class Focus:
+    number: int
+    direct: tuple[int, ...]
+    indirect: tuple[int, ...]
+    children_of_prerequisites: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class Gantt:
     range: Span
     nodes: tuple[Node, ...]
     edges: tuple[Edge, ...]
+    focus: tuple[Focus, ...]
 
 
 def _stages(numbers: set[int], links: set[tuple[int, int]]) -> dict[int, int]:
@@ -273,7 +282,38 @@ def _visible(model: DashboardModel, span: Span, cleanup: dict[str, set[str]]) ->
     return {rows[key].number for key in visible}
 
 
+def _focus(visible: set[int], edges: list[Edge], completion: dict[int, int]) -> tuple[Focus, ...]:
+    incoming: dict[int, set[int]] = defaultdict(set)
+    children: dict[int, set[int]] = defaultdict(set)
+    for edge in edges:
+        incoming[edge.target].add(edge.source)
+    for child, parent in completion.items():
+        children[parent].add(child)
+    result = []
+    for n in sorted(visible):
+        seen: set[int] = {n}
+        pending = [n]
+        explained: set[int] = set()
+        while pending:
+            current = pending.pop()
+            explained.update(children[current])
+            for u in incoming[current] | children[current]:
+                if u not in seen:
+                    seen.add(u)
+                    pending.append(u)
+        seen.remove(n)
+        explained.discard(n)
+        direct = incoming[n]
+        result.append(Focus(n, tuple(sorted(direct)), tuple(sorted(seen - direct)), tuple(sorted(explained))))
+    return tuple(result)
+
+
 def build_gantt(model: DashboardModel, span: Span) -> Gantt:
+    """Diagnose the full observation before filtering and numbering the requested range.
+
+    Edges point from prerequisite to waiter. Child-to-parent completion links are
+    encoded separately by Node.parent and never contribute to direct counts.
+    """
     rows = {s.number: s for s in model.scopes.values()}
     issues = model.snapshot.issues
     problems: dict[int, set[Diagnostic]] = defaultdict(set)
@@ -331,4 +371,6 @@ def build_gantt(model: DashboardModel, span: Span) -> Gantt:
                     summary,
                 )
             )
-    return Gantt(span, tuple(nodes), tuple(sorted(edges, key=lambda e: (e.source, e.target))))
+    return Gantt(
+        span, tuple(nodes), tuple(sorted(edges, key=lambda e: (e.source, e.target))), _focus(visible, edges, completion)
+    )
