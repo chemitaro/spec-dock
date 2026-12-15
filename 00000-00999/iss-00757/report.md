@@ -42,3 +42,18 @@ ID: "iss-00757"
 | `iss-00757/requirement.cue` | `f4c576fa28ea0f27069b7cc74eccde8603090394623a90bc4f8e6ba906a48fe8` |
 | `iss-00757/design.cue` | `dda50919371e2487000762b27fc69f9ca916f4da6ed5198948c89c8d0c8f3c71` |
 | `iss-00757/plan.cue` | `f25dedd606d7f233f050703815dd0ee99cdccb0c4ce0984bee2ceb34dcfcca2e` |
+
+## Phase B（統括の転記、担当の記録 .workbench/implement/iss-00757/report.md）
+
+基点 c29405809f68513d1943693457939436af51fbd0。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点で make lint と uv run pytest は exit 0（5841 passed, 7 skipped）。審査済み3文書の SHA-256 は一致。計画の status は依頼に従い固定し、ここで進捗を記す。正本は書込対象外。全手順で spec-dock scope check iss-00757 --offline、make lint（ruff check・format・mypy）を実行。対象は src/spec_dock/runtime/domain/gantt.py と tests/unit/domain/test_gantt.py。
+S-01 T-01/02。uv run pytest tests/unit/domain/test_gantt.py -q で入口未実装2件、親の前提で KeyError 1件の Red → 全体の段、最寄りの宣言と境界を実装。uv run pytest tests/unit/domain -k gantt は3件成功。ScopeView の型を絞り込み、lint と scope check を含め exit 0。
+f845528d73ed6784f7ce62b26b7077ffcc548b41 c29405809f68513d1943693457939436af51fbd0 feat(runtime): ガントチャートの依存関係と段階を構築
+S-02 T-03〜05。uv run pytest tests/unit/domain/test_gantt.py -q --tb=short で循環の誤採番、親欠落の診断なし、境界 KeyError（各 exit 1）→ 強連結成分、原因伝播、直結と境界の分類を実装。uv run pytest tests/unit/domain -k gantt 7件、lint・scope check は exit 0。
+a5f778fc2733e5b3dd84bcabbbe096ea0551ba3b f845528d73ed6784f7ce62b26b7077ffcc548b41 feat(gantt): 依存関係の診断と境界ノードを追加
+S-03 T-06/07。uv run pytest tests/unit/domain/test_gantt.py -q --tb=short で状態と summary 欠落（16件、1件 exit 1）→ 既存判定を保持し、子の状態と子孫の段を分離。uv run pytest tests/unit/domain -k 'gantt or canonical_readiness or dashboard_model' 68件成功、lint・scope check exit 0。
+56d26c5a061ab03fbac613f72d45394d58f524b9 a5f778fc2733e5b3dd84bcabbbe096ea0551ba3b feat(runtime): Ganttノードに状態・準備状況・子孫サマリーを追加
+S-04 T-08〜10。uv run pytest tests/unit/domain/test_gantt.py -q --tb=short で now 対象過多、done 枠と closed external の辺残存（exit 1）→ 範囲ごとの対象と辺で再採番。keep_visible は dashboard_model.py の定義に照らし閉じた親20,30で真、子23で偽とテストを訂正。uv run pytest tests/unit/domain -k gantt 27件、lint・scope check exit 0。
+1bcfbfc026ea6f4f07726052720c43085806539e 56d26c5a061ab03fbac613f72d45394d58f524b9 feat(domain): ガントチャートの表示範囲に応じて段階を再計算
+S-05 T-11〜13。uv run pytest tests/unit/domain/test_gantt.py -q --tb=short で focus 不在と循環時の自身の混入（各 exit 1）→ 逆探索で起点を訪問済みにし、説明の印と計数を分離。T-13 の入力順・不変性と多段菱形は追加時点で成功。1040件の鎖を追加。uv run pytest tests/unit/domain 959件（gantt 33件）、lint・scope check exit 0。各回 --offline にキャッシュの古さの警告あり、CUE 検査自体は errors=0 warnings=0。区切りレビューなし。A2 は Edge.source/target を from/to、Summary.counts.not_planned を not-planned に対応させる。
+0f2c2aa55b3f173246ddeaea724703db5d834fac 1bcfbfc026ea6f4f07726052720c43085806539e feat(gantt): 集中対象ごとの依存関係を追加
+最終 HEAD 0f2c2aa55b3f173246ddeaea724703db5d834fac で uv run pytest exit 0。================= 5874 passed, 7 skipped in 2726.71s (0:45:26) =================

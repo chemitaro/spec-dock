@@ -40,7 +40,7 @@
 - 子の Issue：iss-00757「有効な依存と親の完了から全体の段・前提集合を求める」（strict）、iss-00758「工程表の範囲別データを Dashboard の読み取り API で渡す」（strict、757 を待つ）、iss-00759「工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く」（standard、758 を待つ）。
 - 進行中：
   - 第6回の決定を init-00749・epic-00750・00751 に入れ、再審査に合格（主審・追加とも1回目で pass、P0/P1 なし）。新しい Issue は不要。iss-00758 の受け入れに R-07（1つの repository、structure と同じ版の照合）、iss-00759 に R-05〜08・F-03（構造の図の外観、既存の ctx.orca からのエージェントの配置・稼働・集約、両端が自 repository の黄色い指揮線、537件の実測）を足した。iss-00757 は変わらない。残る P2：公開の契約と版の更新の担当、速さの数値基準、KIND_LABEL_MULTIPLE の端点の分類。
-  - iss-00757：Phase A は第1回で合格（主審 Opus 5.5 high・追加 GPT-6.3 Astra high、P0/P1 なし。5手順・13テスト、Orca の情報は入力に持たない純粋な domain の計算）。Phase B の実装 S-01〜05 を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00757`、dispatch ctx_1a53ee5c35a1、codex gpt-6.3-astra medium）。
+  - iss-00757：Phase A 合格、Phase B 完了（S-01〜05、`src/spec_dock/runtime/domain/gantt.py` と `tests/unit/domain/test_gantt.py`、HEAD 0f2c2aa55、全 pytest 5874 passed）。Phase C（main 取り込み・最終品質ゲート・PR）を開始（dispatch ctx_24e2db67fbc0）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
 - 開いている問い：第7回の考え（工程表を Issue から組み立て、Epic・Initiative は子の帯、並べ方は開始か完了か、Structure View は案A、循環の安全装置）を GPT-6.3 Astra high で分析し、資料 http://100.85.74.8:8765/gantt-issue-first.html を CTO に報告。本人の4問（帯の範囲、並べ方、Structure View の移行の時期、既存の循環への追加の検査）の答え待ち。Structure View の直しは案C では進めない（前の「推奨どおり」は誤送信）。分析の結果で iss-00757〜00759 と Structure View の直しの範囲を見直す。上位の審査の P2：「これから」で範囲外の未完の前提が左0件でも blocked になり得る点、種類ラベルが競合する端点の分類。
 - 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
