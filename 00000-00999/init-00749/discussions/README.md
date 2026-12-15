@@ -49,6 +49,6 @@
   - iss-00757：マージ済み（PR #762、687ea9002、Issue completed）。`src/spec_dock/runtime/domain/gantt.py`。
   - iss-00758：Phase A 合格（両審査とも第1回 pass・指摘0。範囲別 GET、同じ版の structure との照合、761 の共通通知、B1 用の集計差の例）。Phase B（S-01〜04）を開始（worktree `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00758`）。
 - 次：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
-- サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料（http://100.85.74.8:8765/structure-compact/）を CTO に報告。本人の答え（第11回）を受け、本人の案（つながりで絞る）で測り直し中。実装はまだしない。
+- サブ（急ぎでない）：Structure View をコンパクトに見せる案の資料（http://100.85.74.8:8765/structure-compact/）を CTO に報告。本人の案（つながりで絞る）で測り直し、資料に節を追加して CTO に報告（推奨は上流を直接だけ、16%・22%）。本人の2問（直接だけでよいか、依存のない未完了 34件を出したままでよいか）の答え待ち。実装はまだしない。
 - 開いている問い：なし。Structure View は移さず、段から外れた Epic が段1に並ぶ見え方も残す（第9回と追記、本人「修正不要です」）。進行：iss-00757 の最終品質ゲート、iss-00761 の実装、iss-00758・00759 は順に（759 の仕様化で帯・並べ方（第8回）と循環のエラー表示・実ブラウザの試験を受け入れに入れる）。
 - 守ること：Milestone の基盤と書き込みのコマンドは作らない。taikyohiyou_project は読むだけで、実データは外部に送らず Git の外に置く。ChatGPT・Oracle・Deep Research 系のスキルは使わない（本人の指示、2026-12-15）。
