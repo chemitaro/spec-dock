@@ -285,3 +285,24 @@ def test_settings_resolution(
             assert versions == [value["warnings"][-1]] and versions[0]["details"]["target"] == str(root)
         if case == "settings":
             assert len(value["warnings"]) > 1
+
+
+@pytest.mark.parametrize("command", [("active", "show"), ("todo", "settings")])
+def test_missing_package_version(
+    command: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import spec_dock
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    marker(world.main, __version__)
+    code, expected = world.run(*command)
+    # Python 3.11 can return None for an installed distribution without a Version header.
+    monkeypatch.setattr(spec_dock, "__version__", None)
+    actual_code, actual = world.run(*command)
+    warning = actual["warnings"].pop()
+    assert (actual_code, actual) == (code, expected)
+    assert warning["code"] == UNKNOWN
+    assert warning["details"]["reason"] == "package_invalid"
+    assert warning["details"]["expected"] is None
+    assert warning["details"]["actual"] == __version__

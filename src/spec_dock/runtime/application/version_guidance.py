@@ -26,7 +26,8 @@ def compare_observation(package: str, observation: MarkerObservation) -> Version
 
 
 def read_guidance(root: Path) -> Diagnostic | None:
-    version = compare_observation(spec_dock.__version__, version_marker.observe_marker(root))
+    # A distribution without a Version header can report None on Python 3.11.
+    version = compare_observation(spec_dock.__version__ or "", version_marker.observe_marker(root))
     if version.relation == "match":
         return None
     return version_diagnostic(root, version, reading=True)
