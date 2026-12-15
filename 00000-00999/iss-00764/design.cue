@@ -41,7 +41,7 @@ design: {
 		satisfies: ["R-02","R-03","R-04","F-01","F-02"]
 		text: """
 			commands/runtime_dispatch.py の OS・実験保護、installation_context（--target と --project の整合、厳密な Git root）、require_migrated、--expect-current 指定時の canonical_worktrees.install_with_expectation を通したままにする。両経路の install_static_assets で --expect-backend の拒否と package_static_assets による配布元検証を保つ。未導入の Git root は期待値指定なしの show で調べられる。schema 3 や期待値違反など先行拒否時は版通知を足さない。
-			show の版印行だけ D-02 に置き換える。workspace は inspect_json_file の従来の観測、assets は inventory 順の {path, classification}、ほかの資産は従来どおり。FamilyData("installation", data) の result に version_file（文字列または null）、relation、reason を常に足す。既存の package_version は従来の __version__（不在時の固定の代替表示を含む）、target、created_paths、changed_paths、retired_paths、backup_path は従来どおり。比較結果に応じて D-04 の warning を付けるだけで exit は変えない。未知の他資産を版の理由にしない。
+			show の版印行だけ D-02 に置き換える。workspace は inspect_json_file の従来の観測、assets は inventory 順の {path, classification}、ほかの資産は従来どおり。FamilyData("installation", data) の result に version_file（文字列または null）、relation、reason を常に足す。既存の package_version は従来の __version__（不在時の固定の代替表示を含む）、target、created_paths、changed_paths、retired_paths、backup_path は従来どおり。比較結果に応じて D-04 の warning を付けるだけで exit は変えない。show の内部成功は succeeded。公開時は commands/runtime_dispatch.py の _render_result に任せ、通常は succeeded、--dry-run は text・JSON とも planned とし、後者の result には can_apply=true、blockers=[] が加わる。これは閲覧の計画であり update の許可を示さない。先行失敗を planned に変えない。未知の他資産を版の理由にしない。
 			"""
 	}
 	"D-04": {

@@ -34,7 +34,7 @@ requirements: {
 	"R-02": {
 		title: "show で版と資産の状態を一緒に調べられる"
 		acceptance: [
-			"受付を通った show は未導入でも succeeded・終了0・effects 空。data.result に version_file、relation、reason を追加し、target、package_version、workspace、assets の順序・分類と従来のほかの項目を保つ。",
+			"受付を通った show は未導入でも、版差・判定不能でも、通常は succeeded、--dry-run は planned（can_apply=true、blockers=[]）。いずれも終了0・effects 空。data.result に version_file、relation、reason を追加し、target、package_version、workspace、assets の順序・分類と従来のほかの項目を保つ。",
 			"版印の値と分類は同一観測に基づく。版差とハッシュの既知・未知を独立に示し、同版で他資産が unknown でも match。対象や Git を書き換えない。",
 		]
 	}
