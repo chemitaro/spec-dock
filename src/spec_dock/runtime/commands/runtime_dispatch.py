@@ -56,6 +56,11 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     admission = ExperimentAdmission(command, None)
     version_warning: Diagnostic | None = None
 
+    def observe(root: Path) -> None:
+        nonlocal version_warning
+        if admission.marker is None:
+            version_warning = read_guidance(root)
+
     def render(result: OperationResult[object]) -> tuple[int, str, str]:
         marker = admission.marker
         if marker is not None and not any(item.code == CANONICAL_EXPERIMENT_CHECKOUT for item in result.warnings):
@@ -72,7 +77,7 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     try:
         cwd_root = git_checkout_root(cwd, timeout=namespace.timeout)
         admission.marker = _entry_experiment(namespace, cwd, cwd_root)
-        independent = dispatch_repository_independent(namespace, cwd)
+        independent = dispatch_repository_independent(namespace, cwd, on_resolved=observe)
         if independent is not None:
             return render(independent)
         if command.startswith("installation "):
@@ -112,8 +117,8 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
             if catalog is not None:
                 raise inside_catalog_error(catalog) from None
             raise
-        if admission.marker is None and VERSION_POLICY.get(("canonical", command)) == "read":
-            version_warning = read_guidance(context.root)
+        if VERSION_POLICY.get(("canonical", command)) == "read":
+            observe(context.root)
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:
         result = canonical_not_migrated(command)

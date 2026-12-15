@@ -17,6 +17,7 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from spec_dock import __version__
 from spec_dock.runtime.application import canonical_writes
 from spec_dock.runtime.domain.canonical_layout import scope_relative
 from spec_dock.runtime.infra import github_snapshot, runtime_environment
@@ -32,7 +33,7 @@ ASSETS = Path(__file__).resolve().parents[2] / "src/spec_dock/assets/spec_dock"
 
 def seeded_files() -> dict[str, bytes]:
     """The shipped Scope and Artifact templates and the Artifact rules, as committed checkout files."""
-    files: dict[str, bytes] = {}
+    files: dict[str, bytes] = {"spec-dock/system/spec-dock-version": f"{__version__}\n".encode()}
     for top in ("templates", "docs/rules"):
         for path in sorted((ASSETS / top).rglob("*")):
             if path.is_file():

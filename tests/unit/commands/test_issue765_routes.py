@@ -104,7 +104,7 @@ def test_route_policy_covers_exactly_the_catalog() -> None:
     ],
 )
 def test_dual_routes(argv: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from spec_dock.runtime.application import canonical_sync
+    from spec_dock.runtime.application import canonical_sync, version_guidance
     from spec_dock.runtime.commands.runtime_dispatch import dispatch
     from spec_dock.runtime.presentation.command_data import DiagnosticData
     from spec_dock.runtime.presentation.envelope import OperationResult
@@ -128,7 +128,10 @@ def test_dual_routes(argv: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
     monkeypatch.setattr(canonical_sync, "_loop_result", loop)
     monkeypatch.setitem(routes.CANONICAL_HANDLERS, ns.command_path, checkout)
+    observed: list[Path] = []
+    monkeypatch.setattr(version_guidance, "read_guidance", observed.append)
     code, out, err = dispatch(ns, root)
+    assert observed == ([root] if argv in (DUAL - {"canonical sync"}) | {"todo show t-abcd"} else [])
     assert not err
     if argv in DUAL or argv == "todo show t-abcd":
         assert selected == ["checkout"] and code == 0

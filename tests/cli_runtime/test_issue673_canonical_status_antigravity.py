@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from spec_dock import __version__
 from spec_dock.cli import main
 from spec_dock.runtime.infra import runtime_environment
 from tests.support.canonical_repo import add_worktree, bare_remote, clone, environment, isolate_user_state
@@ -42,7 +43,10 @@ def settings(isolated: Path) -> Path:
 
 @pytest.fixture
 def linked_clone(capsys: pytest.CaptureFixture[str], isolated: Path, tmp_path: Path) -> tuple[Path, Path]:
-    checkout = clone(bare_remote(tmp_path / "remote.git"), tmp_path / "main")
+    checkout = clone(
+        bare_remote(tmp_path / "remote.git", files={"spec-dock/system/spec-dock-version": f"{__version__}\n".encode()}),
+        tmp_path / "main",
+    )
     run(capsys, checkout, "link")
     linked = add_worktree(checkout, tmp_path / "linked", "feature")
     run(capsys, linked, "link")

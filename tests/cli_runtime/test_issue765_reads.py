@@ -187,3 +187,73 @@ def test_raw_declared_and_catalog(
     _, catalog = world.run("active", "show", checkout=world.catalog)
     assert catalog["error"]["code"] == "CANONICAL_INSIDE_CATALOG"
     assert not any(w["code"] in (UNKNOWN, MISMATCH) for w in catalog["warnings"])
+
+
+@pytest.mark.parametrize(
+    "case", ["outside", "legacy", "undeclared", "broken", "settings", "match", "old", "error", "experiment"]
+)
+def test_settings_resolution(
+    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from spec_dock.runtime.application import project_context, todo_settings
+    from tests.support.canonical_scopes import CanonicalWorld
+
+    world = CanonicalWorld.create(tmp_path, monkeypatch, capsys)
+    root = world.main
+    marker(root, "0.1.0" if case != "match" else __version__)
+    if case == "outside":
+        root = tmp_path
+    elif case == "legacy":
+        root = _repository(tmp_path / "legacy", 3)
+    elif case == "undeclared":
+        (root / "spec-dock/workspace.json").unlink()
+    elif case == "broken":
+        (root / "spec-dock/initiatives").unlink()
+    elif case == "settings":
+        config = world.catalog / "todos/settings.json"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text("invalid")
+    elif case == "experiment":
+        path = root / "spec-dock/.agent/experiment.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text('{"experiment_id":"exp-a","base":"fixture","sidecar":"/fixture/sidecar"}')
+    events: list[object] = []
+    resolve = project_context.resolve_context
+    observe = version_guidance.read_guidance
+    opened = todo_settings.open_repository
+
+    def resolving(*args, **kwargs):
+        events.append("resolve")
+        return resolve(*args, **kwargs)
+
+    def observing(target: Path) -> Diagnostic | None:
+        events.append(target)
+        return observe(target)
+
+    def opening(*args, **kwargs):
+        events.append("open")
+        if case == "error":
+            raise OSError("failed")
+        return opened(*args, **kwargs)
+
+    monkeypatch.setattr(project_context, "resolve_context", resolving)
+    monkeypatch.setattr(version_guidance, "read_guidance", observing)
+    monkeypatch.setattr(todo_settings, "open_repository", opening)
+    monkeypatch.chdir(tmp_path)
+    code, value = world.run("todo", "settings", checkout=root)
+    versions = [w for w in value["warnings"] if w["code"] in (MISMATCH, UNKNOWN)]
+    if case in ("outside", "legacy", "undeclared", "experiment"):
+        assert not versions and events == (["resolve"] if case != "experiment" else [])
+        if case in ("outside", "undeclared"):
+            assert code == 0 and "not_applicable" in str(value["data"])
+        else:
+            assert code == 3
+    else:
+        assert events == ["resolve", root, "open"]
+        assert code == {"error": 5, "broken": 3}.get(case, 0)
+        if case == "match":
+            assert not versions
+        else:
+            assert versions == [value["warnings"][-1]] and versions[0]["details"]["target"] == str(root)
+        if case == "settings":
+            assert len(value["warnings"]) > 1

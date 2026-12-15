@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from spec_dock import __version__
 from spec_dock.cli import main
 from spec_dock.runtime.infra import runtime_environment
 from spec_dock.runtime.infra.tree_backup import tree_digest
@@ -60,7 +61,9 @@ def run(capsys: pytest.CaptureFixture[str], checkout: Path, *argv: str) -> tuple
 
 @pytest.fixture
 def remote(tmp_path: Path) -> Path:
-    return bare_remote(tmp_path / "remote.git")
+    return bare_remote(
+        tmp_path / "remote.git", files={"spec-dock/system/spec-dock-version": f"{__version__}\n".encode()}
+    )
 
 
 @pytest.fixture

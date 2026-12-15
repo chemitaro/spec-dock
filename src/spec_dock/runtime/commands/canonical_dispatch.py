@@ -150,6 +150,16 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "todo check": check_todos,
 }
 
+
+class _SettingsHandler:
+    """Settings alone can discover a checkout after independent dispatch."""
+
+    def __call__(
+        self, namespace: argparse.Namespace, cwd: Path, *, on_resolved: Callable[[Path], None] | None = None
+    ) -> OperationResult[object]:
+        return show_settings(namespace, cwd, on_resolved=on_resolved)
+
+
 # Consulted before resolve_context: commands that work without a repository (canonical sync --registered)
 # or that inspect the declaration themselves (canonical check). A handler returns None to decline.
 REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
@@ -168,7 +178,7 @@ REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
     "dashboard service uninstall": uninstall_service,
     "todo list": list_all,
     "todo show": show_ref,
-    "todo settings": show_settings,
+    "todo settings": _SettingsHandler(),
 }
 
 
@@ -186,8 +196,12 @@ VERSION_POLICY: dict[tuple[str, str], str] = {
 }
 
 
-def dispatch_repository_independent(namespace: argparse.Namespace, cwd: Path) -> OperationResult[object] | None:
+def dispatch_repository_independent(
+    namespace: argparse.Namespace, cwd: Path, *, on_resolved: Callable[[Path], None] | None = None
+) -> OperationResult[object] | None:
     handler = REPOSITORY_INDEPENDENT_HANDLERS.get(namespace.command_path)
+    if isinstance(handler, _SettingsHandler):
+        return handler(namespace, cwd, on_resolved=on_resolved)
     return handler(namespace, cwd) if handler is not None else None
 
 
