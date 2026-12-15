@@ -54,3 +54,27 @@ ID: "init-00749"
 | 751 | B1 工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く | 全階層の入出辺、束と実端点、番号、遅着、配布後の画面結合 | A2 |
 
 採番前の各 Epic の `iss-00000` は検査用の集約で、実在の子ではない。作成後は各 plan.cue の allocation に従う。仕様作成時点では子の作成・実装・GitHub 変更・コミットは行っていない。
+
+## 2026-12-15 本人の第6回決定の反映と再審査
+
+先の採番前の計画は、採番済みの両 Epic の plan.cue と今回の記録で更新した。対象は一つのリポジトリ。全プロジェクトをチェックで切り替えるビューは将来の拡張。3件を個別に受け入れ、iss-00759 の実測・結合確認を経て一つの版で公開する。導入前に本人の承認を確認する。
+
+- main `c29405809f68513d1943693457939436af51fbd0`。init-00749、epic-00750、epic-00751 は `spec-dock scope check` で全件有効。エラー・警告・参照漏れは0件。
+- 3 Scope の CUE 9文書と決定・依存の記録6件を固定し、`review-run` で並行審査した。1回目で主審 anthropic claude-opus-5-5 high、追加 openai gpt-6.3-astra high ともに合格。ともに自動で subscription に切り替わった。P0・P1 はいずれも0件。
+- 両結果を `validate-review.py` で検証し、15件の SHA-256、packet.json、作業ツリーの状態が審査前後で一致した。記録は `.workbench/spec-review/gantt-749-d06-20261215/` の `round-1.json` と `secondary/round-1.json`。説明資料は scope check の対象で、審査の固定対象は CUE と決定・依存の記録。
+
+### 残る確認事項
+
+- 主審 P2 は2件。画面の URL と GET の公開契約の扱い、配布する reference_cli.md・migration.md と版の更新担当が未指定。実測は必須だが、描画時間について数値の合否基準は設けていない。
+- 追加 P2 は1件。KIND_LABEL_MULTIPLE で種類が確定しない観測済みの相手をどの境界点に分類するかに解釈の余地がある。
+- 主審 P3 は1件。子の終了理由が不明なとき、構造の図の片付け候補 all_descendants_closed と、完了条件に沿う工程表の閉じ待ちに差が出る。追加 P3 は0件。
+- 以上は審査を妨げない指摘として記録した。合格後の CUE は変更していない。
+
+### 今回の仕様と説明資料の SHA-256
+
+| 文書 | SHA-256 |
+|---|---|
+| `init-00749/requirement.cue` | `f7f7264812d5805b73d512a7ec9eddf76398b283ec0251d75ca3577e7ec40d02` |
+| `init-00749/design.cue` | `667588f9e94a733e4eb0d59c6a8c7c8259cee993df43e996fd8157f25a61d3fe` |
+| `init-00749/plan.cue` | `4c8c13b32e12ef5b60698001be62a7257cf96c2a8c84943293364e9d5454fd3f` |
+| `init-00749/explanation.html` | `4ac9005aa1ce25036be4c7080e7aca17f9c5a43270aba4feaae111d72abd0c25` |
