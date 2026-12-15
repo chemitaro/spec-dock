@@ -52,3 +52,51 @@ ID: "iss-00761"
 ## 引き渡し
 
 Phase A の未決の問いなし。実装と試験・配布確認は未着手。工程表側の受入は統括と iss-00759 の担当に引き継ぐ。
+
+## Phase B S-01〜04（統括の転記、担当の記録 .workbench/implement/iss-00761/report.md）
+
+# iss-00761 Phase B
+Python 3.11.10、UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 edf8ac8412d3e30bfc2c23a924c29ee4331d843c clean。3仕様は合格時の SHA-256 と一致。直接選択と親を offline で確認。正本は書込許可外のためここに記録。依頼に従い plan.cue は変更なし。
+基点 make lint 0、uv run pytest 5845 passed / 7 skipped、exit 0（base.log）。
+## S-01
+uv run pytest tests/unit/domain/test_canonical_structure.py -k dependency_long_chain --tb=short は RecursionError 1 failed、exit 1。反復探索、宣言元・内部辺と診断を共通化。uv run pytest tests/unit/domain -k 'canonical_structure or dependency' 84 passed、exit 0。make lint 初回 mypy 変数型の衝突で2、変数名を分離。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+f9439faac9e5271718690180bec42d84cfced949 feat: 依存関係の循環を待機グラフとして診断する
+src/spec_dock/runtime/application/dependency_cycles.py
+src/spec_dock/runtime/domain/canonical_structure.py
+tests/unit/domain/test_canonical_structure.py
+
+## S-02
+uv run pytest tests/cli_runtime/test_issue761_dependency.py -q --tb=short の追加例で成分内の追加、前後への接触、移動、第三点だけの変更、反映欠落が planned/0、重複予行が3、外部の親を持つ移動先を許した。各 Red は exit 1。候補の禁止対・内部辺を比較し、追加時は各方向を独立に探索。重複追加の予行は予定の効果なしで planned、remove は現行のまま。別操作が直前の秒に同じ番号を再読した場合、既存 merge_refresh の同秒保護で観測が重なるため、別 Initiative の追加と移動は独立 fixture で検証。
+uv run pytest tests/unit/domain tests/cli_runtime -k 'canonical_structure or dependency or scope_change or every_command' は 221 passed、exit 0。新規30件を含む。s2.log 参照。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+d48ac639a11eca17fe5d3720fcd25e31ef567e16 fix: 依存追加とスコープ移動の循環・親階層検証を強化
+src/spec_dock/runtime/application/canonical_dependency_write.py
+src/spec_dock/runtime/application/canonical_scope_change.py
+src/spec_dock/runtime/application/canonical_writes.py
+src/spec_dock/runtime/domain/canonical_structure.py
+tests/cli_runtime/test_issue761_dependency.py
+
+## S-03
+uv run pytest tests/cli_runtime/test_issue440_g4_sync.py -k sync_cycles -q --tb=short は succeeded/0 のため1 failed exit 1、変更後1 passed exit 0。混在・古い観測・validate/start の3件も exit 0。行の指摘の後に全体診断を追加、行のエラーがあるときは SYNC_INCOMPLETE を優先。
+uv run pytest tests/cli_runtime tests/unit/infra -k 'sync or validate or start or github_snapshot' は 330 passed、exit 0（s3.log）。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+0b3aa0a37c655c63795af34a8519b62b3f383b88 feat(runtime): 同期結果に依存関係の循環を報告
+src/spec_dock/runtime/application/canonical_workspace.py
+tests/cli_runtime/test_issue440_g4_sync.py
+
+## S-04
+uv run pytest tests/cli_runtime/test_issue430_canonical_sync.py -k reports_cycles -q --tb=short で保存後 succeeded/0、2 failed exit 1 → 2 passed exit 0。-k 'saved_cycles or priority_over or logs_only' は例外時の循環消失とログなしで2 failed 1 passed exit 1 → 3 passed exit 0。-k 'no_snapshot or displays_cycle' は2 passed exit 0。make lint の初回は既存 fake 戻り値 object により mypy 2箇所、exit 2。型注釈を FakeGithub に修正。保存失敗・一時停止を優先し、常駐は履歴に記録して次回へ進む。
+uv run pytest tests/cli_runtime tests/unit -k 'sync or scheduler or github_snapshot' は 303 passed、exit 0（s4.log）。
+make lint、spec-dock scope check iss-00761 --offline --json ともに exit 0。
+b04db0c24ad6a76d0464e40df31718cdf079bf85 feat(canonical): 同期結果に依存関係サイクルの検出情報を追加
+src/spec_dock/runtime/application/canonical_sync.py
+src/spec_dock/runtime/presentation/envelope.py
+tests/cli_runtime/test_issue430_canonical_sync.py
+
+## 区切りのレビュー
+phase_a_base edf8ac8412d3e30bfc2c23a924c29ee4331d843c と merge-base が一致。HEAD b04db0c24ad6a76d0464e40df31718cdf079bf85 clean、3仕様を review-run pin。review-run run --kind code --repo . --slug iss-00761 --packet .workbench/code-review/iss-00761/packet.json --provider anthropic --model claude-opus-5-5 --effort high --contract-dir /Users/iwasawayuuta/.agents/libexec/review-contracts は初回 pass、exit 0。circuit_open により subscription に自動切替。規約・仕様とも指摘なし。結果 .workbench/code-review/iss-00761/round-1.json、validate-review.py --kind code --result 同ファイル --expected-sha b04db0c24ad6a76d0464e40df31718cdf079bf85 も valid / pass、P0〜P3 各0、exit 0。審査側は試験実行なし。
+既存事項として、辺のない dependency remove --missing-ok --dry-run は planned と unchanged の組合せが OperationResult に拒まれると審査側が言及。remove の挙動維持は D-02 指定のため変更しない。S-05 以降は未実装。
+
+## 完了
+S-04 の clean HEAD b04db0c24ad6a76d0464e40df31718cdf079bf85 で uv run pytest 1回、5897件収集、5890 passed / 7 skipped、exit 0、3347.03秒（full.log）。基点比で45件増、対象ステップの選択試験に skip なし。git diff --check edf8ac841..HEAD は exit 0。実装範囲の仕様変更なし、S-05・S-06、公開、実環境操作なし。正本への転記は統括担当。
