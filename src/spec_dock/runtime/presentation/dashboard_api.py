@@ -36,6 +36,7 @@ if TYPE_CHECKING:
         ScopeChange,
         ScopeModel,
     )
+    from spec_dock.runtime.domain.gantt import Gantt, Node
     from spec_dock.runtime.infra.dashboard_store import SeenRecord
 
 API_SCHEMA: Final = "specdock.dashboard/v1"
@@ -261,6 +262,102 @@ def _snapshot_block(view: RepositoryView, *, now: datetime) -> dict[str, object]
         "age_seconds": int((now - parse_timestamp(model.fetched_at)).total_seconds()) if model else None,
         "stale": model.stale if model else None,
         "detail": view.detail,
+    }
+
+
+def _gantt_node(node: Node) -> dict[str, object]:
+    item: dict[str, object] = {
+        "number": node.number,
+        "id": node.id,
+        "kind": node.kind,
+        "title": node.title,
+        "parent": node.parent,
+        "stage": node.stage,
+        "diagnostics": [{"code": d.code, "cause": d.cause} for d in node.diagnostics],
+        "lifecycle": node.lifecycle,
+    }
+    if node.id is None:
+        return item
+    reason, readiness = node.reason, node.readiness
+    assert reason is not None and readiness is not None
+    item.update({
+        "state": node.state,
+        "reason": {"code": reason.code, "text": reason.text, "numbers": list(reason.numbers)},
+        "readiness": {
+            "scope_id": readiness.scope_id,
+            "number": readiness.number,
+            "state": readiness.state,
+            "ready": readiness.ready,
+            "in_progress": readiness.in_progress,
+            "blockers": [
+                {
+                    "number": b.number,
+                    "scope_id": b.scope_id,
+                    "role": b.role,
+                    "required_state": b.required_state,
+                    "observed_state": b.observed_state,
+                    "declared_by": b.declared_by,
+                }
+                for b in readiness.blockers
+            ],
+            "unknown": [
+                {"number": u.number, "scope_id": u.scope_id, "code": u.code, "message": u.message}
+                for u in readiness.unknown
+            ],
+        },
+        "keep_visible": node.keep_visible,
+        "cleanupCodes": list(node.cleanup_codes),
+    })
+    summary = node.summary
+    if summary is not None:
+        counts = summary.counts
+        item["summary"] = {
+            "counts": {
+                "open": counts.open,
+                "completed": counts.completed,
+                "not-planned": counts.not_planned,
+                "unknown": counts.unknown,
+            },
+            "minStage": summary.min_stage,
+            "maxStage": summary.max_stage,
+            "unplaced": summary.unplaced,
+            "closing": summary.closing,
+            "empty": summary.empty,
+        }
+    return item
+
+
+def gantt_document(view: RepositoryView, chart: Gantt, *, now: datetime) -> dict[str, object]:
+    """Expose only the selected range, with the same observation identity and notices as structure."""
+    return {
+        "schema": API_SCHEMA,
+        "repository": view.repository.key,
+        "revision": view.revision,
+        "snapshot": _snapshot_block(view, now=now),
+        "notices": notices(view, now=now),
+        "gantt": {
+            "range": chart.range,
+            "nodes": [_gantt_node(node) for node in chart.nodes],
+            "edges": [
+                {
+                    "from": e.source,
+                    "to": e.target,
+                    "declaredBy": e.declared_by,
+                    "inherited": e.inherited,
+                    "boundary": e.boundary,
+                }
+                for e in chart.edges
+            ],
+            "focus": [
+                {
+                    "number": f.number,
+                    "direct": list(f.direct),
+                    "indirect": list(f.indirect),
+                    "childrenOfPrerequisites": list(f.children_of_prerequisites),
+                }
+                for f in chart.focus
+            ],
+        },
     }
 
 

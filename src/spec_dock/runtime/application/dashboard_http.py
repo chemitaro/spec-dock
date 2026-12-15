@@ -45,6 +45,7 @@ from spec_dock.runtime.application.todo_aggregate import registry_summary_todos
 from spec_dock.runtime.domain.canonical_layout import scope_relative
 from spec_dock.runtime.domain.dashboard_model import seen_scopes
 from spec_dock.runtime.domain.dashboard_visibility import REPOSITORY_FILE
+from spec_dock.runtime.domain.gantt import Span, build_gantt
 from spec_dock.runtime.domain.orca_web import OrcaWebOrigin, orca_web_origin
 from spec_dock.runtime.domain.todo_record import TodoError
 from spec_dock.runtime.domain.vscode import classify_client, vscode_target
@@ -56,7 +57,7 @@ from spec_dock.runtime.infra.dashboard_assets import (
     vendor_asset,
 )
 from spec_dock.runtime.infra.dashboard_store import append_seen, find_seen
-from spec_dock.runtime.presentation.dashboard_api import API_SCHEMA, scope_document, structure_document
+from spec_dock.runtime.presentation.dashboard_api import API_SCHEMA, gantt_document, scope_document, structure_document
 from spec_dock.runtime.presentation.dashboard_summary import summary_document
 
 if TYPE_CHECKING:
@@ -460,7 +461,19 @@ class DashboardHttp:
         }
 
     def _repository_api(self, request: Request, site: SiteRepository, op: list[str]) -> Response:
+        if op[:1] == ["gantt"] and len(op) != 1:
+            return self._error(404, "DASHBOARD_NOT_FOUND", "no such API")
         view = self.site.view(site)
+        if op == ["gantt"]:
+            if view.status != "ok" or view.model is None:
+                return self._snapshot_error(view)
+            span: Span = "now"
+            match request.query.get("range"):
+                case ["all"]:
+                    span = "all"
+                case ["next"]:
+                    span = "next"
+            return self._json(200, gantt_document(view, build_gantt(view.model, span), now=self.now()))
         if op == ["revision"]:
             return self._json(200, {"schema": API_SCHEMA, "repository": site.key, "revision": view.revision})
         if op == ["structure"]:
@@ -516,12 +529,15 @@ class DashboardHttp:
             return self._json(200, scope_json)
         return self._error(404, "DASHBOARD_NOT_FOUND", "no such API")
 
+    def _snapshot_error(self, view: RepositoryView) -> Response:
+        code, *steps = _SNAPSHOT_ERRORS[view.status if view.status != "ok" else "missing"]
+        return self._error(
+            503, code, f"the structure snapshot of {view.repository.repository.slug} is {view.status}", *steps
+        )
+
     def _summary(self, view: RepositoryView) -> Response:
         if view.status != "ok" or view.model is None:
-            code, *steps = _SNAPSHOT_ERRORS[view.status if view.status != "ok" else "missing"]
-            return self._error(
-                503, code, f"the structure snapshot of {view.repository.repository.slug} is {view.status}", *steps
-            )
+            return self._snapshot_error(view)
         todos = registry_summary_todos(self.site.state_root, view.repository.repository, now=self.now())
         return self._json(200, summary_document(view.model, hidden=False, server=self.local_url, todos=todos))
 
