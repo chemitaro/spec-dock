@@ -1,3 +1,4 @@
+import { indexEdges, paintSelection } from "./gantt/selection.js";
 import { prepare, visible, table } from "./gantt/rows.js";
 import { gantt } from "../core/api.js";
 import { esc } from "../core/ui.js";
@@ -7,7 +8,29 @@ import { accept, available } from "./gantt/data.js";
 let screen;
 function mount(root, ctx) {
   const open = new Set();
-  let layout;
+  let layout, selected, frame;
+  function paint() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      if (token && chart && current()) paintSelection(root, chart, layout, selected);
+    });
+  }
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
+  function select(row) {
+    const n = chart.byNumber.get(Number(row.dataset.number));
+    selected = selected === n ? null : n;
+    row.focus({preventScroll:true});
+    paint();
+  }
+  function keydown(event) {
+    if (!chart || !current()) return;
+    if (event.key === "Escape") { selected = null; paint(); }
+    else if (event.target.hasAttribute("data-number") && ["Enter"," "].includes(event.key)) {
+      event.preventDefault();
+      select(event.target);
+    }
+  }
   const repository = ctx.repository;
   let range = "now", revision, token, chart, message;
   const current = () => {
@@ -23,8 +46,17 @@ function mount(root, ctx) {
     layout = chart && visible(chart, open);
     const tools = chart?.nodes.length ? '<button data-expand>全展開</button><button data-collapse>折り畳む</button>' : "";
     root.innerHTML = `<div class="gt-tools">${tabs}${tools}${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}</div>`
-      + (chart ? (chart.nodes.length ? table(chart, open, layout) : "対象なし")
+      + (chart ? (chart.nodes.length ? '<div class="gt-legend">直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
+    resize?.disconnect();
+    if (chart) {
+      if (selected) {
+        const n = layout.owners.get(selected.number)?.n;
+        selected = n?.id === selected.id ? n : null;
+      }
+      for (const row of root.querySelectorAll(".gt-row")) resize?.observe(row);
+      paint();
+    }
     const next = root.querySelector(".gt-scroll");
     if (scroll && next) {
       next.scrollLeft = scroll.scrollLeft;
@@ -40,6 +72,7 @@ function mount(root, ctx) {
       if (task !== token || !current()) return;
       const accepted = accept(doc, ctx.data, range);
       prepare(accepted, open, ctx.stageWidth);
+      indexEdges(accepted);
       chart = accepted;
     } catch (error) {
       if (task !== token || !current()) return;
@@ -50,7 +83,9 @@ function mount(root, ctx) {
   function click(event) {
     if (!current()) return;
     const button = event.target.closest("button");
-    if (button?.hasAttribute("data-retry")) request();
+    const row = event.target.closest("[data-number]");
+    if (chart && row && !button && !event.target.closest("details")) select(row);
+    else if (button?.hasAttribute("data-retry")) request();
     else if (button?.dataset.range && range !== button.dataset.range) {
       range = button.dataset.range;
       request();
@@ -75,6 +110,7 @@ function mount(root, ctx) {
       root.querySelector(`[data-${attr}="${b[attr]}"]`)?.focus({preventScroll:true});
     }
   }
+  root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
   return {
     repository,
@@ -90,6 +126,9 @@ function mount(root, ctx) {
     },
     dispose() {
       token = null;
+      resize?.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      root.removeEventListener("keydown", keydown);
       root.removeEventListener("click", click);
     },
   };

@@ -1,3 +1,4 @@
+import { counts } from "./selection.js";
 import { esc, stateMark, STATES } from "../../core/ui.js";
 
 export function scale(max, width = () => 182) {
@@ -123,8 +124,10 @@ function rowHtml(row, chart, open) {
   const mark = n?.id ? stateMark(byId.get(n.id), byId, {motion:true}) : "";
   const point = parent ? `<strong class="gt-diamond gt-end" data-stage="${n.stage ?? ""}">◇</strong>` : "";
   return `<div class="gt-row" data-row="${esc(key)}" ${attrs} data-st="${n?.state ?? "unknown"}">
-    <div class="gt-label" style="padding-left:${8+depth*12}px">${label}</div>
-    <div class="gt-track">${band}<div class="gt-cell" style="${spanStyle(pos)}">
+    <div class="gt-label" style="padding-left:${8+depth*12}px">${label}
+      ${n?.id ? `<div class="gt-counts">${counts(n.incoming,"入")}${counts(n.outgoing,"出")}</div>` : ""}
+      <strong class="gt-note"></strong></div>
+    <div class="gt-track">${band}<div class="gt-extra"></div><div class="gt-cell" style="${spanStyle(pos)}">
       <div class="gt-box ${parent ? "gt-parent" : "gt-end"}">${point}${mark}
       ${n ? `#${n.number} ${n.id ? esc(STATES[n.state].label) : esc(n.lifecycle)}` : "集約"}
       ${n?.unknown ? `<div>${n.start ? "判明分・" : ""}未確定 ${n.unknown}件</div>` : ""}
@@ -136,5 +139,5 @@ export function table(chart, open, layout) {
   const ticks = Array.from({length:axis.max}, (_,i) => `<b class="gt-tick" style="${spanStyle(axis.interval(i+1,i+1))}">段 ${i+1}</b>`);
   return `<div class="gt-scroll"><div class="gt-world" style="--track:${axis.width+182}px">
     <div class="gt-axis"><div class="gt-label">対象 · 作業帯 ━　完了 ◇</div><div class="gt-track">${ticks.join("")}<b style="left:${axis.width}px">未確定・集約</b></div></div>
-    ${layout.rows.map(row => rowHtml(row, chart, open)).join("")}</div></div>`;
+    ${layout.rows.map(row => rowHtml(row, chart, open)).join("")}<svg class="gt-links" aria-hidden="true"></svg></div></div>`;
 }

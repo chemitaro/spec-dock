@@ -21,3 +21,16 @@
 [data-st="blocked"] .gt-box { border-left:6px solid var(--st); border-image:repeating-linear-gradient(45deg,var(--st) 0 3px,transparent 3px 5px) 6; }
 [data-st="unknown"] .gt-box { border-style:dashed; }
 [data-st="done"] .gt-box { opacity:.8; }
+.gt-counts { display:flex; justify-content:space-between; gap:8px; }
+.gt-counts span:last-child { text-align:right; }
+.gt-legend,.gt-info { font-size:12px; padding:0 10px; color:var(--ds-muted); }
+.gt-info { overflow:auto; max-height:20vh; flex-shrink:0; color:var(--ds-accent-strong); }
+.gt-info details { cursor:pointer; }
+.gt-links { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; color:var(--ds-accent); overflow:visible; }
+.gt-link text { font-size:11px; fill:currentColor; paint-order:stroke; stroke:var(--ds-bg); stroke-width:3px; }
+.gt-row[data-highlight="selected"] { background:var(--ds-accent-soft); }
+.gt-row[data-highlight="direct"] .gt-box,.gt-row[data-highlight="selected"] .gt-box { outline:3px solid var(--ds-accent); }
+.gt-row[data-highlight="indirect"] .gt-box { outline:2px dashed var(--ds-accent); }
+.gt-note { color:var(--ds-accent); font-size:11px; }
+.gt-prereq { position:absolute; bottom:4px; height:6px; background:var(--ds-accent); border-radius:3px; }
+.gt-hidden { position:absolute; top:3px; left:5px; color:var(--ds-accent); }

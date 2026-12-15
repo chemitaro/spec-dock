@@ -10,6 +10,7 @@ from spec_dock.runtime.infra.github_structure import GithubRepository
 from spec_dock.runtime.presentation import dashboard_api
 from tests.support.dashboard import NOW, closed, node, snapshot
 from tests.support.dashboard_gantt import band_observation, graph_next, graph_parents, sibling_observation
+from tests.unit.application.test_dashboard_http import _cycle_structure
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT
 
 
@@ -43,6 +44,30 @@ def test_dashboard_gantt_view():
             closed(5, "issue", parent=2, reason="not_planned"),
             node(6, "issue", parent=2, state="closed"),
             node(7, "issue", parent=2, state="closed"),
+        )
+    )
+    examples["join"] = documents(
+        snapshot(
+            node(1, "initiative"),
+            node(2, "epic", parent=1),
+            node(3, "issue", parent=2),
+            node(4, "issue", parent=2, blocked_by=(3,)),
+            node(5, "issue", parent=2, blocked_by=(3,)),
+            node(6, "issue", parent=2, blocked_by=(4, 5)),
+            node(7, "issue", parent=2, blocked_by=(6,)),
+        )
+    )
+    examples["cycle"] = documents(_cycle_structure())
+    examples["pair"] = documents(_cycle_structure(inherited=False))
+    examples["fold"] = documents(
+        snapshot(
+            node(1, "initiative"),
+            node(2, "epic", parent=1),
+            node(3, "issue", parent=2),
+            closed(4, "issue", parent=2),
+            node(5, "epic", parent=1),
+            node(6, "issue", parent=5, blocked_by=(3, 4)),
+            node(7, "issue", parent=5, blocked_by=(6,)),
         )
     )
     subprocess.run(

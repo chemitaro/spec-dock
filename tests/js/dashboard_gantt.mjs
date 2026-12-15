@@ -108,3 +108,46 @@ await click('[data-group="epic-00002:done"]');
 assert.ok(!rows().includes(4) && !rows().includes(5));
 await click('[data-group="epic-00002:done"]');
 assert.equal(rows().length, 7);
+await show(examples.join);
+await click("[data-expand]");
+const lines = () => root.querySelectorAll(".gt-link");
+assert.equal(lines().length, 0);
+await click('[data-number="6"]');
+assert.equal(lines().length, 3);
+assert.match(root.textContent, /直接2・間接1・合計3/);
+assert.equal(root.querySelector(".gt-prereq").dataset.interval, "1-3");
+assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["4→6","5→6","6→7"]);
+root.querySelector('[data-number="4"]').dispatch("keydown", {key:"Enter"});
+await tick();
+assert.equal(lines().length,2);
+root.dispatch("keydown", {key:"Escape"});
+await tick();
+assert.equal(lines().length,0);
+await click('[data-number="6"]');
+await click('[data-toggle="2"]');
+assert.equal(lines().length,0);
+const {renderNotices} = await load("core/topbar.js");
+for (const [ex,count] of [[examples.cycle,5],[examples.pair,2]]) {
+  const notices = new Element("aside");
+  renderNotices(notices, ex.structure, null, null);
+  assert.equal(notices.querySelectorAll('[data-code="DEPENDENCY_CYCLE"]').length,1);
+  assert.ok(notices.textContent.includes(`対象 ${count} 件`));
+  for (const span of ["all","now","next"]) {
+    await show(ex, span);
+    await click("[data-expand]");
+    assert.equal(root.querySelectorAll('[data-code="DEPENDENCY_CYCLE"]').length,0);
+    if (span === "all") assert.match(root.textContent,/DEPENDENCY_CYCLE/);
+  }
+}
+await show(examples.fold, "all");
+await click("[data-expand]");
+await click('[data-number="6"]');
+assert.equal(lines().length,3);
+assert.ok(lines().some(el=>el.querySelector("[stroke-dasharray]")));
+await click('[data-toggle="2"]');
+assert.equal(lines().length,2);
+assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6,4→6","6→7"]);
+assert.ok(!lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.equal(root.querySelectorAll(".gt-hidden").length,1);
+await click('[data-number="6"]');
+assert.equal(root.querySelectorAll(".gt-hidden").length,0);
