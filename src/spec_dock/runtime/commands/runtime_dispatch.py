@@ -77,7 +77,10 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
     try:
         cwd_root = git_checkout_root(cwd, timeout=namespace.timeout)
         admission.marker = _entry_experiment(namespace, cwd, cwd_root)
-        independent = dispatch_repository_independent(namespace, cwd, on_resolved=observe)
+        if VERSION_POLICY.get(("early", command)) == "settings":
+            independent = dispatch_repository_independent(namespace, cwd, on_resolved=observe)
+        else:
+            independent = dispatch_repository_independent(namespace, cwd)
         if independent is not None:
             return render(independent)
         if command.startswith("installation "):
