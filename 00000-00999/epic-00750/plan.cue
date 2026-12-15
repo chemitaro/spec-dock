@@ -1,28 +1,23 @@
 package spec
 
 goal: "継承と完了を含む順序の正しさを、画面なしで再現できる読み取り契約にする。"
-proposal: {
-	"A1": {
-		title: "有効な依存と親の完了から全体の段・前提集合を求める"
+slices: {
+	"iss-00757": {
 		covers: ["R-01", "R-02", "R-03", "R-04", "R-06", "F-01"]
 		after: []
-		questions: []
+		session:    "coord"
+		text:       "A1 は段と前提集合の計算を担当する。"
 		acceptance: "D-01〜04・06。3範囲での再計算、交差、合流、宣言の重複、祖先、親待ち、取りやめ、再開、通常 Issue、空の親、実循環とその先・独立枝を人工 snapshot で照合。入力順を逆にしても同一。既存の有効辺・readiness・完了条件の期待と一致する。"
 		check:      "uv run pytest tests/unit/domain"
 	}
-	"A2": {
-		title: "工程表の範囲別データを Dashboard の読み取り API で渡す"
+	"iss-00758": {
 		covers: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "F-01", "F-02"]
-		after: ["A1"]
-		questions: []
-		acceptance: "D-05・06。3範囲の対象を tests/unit/presentation/test_dashboard_graph_range.py の例と照合。実際の HTTP 境界で A1 の人工例を往復し、番号・状態・版・診断・入出辺・帯の集合を検証。空・古さ・503・404・405、既存 API 不変、追加通信と書き込みなし。537 Scope・宣言626本の人工例を B1 に渡す。"
+		after: ["iss-00757"]
+		session:    "coord"
+		text:       "A2 は iss-00757 の計算を読み取り API で提供する。"
+		acceptance: "D-05・06。3範囲の対象を tests/unit/presentation/test_dashboard_graph_range.py の例と照合。実際の HTTP 境界で A1 の人工例を往復し、番号・状態・版・診断・入出辺・帯の集合を検証。空・古さ・503・404・405、既存 API 不変、追加通信と書き込みなし。537 Scope・宣言626本の人工例を B1（iss-00759）に渡す。"
 		check:      "uv run pytest tests/unit/application tests/unit/presentation tests/integration"
 	}
-}
-slices: "iss-00000": {
-	covers: ["R-01", "R-02", "R-03", "R-04", "R-05", "R-06", "F-01", "F-02"]
-	text:    "未採番の提案全体を示す検査用のゼロ番。実在の子ではない。A1 の計算を A2 が HTTP で検証する。両方が3範囲を扱う。"
-	session: "coord"
 }
 verification: """
 	宣言を待つ側から数え、人工例は同親 Issue 417、同親 Epic 40、同一 Initiative 別 Epic の Issue 同士156、Issue が Epic を待つ3、逆1、別 Initiative の Issue 同士9。合計626。継承分は別集計し、同じ端点対を二度数えない。元の ID・題名は使用しない。
@@ -30,8 +25,6 @@ verification: """
 	"""
 rollback: "表示が利用中なら先に入口を戻し、次に GET、最後に計算を戻す。データ移行なし。"
 exit:     "A1・A2 の全条件を満たし、同一観測の人工例と JSON の読み方を表示側に引き渡す。"
-
-allocation: "proposal の記号は計画内だけで使う。specdock/v1 は子の番号形式を必須とするため、採番前だけ slices に正の Scope 番号にならない iss-00000 を集約用に置く。CLI の対象・実依存には使わない。統括が子の作成後、実装開始前に実 ID ごとの covers・同一親内の after・session に置換し、親をまたぐ依存を別途照合して scope check と再審査を行う。"
 
 execution: {
 	sessions: {
