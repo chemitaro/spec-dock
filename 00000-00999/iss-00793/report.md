@@ -48,3 +48,9 @@ ID: "iss-00793"
 - `uv run pytest tests/cli_runtime/test_issue549_todo.py tests/unit/infra/test_provider_distribution.py` は開始時27件成功（終了0、baseline.log）。T-01〜03 追加後は親・子の予定履歴と時刻および wheel の help が期待に合わず3件失敗、27件成功（終了1、red.log）。修正後は30件成功（終了0、green.log）。通常保存、同秒同文、同値、空文字、空白、改題、未指定、予定時の非保存、禁止入力、隔離した新規配布先を確認。
 - 対象の mypy で追加試験のタプル添字に指摘があり、変更欄の期待値を例ごとに明記した。その後の `make lint` は終了0（lint.log）。`git diff --check` は終了0。
 - `uv run pytest tests/` は1回実行、終了1。6,654件中6,633件成功、7件スキップ、14件失敗（7,177.02秒、full.log）。全失敗は利用側と配布元の一致検査。利用側の `spec-dock/docs/reference_cli.md` と `.agents/skills/spec-dock/SKILL.md` は開始時の配布元にそれぞれバイト単位で一致した。D-02 は利用側を確認のみに限定するため、今回の配布元更新と一致しない。検査を緩めず、利用側2件の反映可否を統括へ確認する。最終品質ゲートは未実施。
+
+### 統括判断による利用側コピーの反映
+
+統括の回答（msg_29bcc6d5b40b）で、D-02 の「作業ツリーの利用側は確認だけ」をこのリポジトリ自身の写し2件に限り改めた。コミット `3a276a972d59701db1401b0f2d8bb0424feed9a7` で `.agents/skills/spec-dock/SKILL.md` と `spec-dock/docs/reference_cli.md` を配布元からコピーし、各 `cmp` が終了0。CUE と一致検査は変更せず、installation update、実際の利用先への反映、外部の導入変更は行っていない。
+
+同じ Python 環境で `uv run pytest $(awk '/^FAILED tests\// {print $2}' .workbench/implement/iss-00793/full.log)` 相当の引数配列で失敗14件を再実行し、14件すべて成功（終了0、27.95秒、recheck.log）。これで当初の失敗は解消した。追加コミット後の全件再実行はしていない。最終品質ゲート・レビュー・PR は統括担当。
