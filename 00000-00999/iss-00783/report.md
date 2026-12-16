@@ -74,3 +74,7 @@ Gemini は予約、専用 Beta 9224、doctor、Desktop Commander を確認。初
 ## 統括による変更（2026-12-16、本人の t-5cwq の答え）
 
 本人が t-5cwq で iphone（出先で iPhone でも見えるようにする）を選んだ（CTO の status msg_221a78dec1fd）。スマホの幅の要件の「仮置き・未採用」を「採用」に直し、未決の問い（questions）から外した。要件・受け入れの中身は変えていないので、仕様の審査はやり直していない。plan.cue の mobile の戻し方は記録として残した。
+
+## Phase B 最終検証
+
+chemitaro/iss-00783、HEAD f087486ca4caf8797a4659ab15c139e19e8e3e5c。S-04 コミット後の UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest は1回、exit 0。6,632件中6,625件合格・7件 skip、4085.27秒。skip は test_help_completion_vnext.py、test_dashboard_todo_body.py は11件全て合格。ログは worktree の .workbench/implement/iss-00783/full.log と full.exit。git diff --check 215e5cb7a..HEAD は exit 0、作業ツリー clean。統括の iphone 採用反映後も spec-dock scope check iss-00783 --offline は exit 0、checked=true、valid=true。390 CSS px は Chrome で検証し、iPhone 実機では未検証。最終品質ゲート・PR は統括側に引き継ぐ。
