@@ -24,7 +24,7 @@ function start(event) {
         throw Error("missing dependency");
       }
       const main = document.querySelector("main");
-      marked.use({ gfm: true, breaks: true, extensions: [container] });
+      marked.use({ gfm: true, breaks: true, extensions: [container], tokenizer: linkTokenizer });
       main.className = "ds-flow";
       const front = /^---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/.exec(data);
       if (front) add(main, "pre", "", front[0]);
@@ -71,6 +71,25 @@ function material(value) {
   }
 }
 
+// Marked unescapes punctuation in href. Keep the original destination on
+// each definition before Marked resolves references (including duplicates).
+// Its inline and definition rules capture the destination in group 2.
+function originalDestination(token, rule) {
+  if (token) {
+    const raw = rule.exec(token.raw)?.[2] ?? "";
+    token.href = raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw;
+  }
+  return token;
+}
+const linkTokenizer = {
+  def(source) {
+    return originalDestination(marked.Tokenizer.prototype.def.call(this, source), this.rules.block.def);
+  },
+  link(source) {
+    return originalDestination(marked.Tokenizer.prototype.link.call(this, source), this.rules.inline.link);
+  },
+};
+
 function link(root, href) {
   const a = add(root, "a");
   a.href = href;
@@ -85,9 +104,7 @@ function render(root, tokens) {
     switch (t.type) {
       case "link": {
         const malformed = /^www\./i.test(t.raw) || (t.autolink && /\]\($/.test(tokens[index - 1]?.raw || ""));
-        // Marked unescapes punctuation in href. Check the original destination too, excluding the label.
-        const destination = t.raw.startsWith("[") ? t.raw.slice(t.raw.indexOf("](") + 1) : t.raw;
-        const href = !malformed && !destination.includes("\\") && material(t.href);
+        const href = !malformed && material(t.href);
         if (href && !root.closest("a")) render(link(root, href), t.tokens);
         else root.append(t.raw);
         break;
@@ -128,10 +145,12 @@ function render(root, tokens) {
       case "codespan":
         add(root, "code", "", t.text);
         break;
-      case "code":
-        if (/^(?:plantuml|puml)(?:\s+id=\S+)?$/i.test(t.lang || "") && closedFence(t.raw)) diagram(root, t);
-        else add(add(root, "pre"), "code", "", t.text);
+      case "code": {
+        const isDiagram = /^(?:plantuml|puml)(?:\s+id=\S+)?$/i.test(t.lang || "");
+        if (isDiagram && closedFence(t.raw)) diagram(root, t);
+        else add(add(root, "pre"), "code", "", isDiagram ? t.raw : t.text);
         break;
+      }
       default:
         root.append(t.raw);
     }
@@ -343,7 +362,7 @@ function component(root, t) {
     return;
   }
   if (!["compare", "summary", "steps", "flow", "sources"].includes(kind)) return fallback();
-  const tokens = marked.lexer(body).filter((t) => t.type !== "space");
+  const tokens = marked.lexer(body).filter((t) => t.type !== "space" && t.type !== "def");
   const [first] = tokens;
   if (kind === "compare")
     return tokens.length === 1 && first.type === "table" ? table(root, first, true, v.推奨 || v.recommend) : fallback();

@@ -312,6 +312,17 @@ try {
       )
     );
   }
+  if (scenario === "references") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.textContent.includes('先に禁止')", true);
+    const actual = await evaluate(
+      `[...document.querySelectorAll("main > p, blockquote > p, .ds-sources li")].map(row =>
+        [row.textContent, row.querySelector("a")?.href ?? null])`,
+      frame
+    );
+    assert.deepEqual(actual, data);
+    assert.equal(await evaluate("document.querySelectorAll('main a').length", frame), data.filter(([, url]) => url).length);
+  }
   if (scenario === "materials") {
     const [good, tail] = data;
     await go(path + "/t-0001");
@@ -583,6 +594,10 @@ try {
   if (scenario === "diagrams") {
     await go(path + "/t-0001");
     await until("document.querySelector('main')?.innerText.includes('後の文')", true);
+    assert.equal(
+      await evaluate("document.querySelector('main > pre:last-child code')?.textContent", frame),
+      "```plantuml id=open\nAlice -> Bob: 未閉鎖"
+    );
     const allowed = ["50% off (today only)", "75% savings (US)", "% date()", "Hello! 50% 完了"];
     const blocked = ["%date()", "%date ()", '%load_json("x")', "!include x", "[[x]]", "<img:x>", "https://example.test"];
     for (const [labels, expected] of [[allowed, false], [blocked, true]]) {

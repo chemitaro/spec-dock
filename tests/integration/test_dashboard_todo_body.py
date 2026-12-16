@@ -211,6 +211,36 @@ def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
             thread.join()
 
 
+def test_reference_links(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    # Both spellings resolve to the same href after Markdown unescaping.
+    good = "https://host.example.ts.net/(x)"
+    bad = r"https://host.example.ts.net/\(x\)"
+    blocks = []
+    expected: list[list[str | None]] = []
+    for form in ("inline", "full", "collapsed", "shortcut"):
+        for dest, allowed, angled in [(good, True, False), (bad, False, False), (good, True, True), (bad, False, True)]:
+            name = f"{form} {len(expected)}"
+            label = rf"{name} \*概算\*" if allowed else f"{name} 禁止"
+            tag = f"ref-{len(expected)}" if form == "full" else label
+            target = rf'<{dest}> "題 \*注\*"' if angled else dest
+            suffix = {"inline": f"({target})", "full": f"[{tag}]", "collapsed": "[]", "shortcut": ""}[form]
+            link = f"[{label}]{suffix}"
+            blocks.append(link)
+            if form != "inline":
+                blocks.append(f"[{tag}]: {target}")
+            expected.append([label.replace("\\", "") if allowed else link, good if allowed else None])
+
+    blocks.extend([
+        f"> [引用][first]\n>\n> [first]: {good}\n> [first]: {bad}",
+        f"[先に禁止][blocked]\n\n[blocked]: {bad}\n[blocked]: {good}",
+        f":::sources\n- [資料][blocked]\n- [禁止][first]\n\n[blocked]: {good}\n[first]: {bad}\n:::",
+    ])
+    expected.extend([["引用", good], ["[先に禁止][blocked]", None], ["資料", good], ["[禁止][first]", None]])
+    decision(world, "t-0001", "\n\n".join(blocks))
+    browser(dashboard, "references", expected)
+
+
 def diagram(source: str, lang: str = "plantuml id=seq") -> str:
     return f"```{lang}\n@startuml\n{source}\n@enduml\n```"
 
@@ -230,6 +260,7 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
         diagram("Alice -> Bob: [[https://example.invalid/x]]"),
         diagram("[Client] --> [Server]", "puml"),
         "後の文",
+        "```plantuml id=open\nAlice -> Bob: 未閉鎖",
     ]
     decision(world, "t-0001", "\n\n".join(blocks))
     before = files(world.catalog)
