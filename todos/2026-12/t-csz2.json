@@ -1,0 +1,51 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-csz2",
+  "title": "仕様の自動保存のジョブが外付けボリュームを読めない：macOS の許可を与えるか、ログインし直すか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-16T10:27:50Z",
+  "updated_at": "2026-12-16T10:27:50Z",
+  "origin": {
+    "by": "agent",
+    "role": "SpecDock の統括"
+  },
+  "body": "1. 何を決めるか：仕様の自動保存のジョブ（launchd の io.github.chemitaro.spec-dock.canonical-sync）が外付けの /Volumes/990p2t を読めずに止まっている。これを、macOS の許可を与えて直すか、ログインし直して直すか。\n\n2. 背景と事実：\n   - 2026-12-16 18:33（日本時間）ごろ、iss-00783 の作業者が tests/ の外で動かした試験が、本物のジョブを同じ名前の試験用のジョブで置き換えた。そのため、全14リポジトリの仕様の自動保存が止まった。\n   - 統括が、元の plist（10/30 から変わっていない）で入れ直した。ジョブは動くが、毎回、どのリポジトリでも LOCAL_IO_FAILED（Interrupted system call）で失敗する。\n   - 止まっているのは、ジョブが呼ぶ git の open() で、作業場所（/Volumes の中）を開くところで11〜16秒待たされている。同じコマンドを同じ環境変数で統括のセッションから動かすと、14件とも成功する。\n   - カーネルの記録に、リムーバブルボリュームの許可（kTCCServiceSystemPolicyRemovableVolumes）の承認待ちの期限切れが出ている。これは cache-keeper と orca-web にも出ているので、spec-dock だけでなく、launchd のジョブ全般に効いている可能性がある。UserNotificationCenter が 15時ごろから動いており、画面に macOS のダイアログが残っている可能性がある。\n   - 許可の対象になる実行ファイル：ジョブの python は /Users/iwasawayuuta/.local/share/uv/python/cpython-3.15.2-macos-aarch64-none/bin/python3.15、ジョブが呼ぶ git の実体は /opt/homebrew/Cellar/git/2.56.0_2/bin/git（/opt/homebrew/bin/git から）。\n   - 許可だという証明は完全ではない（ジョブの git のプロセスと承認待ちの記録を直接には結び付けられていない）。\n\n3. 選択肢ごとの影響：\n   - a（許可する）：出ている macOS のダイアログを許可する。無ければ、システム設定 > プライバシーとセキュリティ > ファイルとフォルダ で、上の python3.15 と git に「リムーバブルボリューム」を許可する。フルディスクアクセスは範囲が広いので、リムーバブルボリュームで足りなかったときの次の手にする。ほかの launchd のジョブ（cache-keeper・orca-web）にも同じダイアログが出ていれば、あわせて直る見込み。許可はあとで外せる。\n   - b（ログインし直す）：ログアウトしてログインし直す（または再起動）。launchd がログインのときにジョブを読み込み直すので、新しい許可を与えずに前の状態に戻る見込み。作業中のセッションは止まる。原因が許可なら、また同じことが起き得る。\n\n4. 分析と推奨：推奨は a。止まっている箇所が外付けのボリュームを開く操作で、launchd から動かしたときだけ起き、承認待ちの期限切れがほかのジョブにも出ているので、許可の不足が最も合う。範囲の狭いリムーバブルボリュームから試すのがよい（CTO の推奨と同じ）。\n\n5. 止まる仕事と進める仕事：止まる仕事はない。答えを待つ間は、統括が手で仕様を保存する（spec-dock canonical sync --registered。12-16 19:20 の時点で14件とも ok）。再発を防ぐ Issue（tests/ の外の試験でも launchd に触れないようにする）は進める。\n\n6. 期限と答えた後：期限は 12/17 12:00。答えたら、SpecDock の統括が spec-dock canonical status と同期のログでジョブの回復を確かめ、結果を CTO に伝え、todo を閉じる。直らなければ、次の手（フルディスクアクセス、または b）をこの todo に書き足す。\n",
+  "options": [
+    {
+      "key": "a",
+      "text": "許可する（ダイアログ、無ければリムーバブルボリューム）"
+    },
+    {
+      "key": "b",
+      "text": "ログアウトしてログインし直す"
+    }
+  ],
+  "recommendation": {
+    "key": "a",
+    "reason": "launchd から動かしたときだけ外付けボリュームの open() で止まり、承認待ちの期限切れがほかのジョブにも出ているため"
+  },
+  "reply_to": "orca_session_id:81259c1a-a141-4044-baa6-616f1155f0f5",
+  "effort": "5m",
+  "due": "2026-12-17T03:00:00Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-16T10:27:50Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
