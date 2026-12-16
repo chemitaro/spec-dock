@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
-from spec_dock.runtime.domain.todo_record import SCHEMA, validate
+from spec_dock.runtime.domain.todo_record import SCHEMA, content_missing, validate
 from spec_dock.runtime.infra.cue_schemas import todo_schema_path
 from spec_dock.runtime.infra.cue_tool import (
     CUE_INSTALL_STEP,
@@ -145,6 +145,13 @@ def check_todos(namespace: argparse.Namespace, context: ProjectContext) -> Opera
             )
         )
     cue_status, cue_version = _cue_check(namespace, repository.catalog, documents, errors, warnings)
+    invalid_files = {error["file"] for error in errors}
+    for relative, record in documents.items():
+        if relative in invalid_files or record["status"] not in ("open", "snoozed"):
+            continue
+        missing = content_missing(record)
+        if missing:
+            warnings.append(_content_warning(relative, str(record["id"]), missing))
     valid = not errors
     result: dict[str, object] = {
         "valid": valid,
@@ -168,6 +175,25 @@ def check_todos(namespace: argparse.Namespace, context: ProjectContext) -> Opera
             {"errors": len(errors), "next_step": CHECK_NEXT_STEP},
         ),
         recovery=RecoveryInstructions((CHECK_NEXT_STEP,)),
+    )
+
+
+def _content_warning(relative: str, todo_id: str, missing: list[str]) -> Diagnostic:
+    flags = {
+        "body": "--body TEXT",
+        "options": "--option KEY=TEXT --option OTHER=TEXT",
+        "recommendation": "--recommend KEY --reason TEXT",
+    }
+    arguments = " ".join(flags[name] for name in missing)
+    return Diagnostic(
+        "TODO_CONTENT_MISSING",
+        f"{relative} is missing {', '.join(missing)}",
+        {
+            "path": relative,
+            "id": todo_id,
+            "missing": missing,
+            "next_step": f"spec-dock todo update {todo_id} {arguments}",
+        },
     )
 
 

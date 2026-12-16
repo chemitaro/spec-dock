@@ -506,3 +506,90 @@ def test_decision_update(world: WriteWorld, clock: Clock, tmp_path: Path) -> Non
     assert record["body"] == "比較" and record["recommendation"]["key"] == "a"
     other = legacy(world, kind="decide")["todo"]["id"]
     assert todo(world, "update", other, "--kind", "check")[0] == 0
+
+
+@pytest.mark.parametrize("with_cue", [True, False])
+def test_check_missing_content(
+    world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch, with_cue: bool
+) -> None:
+    import shutil
+
+    from spec_dock.cli import main
+
+    if not with_cue:
+        real_which: Callable[..., Any] = shutil.which
+        monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "cue" else real_which(name, *a, **k))
+    plain = added(world, "--title", "親")
+    added(world, "--parent", plain["todo"]["id"], "--title", "子")
+    decision = legacy(world, kind="decide")
+    assert todo(world, "snooze", decision["todo"]["id"], "--until", "1d")[0] == 0
+    blank = legacy(world, kind="check", body=" \t\n")
+    empty = legacy(world, kind="act", body="")
+    one = legacy(
+        world,
+        kind="decide",
+        body="比較",
+        options=[{"key": "a", "text": "A"}],
+        recommendation={"key": "a", "reason": "速い"},
+    )
+    no_rec = added(world, "--title", "未推薦", "--body", "比較", *OPTIONS)
+    no_rec["todo"]["kind"] = "decide"
+    (world.catalog / no_rec["path"]).write_text(json.dumps(no_rec["todo"]), encoding="utf-8")
+    added(world, "--title", "充足", "--kind", "decide", *DECISION)
+    assert todo(world, "done", legacy(world, kind="decide")["todo"]["id"])[0] == 0
+    assert todo(world, "cancel", legacy(world)["todo"]["id"], "--reason", "不要")[0] == 0
+    expected = {
+        plain["path"]: ["body"],
+        decision["path"]: ["body", "options", "recommendation"],
+        blank["path"]: ["body"],
+        empty["path"]: ["body"],
+        one["path"]: ["options"],
+        no_rec["path"]: ["recommendation"],
+    }
+    for valid in (True, False):
+        if not valid:
+            legacy(world, kind="decide", origin={"by": "agent", "role": "担当"})
+            legacy(world, status="broken")
+            bad_key: object
+            for task, bad_key in zip([legacy(world), legacy(world)], ([], {}), strict=True):
+                task["todo"]["recommendation"] = {"key": bad_key, "reason": "不正"}
+                (world.catalog / task["path"]).write_text(json.dumps(task["todo"]), encoding="utf-8")
+        before = saved_state(world)
+        code, payload = todo(world, "check")
+        result = payload["data"]["result"]
+        count = 9 if valid else 13
+        assert result["valid"] is valid and result["checked_files"] == count
+        assert code == (0 if valid else 7)
+        if valid:
+            assert result["errors"] == []
+        else:
+            assert payload["error"]["code"] == "TODO_CHECK_FAILED" and result["errors"]
+            assert sum(e["field"] == "recommendation.key" and e["source"] == "python" for e in result["errors"]) == 2
+        assert payload["warnings"] == result["warnings"]
+        assert ("TODO_CUE_SKIPPED" in codes(payload)) is (not with_cue)
+        warnings = [w for w in payload["warnings"] if w["code"] == "TODO_CONTENT_MISSING"]
+        assert len(warnings) == len(expected)
+        assert {w["details"]["path"]: w["details"]["missing"] for w in warnings} == expected
+        for warning in warnings:
+            details = warning["details"]
+            assert details["id"] == Path(details["path"]).stem
+            assert details["path"] in warning["message"]
+            assert f"todo update {details['id']}" in details["next_step"]
+            for name in details["missing"]:
+                assert name in warning["message"]
+                for flag in {
+                    "body": ["--body"],
+                    "options": ["--option"],
+                    "recommendation": ["--recommend", "--reason"],
+                }[name]:
+                    assert flag in details["next_step"]
+        world.capsys.readouterr()
+        assert main(["--project", str(world.main), "todo", "check"]) == code
+        output = world.capsys.readouterr()
+        assert (
+            f"valid={str(valid).lower()} files={count} errors={len(result['errors'])} cue={result['cue']['status']}"
+            in output.out.splitlines()
+        )
+        assert output.err.count("warning [TODO_CONTENT_MISSING]") == len(expected)
+        assert "TODO_CONTENT_MISSING" not in output.out
+        assert saved_state(world) == before

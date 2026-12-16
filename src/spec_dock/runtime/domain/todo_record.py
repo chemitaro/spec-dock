@@ -249,7 +249,8 @@ def validate(record: Mapping[str, object]) -> tuple[Problem, ...]:
         if not isinstance(recommendation, dict):
             check.add("recommendation", "must be an object or null")
         else:
-            if keys is None or recommendation.get("key") not in keys:
+            key = recommendation.get("key")
+            if not isinstance(key, str) or keys is None or key not in keys:
                 check.add("recommendation.key", "must be the key of one of the options")
             if not _text(recommendation.get("reason")):
                 check.add("recommendation.reason", "must be a non-blank string")
