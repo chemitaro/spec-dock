@@ -41,14 +41,26 @@ def todo_view(
     path: str,
     warnings: Sequence[Diagnostic] = (),
 ) -> dict[str, object]:
-    return {
+    view = derived(record, now)
+    result: dict[str, object] = {
         "todo": dict(record),
-        "derived": derived(record, now),
+        "derived": view,
         "ref": todo_ref(repository, str(record.get("id"))),
         "repository": repository.key if repository is not None else None,
         "path": path,
         "warnings_detail": warning_details(warnings),
     }
+
+    task = record["id"]
+    if view["answer_state"] == "pending":
+        result["next_step"] = f"spec-dock todo collect {task}"
+    elif view["answer_state"] == "collected" and record["status"] == "open":
+        result["next_step"] = (
+            f"回収内容と反映先を照合し、残りの子を閉じてから spec-dock todo done {task} --by agent --expect-collection {view['collection_id']} --record <原文の参照先>"
+        )
+    elif view["parent_closable"]:
+        result["next_step"] = f"spec-dock todo done {task}"
+    return result
 
 
 def list_item(
@@ -121,6 +133,10 @@ def _marks(view: Mapping[str, object], record: Mapping[str, object]) -> str:
     if status == "cancelled":
         return "取消"
     marks = []
+    if view.get("answer_state") == "pending":
+        marks.append("回収待ち")
+    elif view.get("answer_state") == "collected":
+        marks.append("回収済み")
     if view.get("overdue"):
         marks.append("!期限切れ")
     elif view.get("due_soon"):
@@ -164,8 +180,13 @@ def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
             counts = _object(row.get("counts"))
             lines.append(
                 f"{name}: open={counts.get('open')} "
-                f"overdue={counts.get('overdue')} blocking={counts.get('blocking')} snoozed={counts.get('snoozed')}"
+                f"overdue={counts.get('overdue')} blocking={counts.get('blocking')} snoozed={counts.get('snoozed')} answered={counts.get('answered')}"
             )
+        selection = _object(result.get("filters")).get("repositories")
+        flags = "".join(f" --repository {repo}" for repo in selection) if isinstance(selection, list) else ""
+        lines.append(
+            "回収待ち: spec-dock todo list --status answered" + (flags or (" --all-repositories" if across else ""))
+        )
         items = _rows(result.get("items"))
         lines.extend(
             _line(_object(item.get("derived")), _object(item.get("todo")), item.get("ref") if across else None)
@@ -209,6 +230,13 @@ def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
     if subtasks:
         titles = "、".join(str(item.get("title")) for item in remaining)
         lines.append(f"残り {len(remaining)} 件：{titles}" if remaining else "残り 0 件")
-    if view.get("parent_closable"):
-        lines.append(f"next: spec-dock todo done {record.get('id')}")
+    if command in ("todo show", "todo collect"):
+        lines.append(f"revision={result.get('revision')}")
+        for i, event in enumerate(_rows(record.get("history"))):
+            action = event.get("action")
+            if action in ("answered", "answer_edited", "answer_collected"):
+                value = event["collection_id"] if action == "answer_collected" else event["note"]
+                lines.append(f"[{i}] {event['at']} {event['by']} {action} {value}")
+    if result.get("next_step"):
+        lines.append(f"next: {result['next_step']}")
     return lines

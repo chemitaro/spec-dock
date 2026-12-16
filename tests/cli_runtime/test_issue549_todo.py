@@ -560,3 +560,29 @@ def test_todo_rejects_misplaced_and_links(world: WriteWorld, clock: Clock, tmp_p
         target.unlink()
         outside.rename(target)
         assert path.read_bytes() == raw and world.changesets() == before
+
+
+def test_todo_handoff_text(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = added(world, "--title", "問", "--kind", "checklist", "--item", "済")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    child = task + ".1"
+    record = transition(item["todo"], "done", target=child, by="human", role=None, now=item["todo"]["created_at"])
+    for action, note in [("answer", "甲\n\x1b Bearer synthetictoken"), ("answer", "乙"), ("collect", None)]:
+        record = transition(record, action, by="agent", role=None, now=item["todo"]["created_at"], note=note)
+        path.write_bytes(encode(record))
+        shown = text(world, "show", child)
+        data = todo(world, "show", task)[1]["data"]["result"]
+        assert data["revision"] in shown and "synthetictoken" not in shown and "[redacted]" in shown
+        assert "甲" in shown and "\x1b" not in shown and "human" in shown
+        if action == "answer":
+            assert not data["derived"]["parent_closable"] and "todo done" not in shown
+            assert "回収待ち" in text(world, "list", "--status", "answered")
+            assert "answered=1" in text(world, "list")
+        else:
+            assert "乙" in shown and "answer_collected" in shown
+            assert f"--expect-collection {data['derived']['collection_id']}" in shown
+            assert "回収済み" in text(world, "list")

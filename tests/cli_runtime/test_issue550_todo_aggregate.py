@@ -394,3 +394,55 @@ def test_the_shipped_reference_and_the_help_name_the_new_contract() -> None:
     assert "without a checkout" in HELP_PRECONDITIONS["todo list"]
     assert "needs no checkout" in HELP_PRECONDITIONS["todo show"]
     assert "todos counts" in HELP_PRECONDITIONS["dashboard summary"]
+
+
+def test_todo_pending_per_repository(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = add(world, "--title", "問", "--blocks", "iss-531", "--tag", "tag")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    other = other_catalog(world, "other", [path])
+    register(world, [(MAIN, world.catalog, world.main), (OTHER, other, other.parent.parent)])
+    for root, answer in [(world.catalog, "甲"), (other, "乙")]:
+        record = transition(item["todo"], "answer", now=item["todo"]["created_at"], by="human", role=None, note=answer)
+        (root / item["path"]).write_bytes(encode(record))
+    clock.advance(days=2)
+    add(world, "--title", "未回答")
+
+    def listing(*args: str) -> dict[str, Any]:
+        code, payload = world.run("todo", "list", *args)
+        assert code == 0, payload
+        return payload["data"]["result"]
+
+    default = listing()
+    counts = default["repositories"][0]["counts"]
+    assert counts["answered"] == counts["blocking"] == 1 and counts["open"] == 2 and counts["overdue"] == 0
+    assert [r["todo"]["title"] for r in default["items"]] == ["未回答"]
+    assert listing("--status", "all")["items"][0]["todo"]["id"] == task
+    selected = listing(
+        "--status",
+        "answered",
+        "--repository",
+        "example/repo",
+        "--repository",
+        "o/s",
+        "--blocking",
+        "--scope",
+        "iss-531",
+        "--tag",
+        "tag",
+        "--kind",
+        "todo",
+    )
+    assert len(selected["items"]) == 2
+    for row in selected["items"]:
+        assert row["derived"]["answer_state"] == "pending" and not row["derived"]["overdue"]
+        answer = row["todo"]["history"][row["derived"]["answer_index"]]["note"]
+        assert answer == ("甲" if row["repository"] == MAIN else "乙")
+        shown = world.run("todo", "show", row["ref"])[1]["data"]["result"]
+        assert shown["todo"] == row["todo"] and len(shown["revision"]) == 64
+        assert "collect" in shown["next_step"] and "done" not in shown["next_step"]
+    empty = listing("--status", "answered", "--all-repositories", "--overdue")
+    assert not empty["items"] and [r["counts"]["answered"] for r in empty["repositories"]] == [1, 1]

@@ -119,6 +119,7 @@ def counts_of(records: list[dict[str, object]], settings: Effective, now: dateti
     """A row's `counts`: the parent-task tally and the agent tasks against their limit (epic-00547 D-09, D-13)."""
     return {
         **tally(records, now),
+        "answered": sum(record.get("status") == "answered" for record in records),
         "agent_parents": {
             "count": count_limits(records).agent_parents,
             "limit": settings.value("parent_limit"),
@@ -241,6 +242,4 @@ def show_from_store(
     warnings = (*warnings, *record_conflicts(store, todo_id))
     view = todo_view(loaded.record, now=now, repository=repository, path=store.relative(loaded.path), warnings=warnings)
     view["revision"] = todo_revision(store, repository, loaded.path, loaded.snapshot.payload)
-    if view["derived"]["parent_closable"]:  # type: ignore[index]
-        view["next_step"] = f"spec-dock todo done {parent_id(todo_id)}"
     return view, warnings

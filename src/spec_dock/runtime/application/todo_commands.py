@@ -51,9 +51,7 @@ if TYPE_CHECKING:
     from spec_dock.runtime.presentation.envelope import EffectStatus
 
 TODO_WRITE_INCOMPLETE: Final = "TODO_WRITE_INCOMPLETE"
-LIMIT_NEXT_STEP: Final = (
-    "Close tasks that are answered (spec-dock todo list), or raise the limit in the user or repository settings."
-)
+LIMIT_NEXT_STEP: Final = "Check pending answers with spec-dock todo list --status answered, or raise the limit in the user or repository settings."
 
 
 def _invalid(field: str, message: str) -> TodoError:
@@ -297,8 +295,6 @@ def _publish(
     view["revision"] = todo_revision(
         store, repository, path, encode(record) if changed or expected is None else expected.payload
     )
-    if view["derived"]["parent_closable"]:  # type: ignore[index]
-        view["next_step"] = f"spec-dock todo done {todo_id}"
     if dry_run:
         return OperationResult(
             command,
