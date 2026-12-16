@@ -175,6 +175,8 @@ try {
       show(a,1); show(b,1); show(a,2);
       await finish(2,"新");
       const current=root.querySelector("iframe");
+      for(let i=0;i<200&&!current.height;i++) await new Promise(r=>setTimeout(r,20));
+      if(!current.height) throw Error("frame was not mounted");
       await finish(0,"旧"); await finish(1,"別");
       show(a,3); await finish(3,"新");
       const kept=current&&current===root.querySelector("iframe")&&root.querySelector("pre").textContent==="新";
@@ -182,6 +184,103 @@ try {
       return kept&&!root.querySelector("iframe");
     })()`)
     );
+  }
+  if (scenario === "materials") {
+    const [good, tail] = data;
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('開く')", true);
+    const hrefs = (selector) =>
+      `[...document.querySelectorAll("${selector}")].map(a=>a.target==="_blank"&&a.rel==="noopener noreferrer"&&a.referrerPolicy==="no-referrer"&&a.href)`;
+    assert.deepEqual(await evaluate(hrefs(".td-links a")), [good, tail]);
+    assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, tail, good, good]);
+    assert(!requests.some(([, url]) => url === good));
+    await evaluate("document.querySelector('main a').click()", frame);
+    let tab;
+    for (let i = 0; i < 100 && !tab; i++) {
+      tab = (await send("Target.getTargets", {}, null)).targetInfos.find((t) => t.url === good);
+      if (!tab) await sleep(50);
+    }
+    assert(tab);
+    const { sessionId: s } = await send("Target.attachToTarget", { targetId: tab.targetId, flatten: true }, null);
+    assert(await evaluate('window.opener===null&&document.referrer===""', { s }));
+  }
+  if (scenario === "components") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.textContent.includes('末尾')", true);
+    assert.equal(await evaluate("document.querySelector('main>ol:nth-of-type(2)').start", frame), 2);
+    assert.equal(
+      await evaluate("document.querySelector('main>pre').textContent.trim()", frame),
+      "---\ntitle: 前付け\n---"
+    );
+    const expected = {
+      ".ds-summary ol li": "一",
+      ".ds-details[open] .ds-callout pre": ":::",
+      ".ds-compare th.is-rec": "乙推奨",
+      ".ds-compare__card.is-rec": "額",
+      ".ds-pair__box[data-kind=cons]": "高い",
+      ".ds-decision__rows dd": "安い",
+      ".ds-decision__head": "採用今日",
+      ".ds-steps[data-layout=horizontal] .ds-step__body": "着手",
+      ".ds-flow-chain__desc": "ここ",
+      ".ds-cards[data-cols='2'] .ds-card:nth-child(2)": "乙",
+      ".ds-sources li": "資料",
+      "blockquote strong": "強調",
+      "blockquote em": "斜体",
+      "blockquote code": "コード",
+      main: ":::unknown\n**変えない**",
+      "main>pre:last-child": ":::danger 未閉鎖",
+    };
+    for (const tone of ["note", "tip", "warning", "danger", "success"])
+      expected[".ds-callout[data-tone=" + tone + "]"] = "題" + tone;
+    for (const [selector, text] of Object.entries(expected)) {
+      assert(
+        await evaluate(
+          `document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`,
+          frame
+        ),
+        selector
+      );
+    }
+    assert(
+      await evaluate(
+        `[...document.querySelectorAll("main>.ds-callout")].every(x=>getComputedStyle(x).borderRadius!=="0px")`,
+        frame
+      )
+    );
+    assert(await evaluate(`document.querySelector("summary").click(),!document.querySelector("details").open`, frame));
+  }
+  if (scenario === "decision") {
+    for (const numbered of [false, true]) {
+      await go(path + (numbered ? "/t-0002" : "/t-0001"));
+      await until("document.querySelector('main')?.textContent.includes('期限')", true);
+      const selector = numbered ? "main>ol>li" : "main>h2";
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll("${selector}")].map(x=>x.innerText.trim().split("\\n")[0])`,
+          frame
+        ),
+        data
+      );
+      assert.equal(
+        await evaluate(
+          numbered
+            ? "document.querySelectorAll('ol>li:nth-child(3) ul>li').length"
+            : "document.querySelectorAll('main>ul>li').length",
+          frame
+        ),
+        2
+      );
+      assert(
+        await evaluate(`(()=>{
+        const group=document.querySelector(".td-decision"), list=group.querySelector("ul");
+        return group.querySelector(".td-body").compareDocumentPosition(list)&4 &&
+          list.firstChild.innerText.includes("案乙") && list.lastChild.innerText.includes("推奨") &&
+          getComputedStyle(list.firstChild).backgroundColor!==getComputedStyle(list.lastChild).backgroundColor &&
+          list.nextElementSibling.textContent.includes("<b>安全") && group.lastChild.nodeType===8 &&
+          group.nextElementSibling.matches(".td-kv");
+      })()`)
+      );
+    }
   }
   if (scenario === "plain") {
     const [id, text, embed] = data;

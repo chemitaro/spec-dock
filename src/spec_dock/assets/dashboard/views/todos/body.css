@@ -1,2 +1,6 @@
 body { min-height: 0; background: transparent; }
-main { display: flow-root; white-space: pre-wrap; overflow-wrap: anywhere; }
+main { display: flow-root; overflow-wrap: anywhere; }
+main > :first-child { margin-top: 0; }
+main > :last-child { margin-bottom: 0; }
+main p { margin-block: .75em; }
+main pre { overflow: auto; white-space: pre; }

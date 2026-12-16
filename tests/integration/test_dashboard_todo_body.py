@@ -101,3 +101,73 @@ def test_old_todo(server: tuple[WriteWorld, DashboardServer]) -> None:
     before = files(world.catalog)
     browser(dashboard, "old", None)
     assert files(world.catalog) == before
+
+
+def decision(world: WriteWorld, key: str, body: str, links: list[str] | None = None) -> None:
+    put(
+        world.catalog,
+        key,
+        body=body,
+        options=[{"key": "b", "text": "案乙"}, {"key": "a", "text": "案甲"}],
+        recommendation={"key": "a", "reason": "<b>安全"},
+        links=links or [],
+    )
+
+
+def test_decision(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    topics = ["問い", "背景と根拠", "費用と影響", "分析と推奨", "止まる仕事", "期限と担当"]
+    for numbered in (False, True):
+        parts = [f"{str(i) + '.' if numbered else '##'} {topic}" for i, topic in enumerate(topics, 1)]
+        parts[2] += "\n\n   - 甲\n   - 乙"
+        decision(world, "t-0002" if numbered else "t-0001", "\n\n".join(parts))
+    browser(dashboard, "decision", topics)
+
+
+def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    blocks = [f":::{tone} 題{tone}\n文{tone}\n:::" for tone in ("note", "tip", "warning", "danger", "success")]
+    blocks.insert(0, "---\ntitle: 前付け\n---\n\n1. 最初\n\n:::summary 番号\n間\n:::\n\n2. 続き")
+    blocks.extend([
+        ":::summary 要点\n- 一\n- 二\n:::",
+        "::::details open 詳細\n:::tip 内側\n~~~\n:::\n~~~\n:::\n::::",
+        ":::compare 推奨=乙\n|案|甲|乙|\n|---|---|---|\n|額|1|2|\n:::",
+        ":::proscons\n## 良\n速い\n## 悪\n高い\n:::",
+        ":::decision 決めたこと 状態=採用 日付=今日\n導入\n## 理由\n安い\n:::",
+        ":::steps horizontal\n1. **準備** — 着手\n2. **終了** — 報告\n:::",
+        ":::flow\n- **今** — ここ\n- **次** — あと\n:::",
+        ":::cards cols=2\n## 甲\n本文\n## 乙\n次\n:::",
+        ":::sources\n- 資料\n:::",
+        "> **強調** と *斜体* と `コード`",
+        ":::unknown\n**変えない**\n:::",
+        ":::danger 未閉鎖\n末尾",
+    ])
+    decision(world, "t-0001", "\n\n".join(blocks))
+    browser(dashboard, "components", None)
+
+
+def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    good = f"http://127.0.0.1:{dashboard.port}/favicon.ico?material"
+    tailscale = "https://host.example.ts.net/doc"
+    bad = [
+        "javascript:alert(1)",
+        "//example.org",
+        "/local",
+        "https://a@host.test",
+        "https://@host.test",
+        "https:///path",
+        "https://host.test/&#9;x",
+        "https://host.test/\\x",
+        "https://host.test/a b",
+        "https://host.test/&#x0a;x",
+    ]
+    body = [
+        f"[開く]({good})",
+        tailscale,
+        f":::sources\n- [資料]({good})\n:::",
+        f":::cards\n## 例 {{link={good}}}\n文\n:::",
+    ]
+    body.extend(f'[不許可]({url})\n\n:::cards\n## 例 {{href="{url}"}}\n内容\n:::' for url in bad)
+    decision(world, "t-0001", "\n\n".join(body), links=[good, tailscale, *bad])
+    browser(dashboard, "materials", [good, tailscale])

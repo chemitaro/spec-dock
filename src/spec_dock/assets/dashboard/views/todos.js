@@ -191,6 +191,26 @@ function kv(rows) {
   return `<dl class="sd-kv td-kv">${rows.filter(Boolean).map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}</dl>`;
 }
 
+// Kept identical in the classic sandbox script and the parent module (no shared script origin).
+function material(value) {
+  const decoded=value.replace(/&#(x[\da-f]+|\d+);|&amp;/gi,(_,n)=>{
+    if(!n) return "&";
+    const code=Number(n.replace(/^x/i,"0x"));
+    return code<=0x10ffff?String.fromCodePoint(code):"\0";
+  });
+  if(/[\s\x00-\x1f\x7f-\x9f\\]|&(?:#|[a-z]+;)/i.test(decoded) || !/^https?:\/\/[^/?#]+/i.test(decoded) ||
+      /^https?:\/\/[^/?#]*@/i.test(decoded)) return null;
+  try {
+    const url=new URL(decoded);
+    return ["http:","https:"].includes(url.protocol)&&url.hostname&&!url.username&&!url.password?url.href:null;
+  } catch { return null; }
+}
+
+function materialLink(value) {
+  const href=material(value);
+  return href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${ic("external")}${esc(value)}</a>` : `<span class="sd-mono">${esc(value)}</span>`;
+}
+
 function oneView(ctx) {
   const view = S.doc;
   const todo = view.todo || {};
@@ -216,14 +236,8 @@ function oneView(ctx) {
     .map((entry) => `<li><span class="sd-muted">${esc(localTime(entry.at))}</span><b>${esc(ACTION_WORDS[entry.action] ?? entry.action)}</b>${entry.target ? `<span class="ds-docid">${esc(entry.target)}</span>` : ""}<span class="sd-muted">${esc(entry.by ?? "")}${entry.role ? `（${esc(entry.role)}）` : ""}</span>${entry.note ? `<span>${esc(entry.note)}</span>` : ""}${entry.fields?.length ? `<span class="sd-muted">${esc(entry.fields.join("、"))}</span>` : ""}</li>`)
     .join("");
   const resolution = todo.resolution;
-  const record = resolution?.record
-    ? /^https?:\/\//.test(resolution.record)
-      ? `<a href="${esc(resolution.record)}" target="_blank" rel="noopener noreferrer">${ic("external")}${esc(resolution.record)}</a>`
-      : `<span class="sd-mono">${esc(resolution.record)}</span>`
-    : "";
-  const links = (todo.links || [])
-    .map((url) => (/^https?:\/\//.test(url) ? `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${ic("external")}${esc(url)}</a></li>` : `<li class="sd-mono">${esc(url)}</li>`))
-    .join("");
+  const record = resolution?.record ? materialLink(resolution.record) : "";
+  const links = (todo.links || []).map(url=>`<li>${materialLink(url)}</li>`).join("");
   const state = STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status;
   const back = `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(repo)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
   return (
