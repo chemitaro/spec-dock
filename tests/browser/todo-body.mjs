@@ -39,6 +39,8 @@ let serial = 0,
   page,
   frame,
   target;
+const popups = new Map();
+let allowedMaterial;
 const pending = new Map(),
   errors = [],
   requests = [],
@@ -61,10 +63,15 @@ endpoint.onmessage = ({ data: line }) => {
     if (error) call.reject(Error(error.message));
     else call.resolve(result);
   } else if (method === "Target.attachedToTarget") {
+    if (p.targetInfo.type === "page" && p.targetInfo.targetId !== target) {
+      if (!p.waitingForDebugger) return;
+      popups.set(p.targetInfo.targetId, p.sessionId);
+    }
     if (p.targetInfo.targetId !== target) setup(p.sessionId, p.targetInfo).catch((e) => errors.push(String(e)));
   } else if (
     method === "Runtime.executionContextCreated" &&
     p.context.auxData?.isDefault &&
+    ![...popups.values()].includes(s) &&
     p.context.auxData.frameId !== target
   ) {
     frame = { s, id: p.context.id };
@@ -76,6 +83,12 @@ endpoint.onmessage = ({ data: line }) => {
 const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 async function setup(s, info) {
   if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
+  if (info.type === "page" && info.targetId !== target) {
+    // Page.enable waits for the first navigation in a paused popup.
+    // Install interception before allowing that request to start.
+    await send("Fetch.enable", {}, s);
+    return send("Runtime.runIfWaitingForDebugger", {}, s);
+  }
   await send("Page.enable", {}, s);
   await send("Network.setCacheDisabled", { cacheDisabled: true }, s);
   await send("Fetch.enable", {}, s);
@@ -88,7 +101,15 @@ async function setup(s, info) {
           window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
         }
         if(${scenario === "untrusted"} && location.pathname==="/todo-body") {
-          addEventListener("message", event=>{if(!window.testPort) window.testPort=event.ports[0]});
+          addEventListener("DOMContentLoaded", () => {
+            window.fakes = [];
+            for (const [source, origin] of [[self, new URL(location.href).origin], [parent, "https://other.invalid"]]) {
+              const channel = new MessageChannel();
+              channel.port1.onmessage = e => fakes.push(e.data);
+              dispatchEvent(new MessageEvent("message", {source, origin, data:"todo-body", ports:[channel.port2]}));
+            }
+          });
+          addEventListener("message", event=>{if(event.isTrusted&&!window.testPort) window.testPort=event.ports[0]});
         }
         const instantiate=WebAssembly.instantiate;
         window.wasmCalls=0;
@@ -107,6 +128,14 @@ let missing = "";
 function intercept(p, s) {
   const { url, method } = p.request;
   requests.push([method, url]);
+  if ([...popups.values()].includes(s)) {
+    if (method === "GET" && url === allowedMaterial) {
+      allowedMaterial = null;
+      return send("Fetch.continueRequest", { requestId: p.requestId }, s);
+    }
+    errors.push("unexpected popup request " + url);
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
+  }
   if (missing === "silent" && url === base + "/todo-body") return;
   if (missing && url === base + missing)
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
@@ -181,6 +210,7 @@ try {
   target = (await send("Target.createTarget", { url: "about:blank" })).targetId;
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
+  await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
   if (scenario === "old") {
     for (const url of ["/todos", path]) {
       await go(url);
@@ -256,6 +286,7 @@ try {
     assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, tail, good, good]);
     assert(!requests.some(([, url]) => url === good));
 
+    allowedMaterial = good;
     await evaluate("document.querySelector('main a').click()", frame);
     let tab;
     for (let i = 0; i < 100 && !tab; i++) {
@@ -265,7 +296,9 @@ try {
       if (!tab) await sleep(50);
     }
     assert(tab);
-    const { sessionId: s } = await send("Target.attachToTarget", { targetId: tab.targetId, flatten: true }, null);
+    assert.deepEqual(requests.filter(([, url]) => url === good), [["GET", good]]);
+    const s = popups.get(tab.targetId);
+    assert(s);
     assert(await evaluate('window.opener===null&&document.referrer===""&&document.title==="Test material"', { s }));
   }
   if (scenario === "components") {
@@ -287,6 +320,8 @@ try {
       ".ds-steps[data-layout=horizontal] .ds-step__body": "着手",
       ".ds-flow-chain__desc": "ここ",
       ".ds-cards[data-cols='2'] .ds-card:nth-child(2)": "乙",
+      ".ds-card__badges .ds-badge[data-tone=warning]:first-child": "要承認",
+      ".ds-card__badges .ds-badge[data-tone=warning]:nth-child(2)": "重要",
       ".ds-sources li": "資料",
       "blockquote strong": "強調",
       "blockquote em": "斜体",
@@ -362,6 +397,7 @@ try {
   }
   if (scenario === "missing") {
     for (const part of [
+      "/assets/views/todos/frame.js",
       "/todo-body",
       "/assets/views/todos/body.js",
       "/assets/views/todos/body.css",
@@ -399,6 +435,7 @@ try {
       )
     );
     await until("!!document.querySelector('.td-body iframe')?.height");
+    assert.deepEqual(await evaluate("window.fakes", frame), []);
     const height = await evaluate("document.querySelector('.td-body iframe').height");
     await evaluate(
       `[0,-1,Infinity,NaN,{type:'save',url:'/api/v1/todos'},'ready'].forEach(x=>testPort.postMessage(x))`,
@@ -415,6 +452,8 @@ try {
       if(node.querySelector("[style],[unknown]")||node.querySelector("path").getAttribute("stroke-width")!=="2") throw Error("style");
       return [
         ...['<script/>','<image/>','<use/>','<foreignObject/>','<a/>','<animate/>','<g xmlns="urn:bad"/>','<g onload="x"/>','<g href="x"/>','<g style="fill:url(x)"/>'].map(x=>safe.replace('</svg>',x+'</svg>')),
+        ...["scale(0)","scale(1 0)","matrix(1 2 2 4 0 0)","translate(600 0)"].map(t=>
+          safe.replace('<text','<g transform="'+t+'"><text').replace('</svg>','</g></svg>')),
         '<!DOCTYPE svg>'+safe,'<?x foo?>'+safe,safe.replace('M1 2','M1e999 2'),safe.replace('stroke:#123456','stroke:none'),
         safe.replace('<path','<path opacity="0"'),safe.replace('<text','<text fill="none"'),safe.replace('width="50"','width="0"')
       ].filter(xml=>{try{safeSvg(xml);return true}catch{return false}});

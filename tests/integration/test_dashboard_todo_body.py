@@ -151,7 +151,7 @@ def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:
         ":::decision 決めたこと 状態=採用 日付=今日\n導入\n## 理由\n安い\n:::",
         ":::steps horizontal\n1. **準備** — 着手\n2. **終了** — 報告\n:::",
         ":::flow\n- **今** — ここ\n- **次** — あと\n:::",
-        ":::cards cols=2\n## 甲\n本文\n## 乙\n次\n:::",
+        ":::cards cols=2\n## 甲 {badge=要承認、重要 tone=warning}\n本文\n## 乙\n次\n:::",
         ":::sources\n- 資料\n:::",
         "> **強調** と *斜体* と `コード`",
         ":::unknown\n**変えない**\n:::",
@@ -216,7 +216,7 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
     blocks = [
         "前の文",
-        diagram("Alice -> Bob: Hello"),
+        diagram("Alice -> Bob: Hello! 50% 完了"),
         diagram("not a valid diagram here"),
         diagram("!include local.puml"),
         diagram("Alice -> Bob: <img:https://example.invalid/x>"),
@@ -241,7 +241,11 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         "末尾",
     ])
     put(
-        world.catalog, "t-0001", body=body, options=[{"key": "x", "text": long}], links=["https://example.test/" + long]
+        world.catalog,
+        "t-0001",
+        body=body,
+        options=[{"key": long, "text": long}],
+        links=["https://example.test/" + long],
     )
     browser(dashboard, "narrow", None)
 

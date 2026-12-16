@@ -310,7 +310,14 @@ function component(root, t) {
       if (/^[234]$/.test(v.cols)) cards.dataset.cols = v.cols;
       for (const part of parts) {
         const card = add(cards, "div", "ds-card");
-        inline(add(add(card, "div", "ds-card__head"), "p", "ds-card__title"), part.title);
+        const heading = add(add(card, "div", "ds-card__head"), "div");
+        inline(add(heading, "p", "ds-card__title"), part.title);
+        const labels = (part.values.badge || "").split(/[,、]/).map((v) => v.trim()).filter(Boolean);
+        if (labels.length) {
+          const badges = add(heading, "div", "ds-card__badges");
+          const tone = part.values.tone;
+          for (const label of labels) badge(badges, label, tones.has(tone) || tone === "solid" ? tone : "accent");
+        }
         markdown(add(card, "div", "ds-card__body"), part.body);
         const dest = part.values.href || part.values.link;
         if (dest) {
@@ -398,7 +405,7 @@ async function loadRenderer() {
   return import(new URL(base + "plantuml.js", location.href).href);
 }
 function prohibited(source) {
-  return /!|%|\[\[|\]\]|<\s*(?:img|image|svg|a\b|sprite)|(?:https?|ftp|file|data|javascript|jar):|:\/\/|\\\\|\b(?:url|include|import|sprite|load_json|load_yaml)\b|@(?:start|end)(?!uml\b)/i.test(
+  return /(?:^|\s)!\s*[\w$]|^\s*!|%\s*[a-z_]\w*\s*\(|\[\[|\]\]|<\s*(?:img|image|svg|a\b|sprite)|(?:https?|ftp|file|data|javascript|jar):|:\/\/|\\\\|\b(?:url|include|import|sprite|load_json|load_yaml)\b|@(?:start|end)(?!uml\b)/im.test(
     source
   );
 }
@@ -534,7 +541,14 @@ function safeSvg(markup) {
     }
     return out;
   }
-  // Resolve inherited presentation values on the detached, rebuilt tree.
+  // Check the painted bounds after inherited transforms, including nested groups.
+  function inView(node, viewport) {
+    const m = node.getScreenCTM();
+    if (!m || !Number.isFinite(m.a * m.d - m.b * m.c) || m.a * m.d === m.b * m.c) return false;
+    const box = node.getBoundingClientRect();
+    return (box.width > 0 || box.height > 0) && box.right >= viewport.left && box.left <= viewport.right &&
+      box.bottom >= viewport.top && box.top <= viewport.bottom;
+  }
   function painted(node, paint) {
     for (let at = node; at; at = at.parentElement) {
       if (at.hasAttribute("opacity") && Number(at.getAttribute("opacity")) === 0) return false;
@@ -571,13 +585,23 @@ function safeSvg(markup) {
     return painted(shape, "stroke") || painted(shape, "fill");
   }
   const svg = copy(root);
-  if (
-    !svg.hasAttribute("viewBox") ||
-    !svg.hasAttribute("width") ||
-    !svg.hasAttribute("height") ||
-    ![...svg.querySelectorAll("text")].some((t) => t.textContent.trim() && painted(t, "fill")) ||
-    ![...svg.querySelectorAll("line,path,rect,polygon,polyline,circle,ellipse")].some(visibleShape)
-  )
-    throw Error("empty");
-  return svg;
+  document.body.append(svg);
+  try {
+    const viewport = svg.getBoundingClientRect();
+    if (
+      !viewport.width ||
+      !viewport.height ||
+      !svg.hasAttribute("viewBox") ||
+      !svg.hasAttribute("width") ||
+      !svg.hasAttribute("height") ||
+      ![...svg.querySelectorAll("text")].some((t) => t.textContent.trim() && painted(t, "fill") && inView(t, viewport)) ||
+      ![...svg.querySelectorAll("line,path,rect,polygon,polyline,circle,ellipse")].some(
+        (s) => visibleShape(s) && inView(s, viewport)
+      )
+    )
+      throw Error("empty");
+    return svg;
+  } finally {
+    svg.remove();
+  }
 }

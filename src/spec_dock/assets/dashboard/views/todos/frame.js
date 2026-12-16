@@ -1,16 +1,9 @@
 // One capability per mounted detail. Only the handshake uses the opaque window.
-export function mountBody(slot, source) {
+export function mountBody(slot, source, original) {
   const frame = document.createElement("iframe");
   frame.title = "人のタスクの本文";
   frame.sandbox = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
   frame.src = "/todo-body";
-  const original = document.createElement("details");
-  const title = document.createElement("summary");
-  title.textContent = "本文の原文";
-  const text = document.createElement("pre");
-  text.textContent = source;
-  original.append(title, text);
-
   let phase = "loading";
   const { port1, port2 } = new MessageChannel();
   const timer = setTimeout(fail, 10000);
@@ -45,6 +38,6 @@ export function mountBody(slot, source) {
       frame.height = String(Math.min(16000, Math.ceil(data)));
     }
   };
-  slot.append(frame, original);
+  slot.prepend(frame);
   return release;
 }

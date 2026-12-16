@@ -1,7 +1,6 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は表示中の全リポジトリ（横断の概況と同じ層）、
 // `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。見るだけで、登録・完了・延期の口も、写せる
 // コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
-import { mountBody } from "./todos/frame.js";
 import * as api from "../core/api.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
@@ -298,6 +297,37 @@ function errorView(ctx) {
   const next = error.next?.length ? `<p class="sd-note">次の1手：${error.next.map((step) => `<code>${esc(step)}</code>`).join("、")}</p>` : "";
   const back = ctx.route.todo ? `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(ctx.repository)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>` : "";
   return back + emptyState(text) + next;
+}
+
+// The original and recovery path must survive a missing frame module.
+function mountBody(slot, source) {
+  const original = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = "本文の原文";
+  const text = document.createElement("pre");
+  text.textContent = source;
+  original.append(title, text);
+
+  slot.append(original);
+  let released = false;
+  let dispose;
+  function fail() {
+    if (released) return;
+    released = true;
+    slot.prepend("本文を表示できません。原文を確認してください。");
+    original.open = true;
+  }
+  const timer = setTimeout(fail, 10000);
+  import("./todos/frame.js").then((module) => {
+    if (released || !slot.isConnected) return;
+    clearTimeout(timer);
+    dispose = module.mountBody(slot, source, original);
+  }).catch(fail);
+  return () => {
+    released = true;
+    clearTimeout(timer);
+    dispose?.();
+  };
 }
 
 function draw(root, ctx) {

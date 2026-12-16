@@ -72,3 +72,4 @@
 [data-view="todos"] .td-decision { min-width: 0; overflow-wrap: anywhere; }
 [data-view="todos"] :is(.td-options, .td-links) { grid-template-columns: minmax(0, 1fr); }
 [data-view="todos"] .td-links a { max-width: 100%; }
+[data-view="todos"] .td-options .ds-docid { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
