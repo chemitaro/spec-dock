@@ -49,6 +49,10 @@ Choose package update, static installation/update, or lifecycle operation accord
 
 利用者向けの用意、ツールの設定の1行、同期が止まったときの扱いは `spec-dock/docs/canonical.md` にある。
 
+## 作業の休止と再開
+
+`active clear` はこの作業ツリーの選択だけを解除し、GitHub に作業中の印を残します。途中で休むときは、開始・終了処理が終わり、他の PC で作業していないことを確かめてから `spec-dock work pause iss-3 --yes` を実行します。選択が空でも使えます。別の Scope を選択中か、同じ clone の他の worktree で対象を選択中なら停止します。再開には `spec-dock work start iss-3 --branch iss-00003` のように既存のブランチを指定します。完了するときは `work finish` で仕様の保存を確認して閉じます。休止に失敗したら自動で再送せず、GitHub、`spec-dock scope show iss-3 --json`、各 worktree の `spec-dock active show --json` を照合します。
+
 ## CUE の Scope と説明資料
 
 SpecDock 0.4.0 から、新しい Scope は CUE の Scope である。SpecDock 0.5.0 は `schema_version` が 4 のリポジトリだけを扱い、3 のリポジトリでは、どのコマンドも `CANONICAL_NOT_MIGRATED` で止まる（移し方は `spec-dock/docs/migration.md`）。

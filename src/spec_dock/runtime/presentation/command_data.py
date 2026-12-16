@@ -88,3 +88,9 @@ class CanonicalCycleData:
     catalogs: list[dict[str, object]]
     repositories: list[dict[str, object]]
     kind: str = "canonical-sync"
+
+
+@dataclass(frozen=True)
+class PauseData:
+    scope_id: str
+    kind: str = "work-pause"

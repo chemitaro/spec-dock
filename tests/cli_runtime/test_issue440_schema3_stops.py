@@ -77,6 +77,7 @@ def _arguments(root: Path, tmp_path: Path) -> dict[str, list[str]]:
         "active set": ["init-00001"],
         "active clear": ["--all"],
         "work start": ["init-00001"],
+        "work pause": ["init-00001", "--yes"],
         "work finish": ["init-00001"],
         "branch show": ["init-00001"],
         "branch create": ["init-00001", "--base", "main"],
@@ -161,7 +162,7 @@ def test_every_business_command_but_canonical_check_stops_on_a_schema_three_decl
     root = unmigrated_repository(tmp_path / "consumer")
     arguments = _arguments(root, tmp_path)
     assert set(arguments) == set(LEAF_PATHS) - UTILITIES - {"canonical check", "canonical unregister"}
-    assert len(arguments) == 80
+    assert len(arguments) == 81
     before = tree_digest(root)
     for leaf, extra in arguments.items():
         code, result = _run(capsys, root, leaf, extra)

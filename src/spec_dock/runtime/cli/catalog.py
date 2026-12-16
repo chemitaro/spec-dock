@@ -55,6 +55,7 @@ LEAF_PATHS: tuple[str, ...] = (
     "active set",
     "active clear",
     "work start",
+    "work pause",
     "work finish",
     "branch show",
     "branch create",
@@ -142,6 +143,7 @@ HELP_EFFECTS: dict[str, str] = {
     "active set": "Keep the same valid direct selection unchanged and repair only its spec-dock/active navigation links; acquiring another selection requires work start.",
     "active clear": "Remove only observed local direct records and point spec-dock/active links at the fallback when none remains; never promote an ancestor.",
     "work start": "Create or reuse a branch, checkout it, select the ready Scope, and point spec-dock/active links at its chain.",
+    "work pause": "Remove spec-dock:in-progress and clear the matching selection. active clear only clears local selection. work finish completes the Scope.",
     "work finish": "Complete the Scope, then clear the captured direct record only if it selects that Scope or a descendant and point spec-dock/active links at the fallback; keep the current branch.",
     "branch show": "Observe the explicit or default candidate Git ref; no binding is persisted.",
     "branch create": "Create only a new Git branch at a fixed base; no checkout or binding record.",
@@ -278,6 +280,7 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _flag("--switch-active"),
         _arg("--source", choices=("github",), default="github"),
     ),
+    "work pause": (_arg("target"),),
     "work finish": (_arg("target"),),
     "branch show": (_arg("target"), _arg("--name")),
     "branch create": (_arg("target"), _arg("--name"), _arg("--base")),
@@ -471,6 +474,7 @@ MUTATING_LEAF_PATHS = frozenset({
     "active set",
     "active clear",
     "work start",
+    "work pause",
     "work finish",
     "branch create",
     "branch switch",
@@ -545,6 +549,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "active set": "Only the same valid direct target is accepted; its selection stays unchanged. Use work start to acquire a selection.",
     "active clear": "--from requires a valid current chain; --all --yes permits discarding observed corrupt regular records. Unknown entries are preserved; ancestors are never promoted.",
     "work start": "The Scope must be ready, its dependencies satisfied, and branch base resolvable. The default branch name is <ID> (IDs may be given without zero padding, e.g. iss-454); an in-progress mark from another PC only warns SCOPE_IN_PROGRESS (ask the user); SCOPE_KIND_CHANGED and a base commit holding spec-dock/initiatives (CANONICAL_BASE_HAS_SPECS) stop.",
+    "work pause": "Use an explicit open Initiative, Epic or Issue ID with the same or empty selection, including after active clear. Check that Start and Finish have ended and nobody is working on another PC. Resume with spec-dock work start ID --branch NAME.",
     "work finish": "The explicit Scope must resolve and its completion guards must pass. A Scope outside the active chain can be completed without changing the current selection. Unsaved specs of the Scope and its descendants are saved and pushed first, waiting up to 180 seconds; unconfirmed, the Issue stays open with CANONICAL_SAVE_UNCONFIRMED, and held changes stop with CANONICAL_SAVE_HELD.",
     "branch show": "The Scope must resolve; the candidate Git ref may be absent.",
     "branch create": "The Scope must resolve, Git base must exist, and branch ownership must be free.",
@@ -631,6 +636,7 @@ _CONFIRMATION_LEAVES = frozenset({
     "scope close",
     "scope reopen",
     "scope delete",
+    "work pause",
     "work finish",
     "worktree remove",
     "worktree bootstrap",
@@ -756,6 +762,8 @@ def _example(leaf: str) -> str:
         words.extend(("--root", "/absolute/worktrees"))
     if leaf == "active clear":
         words.append("--all")
+    if leaf == "work pause":
+        words.append("--yes")
     return " ".join(words)
 
 
@@ -768,6 +776,7 @@ _VERSION_HELP = {
         "Read results with warnings SPEC_DOCK_VERSION_MISMATCH or SPEC_DOCK_VERSION_UNVERIFIED."
         " Inspect installation show before any change. A warning grants no permission."
     ),
+    "work pause": _VERSION_STOP,
     "work finish": _VERSION_STOP + " Keep the selection and use a verified matching CLI to continue.",
     "installation uninstall": _VERSION_STOP + " Use a verified matching CLI.",
     "installation show": (
@@ -1062,6 +1071,12 @@ def _help_spec(leaf: str) -> HelpSpec:
         does_not = "Does not read the working tree, catalog, state directory, network or GitHub, and writes nothing."
         json_data = "commit, revision, valid, failures (code, message, details.path, details.next_step), entry_count, package_version, version_file; a version difference is a warning."
         confirmation = "No final confirmation is required for this read-only leaf."
+    elif leaf == "work pause":
+        target = "An explicit Scope ID, e.g. spec-dock work pause iss-3 --yes."
+        reads = "Direct selections in this clone and the live GitHub Issue. Confirm label removal before clearing."
+        does_not = "No completion, save, sync, branch switch or assignee change."
+        json_data = "kind=work-pause, scope_id. Effects distinguish github.issue.label and selection.clear."
+        confirmation = "Apply requires --yes. Preview with --dry-run."
     elif leaf == "work finish":
         reads = "The GitHub structure snapshot and the target and descendant Issues, the catalog's unsaved changes and sync state, and this worktree's captured direct record. Completion is confirmed by a live GET before clearing that record."
         does_not = "Keeps the current branch; no Start lock, automatic parent selection, child completion, commit, push, merge, or rollback. A Scope outside the active chain leaves the direct record unchanged."

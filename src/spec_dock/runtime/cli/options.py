@@ -152,6 +152,8 @@ def _recovery_help(leaf: str) -> str:
         return (
             "Inspect the current Git branch, HEAD, worktree status, and direct selection before a new explicit Start."
         )
+    if leaf == "work pause":
+        return "Check GitHub, scope show ID and active show in each worktree before retrying."
     if leaf == "work finish":
         return (
             "Inspect current completion and direct selection, then issue a new explicit Finish; no journal or rollback."

@@ -212,7 +212,7 @@ def test_the_switch_table_example_has_every_column_and_count() -> None:
         assert count in guide[guide.index(header) :], count
 
 
-def test_the_quick_table_classifies_all_84_leaves_like_the_runtime() -> None:
+def test_the_quick_table_classifies_all_85_leaves_like_the_runtime() -> None:
     reference = DOCS.joinpath("reference_cli.md").read_text("utf-8")
     section = _section(reference, "## 版の確認と変更の可否")
     rows = _table(section, "| 区分 |")
@@ -228,7 +228,7 @@ def test_the_quick_table_classifies_all_84_leaves_like_the_runtime() -> None:
         ]
         expected.setdefault(kind, set()).add(path)
     assert documented == expected
-    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 84
+    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 85
 
 
 def test_the_reference_explains_the_diagnostic_fields_and_points_to_the_guide() -> None:

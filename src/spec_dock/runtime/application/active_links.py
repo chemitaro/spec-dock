@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.application.worktree_observation import ancestors_for
+from spec_dock.runtime.application.worktree_observation import ancestors_for, read_selection
 from spec_dock.runtime.domain.active_links import ROLES, plan_links
 from spec_dock.runtime.infra.active_links import LinkOutcome, sync_active_links
 from spec_dock.runtime.infra.git_process import GitProcessError, run_git
@@ -25,6 +25,7 @@ def sync_selection_links(
     *,
     dry_run: bool,
     timeout: float,
+    follow_latest: bool = False,
 ) -> tuple[tuple[Effect, ...], tuple[Diagnostic, ...]]:
     """Return link effects and warnings; failures never change the selection result.
 
@@ -38,6 +39,12 @@ def sync_selection_links(
         return _report(planned, dry_run=dry_run)
     try:
         with StartLock(context.common_dir, timeout=0):
+            if follow_latest:
+                # A Start may have completed since Pause released the clone lock.
+                latest = read_selection(context, views)
+                if latest.status not in ("empty", "selected"):
+                    return _report("selection_unresolved", dry_run=False)
+                scope_id = latest.record.scope_id if latest.record else None
             return _report(_sync(context, views, scope_id, dry_run=False, timeout=timeout), dry_run=False)
     except StartLockBusy:
         return (), tuple(_link_warning(role, "start_in_progress") for role in ROLES)
