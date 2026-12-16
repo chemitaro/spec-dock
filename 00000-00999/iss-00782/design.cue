@@ -43,3 +43,33 @@ design: {
 			応答を失ったら自動再送しない。show、check、canonical status で先行する操作と衝突・同期保留を確認。写しは双方の文と回収の関係を確認して統合し、検査が通るまで反映・完了を止める。再開時は pending と open の collected を両方読み、各回収までの最終本文・回収 ID と実際の反映先を突合。新しい ID を取得しただけで閉じない。反映の事実を CLI が自動判定する機能はない。
 			"""
 	}
+	"D-05": {
+		title: "CLI で受取版を示す"
+		satisfies: ["R-04","R-05","R-06","R-07","F-03","F-04"]
+		text: """
+			cli/catalog.py の leaf・引数・help・補完・MUTATING_LEAF_PATHS と commands/canonical_dispatch.py の CANONICAL_HANDLERS に todo collect ID [--expect-revision HEX] と共通引数を登録。既存の書込経路（VERSION_POLICY の change、実験 checkout の拒否等）を通す。独立読取の todo_aggregate.collect と別の handler。親 ID 限定、agent 固定。REF、子、--by、--role、横断指定、誤形式の版と回収 ID は拒否。回答 CLI は設けない。
+			show ID/REF と collect の JSON は specdock.cli/v2、data.kind=todo、data.result に todo 全体・derived・ref・repository・path・warnings_detail・revision。collect は指定版がなければ排他下の最新を回収。成功は succeeded、予定は planned、どちらも exit 0 で遷移後の内容（予定の版と UUID は未保存で完了に使えない）。通常表示も両者を区別し、回答・訂正の全文、位置・UTC 秒・主体、回収の境界と ID、版を出す。受取本文は最後の C 直前の A/E の note。既存 envelope の制御文字エスケープ・機密マスクを通す。マスクされた値を原文と決めつけない。
+			pending は parent_closable=false、他は従来の子の残数判定を維持。todo_list・todo_commands の next_step、上限超過・子未完の案内と todo_document の text を揃え、pending は回収へ、collected は反映照合と最新 ID 付き完了へ導く。回答歴のある親を裸の done へ誘導しない。
+			"""
+	}
+	"D-06": {
+		title: "一覧の対象と未完了の集計を分ける"
+		satisfies: ["R-05","R-06","R-07","F-05"]
+		text: """
+			単独 todo_list と横断 todo_aggregate の filters・matches・order を共用。省略と open は有効 open（回収済みと延期明けを含む）、answered は pending のみ、all は全件で pending 群を最初に置く。群内は due・created_at・id 昇順。同順位は入力順を維持し他の群の順を変えない。scope・tag・kind・blocking・overdue は積集合。overdue と due_soon は有効 open だけ。未完了の tally.open、blocking、count_limits、scope_marks は answered を閉じるまで含む。summary のキーを変更しない。
+			specdock.todo-list/v1 の data.result.repositories の各正常行で絞込前の counts.answered を加え、text にも件数、todo list --status answered（横断条件も示す）と該当項目の回収待ち・回収済みの印を出す。items[] は従来の repository、ref、path、todo、derived を保ち、todo.history[derived.answer_index].note が最新本文。repository 不明は repository/ref=null を保ち、対象 checkout で確認する。
+			--repository は反復可で横断を含意。hidden も CLI では印付きで含む。登録の重複は既存順の先頭だけを選び、他は duplicate、読めない先は unreadable（ともに counts=null）。未登録は警告、登録簿全体の破損は TODO_REGISTRY_UNREADABLE。壊れた記録は警告して除外し正常行を残す。show REF は従来の選択規則を保つ。担当は対象 checkout の repository と ref、版を照合してから操作する。
+			"""
+	}
+	"D-07": {
+		title: "旧版と公開コマンド一覧を照合する"
+		satisfies: ["R-06","R-07","F-05"]
+		text: """
+			旧 CLI は新状態または新操作を拒否する。回収後や完了後も履歴で拒否し、list は警告して除外。旧版で書き戻さない。新 CLI の todo check は既存の検査に D-01 を加え、不正は TODO_CHECK_FAILED exit 7。cue がなければ TODO_CUE_SKIPPED と Python 判定を維持し、両方の一致は実際の cue vet で確認する。
+			統括改訂 Epic D-10 により A3 で src/spec_dock/assets/spec_dock/docs/ の reference_cli.md（新 leaf、状態、引数、出力、診断と復旧）、README.md、cli-redesign-guide.html の一覧・件数を更新する。既存番号を保ち末尾に1件追加。assets/static-inventory.json の該当 sha256 を更新し旧値を known_old_sha256 に残す。対応する検査の固定件数は基点の84から85、変更経路41から42へ。取込で母数が変われば直前の全件に1件加える。列挙・一致検査を緩めない。
+			iss-00786 の decide 登録条件・警告を追加しない。先に入れば todo_record・todo_check・CUE と既存 fixture の双方の条件を保つ。iss-00767・776・779 と合流時は inventory と公開契約を再照合し、版判定、envelope、工程表、HTTP、共通 CSS・JS は変更しない。静的更新は計画の対象限定手順に従う。
+			"""
+	}
+}
+compatibility: "既存の記録と JSON のキーを保ち、一括変換しない。初回答前に全端末を更新し Dashboard を再起動する。0.9.18 に入れず、A で版を上げない。"
+risks: ["別端末の同時書込は既存の衝突対応が必要。訂正しても古い文は同期履歴に残り得る。", "回収 ID は受取版の識別子であり、認証や作業完了の証明には使えない。"]
