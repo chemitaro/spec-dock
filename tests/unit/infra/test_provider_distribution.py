@@ -87,6 +87,13 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
 
     assets = ROOT / "src/spec_dock/assets"
     entries = {e["path"]: e for e in json.loads((assets / "static-inventory.json").read_bytes())["files"]}
+    # Unmodified consumers at 6b8c9b46b must remain eligible for a same-version refresh.
+    previous = {
+        ".agents/skills/spec-dock/SKILL.md": "2f30d4453e2715c8ee714c0bb0ad4fdd1c7b9f4def486bf552f19521216e3d56",
+        "spec-dock/docs/reference_cli.md": "9871522f8d8410dc9d9a9175ec75ae16bab43c7b0e271415507c79d9880e0345",
+    }
+    for path, digest in previous.items():
+        assert entries[path]["known_old_sha256"].count(digest) == 1, path
     for path in ("spec-dock/docs/reference_cli.md", "spec-dock/docs/todo.md", ".agents/skills/spec-dock/SKILL.md"):
         entry = entries[path]
         data = (consumer / path).read_bytes()
