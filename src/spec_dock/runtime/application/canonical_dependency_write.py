@@ -50,8 +50,7 @@ def mutate_dependency(namespace: argparse.Namespace, context: ProjectContext) ->
             raise ValueError(f"adding {source.id} blocked by {destination.id} is not allowed ({details})")
     edge = f"{source.id}->{destination.id}"
     if namespace.dry_run:
-        effect: EffectStatus | None = "planned" if changed else ("unchanged" if remove else None)
-        return _result(session, source.id, "planned", effect, edge, can_apply=True)
+        return _result(session, source.id, "planned", "planned" if changed else None, edge, would_change=changed)
     if not changed:
         return _result(session, source.id, "unchanged", "unchanged", edge)
     blocker_id = session.node(destination.id).database_id
@@ -88,11 +87,11 @@ def _result(
     effect: EffectStatus | None,
     edge: str,
     *,
-    can_apply: bool = False,
+    would_change: bool | None = None,
 ) -> OperationResult[object]:
     data = _data(session, scope_id, applied=False)
-    if can_apply:
-        data = FamilyData("dependency", {**data.result, "can_apply": True})
+    if would_change is not None:
+        data = FamilyData("dependency", {**data.result, "can_apply": True, "would_change": would_change})
     return session.result(status, data, effects=() if effect is None else (Effect("dependency-edge", effect, edge),))
 
 

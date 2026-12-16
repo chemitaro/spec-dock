@@ -1124,6 +1124,11 @@ def _help_spec(leaf: str) -> HelpSpec:
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."
+        if leaf in ("dependency add", "dependency remove"):
+            json_data += (
+                " Successful --dry-run returns planned with changed=false and data.result.would_change"
+                " indicating whether the direct edge would change (false means empty effects)."
+            )
     elif leaf in ("experiment request", "experiment record", "experiment history"):
         target = "One explicit experiment ID in this clone's private history."
         reads = "Local history only. Requests and measurements also check registration and any required checkout, without GitHub."

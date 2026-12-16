@@ -42,8 +42,8 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C20 | `branch switch` | `TARGET [--name NAME]` | 同cloneのStart lock内でbranchへcheckoutし、selection取得/解除は行いません。lockを--lock-timeout内に取れなければSTART_LOCK_BUSYで止まります。 | Gitのみ |
 | C21 | `dependency list` | `TARGET [--view {declared,effective}]` | 宣言/継承依存を表示します。 | 読取りのみ |
 | C22 | `dependency check` | `TARGET [--source github]` | readinessと根拠を観測します。既定は構造のスナップショット、`--source github`は取り直してから判定します。 | 読取りのみ |
-| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。重複はunchangedです。循環に関わる新規の宣言は終了3で止めます。 | GitHubの依存 |
-| C24 | `dependency remove` | `--from TARGET --to TARGET [--missing-ok]` | 指定のblocked-byをGitHubから外します。 | GitHubの依存 |
+| C23 | `dependency add` | `--from TARGET --to TARGET` | fromがtoを前提とするblocked-byをGitHubに足します。登録済みなら実行は unchanged です。予行（`--dry-run`）は planned で、新規なら `data.result.would_change=true`、登録済みなら `false`（登録済み・変更なし、`effects=[]`）です。循環に関わる新規の宣言は終了3で止めます。 | GitHubの依存 |
+| C24 | `dependency remove` | `--from TARGET --to TARGET [--missing-ok]` | 指定のblocked-byをGitHubから外します。予行（`--dry-run`）は登録済みなら planned で `data.result.would_change=true`、未登録なら `--missing-ok` 指定時のみ planned で `false`（未登録・変更なし、`effects=[]`）です。 | GitHubの依存 |
 | C25 | `artifact create` | `--scope ARTIFACT_SCOPE --type {blank,research,interview,disc,decision-candidate,adr} --title TITLE [--slug SLUG]` | templateから一件のMarkdownをno-replace公開します。 | Artifact |
 | C26 | `artifact import file` | `PATH --scope ARTIFACT_SCOPE` | 一件のregular fileをopaque evidenceとして保存します。 | Artifact |
 | C27 | `artifact list` | `--scope ARTIFACT_SCOPE` | 識別情報だけを一覧表示します。 | 読取りのみ |
