@@ -59,3 +59,9 @@ Gemini は予約、専用 Beta 9224、doctor、Desktop Commander を確認。初
 
 - スマホ幅は t-5cwq の答え待ちで仮置き・未採用。統括が plan.mobile に従って反映する。
 - 主審の P2 は、番号リストの途中に図や囲みを置いた場合の採番、前付け付き本文の扱い、通常 pytest・CI でブラウザがない場合の扱い。情報として記録し、審査対象は変更していない。実装時の I 完走証拠は同一 SHA で必要。
+
+## Phase B 実装記録
+
+基点 215e5cb7a70f16643d09f99b3d612aa3e6dd44fc clean、指定3件の SHA-256 一致。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 make lint exit 0。全件は依頼により S-04 後の1回に限定。以下 U は uv run pytest tests/unit/infra tests/unit/application -k dashboard、I は uv run pytest tests/integration -k todo、L は make lint、C は spec-dock scope check iss-00783 --offline。C の snapshot stale は外部照会禁止のためで、仕様診断と区別。plan.cue は固定。
+
+- S-01 059277d555e4542f21e43a955c59fba13a43a8be。uv run pytest -q tests/unit/application/test_dashboard_http.py -k todo_body は GET/HEAD 404 の2失敗から2合格。I の old は一覧に open 状態語なし、追加後合格。既存 postMessage 検査の失敗は固定初期化と専用 port の6行を明示照合して解消。U 397、I 2（CLI 追加・更新4通り、旧記録、A→B→A、dispose）、L、C 全て exit 0。Chrome の require_escalated は approval policy Never で拒否、既存 full access で実行。初期タブ試行の timeout は専用タブと mock keychain で解消。試行のうち1回は Node が150秒で timeout、試行プロセスの終了を確認。既定 Orca 連携要求は CDP で遮断し fixture でも無効化。
