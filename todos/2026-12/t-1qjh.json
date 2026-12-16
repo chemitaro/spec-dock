@@ -3,9 +3,9 @@
   "id": "t-1qjh",
   "title": "todo の画面の見本 第1版：9つの点を推奨どおりにしてよいですか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-16T08:18:52Z",
-  "updated_at": "2026-12-16T08:18:52Z",
+  "updated_at": "2026-12-16T08:41:05Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -42,7 +42,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-16T08:41:05Z",
+    "by": "agent",
+    "role": "SpecDock の統括",
+    "choice": "all",
+    "note": "本人が all を選択（CTO の連絡 msg_ee08ca651b1f、本人「画面を確認した。とても良い。このまま続けてほしい」）。init-00780/discussions/owner-decision-01.md に保存。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-16T08:18:52Z",
@@ -51,6 +58,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-16T08:41:05Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "done",
+      "target": null,
+      "note": "本人が all を選択（CTO の連絡 msg_ee08ca651b1f、本人「画面を確認した。とても良い。このまま続けてほしい」）。init-00780/discussions/owner-decision-01.md に保存。",
       "fields": []
     }
   ]
