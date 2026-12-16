@@ -550,6 +550,8 @@ def test_check_missing_content(
         if not valid:
             legacy(world, kind="decide", origin={"by": "agent", "role": "担当"})
             legacy(world, status="broken")
+            legacy(world, status="broken", body="\ud800")
+            legacy(world, status="broken", body="末尾\udfff")
             bad_key: object
             for task, bad_key in zip([legacy(world), legacy(world)], ([], {}), strict=True):
                 task["todo"]["recommendation"] = {"key": bad_key, "reason": "不正"}
@@ -557,7 +559,7 @@ def test_check_missing_content(
         before = saved_state(world)
         code, payload = todo(world, "check")
         result = payload["data"]["result"]
-        count = 9 if valid else 13
+        count = 9 if valid else 15
         assert result["valid"] is valid and result["checked_files"] == count
         assert code == (0 if valid else 7)
         if valid:

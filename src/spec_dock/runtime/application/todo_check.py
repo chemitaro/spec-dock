@@ -56,7 +56,8 @@ def cue_failures(
     while remaining:
         run = tool.vet(
             todo_schema_path(),
-            json.dumps(remaining, ensure_ascii=False),
+            # Escape lone surrogates from malformed records before writing to cue stdin.
+            json.dumps(remaining, ensure_ascii=True),
             expression="#Records",
             cwd=cwd,
             timeout=timeout,
