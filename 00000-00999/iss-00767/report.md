@@ -2,7 +2,7 @@
 種別: レポート（Issue）
 ID: "iss-00767"
 関連GitHub: ["#767"]
-最終更新: "2026-12-15"
+最終更新: "2026-12-16"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
@@ -15,3 +15,34 @@ ID: "iss-00767"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+## レビュー記録
+
+2026-12-16、Phase A の仕様は第2回で合格。親 epic-00763 の R-01〜07 と F-01〜06 を4手順・10試験に対応付けた。分割・未決事項なし。凍結と台帳未確認は同版でも変更計画を含め発行ゼロ。切替・解除・復旧は隔離した見本で検証する。実装、試験の実行、共有本体や製品への適用は行っていない。
+
+- 基点は chemitaro/iss-00767 の 708f15795bd7445365ca94444cdcbc71feb11eaa。作業ツリーは開始時・各審査後とも clean、基点からの Git 差分なし。scope check は errors 0、warnings 0。直接選択、親、宣言・実効依存 iss-00766 を確認。
+- 証跡の起点はこの作業ツリーの .workbench/spec-review/iss-00767/。review-run 0.3.3 の spec。主審 anthropic claude-opus-5-5 high、追加 openai gpt-6.3-astra high は両回とも validate-review.py で再検証。課金経路は CLI が subscription へ切り替えた。件数順は P0/P1/P2/P3。
+- 第1回は round-1.json が pass 0/0/2/0、secondary/round-1.json が fail 0/1/0/0。旧版記事の前方バイトを固定する #756・#740 と衝突する配置指定を D-01 で修正。案内は「static資産の更新・削除」節の先頭に置く。初回の design.cue は c19256c0545c830fbac0a0acf2d2247534da0c6e92a4c5faeb1add11500d0f0a。ほかの8文書は不変。
+- 第2回は両者とも再開。round-2.json が pass 0/0/1/0、secondary/round-2.json が pass 0/0/0/0。P1 解消。P2 は運用台帳の置き場と discussions の既存案内の関係。記録のみ。応答は review-response.md。
+- 並行追加の Gemini 4 Neon は両回とも未取得。親子の CUE 6文書を送り、形式制約により explanation.html と親 discussions の2文書を除いた。初回は送信前に worktree の指定を絶対パスへ修正。毎回予約し、専用環境、preview の全コピー、canonical_head、git_blob とハッシュを確認。第2回は予約待ち後に再開し旧新比較も確認した。両回とも送信後に worktree_changed で invalid、recover でも終了20・回収不可で確定。再送せず予約解放済み。無効な回答は採用せず P0/P1 がないことだけ確認した。
+- canonical は第1回 f4a363e9..a434d5f1 で iss-00776/design.cue、第2回 4b368b8b..139fdc87 で iss-00776/plan.cue のみ変更。対象9文書の各回のハッシュと開発側 HEAD・digest は不変。Gemini の状態は gemini/state.json。失敗記録は以下の2件。
+  - gemini/failed-runs/rr-af3782aba66e4e38a84df390eeea7a6b-spec-r1-google-9641f9b7e1864c78aa5b4669969404ff.json
+  - gemini/failed-runs/rr-af3782aba66e4e38a84df390eeea7a6b-spec-r2-google-fc02c189f74840878ecd81bc47161150.json
+
+### 審査対象と packet の SHA-256
+
+| ファイル | SHA-256 |
+|---|---|
+| packet-gemini-r1.json | 145f15b60737de4e9471363731fade2b7886d1f5ac3747e6b8e796f6ca6dded5 |
+| packet-gemini.json | 4a24bb54fe4a23ff06c0524c72e98e008d17ab22523ed3bf2a1f5ca45f5230ae |
+| packet-r1.json | 3de79e83e13dff370a5c32022b9efdd3c3d88919046639fc55e63973b5787b2b |
+| packet.json | 879b841fd56a7abe5938b99ab65e25765101d7c03783b1fd3e0c61a20059242b |
+| epic-00763/requirement.cue | 0ddffee077502dc535bf8e63be8e145651d2d52abac454daf5eb11845436c96c |
+| epic-00763/design.cue | 06239304dcfbfde64d10b53ea95e5df5c9f1c17cdc5e3405b96775085f1822fb |
+| epic-00763/plan.cue | c971d651002aeafa87930a622ee03096b4ffdae8ac34dd9081657f587055c803 |
+| iss-00767/explanation.html | 548f8bc1add3ebc60e323b576f9b282b087ea21a489ce18bc0b6812552e60b3c |
+| epic-00763/discussions/owner-decision-01.md | bd5c4355bb5228c2bee521e102422dfdbb40a3760a02c87acbbe2373559ad5c6 |
+| epic-00763/discussions/origin.md | 337b96cd4b9ab77b176edb1f52979b8c2ed5d41c7a435235e6b11d58f3d8c996 |
+| iss-00767/requirement.cue | bcf1be28ba5b4d54aa1e66519516b9de225d5b74213c5b5d26f79ccb66aaea90 |
+| iss-00767/design.cue | 5cd4ad2c05947b75c90b14e23ac7fbedb851a902c017afcaf0542a0eec90b608 |
+| iss-00767/plan.cue | 143a38b0ab50dcc7dd50b0f679f7bff744264f8385c342854d69a0d1f93af4b1 |
