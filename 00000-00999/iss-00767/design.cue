@@ -13,7 +13,7 @@ design: {
 		satisfies: ["R-01","R-03","R-04","R-06","R-07","F-05"]
 		text: """
 			src/spec_dock/ 以下を基点とする。runtime/cli/catalog.py の help（必要時のみ cli/options.py の説明文）で installation show / update / uninstall、通常の閲覧と変更の代表 active show / work finish、canonical sync / check に該当する条件と次手を示す。既存の引数・応答・分岐は変えない。
-			assets/spec_dock/docs/reference_cli.md に D-02 の早見表、C37〜40、C43 と JSON の読み方、canonical.md の診断表に警告と失敗の区別と手順への参照を置く。migration.md は歴代の更新記事と見出し順を維持し、現行の static 資産更新節に D-03〜06 の手順と記入例を置く。過去版への指示を現在の一律更新に使わない旨を冒頭から案内する。
+			assets/spec_dock/docs/reference_cli.md に D-02 の早見表、C37〜40、C43 と JSON の読み方、canonical.md の診断表に警告と失敗の区別と手順への参照を置く。migration.md の文書先頭から歴代の更新記事までは既存の全バイトを保ち、見出し順も維持する。既存「static資産の更新・削除」節の先頭（コマンド例より前）に、過去版の指示を現在の一律更新に使わない旨と D-03〜06 の手順・記入例を置く。reference_cli.md と両スキルからこの節へ案内する。
 			assets/install_root/.agents/skills/ の spec-dock/SKILL.md は変更依頼前の台帳確認、診断時の停止・参照先、既存の link・finish・更新案内に対する優先条件を示す。spec-dock-grill-with-docs/SKILL.md は閲覧警告を執筆許可と扱わず、事前確認と書込直前に変更可否を確認。禁止なら artifact create や直接編集をしない。既存の一回限りの公開・保護を維持する。
 			変更ごとに assets/static-inventory.json の該当行で sha256 を実バイトに合わせ、直前値を known_old_sha256 に一度だけ残し過去値を全保持。無関係な行、path、source、mode、init_only、退役定義を変えない。本 Issue の更新前後で各資産の境界を固定し、同じ資産を複数手順で書き換えない。
 			Phase B の投影工程はこの開発ブランチで追跡する対応5ファイル（spec-dock/docs/ の3文書と .agents/skills/ の2文書）のみ。提供側を先に直し、隔離した新規導入から該当バイトを反映し比較する。#551・#756・#761 の一致検査を保つ。実作業先への installation update、実行状態や他の投影の書換えはしない。
