@@ -14,6 +14,7 @@ from tests.support.dashboard_gantt import (
     graph_next,
     graph_parents,
     large_observation,
+    progress_observation,
     sibling_observation,
 )
 from tests.unit.application.test_dashboard_http import _cycle_structure
@@ -37,6 +38,7 @@ def test_dashboard_gantt_view():
         for k, f in (
             ("band", band_observation),
             ("large", large_observation),
+            ("progress", progress_observation),
             ("next", graph_next),
             ("parents", graph_parents),
             ("siblings", sibling_observation),
@@ -64,6 +66,18 @@ def test_dashboard_gantt_view():
             node(7, "issue", parent=2, blocked_by=(6,)),
         )
     )
+    examples["successor"] = documents(
+        snapshot(
+            node(1, "initiative"),
+            node(2, "epic", parent=1),
+            node(3, "issue", parent=2),
+            node(4, "issue", parent=6, blocked_by=(1,)),
+            node(5, "epic", parent=7),
+            node(6, "epic", parent=7),
+            node(7, "initiative"),
+            node(8, "issue"),
+        )
+    )
     examples["cycle"] = documents(_cycle_structure())
     examples["pair"] = documents(_cycle_structure(inherited=False))
     examples["parallel"] = documents(
@@ -72,6 +86,7 @@ def test_dashboard_gantt_view():
             node(2, "epic", parent=1),
             node(3, "issue", parent=2),
             closed(4, "issue", parent=2),
+            node(7, "issue", parent=2, blocked_by=(3,)),
             node(5, "epic", parent=1, blocked_by=(3,)),
             node(6, "issue", parent=5, blocked_by=(4,)),
         )

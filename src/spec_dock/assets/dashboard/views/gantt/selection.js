@@ -30,8 +30,8 @@ export function selection(chart, layout, n) {
       if (!highlights.has(row)) highlights.set(row, { direct:[], indirect:[], childrenOfPrerequisites:[] });
       highlights.get(row)[kind].push(id);
       if (kind === "childrenOfPrerequisites") continue;
-      const stage = chart.byNumber.get(id).stage;
-      if (stage) first = Math.min(first, stage);
+      const {stage,col} = chart.byNumber.get(id);
+      if (stage) first = Math.min(first, col);
       else unknown++;
     }
   }
@@ -51,11 +51,11 @@ export function selection(chart, layout, n) {
     const done = source.state === "done" || (source.kind === "external" && source.lifecycle === "closed");
     const direct = e.from===n.number || e.to===n.number;
     const direction = e.to===n.number ? "入" : e.from===n.number ? "出" : side;
-    const key = JSON.stringify([direction,direct,from.key,a,source.stage,to.key,b,target.stage,e.boundary,e.inherited,done]);
+    const key = JSON.stringify([direction,direct,from.key,a,source.stage,source.col,to.key,b,target.stage,target.col,e.boundary,e.inherited,done]);
     if (!bundles.has(key)) bundles.set(key,{direction,direct,from,to,a,b,edges:[],done});
     bundles.get(key).edges.push(e);
   }
-  const interval = n.stage && first !== Infinity ? [first,n.stage] : null;
+  const interval = n.stage && first !== Infinity ? [first,n.col] : null;
   const reason = !n.stage ? "本人未確定" : !interval ? "確定前提なし" : unknown ? `判明分（未確定${unknown}件）` : "";
   const text = `#${n.number} 前提 直接${direct.length}・間接${indirect.length}・合計${direct.length+indirect.length} ${reason}`;
   return { bundles:[...bundles.values()], highlights, interval, text };
@@ -72,10 +72,13 @@ function description(chart, bundle) {
 export function paintSelection(root, chart, layout, n, detail) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
+  world.classList.toggle("gt-selected",!!n);
   const layer = world.querySelector(".gt-links"), info = root.querySelector(".gt-info");
   for (const el of world.querySelectorAll(".is-poff,.is-sel")) el.classList.remove("is-poff","is-sel");
   for (const el of world.querySelectorAll("[data-highlight]")) {
     el.removeAttribute("data-highlight");
+    const context = el.querySelector(".gt-context");
+    if (context) context.textContent = "";
     el.querySelector(".gt-note").textContent = "";
     el.querySelector(".gt-note").removeAttribute("title");
     el.querySelector(".gt-extra").innerHTML = "";
@@ -132,6 +135,14 @@ export function paintSelection(root, chart, layout, n, detail) {
     note.textContent = "◎大もと"+ids.length+" "+note.textContent;
     note.title = ids.join("、");
   }
+  // The fixed label may elide annotations when narrowed.
+  for (const row of new Set([...highlights.keys(),...roots.keys()])) {
+    const el = elements.get(row.key), context = el.querySelector(".gt-context");
+    if (context) {
+      const note = el.querySelector(".gt-note");
+      context.textContent = note.textContent+" "+(note.title || "");
+    }
+  }
   const routes = endpoints(chart,world,elements,bundles);
   const labels = routes.map(({bundle:b,key,reason})=>{
     const edge=b.edges[0];
@@ -155,14 +166,14 @@ export function paintSelection(root, chart, layout, n, detail) {
   if (focused && info.contains(focused) && focused.hasAttribute("data-bundle")) traceRoute(root,focused);
 }
 
-// Hidden endpoints retain their stage. Only unrouteable pairs use the unnumbered annex.
+// Hidden endpoints retain their display column. Only unrouteable pairs use the unnumbered annex.
 function endpoints(chart,world,elements,bundles) {
   const exceptions = [], slots = new Map();
   const routes = bundles.map((bundle,key)=>{
     const {from,to,a,b,edges} = bundle, edge = edges[0];
-    const first = chart.byNumber.get(edge.from).stage || chart.axis.max;
-    const last = chart.byNumber.get(edge.to).stage || chart.axis.max;
-    const collision = (a && first===(from.n?.stage || chart.axis.max)) || (b && last===(to.n?.stage || chart.axis.max));
+    const first = chart.byNumber.get(edge.from).col ?? chart.axis.max;
+    const last = chart.byNumber.get(edge.to).col ?? chart.axis.max;
+    const collision = (a && first===(from.n?.col ?? chart.axis.max)) || (b && last===(to.n?.col ?? chart.axis.max));
     const reason = from===to ? "同じ集約先" : collision ? "本人と同じ位置" : first>=last ? "順序未定" : "";
     const route = {bundle,key,reason};
     if (reason) {
