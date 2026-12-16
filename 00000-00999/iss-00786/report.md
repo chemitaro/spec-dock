@@ -57,3 +57,11 @@ scope check iss-00786 は終了0、誤り・警告・指摘なし。説明資料
 - uv run pytest -q tests/cli_runtime/test_issue549_todo.py -k 各選択名 --tb=short。decision_add は人の題だけの判断を受理、agent の空白本文を不足に数えず3失敗（終了1）→3合格（0）。partial_recommendation は missing が空で1失敗（1）→1合格（0）。decision_update は種類変更だけで受理し1失敗（1）→1合格（0）。
 - 更新候補と同値指定を検査し、通常と dry-run で拒否時の保存バイト・ファイル一覧・changesets の不変を確認。推奨片方の P2 は D-01 どおり単独の不足診断に固定。既存の v1 読取・状態操作は維持。
 - uv run pytest tests/unit/domain/test_todo_record.py tests/cli_runtime/test_issue549_todo.py は46合格（終了0）。make lint は初回 mypy のテスト変数型不一致（終了2）を変数分離で解消し最終終了0。git diff --check 終了0。
+
+### S-02 完了 d489daf6df175692a12c71c55cd5ed2f81283f66
+
+- uv run pytest -q tests/cli_runtime/test_issue549_todo.py -k check_missing_content --tb=short は警告6件に対して0件で2失敗（終了1）。既存の見出しに続く集計行を照合するよう試験を修正し2合格（0）。CUE あり・なし、9件の有効ファイルと形式違反4件の追加、両JSON配列・標準出力・標準エラー・保存不変を検証。
+- P2 の異常型を追加して2失敗（終了1）。配列・オブジェクトの推奨キーで check_todos → validate が TypeError になるため、既存の文字列キー照合で集合検索の前に型を確認。受理する v1 の条件と CUE は不変。再試験2合格（0）。D-02 の警告と AC6 の形式違反を共存させるための修正。
+- P3 の wheel 試験は tests/unit/infra/test_provider_distribution.py に配置。uv run pytest -q tests/unit/infra/test_provider_distribution.py -k wheel_decision --tb=short は旧 help で1失敗（終了1）→配布元修正後 --basetemp=/private/tmp/iss-00786.8bfusZJS/fresh で1合格（0）。uv build --wheel、uv venv、uv pip install --no-index --no-deps、使い捨て Git 内の installation init、3コマンドの --help と文書・在庫ハッシュを確認。
+- AC7 の3点は /private/tmp/iss-00786.8bfusZJS/backup に退避して cmp。rsync の --only-existing は未対応（終了1）のため --existing に訂正。rsync --dry-run -ci --existing と diff で3点限定を確認後、同じ隔離先から rsync -ci --existing と cmp で反映・照合（終了0）。既存環境に installation update なし。P2 の canonical.md 診断表は D-03 の対象外で未変更。判断材料と警告は C62・C65・C70 と対象文書2点に反映。
+- uv run pytest tests/cli_runtime/test_issue549_todo.py tests/unit/cue/test_todo_type_parity.py tests/unit/infra/test_issue551_todo_rules.py tests/unit/infra/test_issue613_repository_nesting_docs.py tests/unit/infra/test_provider_distribution.py は41合格（終了0）。make lint は初回テストの異常型変数に型注釈がなく終了2、修正後と反映後とも終了0。git diff --check 終了0。spec-dock scope check iss-00786 --offline は終了0、valid=true、errors=0、warnings=0、別途 GITHUB_SNAPSHOT_STALE の通知あり。
