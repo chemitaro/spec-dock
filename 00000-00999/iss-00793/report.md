@@ -38,3 +38,13 @@ ID: "iss-00793"
 - 主審 anthropic claude-opus-5-5 high は `round-1.json`、`round-1.check.json`。追加 openai gpt-6.3-astra high は `secondary/round-1.json`、`secondary/round-1.check.json`。双方とも自動切替で subscription、終了0、再検証 valid/pass、P0・P1・P2・P3 各0件。審査前後の worktree digest 一致。
 - Gemini 4 Neon は未取得。現行の共通キューで並行登録したが、--preview が worktree_changed（終了20）。canonical_head `af8639b095f9e915e7664b87eb5478da4839b0ab` の3件の blob はすべて編集前で、再照合でも不一致。承認・送信なし。queue cancel と gate で done/cancelled を確認。詳細は `review-response.md`。
 - `spec-dock canonical status --offline` は CANONICAL_SYNC_NOT_CONFIRMED、最終成功 2026-12-16 11:15:57 UTC。ローカルの仕様保存と審査合格を確認。共有は未確認で、同期操作・設定変更はしていない。統括へ引き継ぐ。
+
+## Phase B 実装記録（2026-12-16、S-01）
+
+開始時点は指定の clean な `6b8c9b46be4fe8dc368d1b5c300b8dfced3d6440`。上記の CUE 3点の SHA-256 と一致。実装は `chemitaro/iss-00793` の `aeaa0f668b4b97ab92397ab1d24488f54c3a62e2`。親・子ともメモが未指定で実差分もない場合だけ無変更とし、既存の履歴・時刻更新と検証を利用した。help、配布スキル、C65、配布ハッシュを更新した。CUE、作業ツリーの利用側コピー、版は変更していない。
+
+検証環境は `UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311`。ログは `.workbench/implement/iss-00793/` 内。
+
+- `uv run pytest tests/cli_runtime/test_issue549_todo.py tests/unit/infra/test_provider_distribution.py` は開始時27件成功（終了0、baseline.log）。T-01〜03 追加後は親・子の予定履歴と時刻および wheel の help が期待に合わず3件失敗、27件成功（終了1、red.log）。修正後は30件成功（終了0、green.log）。通常保存、同秒同文、同値、空文字、空白、改題、未指定、予定時の非保存、禁止入力、隔離した新規配布先を確認。
+- 対象の mypy で追加試験のタプル添字に指摘があり、変更欄の期待値を例ごとに明記した。その後の `make lint` は終了0（lint.log）。`git diff --check` は終了0。
+- `uv run pytest tests/` は1回実行、終了1。6,654件中6,633件成功、7件スキップ、14件失敗（7,177.02秒、full.log）。全失敗は利用側と配布元の一致検査。利用側の `spec-dock/docs/reference_cli.md` と `.agents/skills/spec-dock/SKILL.md` は開始時の配布元にそれぞれバイト単位で一致した。D-02 は利用側を確認のみに限定するため、今回の配布元更新と一致しない。検査を緩めず、利用側2件の反映可否を統括へ確認する。最終品質ゲートは未実施。
