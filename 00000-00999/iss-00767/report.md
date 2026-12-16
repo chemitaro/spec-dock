@@ -61,3 +61,19 @@ ID: "iss-00767"
 - 確認根拠は統括返信 msg_b220254ec704「この worktree での提供側のコードと試験の変更、一時ディレクトリでの試験は、所管である統括がこの返信で確認した未凍結の先への作業として扱います」。凍結決定は generic-mona のみで、実台帳は未作成。実利用先・共有本体への適用なし。
 - 1f37fa21d10e69affb99b6c064a67c8a5bcab749。runtime/cli/catalog.py の7 leaf と tests/integration/test_issue767_distribution.py。以下共通で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。S-01 の start.md はなく、正本の記録を引き継いだ。全件の事前実行なし。
 - uv run pytest tests/integration/test_issue767_distribution.py -q は変更前に installation show の data.result がなく1 failed（1）、変更後1 passed（0）。同版の前版5資産・未知編集と実出力を追加。診断表の所在を canonical.md に修正し、単一 sync の非対応引数 --dry-run（2）を除き、単一停止3と空の登録同期0を検証。uv run pytest tests/integration/test_issue767_distribution.py tests/unit/commands/test_issue765_routes.py tests/unit/infra/test_issue436_docs.py は31 passed（0）。make lint は import 整理後に全項目合格（0）。
+
+### S-03（impl）
+
+- 6fba81d261ea50208b08b9c35d3e1bcf8580e950。tests/integration/test_issue767_rollout.py。uv run pytest tests/integration/test_issue767_rollout.py -q で故意の禁止発行を素通しする検査が DID NOT RAISE（1 failed、1）、検査実装後は依頼・割当・実行を検出（1 passed、0）。継続時の --offline 固有警告 GITHUB_SNAPSHOT_STALE を別途照合。uv run pytest tests/integration/test_issue767_rollout.py tests/cli_runtime/test_issue765_resident.py tests/cli_runtime/test_issue440_g1_work_finish.py は49 passed（0）、make lint は型注釈整理後合格（0）。
+- 切替前、候補0.9.17、復旧用0.9.16。登録9、識別済み repository 8、root 11。旧版4、凍結4、旧版かつ凍結3、要対応5、未確認2。登録簿破損なら母数不明で延期。集計中の gh 要求0。匿名の表の分類順は current / known-old / missing / unknown / unsafe。全行で更新前の PR・保全先なし、開発再開は保留。
+
+|対象・担当|root と状態|版・分類|判断|
+|---|---|---|---|
+|A・GM、非表示|main|同版 98/0/0/0/0|台帳1行目で凍結維持|
+|B・PM|main、別 clone、linked feature|旧版、各89/9/0/0/0|台帳2行目で凍結、3行目の共有確認まで停止|
+|C・PM、申告|未登録 main|旧版 89/9/0/0/0|所管確認後に更新候補|
+|D〜F・GM|各 main、逆方向、不正、同版改変|各97/0/0/1/0|本体選択または手動照合|
+|G・GM|main、欠損|97/0/1/0/0|補充の許可を照合|
+|H、I|名前不明、root 消失|同版98/0/0/0/0、観測不能|所管へ返す|
+
+- 各読取可能 root の branch と HEAD を Git から取得。別演習で同版と旧版の各3 root、凍結・未確認・矛盾・解除決定のみ・追記未共有の5時点とも禁止発行0、対象差分0。凍結前の依頼・割当各2、解除共有後の依頼・割当・計画各2。未完了 worker は保存済みカタログ HEAD、選択 iss-00003 を維持。候補の finish は3、効果・追加要求0。独立本体なしなら延期、独立0.9.16 で選択を読めた。修復後の明示 finish は #440 が確認。
