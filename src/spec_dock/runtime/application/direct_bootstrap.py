@@ -6,6 +6,7 @@ import stat
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.project_context import resolve_context
+from spec_dock.runtime.application.version_guidance import change_guidance, version_stop
 from spec_dock.runtime.infra.file_publication import read_regular_file
 from spec_dock.runtime.infra.project_hook import run_make_init
 from spec_dock.runtime.infra.work_target_store import WorkTargetStore
@@ -50,6 +51,9 @@ def _bootstrap_captured_target(
         "changed": False,
         "observed": {},
     }
+    refusal = change_guidance(entry.path, "bootstrap")
+    if refusal is not None:
+        return version_stop(namespace.command_path, refusal)
     makefile = _capture_makefile(entry.path)
     fresh_source = resolve_context(str(context.root), context.root, timeout=namespace.timeout)
     fresh_source.require_writer()
@@ -73,6 +77,9 @@ def _bootstrap_captured_target(
     if _capture_makefile(entry.path) != makefile:
         raise ValueError("project-owned makefile changed before bootstrap")
     held_target.verify()
+    refusal = change_guidance(context.root) or change_guidance(entry.path, "bootstrap")
+    if refusal is not None:
+        return version_stop(namespace.command_path, refusal)
     if namespace.dry_run:
         data.update(can_apply=True, blockers=())
         return OperationResult(

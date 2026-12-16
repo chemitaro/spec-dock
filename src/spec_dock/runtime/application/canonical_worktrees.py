@@ -122,6 +122,7 @@ def remove_worktree(namespace: argparse.Namespace, context: ProjectContext) -> O
     result: OperationResult[object] | None = None
     try:
         with DirectoryIdentity(entry.path) as held_target:
+            _protect_target(entry)
             result = _remove_captured_worktree(
                 legacy,
                 context,
@@ -162,6 +163,7 @@ def bootstrap_worktree(namespace: argparse.Namespace, context: ProjectContext) -
     result: OperationResult[object] | None = None
     try:
         with DirectoryIdentity(entry.path) as held_target:
+            _protect_target(entry)
             result = _bootstrap_captured_target(legacy, context, entry, captured, held_target)
             held_target.verify()
     except (OSError, ValueError) as error:
@@ -292,6 +294,10 @@ def _require_unchanged_selection(context: ProjectContext, checked: StoredSelecti
 
 def _refuse_catalog(namespace: argparse.Namespace, context: ProjectContext) -> None:
     entry = resolve_native_target(namespace.worktree_ref, context, timeout=namespace.timeout)
+    _protect_target(entry)
+
+
+def _protect_target(entry: GitWorktreeRecord) -> None:
     if is_catalog(entry):
         raise CanonicalCommandError(
             CANONICAL_CATALOG_PROTECTED,

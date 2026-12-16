@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.canonical_branches import _branch_tip
 from spec_dock.runtime.application.project_context import physical_identity, resolve_context
+from spec_dock.runtime.application.version_guidance import change_guidance, commit_guidance, version_stop
 from spec_dock.runtime.domain.git_ref import parse_commit_oid
 from spec_dock.runtime.infra.git_cli import worktree_list
 from spec_dock.runtime.infra.git_process import GitProcessError, run_git
@@ -29,6 +31,18 @@ if TYPE_CHECKING:
     from spec_dock.runtime.application.contracts import GitWorktreeRecord
     from spec_dock.runtime.application.project_context import ProjectContext
     from spec_dock.runtime.infra.work_target_store import StoredSelection
+
+
+class _VersionChanged(RuntimeError):
+    def __init__(self, diagnostic: Diagnostic) -> None:
+        self.diagnostic = diagnostic
+        super().__init__(diagnostic.message)
+
+
+def _verify_version(root: Path, location: str = "source", *, commit: str | None = None) -> None:
+    error = change_guidance(root, location, commit=commit)
+    if error is not None:
+        raise _VersionChanged(error)
 
 
 def list_native_worktrees(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -135,6 +149,9 @@ def _remove_captured_worktree(
         raise ValueError("main or bare worktrees cannot be removed")
     if physical_identity(entry.path) == context.worktree_identity:
         raise ValueError("the current worktree cannot be removed")
+    refusal = change_guidance(entry.path, "remove")
+    if refusal is not None:
+        return version_stop(namespace.command_path, refusal)
     if run_git(entry.path, "status", "--porcelain=v1", "-z", "--untracked-files=all", timeout=namespace.timeout):
         raise ValueError("worktree removal requires no tracked or untracked changes")
     ignored = run_git(
@@ -173,6 +190,7 @@ def _remove_captured_worktree(
         with WorkTargetStore(context.root) as store:
             if store.read() != captured_selection:
                 raise ValueError("source direct selection changed during the Git operation")
+        _verify_version(context.root)
 
     def verify_target(*, locked: bool) -> None:
         nonlocal captured_observed
@@ -199,6 +217,7 @@ def _remove_captured_worktree(
             }
             data["observed"] = captured_observed
             raise ValueError("native worktree branch, HEAD or flags changed before removal")
+        _verify_version(entry.path, "remove")
         if run_git(entry.path, "status", "--porcelain=v1", "-z", "--untracked-files=all", timeout=namespace.timeout):
             raise ValueError("worktree changed before removal")
         if not namespace.discard_ignored and ignored_blocks(
@@ -215,9 +234,13 @@ def _remove_captured_worktree(
         ):
             raise ValueError("ignored worktree content changed before removal")
         held_target.verify()
+        _verify_version(entry.path, "remove")
 
-    verify_source()
-    verify_target(locked=entry.locked)
+    try:
+        verify_source()
+        verify_target(locked=entry.locked)
+    except _VersionChanged as error:
+        return version_stop(namespace.command_path, error.diagnostic)
     if namespace.dry_run:
         data.update(can_apply=True, blockers=())
         if entry.locked:
@@ -285,6 +308,10 @@ def _remove_captured_worktree(
             effects.append(Effect("git.worktree.remove", "not_attempted", str(entry.path)))
         partial = any(effect.status in ("succeeded", "unknown") for effect in effects)
         data.update(changed=any(effect.status == "succeeded" for effect in effects), observed=observed)
+        if isinstance(error, _VersionChanged):
+            return version_stop(
+                namespace.command_path, error.diagnostic, data=FamilyData("worktree", data), effects=tuple(effects)
+            )
         return OperationResult(
             namespace.command_path,
             "partial" if partial else "failed",
@@ -330,6 +357,9 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
             timeout=namespace.timeout,
         )
     )
+    refusal = commit_guidance(context.root, tip, timeout=namespace.timeout)
+    if refusal is not None:
+        return version_stop(namespace.command_path, refusal)
     if os.path.lexists(path) or run_git(
         context.root,
         "rev-parse",
@@ -371,6 +401,7 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
         with WorkTargetStore(context.root) as store:
             if store.read() != captured_selection:
                 raise ValueError("source direct selection changed during the Git operation")
+        _verify_version(context.root)
         if run_git(context.root, "status", "--porcelain=v1", "-z", "--untracked-files=all", timeout=namespace.timeout):
             raise ValueError("worktree creation source changed")
 
@@ -383,7 +414,10 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
     with DirectoryIdentity(anchor) as held_anchor:
         anchor_identity = held_anchor.identity
     container_identity = anchor_identity if anchor == container else None
-    verify_source()
+    try:
+        verify_source()
+    except _VersionChanged as error:
+        return version_stop(namespace.command_path, error.diagnostic)
     if namespace.dry_run:
         data.update(can_apply=True, blockers=())
         planned = tuple(Effect("worktree-directory", "planned", str(directory)) for directory in missing_directories)
@@ -425,9 +459,7 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
             attempted = None
             held.verify()
             verify_source()
-            actual_tip = parse_commit_oid(
-                run_git(context.root, "rev-parse", "--verify", f"refs/heads/{branch}", timeout=namespace.timeout)
-            )
+            actual_tip = _branch_tip(context, branch, namespace.timeout)
             if actual_tip != tip:
                 data["observed"] = {"branch": branch, "head": actual_tip}
                 raise ValueError("created branch no longer matches the fixed base")
@@ -448,6 +480,7 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
                 "prunable": created.prunable,
                 "detached": created.detached,
             }
+            _verify_version(path, "after_checkout", commit=tip)
             if run_git(path, "status", "--porcelain=v1", "-z", "--untracked-files=all", timeout=namespace.timeout):
                 raise ValueError("created worktree is not clean")
     except (GitProcessError, OSError, ValueError, RuntimeError, LookupError) as error:
@@ -502,6 +535,10 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
             effects.append(Effect("git.worktree.add", "not_attempted", str(path)))
         partial = any(effect.status in ("succeeded", "unknown") for effect in effects)
         data["changed"] = any(effect.status == "succeeded" for effect in effects)
+        if isinstance(error, _VersionChanged):
+            return version_stop(
+                namespace.command_path, error.diagnostic, data=FamilyData("worktree", data), effects=tuple(effects)
+            )
         return OperationResult(
             namespace.command_path,
             "partial" if partial else "failed",

@@ -111,6 +111,13 @@ def test_dual_routes(argv: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     from tests.unit.commands.test_canonical_dispatch import _repository
 
     root = _repository(tmp_path / "repo", 4)
+    if argv == "canonical sync":
+        from spec_dock import __version__
+        from spec_dock.runtime.infra.version_marker import VERSION_FILE
+
+        path = root / VERSION_FILE
+        path.parent.mkdir()
+        path.write_text(__version__ + "\n")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))

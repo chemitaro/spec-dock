@@ -30,6 +30,7 @@ from spec_dock.runtime.application.canonical_scopes import (
     load_canonical_scopes,
     resolve_canonical_scope,
 )
+from spec_dock.runtime.application.version_guidance import change_guidance, commit_guidance, version_stop
 from spec_dock.runtime.application.worktree_observation import read_selection
 from spec_dock.runtime.domain.canonical_layout import LINK_RELATIVE
 from spec_dock.runtime.domain.git_ref import parse_commit_oid
@@ -132,6 +133,9 @@ def branch_operation(namespace: argparse.Namespace, context: ProjectContext) -> 
         if tip is None:
             raise LookupError("requested branch ref is missing")
         refuse_specs_at(context, tip, timeout=namespace.timeout)
+        refusal = commit_guidance(context.root, tip, timeout=namespace.timeout)
+        if refusal is not None:
+            return version_stop(namespace.command_path, refusal, warnings=warnings)
         _check_switch_target(context, name, timeout=namespace.timeout)
         if namespace.dry_run:
             return _planned(namespace, target.id, name, tip, "git.checkout", warnings)
@@ -180,9 +184,17 @@ def _switch(
         lock.verify()
         if lock.identity != context.clone_identity:
             raise ValueError("Git project physical identity changed")
+        refusal = change_guidance(context.root)
+        if refusal is not None:
+            return version_stop(namespace.command_path, refusal, warnings=warnings)
         _check_switch_target(context, name, timeout=namespace.timeout)
         current = _fresh_context(context, namespace.timeout)
         _verify_selection(context, source_selection)
+        if _branch_tip(current, name, namespace.timeout) != tip:
+            raise ValueError("branch changed before checkout")
+        refusal = change_guidance(current.root)
+        if refusal is not None:
+            return version_stop(namespace.command_path, refusal, warnings=warnings)
         if current.branch == name and current.head == tip:
             if run_git(current.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                 raise ValueError("branch switch requires a clean worktree")
@@ -216,6 +228,15 @@ def _switch(
             after = _fresh_context(context, namespace.timeout)
             if after.branch != name or after.head != tip:
                 raise ValueError("checkout differs from the fixed branch snapshot")
+            refusal = change_guidance(after.root, "after_checkout", commit=tip)
+            if refusal is not None:
+                return version_stop(
+                    namespace.command_path,
+                    refusal,
+                    data=_data(scope_id, name, tip, created=False, switched=True),
+                    effects=(Effect("git.checkout", "succeeded", name),),
+                    warnings=warnings,
+                )
             if run_git(after.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
                 raise ValueError("checkout left a dirty worktree")
             _verify_selection(after, source_selection)
@@ -286,10 +307,27 @@ def _observe_switch_failure(
 
 
 def _branch_tip(context: ProjectContext, name: str, timeout: float) -> str | None:
+    # rev-parse can resolve a missing refs/heads/X to refs/tags/refs/heads/X.
+    ref = f"refs/heads/{name}"
     observed = run_git(
-        context.root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}", timeout=timeout, missing_ok=True
+        context.root,
+        "for-each-ref",
+        "--count=1",
+        "--format=%(refname)%00%(objectname)",
+        "--",
+        ref,
+        timeout=timeout,
+        require_clean_stderr=True,
     )
-    return parse_commit_oid(observed) if observed else None
+    if not observed:
+        return None
+    actual, separator, oid = observed.partition(b"\0")
+    if not separator:
+        raise ValueError("invalid branch observation")
+    if actual != ref.encode("ascii"):
+        # A directory prefix can match a child ref.
+        return None
+    return parse_commit_oid(oid)
 
 
 def _planned(

@@ -64,6 +64,7 @@ def bare_remote(
     subprocess.run(["git", "init", "-q", "--initial-branch=main", str(seed)], check=True, env=_clean_environment())
     configure(seed)
     content: dict[str, bytes] = {"spec-dock/workspace.json": (json.dumps(declaration) + "\n").encode()}
+    content["spec-dock/system/spec-dock-version"] = (SHIPPED_GITIGNORE.parent / "system/spec-dock-version").read_bytes()
     if gitignore:
         content["spec-dock/.gitignore"] = SHIPPED_GITIGNORE.read_bytes()
     content.update(files or {})

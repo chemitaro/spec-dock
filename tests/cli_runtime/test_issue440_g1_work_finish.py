@@ -545,3 +545,35 @@ def test_link_target_errors_never_turn_a_completed_finish_into_a_failure(world: 
     assert ("selection.clear", "succeeded") in [(effect["kind"], effect["status"]) for effect in result["effects"]]
     assert {item["code"] for item in result["warnings"]} >= {"ACTIVE_LINK_NOT_UPDATED"}
     assert {item["code"] for item in result["warnings"]} <= {"ACTIVE_LINK_NOT_UPDATED", "SCOPE_IN_PROGRESS"}
+
+
+def test_finish_after_authorized_version_repair(
+    world: WriteWorld, tmp_path: Path, periodic_jobs: dict[str, FakeScheduler]
+) -> None:
+    from spec_dock import __version__
+    from spec_dock.runtime.infra.version_marker import VERSION_FILE
+
+    other = world.worktree("other")
+    record = select_record(world, "iss-00003", 3)
+    old = b"0.9.16\n"
+    for root in (other, world.main):
+        (root / VERSION_FILE).write_bytes(old)
+    before = record.read_bytes(), world.requests(), [list(job.calls) for job in periodic_jobs.values()]
+    code, out = world.write("work", "finish", "iss-00003")
+    assert code == 3 and out["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH" and not out["effects"]
+    assert before == (record.read_bytes(), world.requests(), [job.calls for job in periodic_jobs.values()])
+    assert _states(world)[3] == "open"
+    backup = tmp_path / "backup"
+    for flags in [("show",), ("update", "--dry-run"), ("update", "--backup-dir", str(backup), "--yes"), ("show",)]:
+        code, out = world.run("installation", *flags, "--target", str(world.main))
+        assert code == 0, out
+    assert not out["warnings"]
+    assert (backup / "static" / VERSION_FILE).read_bytes() == old
+    assert (world.main / VERSION_FILE).read_text() == __version__ + "\n"
+    assert record.read_bytes() == before[0]
+    code, out = world.write("work", "finish", "iss-00003")
+    assert code == 0 and out["data"]["completed"] and not record.exists(), out
+    assert _states(world)[3] == "closed"
+    assert (other / VERSION_FILE).read_bytes() == old
+    code, out = world.run("work", "finish", "iss-00003", "--yes", checkout=other)
+    assert code == 3 and out["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH"

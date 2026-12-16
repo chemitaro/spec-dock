@@ -303,3 +303,59 @@ def test_two_consumers_use_one_package_and_resolve_the_requested_git_root(
     refused = _console(installed_console, ["--project", str(subdirectory), "scope", "list", "--json"], cwd=first)
     assert refused.returncode == 3, refused.stdout + refused.stderr
     assert json.loads(refused.stdout)["effects"] == [] and not refused.stderr
+
+
+@pytest.mark.skipif(os.name != "posix", reason="native POSIX shim execution")
+def test_installed_version_admission(installed_console: Path, consumer: CanonicalWorld, tmp_path: Path) -> None:
+    from spec_dock import __version__
+    from spec_dock.runtime.infra.version_marker import VERSION_FILE
+
+    root = consumer.main
+    other = consumer.worktree("other")
+    shim = _installed_shim(installed_console, root)
+    git(root, "add", "spec-dock/scripts/spec-dock")
+    git(root, "commit", "-qm", "installed shim")
+    env = {"PATH": str(installed_console.parent) + os.pathsep + os.environ["PATH"], "CI": "true"}
+    container = tmp_path / "unused"
+    create = ["worktree", "create", "planned", "--base", "HEAD", "--root", str(container), "--dry-run", "--offline"]
+    before = consumer.requests()
+    for executable in (installed_console, shim):
+
+        def invoke(*args: str, executable: Path = executable) -> subprocess.CompletedProcess[str]:
+            return _console(executable, ["--project", str(root), *args], cwd=other, environment=env)
+
+        for version in ["0.9.16", "99.0.0", None, __version__]:
+            (other / VERSION_FILE).write_text(("0.9.16" if version == __version__ else __version__) + "\n")
+            if version:
+                (root / VERSION_FILE).write_text(version + "\n")
+            else:
+                (root / VERSION_FILE).unlink()
+            snapshot = tree_digest(root / "spec-dock")
+            result = invoke(*create, "--json")
+            out = json.loads(result.stdout)
+            assert not result.stderr and out["schema_version"] == "specdock.cli/v2"
+            if version == __version__:
+                assert result.returncode == 0 and out["status"] == "planned", out
+            else:
+                assert result.returncode == 3 and out["effects"] == [], out
+                assert out["error"]["details"]["target"] == str(root)
+                assert out["error"]["details"]["actual"] == version
+                for flags in [(), ("--yes",)]:
+                    text = invoke("work", "finish", "iss-3", *flags)
+                    assert text.returncode == 3 and len(text.stderr.splitlines()) == 1
+                    assert out["error"]["code"] in text.stderr
+                conflict = invoke("installation", "uninstall", "--target", str(other), "--json")
+                assert json.loads(conflict.stdout)["error"]["code"] == "PRECONDITION_FAILED"
+            assert not container.exists() and tree_digest(root / "spec-dock") == snapshot
+        (other / "Makefile").write_text("init:\n\ttouch started\n")
+        git(other, "add", "-A")
+        git(other, "commit", "--allow-empty", "-qm", "old checkout")
+        for args, location in [
+            (["worktree", "bootstrap", str(other), "--yes"], "bootstrap"),
+            ([*create[:4], "other", *create[5:]], "commit"),
+        ]:
+            result = invoke(*args, "--json")
+            out = json.loads(result.stdout)
+            assert result.returncode == 3 and out["error"]["details"]["location"] == location, out
+            assert out["effects"] == [] and not (other / "started").exists() and not container.exists()
+        assert consumer.requests() == before

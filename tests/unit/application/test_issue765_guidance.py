@@ -32,7 +32,9 @@ if TYPE_CHECKING:
         (b"0.9.10\n", "0.9.10", "undetermined", "changed"),
     ],
 )
-def test_read_guidance(
+@pytest.mark.parametrize("changing", [False, True])
+def test_checkout_guidance(
+    changing: bool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     payload: bytes | None,
@@ -70,7 +72,7 @@ def test_read_guidance(
 
     monkeypatch.setattr(version_marker, "observe_marker", once)
     monkeypatch.setattr(os, "read", inject)
-    item = version_guidance.read_guidance(tmp_path)
+    item = version_guidance.change_guidance(tmp_path) if changing else version_guidance.read_guidance(tmp_path)
     assert calls == [tmp_path]
     if relation == "match":
         assert item is None
@@ -80,6 +82,7 @@ def test_read_guidance(
     assert "bad-secret" not in str(item)
     step = str(item.details["next_step"])
     assert item.details == {
+        **({"location": "source"} if changing else {}),
         "target": str(tmp_path),
         "path": "spec-dock/system/spec-dock-version",
         "expected": None if reason == "package_invalid" else package,

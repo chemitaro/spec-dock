@@ -163,6 +163,7 @@ def test_package_watch(
 
 def test_registered_saves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     from spec_dock.runtime.infra import canonical_scheduler_loop
+    from spec_dock.runtime.infra.version_marker import VERSION_FILE
     from tests.support.canonical_repo import bare_remote, clone, git
     from tests.support.canonical_sync import SyncPair
 
@@ -173,9 +174,16 @@ def test_registered_saves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsy
     for name, version in VERSIONS.items():
         remote = bare_remote(tmp_path / f"{name}.git")
         root = clone(remote, tmp_path / name)
+        assert pair.run(root, "canonical", "link")[0] == 0
+        # Registrations survive a subsequent change to the checkout version.
         if version:
             marker(root, version)
-        assert pair.run(root, "canonical", "link")[0] == 0
+        else:
+            (root / VERSION_FILE).unlink()
+        if version != __version__:
+            code, refused = pair.run(root, "canonical", "sync")
+            assert code == 3 and refused["effects"] == []
+            assert refused["error"]["details"]["actual"] == version
         pair.write(root, "draft.md", name)
         roots[name] = root
         remotes[name] = remote
