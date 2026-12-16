@@ -63,3 +63,10 @@ review-run 0.3.3、kind=spec。審査ディレクトリは `/Volumes/990p2t/work
 - Gemini。指摘なし。規則により説明資料を除外し CUE 9件を審査。
 
 スマホ幅は仮置き・未採用（t-5cwq の答え待ち）。統括が反映し、A の保存・CLI は変更不要。
+
+## Phase B 実装記録
+
+chemitaro/iss-00782。開始時の HEAD・clean・9件の仕様ハッシュ・impl 設定一致。active show と scope show は --offline --json で確認（キャッシュは stale）。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 make lint 成功、S-01 の対象90件成功。依頼どおり全 pytest は S-05 後に限定。各手順の command は plan.cue の同番号、実行結果は以下。仕様の status は固定のため変更しない。
+
+- S-01 90def83044f6a2a9fdf6b9e03279f2c6453dc711。uv run pytest -q tests/unit/cue/test_todo_type_parity.py -k answer で answer_state 欠落、実 CUE の禁止欄エラーが unmatched、tests/cli_runtime/test_issue549_todo.py -k privacy で診断に原文混入（各1件失敗、exit 1）。禁止欄を値を許さない制約で表現し、UTF-8 と診断を修正。uv run pytest tests/unit/domain tests/unit/cue tests/cli_runtime -k todo は92件、make lint はテスト変数の型修正後成功（各 exit 0）。
+- S-02 973d785da86ec7a9df5b836a37e34c59bf0c9d0d。uv run pytest -q tests/unit/domain/test_todo_record.py -k handoff は未知の answer で1件失敗（exit 1）。親の検査を子分岐の前に置き、uv run pytest tests/unit/domain -k todo は53件、make lint とも exit 0。
