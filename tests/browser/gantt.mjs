@@ -42,6 +42,7 @@ window.checkViewport=async()=>{
   toggle.click();
   await frame(); await frame();
   check(scroll().scrollTop===800 && scroll().scrollLeft===400,"lost scroll position");
+  checkProgressBackdrop();
   hit("[data-expand]");
   await frame();
   for(let i=0;i<5;i++) find("[data-resize]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
@@ -61,6 +62,8 @@ window.checkViewport=async()=>{
   hit("[data-locate]");
   await frame();
   visible(row.querySelector(".gt-box"));
+  check(scroll().scrollLeft>0 && find(".is-poff .gt-progress"),"horizontal scroll with dimmed parents");
+  checkProgressBackdrop();
   hit(".gt-relations summary");
   hit("[data-bundle]");
   await frame();
@@ -196,6 +199,23 @@ function checkFrames(folded=false) {
       near(rect.left,ticks[0].left+2*depth) && near(rect.right,ticks[end-1].right-2*depth),"frame bounds #"+n);
   }
 }
+window.checkProxyColumn=async width=>{
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>find('[data-number="82"]'),"expanded #82");
+  hit('[data-number="86"] .gt-name');
+  await until(()=>picked(86) && all(".gt-link").length===2,"selected #86");
+  const center=el=>{const r=el.getBoundingClientRect();return r.left+r.width/2;};
+  const tick=()=>find('[data-column="2"]');
+  check(tick().getBoundingClientRect().width===width,"second column width");
+  check(Math.abs(center(find('[data-number="82"] .gt-box'))-center(tick()))<1,"#82 column");
+  hit('[data-toggle="80"]');
+  const proxy=()=>find('[data-number="80"] .gt-anchor [data-proxy="2"]');
+  await until(proxy,"folded #82");
+  await frame();
+  check(Math.abs(center(proxy())-center(tick()))<1,"#82 proxy column "+width);
+  window.auditArrows(["81→82","82→86"]);
+};
 window.checkScale=async uneven=>{
   await window.checkRange("all");
   hit("[data-expand]");
@@ -449,7 +469,20 @@ const mark = el=>({shape:el.innerHTML,color:getComputedStyle(el).color});
 window.graphMarks=()=>Object.fromEntries(all(".gx-fh[data-id]").map(el=>
   [el.dataset.id,mark(el.querySelector(".st-ico"))]));
 
+// A sticky label must mask the moving grid even when the row is dimmed.
+function checkProgressBackdrop() {
+  const ctx=document.createElement("canvas").getContext("2d");
+  for(const meter of all(".gt-progress")){
+    const label=meter.closest(".gt-label"), style=getComputedStyle(label);
+    ctx.clearRect(0,0,1,1);
+    ctx.fillStyle=style.backgroundColor;
+    ctx.fillRect(0,0,1,1);
+    check(ctx.getImageData(0,0,1,1).data[3]===255 && +style.opacity===1,
+      "transparent progress backdrop "+label.closest(".gt-row").dataset.number);
+  }
+}
 window.progressAudit=reference=>{
+  checkProgressBackdrop();
   const frames=all(".gt-frame"), results={};
   check(frames.length>0 && !find(".gt-diamond") && !find(".gt-body").textContent.includes("◇"),"parent frames");
   window.geometry();

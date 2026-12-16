@@ -20,7 +20,7 @@
 .gt-title { flex:1; }
 .gt-label b,.gt-counts,.gt-label small { font-size:10.5px; font-variant-numeric:tabular-nums; color:var(--ds-muted); }
 .gt-label b { max-width:5em; overflow:hidden; text-overflow:ellipsis; }
-.gt-row[data-kind="initiative"] .gt-label { border-top:2px solid var(--ds-accent); background:var(--ds-accent-soft); font-weight:700; }
+.gt-row[data-kind="initiative"] .gt-label { border-top:2px solid var(--ds-accent); background:linear-gradient(var(--ds-accent-soft),var(--ds-accent-soft)) var(--ds-bg-2); font-weight:700; }
 .gt-row[data-kind="epic"] .gt-name { font-weight:700; }
 .gt-tip { display:none; position:fixed; pointer-events:none; inset:auto 12px 12px auto; width:min(430px,90vw); padding:12px; white-space:normal; overflow-wrap:anywhere; line-height:1.55; background:var(--ds-surface); box-shadow:var(--ds-shadow-l); border-radius:8px; }
 .gt-row:has(.gt-name:hover,.gt-box:hover,:focus-visible) .gt-label { z-index:11; }
@@ -88,7 +88,7 @@
 .gt-info details { display:inline-block; vertical-align:top; }
 .gt-info details[open] { display:block; }
 .gt-row.is-poff .gt-box { opacity:.3; }
-.gt-row.is-poff .gt-label { opacity:.35; }
+.gt-row.is-poff .gt-label > :not(.gt-tip) { opacity:.35; }
 .gt-note { max-width:min(35%, max(0px, var(--label) - 216px)); }
 .gt-prereq { height:2px; bottom:0; z-index:2; }
 .gt-stage { display:flex; flex:1; min-height:0; position:relative; }

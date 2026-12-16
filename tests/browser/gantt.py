@@ -93,6 +93,8 @@ def congestion():
         node(83, "issue", parent=80, blocked_by=(82,)),
         node(84, "epic", parent=1),
         node(85, "issue", parent=84, blocked_by=(81,)),
+        node(87, "epic", parent=1),
+        node(86, "issue", parent=87, blocked_by=(82,)),
     )
 
 
@@ -101,6 +103,18 @@ def closed_cycle():
 
     data = snapshot(closed(6, "initiative"), closed(7, "initiative"))
     return apply_changes(data, [AddBlockedBy(6, 7), AddBlockedBy(7, 6)], at=data.fetched_at, command="fixture")
+
+
+def use_alternating_widths(page):
+    page.locator("a.tab:visible").first.click()
+    page.wait_for_selector(".gx-box")
+    page.evaluate("""async () => {
+        const view = (await import("/assets/views/gantt.js")).default;
+        const render = view.render;
+        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
+    }""")
+    page.locator('a.tab:visible[href$="/gantt"]').click()
+    page.wait_for_selector(".gt-world")
 
 
 def check_selection(page, output, capture):
@@ -313,15 +327,7 @@ def exercise(browser, base, output, state):
     page.evaluate("window.checkViewport()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     uniform = page.evaluate("window.checkScale(false)")
-    page.locator("a.tab:visible").first.click()
-    page.wait_for_selector(".gx-box")
-    page.evaluate("""async () => {
-        const view = (await import("/assets/views/gantt.js")).default;
-        const render = view.render;
-        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
-    }""")
-    page.locator('a.tab:visible[href$="/gantt"]').click()
-    page.wait_for_selector(".gt-world")
+    use_alternating_widths(page)
     assert page.evaluate("window.checkScale(true)") == uniform
     page.goto(f"{base}/r/github.com/o/cycle/gantt")
     page.wait_for_selector('[data-code="DEPENDENCY_CYCLE"]')
@@ -395,6 +401,9 @@ def exercise(browser, base, output, state):
                 )
                 capture(output / f"focus-{number}-{index}.png")
             page.locator(".gt-relations summary").click()
+    page.evaluate("window.checkProxyColumn(48)")
+    use_alternating_widths(page)
+    page.evaluate("window.checkProxyColumn(72)")
     response = page.request.get(f"{base}/api/v1/r/github.com/o/r/gantt?range=all")
     assert response.ok
     edges = response.json()["gantt"]["edges"]
