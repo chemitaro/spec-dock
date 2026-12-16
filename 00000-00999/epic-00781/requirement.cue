@@ -14,19 +14,24 @@ constraints: [
 	"保存後の既存 canonical 同期により本文と回答の旧版も GitHub に残り得る。公開範囲はリポジトリと同じ。秘密を書かない。CLI の既存の秘匿処理を維持する。",
 ]
 decisions: [
+	"2026-12-16 本人の追加決定（company-os 20261216-no-block-on-owner.md「本人による追加」2回目、統括伝言 msg_b867c8ede117、coordinate references/questions.md §4）。判断に要る情報・分析・推奨を一枚の todo にそろえる。decide 登録検査とその check 警告は別の iss-00786。",
 	"2026-12-16 統括回答 msg_e8cac8cb71b1。CTO の R4・R5 の open → answered → done 案から変更。未回収のときだけ answered。collect 後は open（回収済み・対応中）。done まで追記で再び answered。親単位、同梱描画、個人認証なし・単独画面を採用。",
 	"同日、統括指定で 0.9.19。CTO 伝言 msg_039cddfb02a1 に従いスマホ幅も仮置きで審査する。",
 ]
 questions: ["本人の t-5cwq（iphone / mac）。R-10 だけ仮置き・未採用（t-5cwq の答え待ち）。統括が回答を反映する。"]
 requirements: {
+	"R-11": {
+		title: "判断シートを一枚で読んで答える"
+		acceptance: ["同じ親の詳細に①何を決めるか、②背景と事実、③選択肢ごとの影響、④分析と推奨・理由、⑤止まる仕事と進める仕事、⑥期限と回答後の担当・行動がこの順に見出しまたは番号で区切られ、別ページを開かずに読める。", "本文の直後に選択肢と文字で強調した推奨・理由、その近くに回答欄があり、画面を切り替えずに回答できる。", "題だけの旧 todo（body が null、選択肢なし、推奨なし）も一覧・詳細で題と状態を読め、空の部品や例外がなく、開いた親に回答できる。"]
+	}
 	"R-01": {
 		title: "本文を html-explain と共通の書式・見た目で読む"
-		acceptance: ["--body と --body-file、update の保存値は原文。既存の日本語平文の改行、空行、記号を詳細の DOM で読め、前付け不要。見出し・表・コード・:::summary・:::warning・:::compare が配布 DS の構造と装飾で描かれる。", "plantuml の囲みを複数置くと正常な各図に読める SVG が1枚あり、原文も確認できる。前後の文・選択肢・推奨理由は残る。"]
+		acceptance: ["--body と --body-file、update の保存値は原文。既存の日本語平文の改行、空行、記号を詳細の DOM で読め、前付け不要。見出し・表・コード・:::summary・:::warning・:::compare が配布 DS の構造と装飾で描かれる。", "plantuml の囲みを複数置くとシーケンス図と Graphviz を使う構成図の各図に読める SVG が1枚あり、原文も確認できる。前後の文・選択肢・推奨理由は残る。"]
 	}
 	"R-02": {title: "資料を明示的に開く", acceptance: ["本文の絶対 http/https リンク（Tailscale 配信を含む）はクリックで別タブに開ける。表示だけで先読みせず、開いた先に参照元と opener を渡さない。"]}
 	"R-03": {title: "詳細から自由文で答える", acceptance: ["単独画面の開いた親にラベル付き textarea と「回答」ボタンが各1つ。改行で送らない。選択肢と推奨を併記し、選択を強制しない。", "成功後の GET と JSON に同じ複数行、サーバー UTC 時刻、human、status=answered、resolution=null がある。子・Scope・他の todo は変わらない。"]}
 	"R-04": {title: "訂正と追記を分ける", acceptance: ["甲→乙と直すと両方の原文・時刻が履歴に残り、回収対象は乙だけ。回収後は乙を直せず、丙の追記で新しい回答が回収待ちになる。詳細と show で同秒でも順序と区切りが分かる。"]}
-	"R-05": {title: "未回収の回答を隠さない", acceptance: ["本人の横断・個別の既定一覧で未回答、回答済み・回収待ち、回収済み・対応中が別の組になる。CLI の明示的な answered 一覧で回収待ちを先頭から読め、既定 list にも件数が出る。", "answered は未完了の数と blocks に残る。親の done（子をまとめる場合を含む）・cancel・snooze で回収を飛ばせない。collect だけでは閉じず、反映後に既存 done で閉じ、履歴を保持する。従来の外部回答による完了は維持。"]}
+	"R-05": {title: "未回収の回答を隠さない", acceptance: ["本人の横断・個別の既定一覧で未回答、回答済み・回収待ち、回収済み・対応中が別の組になる。CLI の明示的な answered 一覧で回収待ちを先頭から読め、既定 list にも件数が出る。", "answered は未完了の数と blocks に残る。親の done（子をまとめる場合を含む）・cancel・snooze で回収を飛ばせない。collect だけでは閉じず、反映後に最新の回収 ID を指定した done で閉じ、履歴を保持する。追記を別の担当が再回収した後も古い回収 ID では閉じられない。回答歴のない従来の外部回答による完了は維持。"]}
 	"R-06": {title: "CLI で探し、受け取った版を確かめる", acceptance: ["todo list --status answered --json と --all-repositories 併用時の data.result.items に対象の repository・id・未回収本文があり、別 repo の同じ ID を混同しない。--repository による絞り込み、部分障害の警告を維持。", "todo show ID と show REF のテキストと JSON が全回答・訂正・回収時刻を示す。todo collect ID は対象 checkout の最新の未回収版を返して回収済みにし、直後の answered 一覧から消える。dry-run は無変更。"]}
 	"R-07": {title: "同じ記録を引き継ぐ", acceptance: ["既存の todos/YYYY-MM/t-xxxx.json だけに回答を含め、旧記録は読み出しで変化しない。未知欄を保持。todo check で Python と CUE が正常例を通し、不正な状態・履歴を拒否。直接の GitHub 通信、通知は0件。"]}
 	"R-08": {title: "表示と保存の境界を守る", acceptance: ["本文・リンク・SVG・回答に含まれるスクリプトやイベントが実行されず、描画で外部リクエストと回答 POST は0件。図も外部へ送らない。", "単独画面で明示的に押した場合だけ送信。埋込、再描画、空白のみ、異なる Origin、専用ヘッダーなし、不正 JSON、非表示・曖昧な保存先、古い版の拒否で回答ファイルの変更は0件。"]}
