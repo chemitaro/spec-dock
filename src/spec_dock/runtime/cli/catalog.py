@@ -766,6 +766,36 @@ def _example(leaf: str) -> str:
     return " ".join(words)
 
 
+_VERSION_STOP = (
+    "A mismatched or unverified version stops even --dry-run at entry (exit 3)."
+    " Check details.next_step and installation show before retrying."
+)
+_VERSION_HELP = {
+    "active show": (
+        "Read results with warnings SPEC_DOCK_VERSION_MISMATCH or SPEC_DOCK_VERSION_UNVERIFIED."
+        " Inspect installation show before any change. A warning grants no permission."
+    ),
+    "work finish": _VERSION_STOP + " Keep the selection and use a verified matching CLI to continue.",
+    "installation uninstall": _VERSION_STOP + " Use a verified matching CLI.",
+    "installation show": (
+        "Compare versions and inspect each asset separately, even on match."
+        " For package_older select a verified matching CLI. Investigate undetermined before changing anything."
+    ),
+    "installation update": (
+        "Stop on package_older and select a verified matching CLI. Plan known-old or missing files"
+        " with --dry-run after approval. Inspect unknown or unsafe files manually. Never edit just the version file."
+    ),
+    "canonical sync": (
+        "A single checkout stops on a mismatched or unverified version (exit 3). Inspect installation show."
+        " --registered saves independently of checkout versions. The ledger check below applies to single sync."
+    ),
+    "canonical check": (
+        "Check the specified commit with the intended wheel. A known-old version alone warns (exit 0)."
+        " STATIC_ASSET_INVALID fails (exit 7). Inspect failures before rollout."
+    ),
+}
+
+
 def _help_spec(leaf: str) -> HelpSpec:
     arguments = {name for argument in LEAF_ARGUMENTS[leaf] for name in argument.names}
     if leaf.startswith(("scope create", "scope import")):
@@ -1128,6 +1158,19 @@ def _help_spec(leaf: str) -> HelpSpec:
         )
     else:
         confirmation = "No final confirmation is required for this leaf."
+    if leaf == "installation show":
+        json_data = (
+            "data.result: target, package_version, version_file, relation (match, checkout_older,"
+            " package_older, undetermined), reason, workspace and assets[].path and classification."
+        )
+    if leaf in _VERSION_HELP:
+        preconditions += " " + _VERSION_HELP[leaf]
+        if leaf in {"work finish", "installation update", "installation uninstall", "canonical sync"}:
+            preconditions += (
+                " Before requesting or planning changes, verify the shared freeze-ledger.json with the owner."
+                " If frozen or unconfirmed, do not proceed."
+            )
+        preconditions += " See spec-dock/docs/migration.md (static資産の更新・削除)."
     return HelpSpec(
         target=target,
         reads=reads,

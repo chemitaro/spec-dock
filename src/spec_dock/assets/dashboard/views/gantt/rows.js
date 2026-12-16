@@ -1,11 +1,14 @@
 import { counts } from "./selection.js";
-import { esc, stateMark, STATES } from "../../core/ui.js";
+import { descendants, tally, boxShell, frameShell, scopeMark } from "../graph/draw.js";
+import { sbar, humanCount, idleText } from "../graph/marks.js";
+import { esc, STATES } from "../../core/ui.js";
 
-export function scale(max, width = () => 182) {
+export function scale(max, width = () => 48) {
   const ends = [0];
   for (let i = 1; i <= max; i++) ends.push(ends[i - 1] + width(i));
   return {
-    max, width: ends[max],
+    max, ends, column: x => ends.findIndex(end => end > x),
+    width: ends[max],
     center: i => (ends[i - 1] + ends[i]) / 2,
     interval: (i, j) => ({ left: ends[i - 1], width: ends[j] - ends[i - 1] }),
   };
@@ -28,6 +31,10 @@ export function prepare(chart, open, width) {
   function visit(n) {
     n.children.forEach(visit);
     n.children.sort(compare);
+    const positions = [n.stage,...n.children.flatMap(k=>[k.first,k.last])].filter(Boolean);
+    n.first = positions.length ? Math.min(...positions) : null;
+    n.last = positions.length ? Math.max(...positions) : null;
+    n.unplaced = !n.stage || n.children.some(k=>k.unplaced);
     if (n.kind === "issue") {
       n.start = n.end = n.stage;
       n.unknown = Number(!n.stage);
@@ -41,7 +48,12 @@ export function prepare(chart, open, width) {
   for (const list of [roots, loose]) { list.forEach(visit); list.sort(compare); }
   const ids = new Set(chart.nodes.map(n => n.id));
   for (const key of open) if (!ids.has(key.split(":")[0]) && !key.startsWith("root:")) open.delete(key);
-  Object.assign(chart, { roots, loose, outside, axis: scale(max, width) });
+  const kids = new Map();
+  for (const s of chart.byId.values()) {
+    if (!kids.has(s.parent_id)) kids.set(s.parent_id,[]);
+    kids.get(s.parent_id).push(s);
+  }
+  Object.assign(chart, { roots, loose, outside, desc:descendants({kids}), max, axis:scale(max+1,width) });
 }
 
 // Every real endpoint has exactly one visible owner, including recursively hidden groups.
@@ -76,6 +88,7 @@ export function visible(chart, open) {
       owners.set(n.number, row);
       if (open.has(n.id)) siblings(n.children, depth + 1, n.id);
       else n.children.forEach(k => hide(k, row));
+      row.bottom = rows.length-1;
     }
   }
   siblings(chart.roots, 0, "root:main");
@@ -99,8 +112,8 @@ function summary(n) {
 function details(n) {
   const r = n.readiness;
   const reasons = [...r.blockers.map(b => `#${b.number} ${b.role} ${b.observed_state}`), ...r.unknown.map(u => u.message)];
-  return `<details><summary>${esc(n.lifecycle)} · ${esc(n.reason.text)}</summary>${esc(n.state)} / ${esc(r.state)}
-    開始可 ${r.ready ? "はい" : "いいえ"} · 作業中 ${r.in_progress ? "はい" : "いいえ"} ${esc(reasons.join("、"))}</details>`;
+  return `<div>${esc(n.lifecycle)} · ${esc(n.reason.text)} ${esc(n.state)} / ${esc(r.state)}
+    開始可 ${r.ready ? "はい" : "いいえ"} · 作業中 ${r.in_progress ? "はい" : "いいえ"} ${esc(reasons.join("、"))}</div>`;
 }
 function group(row) {
   const { type, members, closed, key } = row;
@@ -110,35 +123,72 @@ function group(row) {
     完了${done}・取りやめ${cancelled}・他${members.length-done-cancelled}</button>`;
 }
 
+export function explanation(n,chart) {
+  const codes = n.diagnostics.map(d => `${d.code} #${d.cause}`).join("、");
+  const status = esc(n.lifecycle + (codes ? " · "+codes : ""));
+  const diagnosis = n.diagnostics.map(d => d.code.includes("CYCLE") ? "依存の循環" :
+    d.code==="DEPENDENCY_NOT_IN_SNAPSHOT" ? "観測にない依存先" : "").filter(Boolean);
+  const identity = `#${n.number} ${esc(n.title)} · ${esc(n.kind)} ${esc(n.id || "")}`;
+  if (!n.id) return `<div>${status}</div>${identity} ${diagnosis.join(" ")}`;
+  const s = chart.byId.get(n.id), human = humanCount(s).count;
+  const work = n.summary ? `作業 ${n.start ? n.start+"〜"+n.end : "なし"} ${n.unknown ? "判明分・未定"+n.unknown+"件" : ""} 完了位置 ${n.stage ?? "未定"}` : "";
+  return `${identity}<br>${esc(STATES[n.state].label)} · ${status} ${diagnosis.join(" ")}
+    ${esc(idleText(s,chart.byId))} PR ${esc(s.pr?.state || s.merge || "—")} 後続 ${s.downstream ?? 0} 人 ${human}
+    <br>着手の順 ${n.stage ?? "未定"} ${summary(n)} ${work}
+    <br>${counts(n.incoming,"入")} ${counts(n.outgoing,"出")} ${details(n)}`;
+}
+
+const short = n => n>999 ? "999+" : n;
 function rowHtml(row, chart, open) {
   if (row.heading) return `<h3 class="gt-heading">${row.heading}</h3>`;
   const { n, key, depth } = row, { axis, byId } = chart;
   const attrs = n?.id ? `data-number="${n.number}" data-stage="${n.stage ?? ""}" tabindex="0"` : "";
-  const reason = n?.diagnostics.map(d => `${d.code} #${d.cause}`).join("、");
-  const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button> ` : "";
-  const label = n ? `${toggle}<b>#${n.number} ${esc(n.title)}</b> <small>${esc(n.kind)}</small>
-    <div>${n.id ? summary(n) + details(n) : esc(n.lifecycle) + (reason ? " · " : "")}${esc(reason)}</div>` : group(row);
-  if (!n && !row.closed) return `<div class="gt-row"><div class="gt-label">${label}</div></div>`;
-  const parent = n?.summary;
-  const band = parent && n.start ? `<div class="gt-work" data-interval="${n.start}-${n.end}" style="${spanStyle(axis.interval(n.start,n.end))}"></div>` : "";
-  const pos = n?.stage ? axis.interval(n.stage,n.stage) : { left:axis.width, width:182 };
-  const mark = n?.id ? stateMark(byId.get(n.id), byId, {motion:true}) : "";
-  const point = parent ? `<strong class="gt-diamond gt-end" data-stage="${n.stage ?? ""}" title="${n.stage ? "完了段 " + n.stage : "未確定"}">◇</strong>` : "";
-  return `<div class="gt-row" data-row="${esc(key)}" ${attrs} data-st="${n?.state ?? "unknown"}">
-    <div class="gt-label" style="padding-left:${8+depth*12}px">${label}
-      ${n?.id ? `<div class="gt-counts">${counts(n.incoming,"入")}${counts(n.outgoing,"出")}</div>` : ""}
-      <strong class="gt-note"></strong></div>
-    <div class="gt-track">${band}<div class="gt-extra"></div><div class="gt-cell" style="${spanStyle(pos)}">${point}<span class="gt-anchor"></span>
-      <div class="gt-box ${parent ? "gt-parent" : "gt-end"}">${mark}
-      ${n ? `#${n.number} ${n.id ? esc(STATES[n.state].label) : esc(n.lifecycle)}` : "集約"}
-      ${n?.unknown ? `<div>${n.start ? "判明分・" : ""}未確定 ${n.unknown}件</div>` : ""}
-      ${n && !n.id ? "" : '<div class="gt-agents"></div>'}</div></div></div></div>`;
+  const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button>` : "";
+  const c = n?.summary?.counts, s = byId.get(n?.id), human = s && humanCount(s).count;
+  const title = n ? `<span class="gt-name" tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}">
+    <b>#${n.number}</b><span class="gt-title">${esc(n.title || n.kind)}</span>
+    ${c ? `<small>${c.completed}/${Object.values(c).reduce((a,b)=>a+b,0)}</small>` : ""}
+    ${human ? `<small>人 ${human}</small>` : ""}
+    <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
+  const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span></div>` : "";
+  const stage = n?.stage || axis.max;
+  let frame = "", ratio = "";
+  if (n?.summary) {
+    const a = n.first || axis.max, z = n.unplaced ? axis.max : n.last;
+    const span = axis.interval(a,z), pad = 2*depth;
+    frame = frameShell(s," gt-frame",`data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
+    const {cnt,total} = tally(chart,n.id);
+    ratio = sbar(cnt,total,28);
+  }
+  const contents = (s ? scopeMark(s,byId) : "") + (n?.diagnostics.length ? "<em>!</em>" : "")
+    + (n && !s ? "" : '<span class="gt-agents"></span>') + ratio;
+  const box = s ? boxShell(s," gt-box gt-end",`tabindex="0" role="button" aria-label="#${n.number} ${esc(n.title)}"`,contents)
+    : `<div class="gt-box gt-end">${contents}</div>`;
+  return `<div class="gt-unit"><div class="gt-row" data-row="${esc(key)}" ${attrs} data-kind="${n?.kind || "group"}" data-st="${n?.state ?? "unknown"}">
+    <div class="gt-label" style="padding-left:${3+depth*10}px">${toggle}${title}<strong class="gt-note"></strong>${tip}</div>
+    <div class="gt-track">${frame}<div class="gt-extra"></div><span class="gt-anchor"></span>
+    <div class="gt-cell" style="${spanStyle(axis.interval(stage,stage))}">${!n && !row.closed ? "" : box}</div></div></div>
+    <div class="gt-tray" style="margin-left:calc(var(--label) + ${axis.ends[stage-1]}px)"></div></div>`;
+}
+
+export function sizeFrames(root,layout) {
+  const units = [...root.querySelectorAll(".gt-unit")];
+  const rects = units.map(u=>u.getBoundingClientRect());
+  let i = 0;
+  const heights = layout.rows.map((row,j)=>{
+    if (row.heading) { i++; return; }
+    if (row.n?.summary) return [units[j-i].querySelector(".gt-frame"),rects[row.bottom-i].bottom-rects[j-i].top-row.depth];
+  });
+  for (const entry of heights) if (entry) entry[0].style.height = entry[1]+"px";
 }
 
 export function table(chart, open, layout) {
   const { axis } = chart;
-  const ticks = Array.from({length:axis.max}, (_,i) => `<b class="gt-tick" style="${spanStyle(axis.interval(i+1,i+1))}">段 ${i+1}</b>`);
-  return `<div class="gt-scroll"><div class="gt-world" style="--track:${axis.width+182}px">
-    <div class="gt-axis"><div class="gt-label">対象 · 作業帯 ━　完了 ◇</div><div class="gt-track">${ticks.join("")}<b style="left:${axis.width}px">未確定・集約</b></div></div>
-    <div class="gt-spacer"></div><div class="gx gt-overlay"><div class="gx-world"></div></div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}<svg class="gt-links" aria-hidden="true"></svg></div></div>`;
+  const ticks = axis.ends.slice(1).map((_,i) => `<button class="gt-tick" data-column="${i+1}" style="${spanStyle(axis.interval(i+1,i+1))}">${i===chart.max ? "未定" : i+1}</button>`);
+  const grid = axis.ends.map(x=>`<i style="left:${x}px"></i>`).join("");
+  return `<div class="gx gt-scroll"><div class="gt-world" style="--track:${axis.width}px">
+    <div class="gt-axis"><div class="gt-label">着手の順<button data-resize aria-label="固定列の幅を変更">↔</button></div><div class="gt-track">${ticks.join("")}</div></div>
+    <div class="gt-spacer"></div><div class="gt-overlay"><div class="gx-world"></div></div>
+    <div class="gt-body"><div class="gt-shades"></div><div class="gt-grid">${grid}</div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}</div>
+    <div class="gt-exceptions"></div><svg class="gx-edges gt-links" aria-hidden="true"></svg></div></div>`;
 }

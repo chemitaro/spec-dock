@@ -49,3 +49,12 @@ uv pip install --python "$d/env/bin/python" "$d"/dist/*.whl pytest playwright
 wheel の site-packages からロードしたことを確認し、一時の HOME、登録簿、人工のスナップショット、固定時計で DashboardServer と印の配信を loopback の空きポートに起動する。Git の読み取り結果は人工の StructureFacts に置き換える。通常のアプリが取得する設定・購読と同じ経路で模擬通知を渡す。実際の Orca、GitHub、利用中のカタログは使わない。
 
 明暗・通常幅と狭幅で構造の図と工程表の PNG を比較する。計測は 1440×900、キャッシュ無効、人工537件、6体、指揮5組。初期はナビゲーション開始、操作は入力時の performance.now() を起点に、対象の行・線・印が反映された次の requestAnimationFrame までを測る。通知は操作の間に同期的に差し込み、保持・復帰も検査する。各3回のミリ秒、50ms を超えたフレーム間隔の回数と最長、中央値と最大値を標準出力に出す。通常の pytest では Chrome は起動しない。
+
+### iss-00776 の比較と再撮影
+
+上の4コマンドを clean な各候補で実行する。基点は `708f15795` の wheel と S-01（`8fdcdf0d8`）の試験、候補は実装完了時の wheel と試験を組にする。各実行は別の出力先を使う。試験は読み込んだ site-packages の JS・CSS をソースと照合する。標準出力に機材・Chrome と各3回の時間、出力先に `run.json`、各 PNG と同名の `.state.json`（範囲、開閉、選択、スクロール座標、指揮、実行環境）、個別の計測 JSON を保存する。エラー時には例外と対象の番号・実辺をログで確認する。
+
+- `density` は全体へ切り替え全展開を1回押す。候補の `individual` は続けて #4、22、58、59、218、219 の配置ボタンを開く。基点は全展開時に既に個別印6体が開く。高さは行だけでなく軸と配置欄を含む。完全行のうち Scope だけの数は `visibleScopes`。末尾への移動は縦横とも実際のスクロール限界で確認する。
+- `selection-{row,column,cell,bar}` は crowd の #34 と第3列。実クリックで網掛けの端、見出し、依存、詳細を確認し、明暗の PNG で交点・単独の帯・背景・格子を検査する。凡例は `[data-help]` だけ。閉・開・Escape の PNG と HTML は `legend-*`。狭幅では `[data-act="view"]` の後に `[role="menuitemradio"][data-range="all"]`、広幅では `.tools-pc [data-range="all"]` を押す。
+- `crowd-13` は7件の鎖、34 は前後各4件、77 は7本の合流、85 は別 Epic から上向きに受ける例。`.gt-relations summary` を開き、`[data-bundle]` から1束ずつ追う。対応する `.gt-link[data-route]` が前面に出る。写しは `focus-*`。座標は SVG の回転を画面座標に戻し、実バーと照合する。矢尻位置、余計な折れ、矢尻欠落、破線の反転、格子の重ね順を崩した5例は検査が拒否し、復元後は通ることを確認する。
+- 別依頼の写しでは新しい環境を使い、元の撮影用ファイルは読み取り専用とする。行は `.gt-row[data-number="60"] .gt-name` または同じ行の `.gt-box`。空きセルは位置選択なので行の中央を押さない。親は `[data-toggle]`、配置は `[data-agents]`、個別印は同じ `.gt-unit` の `.gt-marks .orca-mark`。欠落行は `[data-row="outside-999"]`。依存の実端は `data-pairs`（例 `59→58`）、次数は `.is-p1` と `.is-p2`、終了は `.is-done`。#60 で #59→#58 の細い破線を確認し、#4 は出側の例として扱う。選択変更後は対象行の `data-highlight="selected"` と詳細、必要な線と印、次の描画フレームを待つ。旧資料の再制作・公開はこの試験には含まない。

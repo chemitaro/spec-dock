@@ -163,7 +163,9 @@ def test_list_screens_never_ask_for_motion_and_every_screen_draws_with_state_mar
         assert "stateMark(" in (ASSETS / rel).read_text(), rel
     graph = (ASSETS / "views" / "graph" / "draw.js").read_text()
     place = '<div class="gx-r1">'  # the box
-    assert re.search(re.escape(place) + r"\$\{M\.stateMark\(s, V\.ix\.byId, \{ motion: true", graph), place
+    assert place + "${scopeMark(s, V.ix.byId)}" in graph
+    assert "export const scopeMark = (s, byId) => M.stateMark(s, byId, { motion: true });" in graph
+    assert "scopeMark(s,byId)" in (ASSETS / "views/gantt/rows.js").read_text()
     panel = (ASSETS / "views" / "_shared" / "panel.js").read_text()  # the shared panel (iss-00587 D-05)
     # iss-00656 R-03: the panel's band keeps the state's color but no state mark (the chip shows the state)
     assert '<p class="pn-why" data-st="${esc(scope.state)}"' in panel and "stateMark(" not in panel
