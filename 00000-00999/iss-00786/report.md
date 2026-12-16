@@ -47,3 +47,13 @@ GPT の P1 を採用。AC7・D-03・S-02・T-04 に、隔離先から開発ブ�
 ## 検証
 
 scope check iss-00786 は終了0、誤り・警告・指摘なし。説明資料は同検査の範囲で確認。git status は clean、基準から HEAD の差分なし。実装試験と最終品質ゲートは後続担当。
+
+## Phase B 実装
+
+担当 impl（gpt-6.3-astra medium）。指定の開始 SHA、clean、直接選択と親、再審査の3ハッシュを確認。Python 3.11.10、UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。開始時 make lint 終了0。依頼に従い全試験は S-02 後に1回だけ実行し、plan.cue の status は変更せず本記録で進捗を示す。
+
+### S-01 完了 b7917f664829c2a996abb3cd11912778f7d43e14
+
+- uv run pytest -q tests/cli_runtime/test_issue549_todo.py -k 各選択名 --tb=short。decision_add は人の題だけの判断を受理、agent の空白本文を不足に数えず3失敗（終了1）→3合格（0）。partial_recommendation は missing が空で1失敗（1）→1合格（0）。decision_update は種類変更だけで受理し1失敗（1）→1合格（0）。
+- 更新候補と同値指定を検査し、通常と dry-run で拒否時の保存バイト・ファイル一覧・changesets の不変を確認。推奨片方の P2 は D-01 どおり単独の不足診断に固定。既存の v1 読取・状態操作は維持。
+- uv run pytest tests/unit/domain/test_todo_record.py tests/cli_runtime/test_issue549_todo.py は46合格（終了0）。make lint は初回 mypy のテスト変数型不一致（終了2）を変数分離で解消し最終終了0。git diff --check 終了0。
