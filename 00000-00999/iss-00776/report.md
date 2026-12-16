@@ -94,3 +94,7 @@ ID: "iss-00776"
 ### S-01 完了 8fdcdf0d8
 
 開始94c0b90b3で make lint 0。git rebase --ff 708f15795bd7445365ca94444cdcbc71feb11eaa は fast-forward、clean。git diff --name-status 94c0b90b3..HEAD の22ファイルは版判定と試験（.workbench/implement/iss-00776/start.md）。工程表への変更なし。tests/browser/gantt.py・gantt.mjs に測定と写しを追加。D-08 測定関数なし exit 1 → 実装後0、make lint 0。基点 .workbench/gantt.mOezcM、wheel SHA-256 97b1eb45d28b917f336924f53605a81753f10277791930915306d855fe5a4101。base.log に全3回の値と機材、density.json とPNG、構造のDOM。1440×900、全体全展開、①②共通で537件＋集約54行、完全5行（Scope 4）6列、65854×7772px（縦×横）、軸39、印6体指揮5組。#59 直接3本はいずれも下出・上入、4曲がり。初期中央値221ms、展開113.8ms。新画面と比較はS-06。
+
+### S-02 完了 d48583f57
+
+views/gantt.js・css、graph/draw.js・router.js、tests/js/dashboard_gantt.mjs・browser/gantt.py。uv run pytest -q tests/unit/presentation/test_dashboard_gantt_view.py は凡例ボタンなし exit 1 → 1 passed 0。uv run pytest -q tests/unit/presentation -k dashboard は724 passed 0、make lint 0。D-08 狭幅のメニューが通知と重なり1 → 下開きに直して0（.workbench/gantt.gjT2FT）。明暗×2幅、凡例開閉、循環、履歴、埋め込みと構造側の写し。
