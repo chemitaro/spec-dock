@@ -106,3 +106,7 @@ views/gantt.js・css、gantt/{rows,agents,commands}.js、tests/js/dashboard_gant
 ### S-04 完了 3c991182d
 
 views/gantt.js・css、gantt/{rows,agents,selection}.js、tests/js/dashboard_gantt.mjs・browser/gantt.py。単体で列帯なし、詳細GETなし各1 → 1 passed 0。uv run pytest -q tests/unit/presentation tests/integration -k dashboard 745 passed、make lint 0。D-08 は古い行中央クリック、狭幅で詳細が操作を覆う問題、模擬 open-button.js の応答を修正し1→0（.workbench/gantt.vDkU9l）。P3 は D-03 に従い範囲切替時に解除。版違いと遅着は破棄、再試行を表示。
+
+### S-05 完了 6c5e92ae0
+
+views/gantt.js・css、gantt/{rows,selection}.js、tests/js/dashboard_gantt.mjs・browser/gantt.{py,mjs}。単体の合流で3本（期待5本）、共通矢尻0（期待3）各1 → 1 passed 0。全体537/985辺・いま513/931辺・これから420/643辺の全1470選択を方向別の反復走査と比較。uv run pytest -q tests/unit/presentation tests/integration -k dashboard 745 passed、make lint、D-08 各0（.workbench/gantt.vzxEh7）。鎖#13 6本、密集#34 8本、#77 入7本、#85 上向き1本。右出22、上入21・下入1、全22本1曲がり。D-05のとおり中間バーを横切る場合と、幅が足りず矢尻の間隔が8px未満になる場合あり。内訳から単独強調。P2 は選択を増やさず、代理を押しても行・セルを変更しない。集約と未定は内訳から移動。
