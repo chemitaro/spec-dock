@@ -260,6 +260,13 @@ def render_text(
             stdout_lines.append(rendered)
         else:
             stdout_lines.extend(rendered.splitlines())
+    if (
+        result.command in ("dependency add", "dependency remove")
+        and result.status == "planned"
+        and isinstance(result.data, FamilyData)
+        and result.data.result.get("would_change") is False
+    ):
+        stdout_lines.append("登録済み・変更なし" if result.command == "dependency add" else "未登録・変更なし")
     for effect in result.effects:
         target = f" target={_text_escape(effect.target)}" if effect.target is not None else ""
         stdout_lines.append(f"effect {effect.kind} status={effect.status}{target}")
