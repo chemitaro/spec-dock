@@ -3,7 +3,7 @@ import { paintCommands } from "./gantt/commands.js";
 import { createOrcaWatch } from "./_shared/orca_marks.js";
 import { paintAgents } from "./gantt/agents.js";
 import { indexEdges, paintSelection } from "./gantt/selection.js";
-import { prepare, visible, table } from "./gantt/rows.js";
+import { prepare, visible, table, sizeFrames } from "./gantt/rows.js";
 import { gantt } from "../core/api.js";
 import { esc } from "../core/ui.js";
 import { bindViewMenu } from "./graph/view_menu.js";
@@ -29,7 +29,7 @@ let screen;
 function mount(root, ctx) {
   const menu = bindViewMenu(root);
   let help = false;
-  const open = new Set();
+  const open = new Set(), agents = new Set();
   const motion = createMotion(root);
   let layout, selected, frame;
   let dirty = true, placements;
@@ -43,7 +43,7 @@ function mount(root, ctx) {
       try {
         if (dirty) {
           dirty = false;
-          placements = paintAgents(root, ctx, layout, open);
+          placements = paintAgents(root, ctx, layout, agents);
         }
         paintCommands(root, ctx, layout, placements, motion);
       } catch {
@@ -52,6 +52,7 @@ function mount(root, ctx) {
         root.querySelector(".gx-world")?.replaceChildren();
         motion.watch(null);
       }
+      sizeFrames(root,layout);
       paintSelection(root, chart, layout, selected);
     });
   }
@@ -69,7 +70,23 @@ function mount(root, ctx) {
     root.querySelector(".gt-explanation").innerHTML = help ? legend() : "";
     button.focus({preventScroll:true});
   }
+  function setWidth(value) {
+    root.style.setProperty("--preferred",Math.max(146,Math.min(value,root.clientWidth-96))+"px");
+    paint();
+  }
+  let drag;
+  function startDrag(event) {
+    if (!event.target.closest("[data-resize]")) return;
+    event.target.setPointerCapture(event.pointerId);
+    drag = root.querySelector(".gt-label").getBoundingClientRect().width-event.clientX;
+  }
+  function move(event) { if (drag != null) setWidth(drag+event.clientX); }
+  function endDrag() { drag = null; }
   function keydown(event) {
+    if (event.target.hasAttribute("data-resize") && ["ArrowLeft","ArrowRight"].includes(event.key)) {
+      event.preventDefault();
+      return setWidth(root.querySelector(".gt-label").getBoundingClientRect().width+(event.key==="ArrowLeft"?-16:16));
+    }
     if (event.key === "Escape" && help) return toggleHelp();
     if (!chart || !current()) return;
     if (event.key === "Escape") { selected = null; paint(); }
@@ -106,7 +123,7 @@ function mount(root, ctx) {
         const n = layout.owners.get(selected.number)?.n;
         selected = n?.id === selected.id ? n : null;
       }
-      for (const row of root.querySelectorAll(".gt-row")) resize?.observe(row);
+      for (const row of root.querySelectorAll(".gt-unit")) resize?.observe(row);
       paint();
     }
     if (focusRange) root.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
@@ -151,8 +168,7 @@ function mount(root, ctx) {
     } else if (chart && button) {
       const b = button.dataset;
       if (b.agents) {
-        const id = chart.byNumber.get(Number(b.agents)).id;
-        if (!open.delete(id)) open.add(id);
+        if (!agents.delete(b.owner)) agents.add(b.owner);
         dirty = true;
         paint();
         return;
@@ -176,6 +192,8 @@ function mount(root, ctx) {
       root.querySelector(`[data-${attr}="${b[attr]}"]`)?.focus({preventScroll:true});
     }
   }
+  const handles = {pointerdown:startDrag,pointermove:move,lostpointercapture:endDrag};
+  for (const [name,fn] of Object.entries(handles)) root.addEventListener(name,fn);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
   return {
@@ -194,6 +212,7 @@ function mount(root, ctx) {
       } else draw();
     },
     dispose() {
+      for (const [name,fn] of Object.entries(handles)) root.removeEventListener(name,fn);
       menu.dispose();
       watch.stop();
       motion.stop();

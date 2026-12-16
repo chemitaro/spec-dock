@@ -161,7 +161,7 @@ def exercise(browser, base, output, state):
     page.evaluate("""async () => {
         const view = (await import("/assets/views/gantt.js")).default;
         const render = view.render;
-        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 170 : 260});
+        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
     }""")
     page.locator('a.tab:visible[href$="/gantt"]').click()
     page.wait_for_selector(".gt-world")
@@ -181,6 +181,10 @@ def exercise(browser, base, output, state):
     print("density", density, flush=True)
     page.screenshot(path=output / "density.png")
     (output / "density.json").write_text(json.dumps(density))
+    marks = page.evaluate("openMarks()")
+    print("with marks", marks, flush=True)
+    page.screenshot(path=output / "individual.png")
+    (output / "individual.json").write_text(json.dumps(marks))
     values: dict[str, list[float]] = {}
     for run in range(3):
         page.goto(f"{base}/r/github.com/o/r/gantt")

@@ -37,7 +37,7 @@ window.measureGantt=async()=>{
   };
   await until(()=>commands()===1 && all("[data-number]").length===3,"initial");
   results.initial=Math.round(performance.now()*10)/10;
-  const expanded=()=>all("[data-number]").length===537 && commands()===5 && all(".gt-marks .orca-mark").length===6;
+  const expanded=()=>all("[data-number]").length===537 && commands()===5 && all("[data-agents]").length===6;
   const collapsed=()=>all("[data-number]").length===3 && commands()===1;
   const range=span=>hit(`[data-range="${span}"]`);
   await measure("all",()=>range("all"),collapsed);
@@ -109,7 +109,7 @@ function checkLines(folded=false) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
       const mark = find(`.gt-marks [data-agent-id="${id}"]`);
-      const box = mark?.closest(".gt-box") || (folded && find('[data-number="4"] .gt-box'));
+      const box = mark || find(`[data-number="${id.slice(1)}"] .gt-box`) || (folded && find('[data-number="4"] .gt-box'));
       check(box,"command box "+id);
       const p = point(path,i);
       near(p.x,center(rect(mark || box)),"command x "+id);
@@ -121,24 +121,25 @@ window.checkScale=async uneven=>{
   await window.checkRange("all");
   hit("[data-expand]");
   await until(()=>commands()===5,"scale commands");
+  await openMarks();
   hit('[data-number="218"]');
   await until(()=>picked(218)&&all(".gt-link").length===2,"scale selection");
   const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
-  check(ticks.length>=2 && ticks.every((t,i)=>t.width===(uneven ? (i%2 ? 260 : 170) : 182)),"scale widths");
+  check(ticks.length>=2 && ticks.every((t,i)=>t.width===(uneven ? (i%2 ? 72 : 48) : 48)),"scale widths");
   window.geometry();
-  for (const band of all(".gt-work,.gt-prereq")) {
+  for (const band of all(".gt-prereq")) {
     const [a,z]=band.dataset.interval.split("-").map(Number);
     const r=band.getBoundingClientRect();
     check(Math.abs(r.left-ticks[a-1].left)<1 && Math.abs(r.right-ticks[z-1].right)<1,"band");
   }
-  check(find(".gt-prereq") && find(".gt-work"),"both bands");
+  check(find(".gt-prereq") && find(".gt-frame"),"both bands");
   await frame(); await frame();
   checkLines();
   const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
     all(".gt-link").map(el=>el.dataset.pairs)];
   const before=signature();
   // Make the marks wrap, forcing a block-size change and a second measurement.
-  const slot=()=>find('[data-number="58"] .gt-marks');
+  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-marks");
   window.news(true,6);
   await until(()=>slot().querySelectorAll(".orca-mark").length===7,"more agents");
   await frame(); await frame();
@@ -155,7 +156,8 @@ window.checkScale=async uneven=>{
 window.checkColors=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5 && all(".gt-marks .orca-mark").length===6,"six agents");
+  await until(()=>commands()===5 && all("[data-agents]").length===6,"six agents");
+  await openMarks();
   for(const state of ["ready","doing","done","blocked","unknown"]){
     const box=find(`[data-number][data-st="${state}"] .gt-box`);
     check(box && getComputedStyle(box).getPropertyValue("--st"),state);
@@ -188,8 +190,11 @@ window.density=async()=>{
   await until(()=>commands()===1,"initial commands");
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5 && all(".gt-marks .orca-mark").length===6,"individual marks");
-  return densityMetrics();
+  await until(()=>commands()===5 && all("[data-agents]").length===6,"individual marks");
+  const m=densityMetrics();
+  check(m.marks===0 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
+  check(all(".gt-row").every(el=>el.getBoundingClientRect().height===22),"row height");
+  return m;
 };
 function densityMetrics(){
   const scroll=find(".gt-scroll"), rect=el=>el.getBoundingClientRect();
@@ -198,9 +203,19 @@ function densityMetrics(){
   check(scopes.length===537 && new Set(scopes.map(el=>el.dataset.number)).size===537,"unique scopes");
   check(!scroll.scrollLeft&&!scroll.scrollTop&&!find("[data-highlight]"),"origin");
   const visible=rows.filter(el=>rect(el).top>=y&&rect(el).bottom<=top+scroll.clientHeight);
-  const ticks=all(".gt-tick").filter(el=>rect(el).left>=x&&rect(el).right<=left+scroll.clientWidth);
+  const ticks=all(".gt-tick").slice(0,-1).filter(el=>rect(el).left>=x&&rect(el).right<=left+scroll.clientWidth);
   return {rows:rows.length,scopes:scopes.length,groups:rows.length-scopes.length,
     visible:visible.length,visibleScopes:visible.filter(el=>el.dataset.number).length,columns:ticks.length,
     height:scroll.scrollHeight,width:scroll.scrollWidth,axis:rect(find(".gt-axis")).height,
     body:rows.reduce((v,r)=>v+rect(r).height,0),marks:all(".gt-marks .orca-mark").length,commands:commands()};
+}
+
+window.openMarks=async()=>{
+  for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
+  await until(()=>commands()===5&&all(".gt-marks .orca-mark").length===6,"six individual marks");
+  await frame();
+  return densityMetricsIfLarge();
+}
+function densityMetricsIfLarge(){
+  if(all(".gt-row[data-number]").length===537)return densityMetrics();
 }
