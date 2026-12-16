@@ -28,6 +28,9 @@ assert "pytest" not in sys.modules and "SPEC_DOCK_PYTEST" not in os.environ
 assert not any(key.startswith("PYTEST_") for key in os.environ)
 for cmd in ("launchctl", "systemctl", "loginctl"):
     assert shutil.which(cmd) == os.environ["OUTER"] + "/" + cmd
+from spec_dock.runtime.infra import json_store
+_rename = json_store._no_replace_rename_function()
+json_store._no_replace_rename_function = lambda: _rename
 sys.platform = "darwin"
 def account(uid):
     if not os.environ["ACCOUNT"]:
