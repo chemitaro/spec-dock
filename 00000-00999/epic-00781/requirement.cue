@@ -18,7 +18,7 @@ decisions: [
 	"2026-12-16 統括回答 msg_e8cac8cb71b1。CTO の R4・R5 の open → answered → done 案から変更。未回収のときだけ answered。collect 後は open（回収済み・対応中）。done まで追記で再び answered。親単位、同梱描画、個人認証なし・単独画面を採用。",
 	"同日、統括指定で 0.9.19。CTO 伝言 msg_039cddfb02a1 に従いスマホ幅も仮置きで審査する。",
 ]
-questions: ["本人の t-5cwq（iphone / mac）。R-10 だけ仮置き・未採用（t-5cwq の答え待ち）。統括が回答を反映する。"]
+questions: []
 requirements: {
 	"R-11": {
 		title: "判断シートを一枚で読んで答える"
@@ -36,7 +36,7 @@ requirements: {
 	"R-07": {title: "同じ記録を引き継ぐ", acceptance: ["既存の todos/YYYY-MM/t-xxxx.json だけに回答を含め、旧記録は読み出しで変化しない。未知欄を保持。todo check で Python と CUE が正常例を通し、不正な状態・履歴を拒否。直接の GitHub 通信、通知は0件。"]}
 	"R-08": {title: "表示と保存の境界を守る", acceptance: ["本文・リンク・SVG・回答に含まれるスクリプトやイベントが実行されず、描画で外部リクエストと回答 POST は0件。図も外部へ送らない。", "単独画面で明示的に押した場合だけ送信。埋込、再描画、空白のみ、異なる Origin、専用ヘッダーなし、不正 JSON、非表示・曖昧な保存先、古い版の拒否で回答ファイルの変更は0件。"]}
 	"R-09": {title: "登録から反映までの手順を配る", acceptance: ["配布 docs と spec-dock skill が例、公開範囲、回答を調べるタイミング、回収・反映・完了と競合復旧を案内する。隔離 consumer で例を辿れ、CTO 宛て変更要点が明示される。"]}
-	"R-10": {title: "スマホ幅の詳細（仮置き・未採用）", acceptance: ["t-5cwq の答え待ち。390 CSS px でページの scrollWidth が clientWidth 以下。長い URL・図・表・選択肢・複数行入力が欠けず、タップで回答・訂正・追記ができる。"]}
+	"R-10": {title: "スマホ幅の詳細（採用（本人が t-5cwq で iphone を選択、2026-12-16））", acceptance: ["390 CSS px でページの scrollWidth が clientWidth 以下。長い URL・図・表・選択肢・複数行入力が欠けず、タップで回答・訂正・追記ができる。"]}
 }
 failures: {
 	"F-01": {title: "図の構文誤り・部品欠落・禁止記法", impact: "資料が読めない", recovery: "該当箇所に理由と安全な原文を表示し、残りの本文と回答操作を残す。"}

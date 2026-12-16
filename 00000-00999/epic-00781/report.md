@@ -65,3 +65,7 @@ review-run 0.3.3、kind=spec。審査ディレクトリは `/Volumes/990p2t/work
 ## 統括による変更（2026-12-16、仕様の合格の後）
 
 - design.cue の D-10：iss-00782（A）の仕様化で、`collect` の追加により公開 leaf が 84→85 になり、既存の試験（test_issue436_docs.py、test_cli_docs_vnext.py、test_issue748_distribution.py）が provider の reference_cli.md・README.md・cli-redesign-guide.html と dogfood・wheel の一致を求めるため、「後続 D1 の明示した静的更新工程でだけ」と A の単独の全試験合格が両立しないと分かった（iss-00782 の担当の問い）。統括の判断で、A の実装の工程でも、その3文書の公開契約・inventory・列挙試験の更新に限り、D-10 と同じ手順（隔離確認、外部 backup、dry-run、差分の限定）で A の実装 worktree だけを対象に installation update を許すよう、D-10 の文を直した。D1 は利用手順と最終の同期を受け持つ。spec-review はやり直していない（範囲を A と D に分ける手順の追加で、受け入れの意味は変えない）。
+
+## 統括による変更（2026-12-16、本人の t-5cwq の答え）
+
+本人が t-5cwq で iphone（出先で iPhone でも見えるようにする）を選んだ（CTO の status msg_221a78dec1fd）。スマホの幅の要件の「仮置き・未採用」を「採用」に直し、未決の問い（questions）から外した。要件・受け入れの中身は変えていないので、仕様の審査はやり直していない。plan.cue の mobile の戻し方は記録として残した。

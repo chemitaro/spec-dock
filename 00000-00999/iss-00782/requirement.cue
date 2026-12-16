@@ -15,7 +15,7 @@ decisions: [
 	"同日、本人の追加決定 msg_b867c8ede117 と coordinate references/questions.md §4。問い・事実・選択肢の影響・分析と推奨理由・止まる仕事と進む仕事・期限と回答後の担当行動を一枚にする。A は本文と選択肢等を保存したまま引き継ぐ。",
 ]
 constraints: ["既存のローカル排他と信頼できる利用者環境が前提。human は経路を表し本人認証ではない。訂正前の文も canonical 同期で GitHub に残り得る。秘密を書かず、表示では既存のマスクを優先する。"]
-questions: ["スマホ幅は仮置き・未採用（t-5cwq の答え待ち）。本人が iphone / mac を決め、統括が反映。A の保存・CLI に幅依存の条件はない。"]
+questions: []
 requirements: {
 	"R-03": {
 		title: "本人の回答を同じ親に残す"

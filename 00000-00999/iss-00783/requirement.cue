@@ -17,7 +17,7 @@ decisions: [
 	"2026-12-16 統括依頼 ctx_320fc4701b20 と Epic D-08〜11。読む部分を独立して検証し、同梱部品でローカルに描く。",
 	"2026-12-16 本人の追加決定（統括伝言 msg_b867c8ede117、coordinate references/questions.md §4）。書き手が判断材料を一枚にそろえる。見出しと番号付きの双方を扱う。",
 ]
-questions: ["本人の t-5cwq（iphone / mac）。R-10 は仮置き・未採用。統括が回答を反映する。"]
+questions: []
 requirements: {
 	"R-01": {
 		title: "保存した本文と図をその場で読む"
@@ -38,7 +38,7 @@ requirements: {
 			"表示の前後で todos/ のファイル集合と bytes が一致。親の既存の保護を維持し、隔離ページだけが同梱 Graphviz 用の WebAssembly を許す。回答 UI と書込経路を追加しない。",
 		]
 	}
-	"R-10": {title: "スマホ幅の詳細（仮置き・未採用）", acceptance: ["t-5cwq の答え待ち。390 CSS px でページと本文文書の scrollWidth が clientWidth 以下。長い URL・選択肢を折り返し、図は縮小と拡大、表・コードは領域内のスクロールで端まで読める。"]}
+	"R-10": {title: "スマホ幅の詳細（採用（本人が t-5cwq で iphone を選択、2026-12-16））", acceptance: ["390 CSS px でページと本文文書の scrollWidth が clientWidth 以下。長い URL・選択肢を折り返し、図は縮小と拡大、表・コードは領域内のスクロールで端まで読める。"]}
 	"R-11": {
 		title: "六項目と推奨を同じ親の詳細で読む"
 		acceptance: [

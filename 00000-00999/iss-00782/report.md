@@ -85,3 +85,7 @@ chemitaro/iss-00782。開始時の HEAD・clean・9件の仕様ハッシュ・im
 
 - application.todo_list.todo_revision(store, repository, path, payload) に読取時と同一の snapshot.payload を渡す。show_from_store の revision と同じ。application.todo_commands.save_answer(catalog, repository, todo_id, text, revision, recheck=...) に実カタログ、GithubRepository（不明は None）、親 ID、原文、必須版を渡す。recheck は引数なしで排他内の登録・可視性・実験除外等を再検査し真偽値を返す。成功は OperationResult.data.result に todo、derived、revision、path 等。人工例は tests/unit/application/test_todo_handoff.py と tests/cli_runtime/test_issue549_todo.py。
 - 入力不正は TodoError の TODO_INVALID（2）、未発見 TODO_NOT_FOUND は404、TODO_ANSWER_STALE・TODO_ANSWER_STATE・TODO_CONFLICT_COPY・TODO_ID_AMBIGUOUS は409。読取不能・破損、排他等の CanonicalCommandError、結果 partial（6、TODO_WRITE_INCOMPLETE）は503として再送を避ける。効果 succeeded は置換確認済み、unknown は未確認。HTTP・画面・反映の自動検証は A の合格範囲外。
+
+## 統括による変更（2026-12-16、本人の t-5cwq の答え）
+
+本人が t-5cwq で iphone（出先で iPhone でも見えるようにする）を選んだ（CTO の status msg_221a78dec1fd）。スマホの幅の要件の「仮置き・未採用」を「採用」に直し、未決の問い（questions）から外した。要件・受け入れの中身は変えていないので、仕様の審査はやり直していない。plan.cue の mobile の戻し方は記録として残した。
