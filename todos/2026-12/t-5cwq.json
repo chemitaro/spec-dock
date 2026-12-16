@@ -3,9 +3,9 @@
   "id": "t-5cwq",
   "title": "本人への問いの画面（todo の詳細）を iPhone でも見て答えますか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-16T05:21:29Z",
-  "updated_at": "2026-12-16T05:38:18Z",
+  "updated_at": "2026-12-16T07:29:46Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -38,7 +38,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-16T07:29:46Z",
+    "by": "agent",
+    "role": "SpecDock の統括",
+    "choice": "iphone",
+    "note": "本人が iphone を選択（CTO の連絡 msg_221a78dec1fd）。init-00780・epic-00781・iss-00782・iss-00783 の仕様で、スマホの幅の要件を「採用」に直した。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-16T05:21:29Z",
@@ -71,6 +78,15 @@
       "fields": [
         "scopes"
       ]
+    },
+    {
+      "at": "2026-12-16T07:29:46Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "done",
+      "target": null,
+      "note": "本人が iphone を選択（CTO の連絡 msg_221a78dec1fd）。init-00780・epic-00781・iss-00782・iss-00783 の仕様で、スマホの幅の要件を「採用」に直した。",
+      "fields": []
     }
   ]
 }
