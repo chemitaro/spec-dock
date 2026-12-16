@@ -77,3 +77,19 @@ ID: "iss-00767"
 |H、I|名前不明、root 消失|同版98/0/0/0/0、観測不能|所管へ返す|
 
 - 各読取可能 root の branch と HEAD を Git から取得。別演習で同版と旧版の各3 root、凍結・未確認・矛盾・解除決定のみ・追記未共有の5時点とも禁止発行0、対象差分0。凍結前の依頼・割当各2、解除共有後の依頼・割当・計画各2。未完了 worker は保存済みカタログ HEAD、選択 iss-00003 を維持。候補の finish は3、効果・追加要求0。独立本体なしなら延期、独立0.9.16 で選択を読めた。修復後の明示 finish は #440 が確認。
+
+### S-04（impl）
+
+- f4429dc77fae60c228df4f2cfb6d82b73b8942ca。tests/integration/test_issue767_rollout.py に T-06〜09 を追加。uv run pytest tests/integration/test_issue767_rollout.py -k wrong_tag -q --tb=short は、誤対応を見逃した場合に Check まで進み終了7で1 failed（1）、対応 wheel 照合を追加して1 passed（0）。タグ未提供は pipx 代役が終了1、Check 未実施。不一致は保留。
+- uv run pytest tests/integration/test_issue767_distribution.py tests/integration/test_issue767_rollout.py tests/integration/test_issue764_installation.py tests/integration/test_issue434_ci_check.py tests/integration/test_issue434_workflow_sample.py tests/cli_runtime/test_issue765_commit.py tests/cli_runtime/test_issue766_switch.py tests/cli_runtime/test_issue766_worktrees.py -rP --tb=short は150 passed（0、226.34秒）。make lint は argv の型を明示後に合格（0）。証跡は .workbench/implement/iss-00767/s04.log。
+- この試験の提供側ソースは 6fba81d261ea50208b08b9c35d3e1bcf8580e950 と S-04 のコミットで同一。候補 spec_dock-0.9.17-py3-none-any.whl の SHA-256 は b42c1e9f1ef154f7b74a73e53556285e7d93b4398d1de3f2f83f284ab3975bb6、復旧用 spec_dock-0.9.16-py3-none-any.whl は 0f1e4cac04e8ceb940f0e12c9d5a478ea409f5a8dd5d1e99e5708a4f84698da8。復旧用は隔離複製で #756 の8資産と残るスキル1点、版と inventory を合わせた試験用。過去の実装や公開タグの互換性・提供状況は未検証。各試験環境は pytest の一時領域。
+- 外部 CLI と shim は cwd と --project を入れ替えて観測。版印だけ旧版、逆方向、判定不能で閲覧0、既存のオフライン警告保持、追加の版警告各1。finish と計画は3、effects 空。逆更新計画・適用、未知編集、不正保全先は3、置換なし。許可した故障試験の変更発行は22（3条件×2入口×3、逆更新2、改変と保全先各1）。hook・gh 要求0。
+- 通常先と解除共有済みの先とも、旧側 init → 更新用 linked の upgrade → 検査 → main に fast-forward → 再開検査 → 全差分 revert → 検査 → main に fast-forward → 復旧検査。各先で依頼・割当・実行各11。利用 branch は取り込みまで不変。別 clone と凍結維持用の見本は両時点で HEAD、branch、ファイルとモード不変、候補で警告各1。
+
+|対象|更新検査 SHA・終了値|取り消し検査 SHA・終了値|
+|---|---|---|
+|通常先|e94f686626cef22f8c76c261f536c51463e9d639・0|fda4abb5b2f95eeea922b4656980694b6d050cd2・0|
+|解除先|7a7ccc98cc675578bc2debfd3f1edf2b5260dfb6・0|c83ac86d73127d92fa5eb7883d3ac13100fb43e3・0|
+
+- 両先とも更新前は候補0.9.17対0.9.16、checkout_older、current 89 / known-old 9。外部 preserved/static に9点の旧バイト・モード一致、計画と実績の末尾は版印。更新後は0.9.17同士、復旧後は0.9.16同士で各 match、current 98、再計画 planned で effects 空、退役残なし。PATH と shim の版、閲覧、branch create --dry-run 成功を照合。復旧時は元の Git tree と9点のバイト・モード一致、候補からは再び89/9。実環境は変更していない。
+- 部分停止は #764 test_interrupted_order と #766 test_changed_after_checkout で確認。終了6で保全済み・退役前後の効果と残差、checkout 成功と未実施の選択を照合し、再送しない。提供側 SHA は #434、指定 commit と作業中の差分の逆転は #765 で確認。常駐と登録同期は #765 の隔離例で判定した。
