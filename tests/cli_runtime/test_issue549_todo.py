@@ -670,3 +670,199 @@ def test_todo_collect_cli(world: WriteWorld, clock: Clock, tmp_path: Path) -> No
     )
     assert show()["todo"]["subtasks"][0]["status"] == "done"
     assert todo(world, "reopen", task)[0] == 0 and show()["derived"]["collection_id"] == latest
+
+
+OPTIONS = ("--option", "a=初案", "--option", "b=別案")
+RECOMMEND = ("--recommend", "a", "--reason", "早い")
+DECISION = ("--body", "比較", *OPTIONS, *RECOMMEND)
+
+
+def saved_state(world: WriteWorld) -> tuple[dict[Path, bytes], object]:
+    return ({p: p.read_bytes() for p in (world.catalog / "todos").rglob("*") if p.is_file()}, world.changesets())
+
+
+def rejected(world: WriteWorld, argv: tuple[str, ...], missing: list[str], field: str) -> None:
+    before = saved_state(world)
+    for flags in ((), ("--dry-run",)):
+        code, payload = todo(world, *argv, *flags)
+        assert code == 2 and payload["error"]["code"] == "TODO_INVALID", (argv, payload)
+        details = payload["error"]["details"]
+        assert sorted(details["missing"]) == sorted(missing), argv
+        problems = details["problems"]
+        assert any(p["field"] == field and p["message"] for p in problems), problems
+        assert saved_state(world) == before
+
+
+@pytest.mark.parametrize("actor", [(), ("--by", "human"), (*AGENT[:4], *AGENT[6:])])
+def test_decision_add(world: WriteWorld, clock: Clock, actor: tuple[str, ...], tmp_path: Path) -> None:
+    add = ("add", "--title", "決定", "--kind", "decide", *actor)
+    body = ("--body", "比較")
+    file = tmp_path / "body.txt"
+    file.write_text("", encoding="utf-8")
+    for args, missing, field in (
+        ((), ["body", "options", "recommendation"], "body"),
+        (("--body-file", str(file), *OPTIONS, *RECOMMEND), ["body"], "body"),
+        (("--body", " \r\t\n\f", *OPTIONS, *RECOMMEND), ["body"], "body"),
+        ((*body, *RECOMMEND), ["options"], "options"),
+        ((*body, "--option", "a=A", *RECOMMEND), ["options"], "options"),
+        ((*body, *OPTIONS), ["recommendation"], "recommendation"),
+        ((*body, *OPTIONS, "--recommend", "a", "--reason", " "), ["recommendation"], "recommendation.reason"),
+        ((*body, *OPTIONS, "--recommend", "z", "--reason", "早い"), [], "recommendation.key"),
+        ((*body, "--option", "a=A", "--option", "a=B", *RECOMMEND), [], "options.1.key"),
+        ((*body, "--option", "a=A", "--option", "b= ", *RECOMMEND), [], "options.1.text"),
+    ):
+        rejected(world, (*add, *args), missing, field)
+    file.write_text("比較", encoding="utf-8")
+    for body_args, extra in ((body, ()), (("--body-file", str(file)), ("--option", "c=延期"))):
+        result = added(world, *add[1:], *body_args, *OPTIONS, *extra, *RECOMMEND)
+        record = result["todo"]
+        assert json.loads((world.catalog / result["path"]).read_bytes()) == record
+        assert record["body"] == "比較" and record["recommendation"] == {"key": "a", "reason": "早い"}
+        expected = [{"key": "a", "text": "初案"}, {"key": "b", "text": "別案"}]
+        assert record["options"] == expected + ([{"key": "c", "text": "延期"}] if extra else [])
+
+
+def test_partial_recommendation_is_rejected_before_build(world: WriteWorld, clock: Clock) -> None:
+    task = added(world, "--title", "選ぶ", "--kind", "decide", *DECISION)["todo"]
+    for command in (("add", "--title", "一般"), ("add", "--title", "判断", "--kind", "decide"), ("update", task["id"])):
+        for part in (("--recommend", "b"), ("--reason", "変更")):
+            rejected(world, (*command, *part), ["recommendation"], "recommendation")
+
+
+def legacy(world: WriteWorld, **fields: object) -> dict[str, Any]:
+    result = added(world, "--title", "旧記録")
+    result["todo"].update(fields)
+    (world.catalog / result["path"]).write_text(json.dumps(result["todo"]), encoding="utf-8")
+    return result
+
+
+def test_decision_update(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    task = added(world, "--title", "普通")
+    update = ("update", task["todo"]["id"])
+    all_missing = ["body", "options", "recommendation"]
+    rejected(world, (*update, "--kind", "decide"), all_missing, "body")
+    assert todo(world, *update, "--kind", "decide", *DECISION)[0] == 0
+    rejected(world, (*update, "--body", ""), ["body"], "body")
+    empty = tmp_path / "empty"
+    empty.touch()
+    rejected(world, (*update, "--body-file", str(empty)), ["body"], "body")
+    rejected(world, (*update, "--option", "a=唯一"), ["options"], "options")
+    rejected(world, (*update, "--option", "b=B", "--option", "c=C"), [], "recommendation.key")
+    code, payload = todo(world, *update, "--option", "a=A", "--option", "c=C")
+    assert code == 0
+    record = payload["data"]["result"]["todo"]
+    assert record["recommendation"] == {"key": "a", "reason": "早い"}
+    assert [opt["key"] for opt in record["options"]] == ["a", "c"]
+
+    old = legacy(world, kind="decide")
+    parent = old["todo"]["id"]
+    update = ("update", parent)
+    rejected(world, (*update, "--kind", "decide"), all_missing, "body")
+    rejected(world, (*update, "--body", "比較"), ["options", "recommendation"], "options")
+    for argv in (
+        (*update, "--title", "改題"),
+        (*update, "--due", "2d"),
+        ("add", "--parent", parent, "--title", "子"),
+        ("update", f"{parent}.1", "--title", "子の改題"),
+        ("done", f"{parent}.1"),
+        ("done", parent),
+    ):
+        assert todo(world, *argv)[0] == 0, argv
+    rejected(world, (*update, "--kind", "decide", "--by", "agent", "--role", "担当"), all_missing, "options")
+    code, payload = todo(world, *update, *DECISION)
+    assert code == 0, payload
+    record = json.loads((world.catalog / old["path"]).read_bytes())
+    assert record == payload["data"]["result"]["todo"]
+    assert record["status"] == "done" and record["history"][-1]["fields"] == all_missing
+    assert record["body"] == "比較" and record["recommendation"]["key"] == "a"
+    other = legacy(world, kind="decide")["todo"]["id"]
+    assert todo(world, "update", other, "--kind", "check")[0] == 0
+
+
+@pytest.mark.parametrize("with_cue", [True, False])
+def test_check_missing_content(
+    world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch, with_cue: bool
+) -> None:
+    import shutil
+
+    from spec_dock.cli import main
+
+    if not with_cue:
+        real_which: Callable[..., Any] = shutil.which
+        monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None if name == "cue" else real_which(name, *a, **k))
+    plain = added(world, "--title", "親")
+    added(world, "--parent", plain["todo"]["id"], "--title", "子")
+    decision = legacy(world, kind="decide")
+    assert todo(world, "snooze", decision["todo"]["id"], "--until", "1d")[0] == 0
+    blank = legacy(world, kind="check", body=" \t\n")
+    empty = legacy(world, kind="act", body="")
+    one = legacy(
+        world,
+        kind="decide",
+        body="比較",
+        options=[{"key": "a", "text": "A"}],
+        recommendation={"key": "a", "reason": "速い"},
+    )
+    no_rec = added(world, "--title", "未推薦", "--body", "比較", *OPTIONS)
+    no_rec["todo"]["kind"] = "decide"
+    (world.catalog / no_rec["path"]).write_text(json.dumps(no_rec["todo"]), encoding="utf-8")
+    added(world, "--title", "充足", "--kind", "decide", *DECISION)
+    assert todo(world, "done", legacy(world, kind="decide")["todo"]["id"])[0] == 0
+    assert todo(world, "cancel", legacy(world)["todo"]["id"], "--reason", "不要")[0] == 0
+    expected = {
+        plain["path"]: ["body"],
+        decision["path"]: ["body", "options", "recommendation"],
+        blank["path"]: ["body"],
+        empty["path"]: ["body"],
+        one["path"]: ["options"],
+        no_rec["path"]: ["recommendation"],
+    }
+    for valid in (True, False):
+        if not valid:
+            legacy(world, kind="decide", origin={"by": "agent", "role": "担当"})
+            legacy(world, status="broken")
+            legacy(world, status="broken", body="\ud800")
+            legacy(world, status="broken", body="末尾\udfff")
+            bad_key: object
+            for task, bad_key in zip([legacy(world), legacy(world)], ([], {}), strict=True):
+                task["todo"]["recommendation"] = {"key": bad_key, "reason": "不正"}
+                (world.catalog / task["path"]).write_text(json.dumps(task["todo"]), encoding="utf-8")
+        before = saved_state(world)
+        code, payload = todo(world, "check")
+        result = payload["data"]["result"]
+        count = 9 if valid else 15
+        assert result["valid"] is valid and result["checked_files"] == count
+        assert code == (0 if valid else 7)
+        if valid:
+            assert result["errors"] == []
+        else:
+            assert payload["error"]["code"] == "TODO_CHECK_FAILED" and result["errors"]
+            assert sum(e["field"] == "recommendation.key" and e["source"] == "python" for e in result["errors"]) == 2
+        assert payload["warnings"] == result["warnings"]
+        assert ("TODO_CUE_SKIPPED" in codes(payload)) is (not with_cue)
+        warnings = [w for w in payload["warnings"] if w["code"] == "TODO_CONTENT_MISSING"]
+        assert len(warnings) == len(expected)
+        assert {w["details"]["path"]: w["details"]["missing"] for w in warnings} == expected
+        for warning in warnings:
+            details = warning["details"]
+            assert details["id"] == Path(details["path"]).stem
+            assert details["path"] in warning["message"]
+            assert f"todo update {details['id']}" in details["next_step"]
+            for name in details["missing"]:
+                assert name in warning["message"]
+                for flag in {
+                    "body": ["--body"],
+                    "options": ["--option"],
+                    "recommendation": ["--recommend", "--reason"],
+                }[name]:
+                    assert flag in details["next_step"]
+        world.capsys.readouterr()
+        assert main(["--project", str(world.main), "todo", "check"]) == code
+        output = world.capsys.readouterr()
+        assert (
+            f"valid={str(valid).lower()} files={count} errors={len(result['errors'])} cue={result['cue']['status']}"
+            in output.out.splitlines()
+        )
+        assert output.err.count("warning [TODO_CONTENT_MISSING]") == len(expected)
+        assert "TODO_CONTENT_MISSING" not in output.out
+        assert saved_state(world) == before

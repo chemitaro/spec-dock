@@ -55,12 +55,12 @@ TODO_WRITE_INCOMPLETE: Final = "TODO_WRITE_INCOMPLETE"
 LIMIT_NEXT_STEP: Final = "Check pending answers with spec-dock todo list --status answered, or raise the limit in the user or repository settings."
 
 
-def _invalid(field: str, message: str) -> TodoError:
+def _invalid(field: str, message: str, *, missing: bool = False) -> TodoError:
     return TodoError(
         "TODO_INVALID",
         f"{field} {message}",
         exit_code=2,
-        details={"problems": [{"field": field, "message": message}], "missing": []},
+        details={"problems": [{"field": field, "message": message}], "missing": [field] if missing else []},
     )
 
 
@@ -104,7 +104,7 @@ def _recommendation(namespace: argparse.Namespace) -> dict[str, object] | None:
     if key is None and reason is None:
         return None
     if key is None or reason is None:
-        raise _invalid("recommendation", "--recommend KEY and --reason TEXT go together")
+        raise _invalid("recommendation", "--recommend KEY and --reason TEXT go together", missing=True)
     return {"key": key, "reason": reason}
 
 
@@ -412,6 +412,7 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
             links=namespace.link or (),
             tags=namespace.tag or (),
             items=namespace.item or (),
+            check_decision=True,
         )
         return repository.store.record_path(todo_id, stamp), record, None, True
 
@@ -620,7 +621,16 @@ def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         for name, add, remove in (("tags", "add_tag", "remove_tag"), ("links", "add_link", "remove_link")):
             existing = current.get(name) if isinstance(current.get(name), list) else []
             changes[name] = _edited(existing, getattr(namespace, add), getattr(namespace, remove))  # type: ignore[arg-type]
-        record = transition(current, "update", now=stamp, by=by, role=role, changes=changes, note=namespace.note)
+        record = transition(
+            current,
+            "update",
+            now=stamp,
+            by=by,
+            role=role,
+            changes=changes,
+            note=namespace.note,
+            check_decision=bool(changes.keys() & {"kind", "body", "options", "recommendation"}),
+        )
         return loaded.path, record, loaded.snapshot, record != current
 
     added_scopes = [*scope_changes["add_scope"], *scope_changes["add_blocks"]]

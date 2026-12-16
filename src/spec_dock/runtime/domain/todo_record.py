@@ -253,7 +253,8 @@ def validate(record: Mapping[str, object]) -> tuple[Problem, ...]:
         if not isinstance(recommendation, dict):
             check.add("recommendation", "must be an object or null")
         else:
-            if keys is None or not isinstance(recommendation.get("key"), str) or recommendation["key"] not in keys:
+            key = recommendation.get("key")
+            if not isinstance(key, str) or keys is None or key not in keys:
                 check.add("recommendation.key", "must be the key of one of the options")
             if not _text(recommendation.get("reason")):
                 check.add("recommendation.reason", "must be a non-blank string")
@@ -437,18 +438,46 @@ def agent_missing(record: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(missing)
 
 
-def require_valid(record: Mapping[str, object]) -> None:
-    """Stop with TODO_INVALID, naming each problem and each missing agent field."""
-    problems = validate(record)
+def content_missing(record: Mapping[str, object]) -> list[str]:
+    """Content to supply on a decision write or flag on an unfinished v1 record."""
+    missing = [] if _text(record.get("body")) else ["body"]
+    if record.get("kind") == "decide":
+        options = record.get("options")
+        if not isinstance(options, list) or len(options) < 2:
+            missing.append("options")
+        rec = record.get("recommendation")
+        if not isinstance(rec, dict) or not _text(rec.get("key")) or not _text(rec.get("reason")):
+            missing.append("recommendation")
+    return missing
+
+
+def require_valid(record: Mapping[str, object], *, check_decision: bool = False) -> None:
+    problems = list(validate(record))
+    missing = list(agent_missing(record))
+    if check_decision and record.get("kind") == "decide":
+        reasons = {
+            "body": "a decision needs a non-blank body",
+            "options": "a decision needs at least two options",
+            "recommendation": "a decision needs a recommended key and a reason",
+        }
+        for name in content_missing(record):
+            if name not in missing:
+                missing.append(name)
+            if not any(item.field.split(".")[0] == name for item in problems):
+                problems.append(Problem(name, reasons[name]))
     if problems:
         raise TodoError(
             "TODO_INVALID",
-            "the task would not have the specdock.todo/v1 shape: "
+            (
+                "invalid decision: "
+                if check_decision and record.get("kind") == "decide"
+                else "the task would not have the specdock.todo/v1 shape: "
+            )
             + "; ".join(f"{item.field} {item.message}" for item in problems),
             exit_code=2,
             details={
                 "problems": [{"field": item.field, "message": item.message} for item in problems],
-                "missing": list(agent_missing(record)),
+                "missing": missing,
             },
         )
 
@@ -525,6 +554,7 @@ def new_record(
     links: Sequence[str] = (),
     tags: Sequence[str] = (),
     items: Sequence[str] = (),
+    check_decision: bool = False,
 ) -> dict[str, object]:
     """A new open record with every v1 field; a person needs only the title (epic-00547 D-02)."""
     record: dict[str, object] = {
@@ -551,7 +581,7 @@ def new_record(
         "history": [_history_entry("added", now=now, by=by, role=role)],
     }
     record["subtasks"] = [_subtask(f"{todo_id}.{number}", item, now) for number, item in enumerate(items, start=1)]
-    require_valid(record)
+    require_valid(record, check_decision=check_decision)
     return record
 
 
@@ -607,6 +637,7 @@ def transition(
     expect_collection: str | None = None,
     title: str | None = None,
     changes: Mapping[str, object] | None = None,
+    check_decision: bool = False,
 ) -> dict[str, object]:
     """The record after one change, checked with `validate`; the input is never changed.
 
@@ -777,14 +808,16 @@ def transition(
     elif action == "update":
         changed = [name for name, value in (changes or {}).items() if result.get(name) != value]
         if not changed:
-            return dict(copy.deepcopy(dict(record)))
+            if check_decision:
+                require_valid(result, check_decision=True)
+            return result
         for name in changed:
             result[name] = copy.deepcopy((changes or {})[name])
         history.append(_history_entry("updated", now=now, by=by, role=role, note=note, fields_changed=changed))
     else:
         raise ValueError(f"unknown task action {action!r}")
     result["updated_at"] = now
-    require_valid(result)
+    require_valid(result, check_decision=check_decision)
     return result
 
 

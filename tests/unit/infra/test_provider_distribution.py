@@ -41,3 +41,56 @@ def test_provider_shim_matches_the_standalone_external_console_delegator() -> No
     assert (ROOT / "src/spec_dock/assets/spec_dock/scripts/spec-dock").read_bytes() == (
         ROOT / "src/spec_dock/shim_vnext.py"
     ).read_bytes()
+
+
+def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
+    """Read the candidate console and its installed files without a checkout import."""
+    import hashlib
+    import json
+    import os
+    import subprocess
+    import sys
+
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
+
+    def run(*args: str | Path, cwd: Path = tmp_path) -> str:
+        return subprocess.check_output(args, cwd=cwd, env=env, text=True)
+
+    run("uv", "build", "--wheel", "--out-dir", tmp_path / "dist", cwd=ROOT)
+    (wheel,) = (tmp_path / "dist").glob("*.whl")
+    venv = tmp_path / "venv"
+    run("uv", "venv", "--python", sys.executable, venv)
+    bin_dir = venv / ("Scripts" if os.name == "nt" else "bin")
+    run("uv", "pip", "install", "--python", bin_dir / "python", "--no-index", "--no-deps", wheel)
+    console = bin_dir / ("spec-dock.exe" if os.name == "nt" else "spec-dock")
+    consumer = tmp_path / "consumer"
+    run("git", "init", "-q", "--initial-branch=main", consumer)
+    run(console, "installation", "init", consumer, "--yes", "--json")
+    for leaf, terms in {
+        "add": ("both humans and agents", "at least two", "--body-file", "--recommend KEY --reason TEXT"),
+        "update": ("resulting decide", "replace all options", "unchanged", "--body-file", "--reason"),
+        "check": ("open", "snoozed", "TODO_CONTENT_MISSING", "exit 0"),
+    }.items():
+        help_text = " ".join(run(console, "todo", leaf, "--help", cwd=consumer).split())
+        for term in terms:
+            assert term in help_text, (leaf, term)
+
+    assets = ROOT / "src/spec_dock/assets"
+    entries = {e["path"]: e for e in json.loads((assets / "static-inventory.json").read_bytes())["files"]}
+    for path in ("spec-dock/docs/reference_cli.md", "spec-dock/docs/todo.md", ".agents/skills/spec-dock/SKILL.md"):
+        entry = entries[path]
+        data = (consumer / path).read_bytes()
+        assert data == (assets / entry["source"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+        doc = data.decode()
+        for term in ("--body-file", "--option", "--recommend", "--reason", "全置換", "TODO_CONTENT_MISSING", "snoozed"):
+            assert term in doc, (path, term)
+        if path.endswith("reference_cli.md"):
+            for row, term in (("C62", "異なるキー"), ("C65", "全置換"), ("C70", "TODO_CONTENT_MISSING")):
+                assert term in next(line for line in doc.splitlines() if line.startswith(f"| {row} |"))
+        else:
+            for term in ("背景と根拠", "各案の影響", "推奨理由", "止まる仕事", "続ける仕事", "期限", "回答後"):
+                assert term in doc
+    assert "--option a=JSON --option b=YAML --recommend a --reason" in (consumer / "spec-dock/docs/todo.md").read_text(
+        encoding="utf-8"
+    )
