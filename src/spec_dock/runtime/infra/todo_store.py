@@ -77,8 +77,15 @@ class TodoStore:
     def record_path(self, todo_id: str, created_at: str) -> Path:
         return self.root / created_at[:7] / f"{todo_id}.json"
 
+    def guard_root(self) -> None:
+        if self.root.is_symlink() or (self.root.exists() and not self.root.is_dir()):
+            raise TodoError(
+                "TODO_RECORD_INVALID", "todos must be a physical directory", next_step="spec-dock todo check"
+            )
+
     def scan(self) -> Scan:
         """Sort the files under `todos/`; a missing `todos/` is simply empty. OS and temporary files are skipped."""
+        self.guard_root()
         if not self.root.is_dir():
             return Scan()
         records: list[Path] = []
@@ -88,7 +95,7 @@ class TodoStore:
             name = entry.name
             if name.startswith(".") or is_os_junk(name) or (name == SETTINGS_FILE and not entry.is_dir()):
                 continue
-            if not entry.is_dir() or entry.is_symlink() or MONTH.fullmatch(name) is None:
+            if entry.is_symlink() or not entry.is_dir() or MONTH.fullmatch(name) is None:
                 (copies if CONFLICT_MARK in name else unknown).append(entry)
                 continue
             for item in sorted(entry.iterdir()):
@@ -96,7 +103,7 @@ class TodoStore:
                     continue
                 if CONFLICT_MARK in item.name:
                     copies.append(item)
-                elif RECORD_NAME.fullmatch(item.name) and not item.is_dir():
+                elif RECORD_NAME.fullmatch(item.name):
                     records.append(item)
                 else:
                     unknown.append(item)
@@ -144,6 +151,7 @@ class TodoStore:
         return found[0]
 
     def read_settings(self) -> Layer:
+        self.guard_root()
         payload, error = read_optional(self.settings_path)
         return parse_layer("repository", str(self.settings_path), payload, read_error=error)
 

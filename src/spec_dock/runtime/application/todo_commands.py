@@ -8,17 +8,20 @@ nothing written. Nothing contacts GitHub.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application import todo_common
-from spec_dock.runtime.application.canonical_catalog import catalog_changes
+from spec_dock.runtime.application.canonical_catalog import catalog_changes, require_linked
 from spec_dock.runtime.application.canonical_writes import CATALOG_LOCK_TIMEOUT
+from spec_dock.runtime.application.todo_check import conflict_warning
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
-from spec_dock.runtime.application.todo_list import classify, load_record, normalize_scope
+from spec_dock.runtime.application.todo_list import LoadedRecord, classify, load_record, normalize_scope, todo_revision
 from spec_dock.runtime.domain.todo_model import count_limits, format_time, parse_when, relative
 from spec_dock.runtime.domain.todo_record import (
     SUBTASK_ID_PATTERN,
     TodoError,
+    answer_info,
     new_id,
     new_record,
     normalize_id,
@@ -26,6 +29,7 @@ from spec_dock.runtime.domain.todo_record import (
     transition,
 )
 from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+from spec_dock.runtime.infra.todo_store import MONTH, TodoStore, encode
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import (
     Diagnostic,
@@ -43,6 +47,7 @@ if TYPE_CHECKING:
     from spec_dock.runtime.application.project_context import ProjectContext
     from spec_dock.runtime.application.todo_common import TodoRepository
     from spec_dock.runtime.infra.file_publication import FileSnapshot
+    from spec_dock.runtime.infra.github_structure import GithubRepository
     from spec_dock.runtime.presentation.envelope import EffectStatus
 
 TODO_WRITE_INCOMPLETE: Final = "TODO_WRITE_INCOMPLETE"
@@ -165,16 +170,94 @@ def _write(
     extra_warnings: Callable[[str], list[Diagnostic]] = lambda _todo_id: [],
 ) -> OperationResult[object]:
     """Build and write one record under the catalog lock; `build` returns (path, record, expected, changed)."""
-    store = repository.store
-    command = namespace.command_path
+
+    def recheck() -> bool:
+        return require_linked(repository.context, timeout=namespace.timeout).catalog == repository.catalog
+
+    return _publish(
+        repository.store,
+        repository.repository,
+        namespace.command_path,
+        build,
+        dry_run=namespace.dry_run,
+        recheck=recheck,
+        initial=repository.warnings(),
+        extra_warnings=extra_warnings,
+    )
+
+
+def _load_for_change(store: TodoStore, todo_id: str, *, answering: bool = False) -> LoadedRecord:
+    loaded = load_record(store, todo_id)
+    if (answering or answer_info(loaded.record)["answer_state"] != "none") and any(
+        p.name.startswith(f"{parent_id(todo_id)}.conflict-") for p in store.scan().conflict_copies
+    ):
+        raise TodoError(
+            "TODO_CONFLICT_COPY",
+            "reconcile both copies before applying or closing the answer",
+            next_step="spec-dock todo check",
+        )
+    return loaded
+
+
+def save_answer(
+    catalog: Path,
+    repository: GithubRepository | None,
+    todo_id: str,
+    text: str,
+    revision: str,
+    *,
+    recheck: Callable[[], bool],
+) -> OperationResult[object]:
+    """The caller checks registration, visibility and checkout identity again under the catalog lock."""
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{64}", revision):
+        raise _invalid("revision", "requires a lowercase SHA-256")
+    store = TodoStore(catalog)
+
+    def build() -> tuple[Path, dict[str, object], FileSnapshot, bool]:
+        loaded = load_version(store, repository, todo_id, revision)
+        record = transition(loaded.record, "answer", now=_now()[1], by="human", role=None, note=text)
+        return loaded.path, record, loaded.snapshot, True
+
+    return _publish(store, repository, "todo answer", build, dry_run=False, recheck=recheck)
+
+
+def load_version(
+    store: TodoStore, repository: GithubRepository | None, todo_id: str, revision: str | None
+) -> LoadedRecord:
+    todo_id = normalize_id(todo_id)
+    if _target(todo_id):
+        raise _invalid("id", "must name a parent")
+    loaded = _load_for_change(store, todo_id, answering=True)
+    if revision is not None and revision != todo_revision(store, repository, loaded.path, loaded.snapshot.payload):
+        raise TodoError("TODO_ANSWER_STALE", "the task revision changed", next_step=f"spec-dock todo show {todo_id}")
+    return loaded
+
+
+def _publish(
+    store: TodoStore,
+    repository: GithubRepository | None,
+    command: str,
+    build: Callable[[], tuple[Path, dict[str, object], FileSnapshot | None, bool]],
+    *,
+    dry_run: bool,
+    recheck: Callable[[], bool],
+    initial: tuple[Diagnostic, ...] = (),
+    extra_warnings: Callable[[str], list[Diagnostic]] = lambda _todo_id: [],
+) -> OperationResult[object]:
     shown: str | None = None
+    published = False
     try:
-        with catalog_changes(
-            repository.catalog, command=command, origin="command", timeout=CATALOG_LOCK_TIMEOUT
-        ) as changes:
+        with catalog_changes(store.catalog, command=command, origin="command", timeout=CATALOG_LOCK_TIMEOUT) as changes:
+            if not recheck():
+                raise TodoError("TODO_ANSWER_STALE", "target changed", next_step="spec-dock todo check")
+            scan = store.scan()
+            if any(MONTH.fullmatch(p.name) and p.parent == store.root for p in scan.unknown):
+                raise TodoError(
+                    "TODO_RECORD_INVALID", "cannot scan every month safely", next_step="spec-dock todo check"
+                )
             path, record, expected, changed = build()
             shown = store.relative(path)
-            if changed and not namespace.dry_run:
+            if changed and not dry_run:
                 try:
                     if expected is None:
                         store.write_new(path, record)
@@ -182,28 +265,41 @@ def _write(
                         store.write_replace(path, record, expected)
                 except FilePublicationIncomplete as error:
                     if error.confirmed:
+                        published = True
                         changes.add(shown)
                     raise
+                published = True
                 changes.add(shown)
-    except FilePublicationIncomplete as error:
-        status: EffectStatus = "succeeded" if error.confirmed else "unknown"
+    except (FilePublicationIncomplete, OSError, ValueError, RuntimeError) as error:
+        if not published and not isinstance(error, FilePublicationIncomplete):
+            if isinstance(error, RuntimeError):
+                raise
+            raise TodoError(
+                "TODO_RECORD_INVALID", "could not verify the current file", next_step="spec-dock todo check"
+            ) from error
+        status: EffectStatus = "succeeded" if published else "unknown"
         return OperationResult(
             command,
             "partial",
             FamilyData("todo", {"todo": None, "path": shown}),
             6,
             effects=(Effect("todo", status, shown),),
-            error=Diagnostic(TODO_WRITE_INCOMPLETE, str(error), {"path": shown}),
-            recovery=RecoveryInstructions((f"Inspect {shown} with spec-dock todo check before a new command.",)),
+            error=Diagnostic(TODO_WRITE_INCOMPLETE, "task publication or changeset incomplete", {"path": shown}),
+            recovery=RecoveryInstructions((
+                "Do not resend. Compare todo show, todo check, canonical status and the applied answer.",
+            )),
         )
     todo_id = str(record["id"])
-    warnings = [*repository.warnings()]
-    if changed and not namespace.dry_run:
+    warnings = [*initial, *(conflict_warning(store.relative(p)) for p in scan.conflict_copies)]
+    if changed and not dry_run:
         warnings += extra_warnings(todo_id)
-    view = todo_view(record, now=todo_common.utc_now(), repository=repository.repository, path=shown, warnings=warnings)
+    view = todo_view(record, now=todo_common.utc_now(), repository=repository, path=shown, warnings=warnings)
+    view["revision"] = todo_revision(
+        store, repository, path, encode(record) if changed or expected is None else expected.payload
+    )
     if view["derived"]["parent_closable"]:  # type: ignore[index]
         view["next_step"] = f"spec-dock todo done {todo_id}"
-    if namespace.dry_run:
+    if dry_run:
         return OperationResult(
             command,
             "planned",
@@ -274,7 +370,7 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
             )
 
         def build_subtask() -> tuple[Path, dict[str, object], FileSnapshot | None, bool]:
-            loaded = load_record(repository.store, parent)
+            loaded = _load_for_change(repository.store, parent)
             record = transition(loaded.record, "subtask_add", now=stamp, by=by, role=role, title=namespace.title)
             return loaded.path, record, loaded.snapshot, True
 
@@ -347,7 +443,7 @@ def _transition_command(
     values = options(now)
 
     def build() -> tuple[Path, dict[str, object], FileSnapshot | None, bool]:
-        loaded = load_record(repository.store, todo_id)
+        loaded = _load_for_change(repository.store, todo_id)
         record = transition(loaded.record, action, now=stamp, by=by, role=role, target=_target(todo_id), **values)  # type: ignore[arg-type]
         return loaded.path, record, loaded.snapshot, record != loaded.record
 
@@ -462,7 +558,7 @@ def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> Opera
     }
 
     def build() -> tuple[Path, dict[str, object], FileSnapshot | None, bool]:
-        loaded = load_record(repository.store, todo_id)
+        loaded = _load_for_change(repository.store, todo_id)
         current = loaded.record
         if target is not None:
             record = transition(

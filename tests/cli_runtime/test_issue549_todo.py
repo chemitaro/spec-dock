@@ -419,3 +419,144 @@ def test_check_answer_privacy(world: WriteWorld, clock: Clock) -> None:
         assert payload["data"]["result"]["errors"][0]["file"] == result["path"]
     path.write_bytes(b"\xff")
     assert todo(world, "check")[0] == 7
+
+
+def test_todo_revision_and_answer(world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hashlib import sha256
+
+    from spec_dock.runtime.application import todo_commands as commands
+    from spec_dock.runtime.domain.todo_record import TodoError
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    todo_id = item["todo"]["id"]
+    repo = GithubRepository(*item["repository"].split("/")[1:])
+
+    def revision() -> str:
+        return sha256(
+            b"\0".join([
+                repo.key.encode(),
+                str(world.catalog.resolve()).encode(),
+                item["path"].encode(),
+                path.read_bytes(),
+            ])
+        ).hexdigest()
+
+    old = revision()
+    assert todo(world, "show", todo_id)[1]["data"]["result"]["revision"] == old
+
+    def save(version: str, allowed: bool = True) -> Any:
+        return commands.save_answer(world.catalog, repo, todo_id, " 甲\n🙂 ", version, recheck=lambda: allowed)
+
+    before = world.changesets()
+    for version, allowed in [(old, False), ("", True), ("0" * 64, True)]:
+        with pytest.raises(TodoError):
+            save(version, allowed)
+        assert revision() == old and before == world.changesets()
+    saved = save(old)
+    assert saved.exit_code == 0 and saved.data.result["revision"] == revision()
+    assert len(world.changesets()) == len(before) + 1
+    with pytest.raises(TodoError, match="TODO_ANSWER_STALE"):
+        save(old)
+    copy = path.with_name(todo_id + ".conflict-other.json")
+    copy.write_bytes(path.read_bytes())
+    with pytest.raises(TodoError, match="TODO_CONFLICT_COPY"):
+        save(revision())
+    assert todo(world, "done", todo_id)[1]["error"]["code"] == "TODO_CONFLICT_COPY"
+    copy.rename(path.with_name("t-0000.conflict-other.json"))
+    assert save(revision()).warnings
+    from spec_dock.runtime.application import canonical_catalog
+
+    def fail(*args: object) -> None:
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(canonical_catalog, "write_changeset", fail)
+    partial = save(revision())
+    assert partial.exit_code == 6 and partial.effects[0].status == "succeeded"
+    assert len(json.loads(path.read_bytes())["history"]) == 4
+
+
+def test_todo_serialized_writers_and_publication(
+    world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.domain.todo_record import TodoError
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+    from spec_dock.runtime.infra.todo_store import TodoStore
+
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    task = item["todo"]["id"]
+    store = TodoStore(world.catalog)
+    from spec_dock.runtime.application.todo_list import todo_revision
+
+    def version() -> str:
+        return todo_revision(store, None, path, path.read_bytes())
+
+    def save(revision: str) -> Any:
+        return save_answer(world.catalog, None, task, "甲", revision, recheck=lambda: True)
+
+    save(version())
+    old = version()
+    entered = Event()
+    release = Event()
+
+    def hold() -> bool:
+        entered.set()
+        return release.wait(10)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(save_answer, world.catalog, None, task, "乙", old, recheck=hold)
+        assert entered.wait(10)
+        second = pool.submit(save, old)
+        release.set()
+        assert first.result().exit_code == 0
+        with pytest.raises(TodoError, match="TODO_ANSWER_STALE"):
+            second.result()
+    assert json.loads(path.read_bytes())["history"][-1]["note"] == "乙"
+    original = TodoStore.write_replace
+    before = len(world.changesets())
+
+    def replace(self: TodoStore, path: Path, record: dict[str, object], expected: Any) -> None:
+        path.write_bytes(path.read_bytes() + b" ")
+        original(self, path, record, expected)
+
+    monkeypatch.setattr(TodoStore, "write_replace", replace)
+    with pytest.raises(TodoError):
+        save(version())
+    assert path.read_bytes().endswith(b" ") and len(world.changesets()) == before
+    for confirmed in (False, True):
+
+        def fail(self: TodoStore, path: Path, record: dict[str, object], expected: Any, ok: bool = confirmed) -> None:
+            if ok:
+                original(self, path, record, expected)
+            raise FilePublicationIncomplete("not for display", confirmed=ok)
+
+        monkeypatch.setattr(TodoStore, "write_replace", fail)
+        result = save(version())
+        assert result.exit_code == 6 and result.effects[0].status == ("succeeded" if confirmed else "unknown")
+        assert len(world.changesets()) == before + int(confirmed)
+
+
+def test_todo_rejects_misplaced_and_links(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    task = item["todo"]["id"]
+    raw = path.read_bytes()
+    for change in ({"id": "t-0001"}, {"created_at": "2025-02-01T00:00:00Z"}):
+        path.write_text(json.dumps(item["todo"] | change))
+        assert todo(world, "done", task)[1]["error"]["code"] == "TODO_RECORD_MISPLACED"
+    path.write_bytes(raw)
+    before = world.changesets()
+    for target in (path, path.parent, path.parent.parent):
+        outside = tmp_path / "moved"
+        target.rename(outside)
+        target.symlink_to(outside)
+        assert todo(world, "done", task)[0] == 3
+        target.unlink()
+        outside.rename(target)
+        assert path.read_bytes() == raw and world.changesets() == before

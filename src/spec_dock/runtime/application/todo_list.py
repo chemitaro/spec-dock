@@ -7,6 +7,7 @@ reading of the other records.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 import re
 from typing import TYPE_CHECKING
 
@@ -154,6 +155,11 @@ class LoadedRecord:
     record: dict[str, object]
 
 
+def todo_revision(store: TodoStore, repository: GithubRepository | None, path: Path, payload: bytes) -> str:
+    parts = (repository.key if repository else "", str(store.catalog.resolve()), store.relative(path))
+    return sha256(b"\0".join([*(part.encode() for part in parts), payload])).hexdigest()
+
+
 def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     """The valid v1 record of a task or of a subtask's parent; anything else stops before a write."""
     path = store.find(todo_id)
@@ -175,6 +181,10 @@ def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     problems = validate(record)
     if problems:
         raise _record_invalid(relative, "; ".join(f"{item.field} {item.message}" for item in problems))
+    if record.get("id") != path.stem or str(record["created_at"])[:7] != path.parent.name:
+        raise TodoError(
+            "TODO_RECORD_MISPLACED", "task ID or creation month differs from its path", next_step=CHECK_STEP
+        )
     return LoadedRecord(path, snapshot, record)
 
 
@@ -230,6 +240,7 @@ def show_from_store(
         )
     warnings = (*warnings, *record_conflicts(store, todo_id))
     view = todo_view(loaded.record, now=now, repository=repository, path=store.relative(loaded.path), warnings=warnings)
+    view["revision"] = todo_revision(store, repository, loaded.path, loaded.snapshot.payload)
     if view["derived"]["parent_closable"]:  # type: ignore[index]
         view["next_step"] = f"spec-dock todo done {parent_id(todo_id)}"
     return view, warnings
