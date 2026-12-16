@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
 import shlex
-import subprocess
 import time
 from typing import TYPE_CHECKING, Literal
 
@@ -31,11 +30,12 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     SchedulerObservation,
     write_atomic,
 )
-from spec_dock.runtime.infra.service_guard import blocked, read_plist
+from spec_dock.runtime.infra.service_guard import DEFAULT_RUNNER, blocked, read_plist
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+    import subprocess
 
     from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec
     from spec_dock.runtime.infra.runtime_environment import RuntimeEnvironment
@@ -57,7 +57,7 @@ class DashboardLaunchdService(LaunchdScheduler):
         *,
         agents_dir: Path,
         uid: int | None = None,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         super().__init__(agents_dir=agents_dir, label=DASHBOARD_LAUNCHD_LABEL, uid=uid, runner=runner, sleep=sleep)
@@ -81,7 +81,7 @@ class DashboardSystemdService(SystemdScheduler):
         self,
         *,
         unit_dir: Path,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
     ) -> None:
         # One unit and no timer: `timer` names the service so inherited lookups never reach a timer file.
         super().__init__(

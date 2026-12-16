@@ -11,13 +11,13 @@ import sys
 from typing import TYPE_CHECKING
 from xml.parsers.expat import ExpatError
 
-from spec_dock.runtime.domain.canonical_scheduler import LAUNCHD_LABEL, state_root_argument
+from spec_dock.runtime.domain.canonical_scheduler import LAUNCHD_LABEL
 from spec_dock.runtime.infra.canonical_scheduling import SchedulerError
 
 if TYPE_CHECKING:
     from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec
 
-_DEFAULT_RUNNER = subprocess.run
+DEFAULT_RUNNER = subprocess.run
 
 
 def under_pytest() -> bool:
@@ -27,7 +27,7 @@ def under_pytest() -> bool:
 
 
 def blocked(runner: object) -> bool:
-    return runner is _DEFAULT_RUNNER and under_pytest()
+    return (runner is DEFAULT_RUNNER or runner is subprocess.run) and under_pytest()
 
 
 class LaunchdContextMismatch(SchedulerError):
@@ -50,6 +50,14 @@ def _directory(path: Path) -> Path:
     return resolved
 
 
+def check_launchd_root(root: Path) -> None:
+    """Reject an unverifiable state directory before registry I/O can mask the cause."""
+    try:
+        _directory(root)
+    except (OSError, ValueError, RuntimeError) as error:
+        raise LaunchdContextMismatch(f"cannot verify launchd state root: {error}") from error
+
+
 def read_plist(path: Path) -> dict[str, object]:
     """Never open a FIFO, a device or a plist symlink, including during planning and status."""
     try:
@@ -70,6 +78,32 @@ def read_plist(path: Path) -> dict[str, object]:
     ):
         pass
     return {}
+
+
+def _recorded_root(args: list[str], label: str) -> Path | None:
+    """Accept only the installed job's options, each with its own value."""
+    dashboard = label != LAUNCHD_LABEL
+    command = ("dashboard", "serve", "--service") if dashboard else ("canonical", "sync", "--registered")
+    if tuple(args[1:4]) != command or not Path(args[0]).is_absolute():
+        return None
+    remaining = iter(args[4:])
+    seen: set[str] = set()
+    root = None
+    for option in remaining:
+        if option in seen:
+            return None
+        seen.add(option)
+        if option == "--state-root":
+            root = Path(next(remaining, ""))
+            if not root.is_absolute():
+                return None
+        elif dashboard and option == "--port":
+            port = next(remaining, "")
+            if not port.isdecimal() or not 1 <= int(port) <= 65535:
+                return None
+        elif not dashboard or option != "--tailscale":
+            return None
+    return root
 
 
 def require_launchd_context(spec: SchedulerSpec, uid: int, label: str, plist: Path) -> None:
@@ -100,18 +134,8 @@ def require_launchd_context(spec: SchedulerSpec, uid: int, label: str, plist: Pa
             return
         record = read_plist(plist)
         args = record.get("ProgramArguments")
-        command = (
-            ("canonical", "sync", "--registered") if label == LAUNCHD_LABEL else ("dashboard", "serve", "--service")
-        )
-        if (
-            record.get("Label") == label
-            and isinstance(args, list)
-            and all(isinstance(arg, str) for arg in args)
-            and tuple(args[1:4]) == command
-            and args.count("--state-root") == 1
-            and not any(arg.startswith("--state-root=") for arg in args)
-        ):
-            recorded = state_root_argument(args)
+        if record.get("Label") == label and isinstance(args, list) and all(isinstance(arg, str) for arg in args):
+            recorded = _recorded_root(args, label)
             if recorded is not None and _directory(recorded) == root:
                 return
         raise LaunchdContextMismatch(f"no matching state root recorded for {label}")

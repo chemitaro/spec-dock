@@ -250,7 +250,10 @@ for cls, spec_type in ((LaunchdScheduler, SchedulerSpec), (DashboardLaunchdServi
     job = cls(agents_dir=agents)
     spec = spec_type(Path("/bin/false"), root, home, home)
     args = list(spec.arguments())
-    for label, argv in (("other", args), (job.label, args + ["--state-root", str(root)]),
+    for label, argv in ((job.label, args[:-2] + ["--", *args[-2:]]),
+                        (job.label, args[:-2] + ["--unknown", *args[-2:]]),
+                        (job.label, args[:-2] + ["--port", *args[-2:]]),
+                        ("other", args), (job.label, args + ["--state-root", str(root)]),
                         (job.label, args + ["--state-root=/other"]), (job.label, args[:-1]+["relative"]),
                         (job.label, [args[0], "wrong", *args[2:]]), (job.label, [])):
         original = plistlib.dumps({"Label": label, "ProgramArguments":argv})
@@ -291,3 +294,39 @@ def test_start_warns_and_keeps_selection(
     assert selected.record and selected.record.scope_id == "iss-00003"
     assert not (plain / "spec-dock/initiatives").is_symlink()
     assert not (issue791_sandbox / "calls").exists()
+
+
+@pytest.mark.parametrize("case", ["missing", "loop"])
+def test_unresolvable_schedule_root(repo: Path, case: str) -> None:
+    env = context(repo)
+    if case == "missing":
+        del env["HOME"], env["XDG_STATE_HOME"]
+    else:
+        loop = repo.parent / "loop"
+        loop.symlink_to(loop)
+        env["XDG_STATE_HOME"] = str(loop)
+    for args in (("canonical", "link", "--dry-run"), ("canonical", "link")):
+        refused(invoke(repo, env, *args, code=3))
+    assert not (repo / "spec-dock/initiatives").is_symlink()
+    assert not (repo.parent / "calls").exists()
+
+
+def test_account_lost_after_bootstrap_is_partial(repo: Path) -> None:
+    env = recording_env(repo)
+    script = (
+        DARWIN
+        + """
+from pathlib import Path
+def current_account(uid):
+    verbs = Path(os.environ["OUTER"]) / "verbs"
+    if verbs.exists() and "bootstrap" in verbs.read_text().splitlines():
+        raise KeyError(uid)
+    return account(uid)
+pwd.getpwuid = current_account
+raise SystemExit(main(sys.argv[1:]))
+"""
+    )
+    result = invoke(repo, env, "canonical", "link", code=6, program=[sys.executable, "-c", script])
+    assert result["status"] == "partial"
+    assert any(e["kind"] == "canonical.scheduler" and e["status"] == "succeeded" for e in result["effects"])
+    assert (repo.parent / "verbs").read_text().splitlines() == ["print", "bootout", "bootstrap"]

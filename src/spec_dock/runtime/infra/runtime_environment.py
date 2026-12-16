@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 from spec_dock.runtime.domain.canonical_layout import git_supported, parse_git_version
 from spec_dock.runtime.infra.git_cli import sanitized_git_environment
-from spec_dock.runtime.infra.service_guard import blocked
+from spec_dock.runtime.infra.service_guard import DEFAULT_RUNNER, blocked
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -120,7 +120,7 @@ def detect_service_manager(
     environment: RuntimeEnvironment,
     *,
     root: Path = Path("/"),
-    runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
     sleep: Callable[[float], None] | None = None,
     timeout: float = 10.0,
 ) -> RuntimeEnvironment:

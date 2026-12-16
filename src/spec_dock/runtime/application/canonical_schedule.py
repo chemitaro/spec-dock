@@ -51,7 +51,7 @@ from spec_dock.runtime.infra.canonical_state import (
     read_catalog_state,
     update_catalog_state,
 )
-from spec_dock.runtime.infra.service_guard import LaunchdContextMismatch
+from spec_dock.runtime.infra.service_guard import LaunchdContextMismatch, check_launchd_root
 from spec_dock.runtime.infra.state_root import resolve_state_root
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect
 
@@ -169,9 +169,19 @@ def plan_schedule(
     timeout: float = 30.0,
 ) -> SchedulePlan:
     """Read the registry, state and job (no writes) and decide what steps 6 and 7 would change."""
-    state_root = resolve_state_root(dict(environment.environ))
+    try:
+        state_root = resolve_state_root(dict(environment.environ))
+    except ValueError as error:
+        if schedule and environment.system == "darwin":
+            raise launchd_context_error(error) from error
+        raise
     catalog = os.path.realpath(layout.catalog)
     wanted = _schedule_wanted(state_root, catalog, schedule=schedule, follow_up=follow_up)
+    if wanted and environment.system == "darwin":
+        try:
+            check_launchd_root(state_root)
+        except LaunchdContextMismatch as error:
+            raise launchd_context_error(error) from error
     plan = SchedulePlan(state_root, catalog, layout.main_checkout, wanted, environment)
     if moved_from is not None and moved_from != catalog and catalog_state_dir(state_root, moved_from).exists():
         plan.moved_from = moved_from  # the baseline moves with a moved main checkout, scheduled or not
@@ -292,7 +302,7 @@ def apply_schedule(plan: SchedulePlan, *, offline: bool = False) -> tuple[list[E
                 _baseline(plan, effects)
             installed = _job(plan, effects)
         if (registered or installed) and not offline:  # --offline: no cycle (and its push) now
-            warnings.extend(_kick_and_wait(plan))
+            warnings.extend(_kick_and_wait(plan, effects))
     except StateUnreadable as error:  # the state of a moved main checkout, read before it moves
         raise ScheduleFailed(CANONICAL_STATE_UNREADABLE, str(error), STATE_UNREADABLE_NEXT_STEP, effects) from error
     except (OSError, TimeoutError, RegistryUnreadable) as error:
@@ -370,7 +380,7 @@ def _job(plan: SchedulePlan, effects: list[Effect]) -> bool:
     return outcome != "unchanged"
 
 
-def _kick_and_wait(plan: SchedulePlan) -> list[Diagnostic]:
+def _kick_and_wait(plan: SchedulePlan, effects: list[Effect]) -> list[Diagnostic]:
     """Run one cycle now and wait up to FIRST_RUN_WAIT for its record; report what the job could not do."""
     assert plan.kind is not None and plan.spec is not None
     from spec_dock.runtime.application import canonical_sync
@@ -379,6 +389,9 @@ def _kick_and_wait(plan: SchedulePlan) -> list[Diagnostic]:
     scheduler = canonical_scheduling.scheduler_for(plan.kind, state_root=plan.state_root, environment=plan.environment)
     try:
         scheduler.kick(plan.spec)
+    except LaunchdContextMismatch as error:
+        refusal = launchd_context_error(error)
+        raise ScheduleFailed(refusal.code, str(error), refusal.recovery[0], effects) from error
     except canonical_scheduling.SchedulerError as error:
         return [_not_confirmed(plan, f"the periodic job could not be started now: {error}")]
     deadline = time.monotonic() + FIRST_RUN_WAIT

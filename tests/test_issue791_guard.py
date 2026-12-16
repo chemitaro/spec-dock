@@ -65,12 +65,19 @@ def test_probe(cleanup):
             assert f"{name} {phase}" in output
 
 
-def test_without_conftest(issue791_sandbox: Path) -> None:
+@pytest.mark.parametrize("early_mock", [False, True])
+def test_without_conftest(issue791_sandbox: Path, early_mock: bool) -> None:
     env = guarded_env(issue791_sandbox)
+    if early_mock:
+        env["EARLY_MOCK"] = "1"
     target = issue791_sandbox / "repro/test_adapters.py"
     target.write_text("""
 import os, pytest, subprocess, sys
 from pathlib import Path
+if os.environ.get("EARLY_MOCK"):
+    from unittest.mock import patch
+    with patch("subprocess.run"):
+        from spec_dock.runtime.infra import runtime_environment
 from spec_dock.runtime.infra.canonical_scheduler_launchd import LaunchdScheduler
 from spec_dock.runtime.infra.canonical_scheduler_systemd import SystemdScheduler
 from spec_dock.runtime.infra.dashboard_service import DashboardLaunchdService, DashboardSystemdService

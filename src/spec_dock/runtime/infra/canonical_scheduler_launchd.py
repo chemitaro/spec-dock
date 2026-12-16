@@ -21,6 +21,7 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     write_atomic,
 )
 from spec_dock.runtime.infra.service_guard import (
+    DEFAULT_RUNNER,
     LaunchdContextMismatch,
     blocked,
     read_plist,
@@ -52,7 +53,7 @@ class LaunchdScheduler:
         agents_dir: Path,
         label: str = LAUNCHD_LABEL,
         uid: int | None = None,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.sleep = sleep

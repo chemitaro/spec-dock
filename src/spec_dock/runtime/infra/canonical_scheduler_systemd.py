@@ -20,7 +20,7 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     SchedulerObservation,
     write_atomic,
 )
-from spec_dock.runtime.infra.service_guard import blocked
+from spec_dock.runtime.infra.service_guard import DEFAULT_RUNNER, blocked
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -43,7 +43,7 @@ class SystemdScheduler:
         unit_dir: Path,
         service: str = SYSTEMD_SERVICE,
         timer: str = SYSTEMD_TIMER,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
     ) -> None:
         self.unit_dir = unit_dir
         self.service = service
