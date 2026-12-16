@@ -405,7 +405,7 @@ async function loadRenderer() {
   return import(new URL(base + "plantuml.js", location.href).href);
 }
 function prohibited(source) {
-  return /(?:^|\s)!\s*[\w$]|^\s*!|%\s*[a-z_]\w*\s*\(|\[\[|\]\]|<\s*(?:img|image|svg|a\b|sprite)|(?:https?|ftp|file|data|javascript|jar):|:\/\/|\\\\|\b(?:url|include|import|sprite|load_json|load_yaml)\b|@(?:start|end)(?!uml\b)/im.test(
+  return /(?:^|\s)!\s*[\w$]|^\s*!|%[a-z_]\w*\s*\(|\[\[|\]\]|<\s*(?:img|image|svg|a\b|sprite)|(?:https?|ftp|file|data|javascript|jar):|:\/\/|\\\\|\b(?:url|include|import|sprite|load_json|load_yaml)\b|@(?:start|end)(?!uml\b)/im.test(
     source
   );
 }

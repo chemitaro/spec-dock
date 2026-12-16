@@ -1,5 +1,6 @@
 body { min-height: 0; background: transparent; }
 main { display: flow-root; overflow-wrap: anywhere; }
+main .ds-badge { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 main > :first-child { margin-top: 0; }
 main > :last-child { margin-bottom: 0; }
 main p { margin-block: .75em; }

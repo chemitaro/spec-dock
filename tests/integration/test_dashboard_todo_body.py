@@ -217,6 +217,10 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     blocks = [
         "前の文",
         diagram("Alice -> Bob: Hello! 50% 完了"),
+        diagram("Alice -> Bob: 50% off (today only)"),
+        diagram("Alice -> Bob: % date()"),
+        diagram("Alice -> Bob: %date()"),
+        diagram('Alice -> Bob: %load_json("x")'),
         diagram("not a valid diagram here"),
         diagram("!include local.puml"),
         diagram("Alice -> Bob: <img:https://example.invalid/x>"),
@@ -237,6 +241,8 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         "https://example.test/" + long,
         "|甲|乙|\n|---|---|\n|" + long + "|2|",
         "~~~\n" + long + "\n~~~",
+        f":::cards\n## 甲 {{badge={long}}}\n本文\n:::",
+        f":::decision 決めたこと 状態={long}\n導入\n## 理由\n詳細\n:::",
         diagram("Alice -> Bob: " + long),
         "末尾",
     ])
@@ -244,10 +250,19 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         world.catalog,
         "t-0001",
         body=body,
+        status="done",
         options=[{"key": long, "text": long}],
+        resolution={
+            "at": "2026-11-04T11:00:00Z",
+            "by": "human",
+            "role": None,
+            "choice": long,
+            "note": None,
+            "record": None,
+        },
         links=["https://example.test/" + long],
     )
-    browser(dashboard, "narrow", None)
+    browser(dashboard, "narrow", long)
 
 
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:

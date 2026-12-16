@@ -490,7 +490,26 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await go(path + "/t-0001");
     await until("document.querySelector('figure svg')", true);
-    for (const ctx of [null, frame]) {
+    for (const [ctx, selectors] of [
+      [null, [".td-options .ds-docid", ".sd-kv dd .ds-docid"]],
+      [frame, [".ds-card .ds-badge", ".ds-decision .ds-badge"]],
+    ]) {
+      for (const selector of selectors)
+        assert.equal(await evaluate(`document.querySelector('${selector}')?.textContent`, ctx), data, selector);
+      const overflow = await evaluate(
+        `[...document.querySelectorAll('.ds-badge,.ds-docid')].filter(e=>{
+          const rect=e.getBoundingClientRect();
+          if (!rect.width || e.scrollWidth>e.clientWidth || rect.left<0 || rect.right>document.documentElement.clientWidth) return true;
+          for (let p=e.parentElement;p;p=p.parentElement) {
+            if(getComputedStyle(p).overflowX==="visible") continue;
+            const bounds=p.getBoundingClientRect();
+            if(rect.left<bounds.left || rect.right>bounds.right) return true;
+          }
+          return false;
+        }).map(e=>e.parentElement.className+" "+e.className)`,
+        ctx
+      );
+      assert.deepEqual(overflow, []);
       const dims = await evaluate(
         `[document.documentElement,...document.querySelectorAll('#view,.td-page,main')].map(e=>[e.className,e.clientWidth,e.scrollWidth])`,
         ctx
@@ -517,8 +536,16 @@ try {
   if (scenario === "diagrams") {
     await go(path + "/t-0001");
     await until("document.querySelector('main')?.innerText.includes('後の文')", true);
-    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), 6);
-    await until("document.querySelectorAll('figure[data-status]').length===6", true);
+    const allowed = ["50% off (today only)", "75% savings (US)", "% date()", "Hello! 50% 完了"];
+    const blocked = ["%date()", "%date ()", '%load_json("x")', "!include x", "[[x]]", "<img:x>", "https://example.test"];
+    for (const [labels, expected] of [[allowed, false], [blocked, true]]) {
+      for (const label of labels) {
+        const source = `@startuml\nAlice -> Bob: ${label}\n@enduml`;
+        assert.equal(await evaluate(`prohibited(${JSON.stringify(source)})`, frame), expected, label);
+      }
+    }
+    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), 10);
+    await until("document.querySelectorAll('figure[data-status]').length===10", true);
     const result = await evaluate(
       `[...document.querySelectorAll('figure')].map(f=>({
       state:f.dataset.status, text:f.innerText.slice(0,90), raw:f.querySelector('details').open,
@@ -545,11 +572,13 @@ try {
     }
     assert.deepEqual(
       result.map((x) => x.svg),
-      [1, 0, 0, 0, 0, 1]
+      [1, 1, 1, 0, 0, 0, 0, 0, 0, 1]
     );
     assert(result.every((x) => x.visible && x.raw === !x.svg));
     assert.match(result[0].text, /Alice[\s\S]*Bob/);
-    assert.match(result[5].text, /Client[\s\S]*Server/);
+    assert.match(result[1].text, /50% off \(today only\)/);
+    assert.match(result[2].text, /% date\(\)/);
+    assert.match(result[9].text, /Client[\s\S]*Server/);
     for (const file of ["viz-global.js", "plantuml.js"])
       assert(requests.some(([, url]) => url === base + "/vendor/plantuml/1.2026.6/" + file));
     assert(
