@@ -68,3 +68,23 @@
 .gt-help span { display:inline-flex; align-items:center; gap:4px; }
 .gt-help .gx-edges.gt-sample { position:static; }
 .gx.gt-tools .view-menu { top:100%; bottom:auto; right:0; }
+.gt-row-shade,.gt-col-shade { position:absolute; left:var(--label); pointer-events:none; z-index:1; }
+.gt-row-shade { height:22px; width:var(--track); }
+.gt-col-shade { top:0; bottom:0; }
+.gt-row-shade,.gt-col-shade,.gt-axis .gt-tick[data-shaded] { background:color-mix(in srgb,var(--ds-accent) 17%,transparent); }
+.gt-row .gt-label[data-shaded] { background:color-mix(in srgb,var(--ds-accent) 17%,var(--ds-bg-2)); }
+.main[data-view="gantt"] { position:relative; overflow:hidden; --pn-w:clamp(320px,35cqw,500px); }
+.gt-detail .sd-pn:not(.is-open) { display:none; }
+.gt-info:not(:empty) { padding:4px 8px; background:var(--ds-surface); }
+.gt-info details { display:inline-block; vertical-align:top; }
+.gt-info details[open] { display:block; }
+.gt-row.is-poff .gt-box { opacity:.3; }
+.gt-row.is-poff .gt-label,.gt-row.is-poff .sbar { opacity:.35; }
+.gt-note { max-width:35%; }
+.gt-prereq { height:2px; bottom:0; z-index:2; }
+.gt-stage { display:flex; flex:1; min-height:0; position:relative; }
+.gt-detail:has(.is-open) { width:calc(var(--pn-w) + 10px); }
+@container app (max-width:640px) {
+  .gt-detail:has(.is-open) { width:0; }
+  .gt-detail .sd-pn { position:absolute; max-height:55%; }
+}

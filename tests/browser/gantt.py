@@ -48,6 +48,8 @@ class Marks(BaseHTTPRequestHandler):
     def do_GET(self):
         css = self.path.endswith(".css")
         body = (HERE / ("marks.css" if css else "marks.mjs")).read_bytes()
+        if self.path.startswith("/embed/open-button.js"):
+            body = b"// isolated open button"
         self.send_response(200)
         self.send_header("Content-Type", "text/css" if css else "text/javascript")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -137,7 +139,7 @@ def exercise(browser, base, output, state):
                             assert "対象なし" in page.locator("#view").inner_text()
                         if repo in ("pair", "cycle"):
                             page.locator("[data-expand]").click()
-                            page.locator('[data-number="8"]').click()
+                            page.locator('[data-number="8"] .gt-name').click()
                             page.wait_for_selector('[data-number="8"][data-highlight="selected"]')
                             assert notices.count() == 1 and notices.inner_text() == text
                             page.locator("[data-collapse]").click()

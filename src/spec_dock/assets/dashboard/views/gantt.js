@@ -4,7 +4,8 @@ import { createOrcaWatch } from "./_shared/orca_marks.js";
 import { paintAgents } from "./gantt/agents.js";
 import { indexEdges, paintSelection } from "./gantt/selection.js";
 import { prepare, visible, table, sizeFrames } from "./gantt/rows.js";
-import { gantt } from "../core/api.js";
+import { createScopePanel } from "./_shared/panel.js";
+import { gantt, scope } from "../core/api.js";
 import { esc } from "../core/ui.js";
 import { bindViewMenu } from "./graph/view_menu.js";
 import { edgePaths } from "./graph/router.js";
@@ -31,7 +32,7 @@ function mount(root, ctx) {
   let help = false;
   const open = new Set(), agents = new Set();
   const motion = createMotion(root);
-  let layout, selected, frame;
+  let layout, selected, frame, pick;
   let dirty = true, placements;
   const watch = createOrcaWatch(() => { dirty = true; paint(); });
   function paint() {
@@ -53,15 +54,35 @@ function mount(root, ctx) {
         motion.watch(null);
       }
       sizeFrames(root,layout);
-      paintSelection(root, chart, layout, selected);
+      paintSelection(root, chart, layout, selected, detail);
+      shade();
     });
   }
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
-  function select(row) {
-    const n = chart.byNumber.get(Number(row.dataset.number));
-    selected = selected === n ? null : n;
-    row.focus({preventScroll:true});
+  function choose(next, target) {
+    pick = pick?.key === next?.key && pick?.col === next?.col ? null : next;
+    selected = pick?.type === "row" ? chart.byNumber.get(pick.number) : null;
+    resetDetail();
+    if (selected) loadDetail();
+    target?.focus({preventScroll:true});
     paint();
+  }
+  function select(row,target=row) {
+    choose({type:"row",key:row.dataset.row,number:Number(row.dataset.number)},target);
+  }
+  function shade() {
+    const body = root.querySelector(".gt-body");
+    if (!body) return;
+    for (const el of root.querySelectorAll("[data-shaded]")) el.removeAttribute("data-shaded");
+    const row = pick?.key && body.querySelector(`[data-row="${pick.key}"]`);
+    const tick = pick?.col && root.querySelector(`[data-column="${pick.col}"]`);
+    const top = row && row.getBoundingClientRect().top-body.getBoundingClientRect().top;
+    row?.querySelector(".gt-label").setAttribute("data-shaded","true");
+    tick?.setAttribute("data-shaded","true");
+    const span = tick && chart.axis.interval(pick.col,pick.col);
+    body.querySelector(".gt-shades").innerHTML =
+      (row ? `<div class="gt-row-shade" data-row-key="${esc(pick.key)}" style="top:${top}px"></div>` : "") +
+      (tick ? `<div class="gt-col-shade" data-col-key="${pick.col}" style="margin-left:${span.left}px;width:${span.width}px"></div>` : "");
   }
   function toggleHelp() {
     help = !help;
@@ -89,10 +110,10 @@ function mount(root, ctx) {
     }
     if (event.key === "Escape" && help) return toggleHelp();
     if (!chart || !current()) return;
-    if (event.key === "Escape") { selected = null; paint(); }
-    else if (event.target.hasAttribute("data-number") && ["Enter"," "].includes(event.key)) {
+    if (event.key === "Escape") choose(null);
+    else if (event.target.closest("[data-number]") && !event.target.closest("button") && ["Enter"," "].includes(event.key)) {
       event.preventDefault();
-      select(event.target);
+      select(event.target.closest("[data-number]"),event.target);
     }
   }
   const repository = ctx.repository;
@@ -102,7 +123,56 @@ function mount(root, ctx) {
     return live?.route.view === "gantt" && live.repository === repository && available(live)
       && live.data.revision === revision;
   };
+  let panel, detail, reading, closed = false, failed = false;
+  function resetDetail() {
+    closed = failed = false;
+    reading = detail = null;
+    panel?.destroy();
+    panel = null;
+    root.querySelector(".gt-detail")?.replaceChildren();
+  }
+  function showDetail(state) {
+    const holder = root.querySelector(".gt-detail");
+    if (!panel) {
+      holder.innerHTML = '<aside></aside>';
+      panel = createScopePanel(holder.querySelector("aside"),{
+        onClose:()=>{ closed=true; panel.hide(); },
+        onSelect:id=>{
+          const row = root.querySelector(`[data-row="${id}"]`);
+          if (row?.dataset.number) {
+            select(row);
+            row.scrollIntoView?.({block:"nearest"});
+          } else if (chart.byId.has(id)) ctx.navigate(chart.byId.get(id).path);
+        },
+        extraActions:()=>failed ? '<button data-detail-retry>再試行</button>' : "",
+      });
+    }
+    panel.show({ctx,scope:chart.byId.get(selected.id),doc:detail,docState:state,byId:chart.byId});
+  }
+  async function loadDetail() {
+    const task = reading = {}, requestToken = token, id = selected.id;
+    const live = ()=>reading===task && token===requestToken && current() && selected?.id===id;
+    showDetail("loading");
+    try {
+      const doc = await scope(repository,id,ctx.baseline);
+      if (!live()) return;
+      const ids = list=>Array.isArray(list) && list.every(v=>typeof v==="string");
+      if (doc?.schema!==ctx.data.schema || doc.repository!==repository || doc.revision!==revision ||
+        doc.scope?.id!==id || doc.scope.number!==selected.number || !ids(doc.root_waits?.scope_ids) ||
+        ![doc.upstream,doc.downstream,doc.downstream_all].every(v=>ids(v?.direct)&&ids(v?.indirect))) throw Error("invalid detail");
+      detail = doc;
+      if (!closed) showDetail("ok");
+    } catch {
+      if (!live()) return;
+      detail = null;
+      failed = true;
+      if (!closed) showDetail("failed");
+    }
+    paint();
+  }
   function draw() {
+    panel?.destroy();
+    panel = null;
     const focus = document.activeElement;
     const focusRange = focus && root.contains(focus) && focus.dataset?.range;
     const tabs = rangesHtml(range) + viewMenuHtml({range,open:menu.isOpen(),id:"gt-menu"});
@@ -114,14 +184,21 @@ function mount(root, ctx) {
     root.innerHTML = `<div class="gx gt-tools">${tools}<span class="gt-orca"></span><strong class="gt-history"></strong>${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}<div class="gx-tools">${tabs}</div>
       <button data-help aria-controls="gt-help" aria-label="凡例" aria-expanded="${help}">?</button></div>
       <div class="gx gt-explanation">${help ? legend() : ""}</div>`
-      + (chart ? (chart.nodes.length ? '<div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
+      + (chart ? (chart.nodes.length ? '<div class="gt-info" aria-live="polite"></div>' + '<div class="gt-stage">' + table(chart, open, layout) + '<div class="gt-detail"></div></div>'  : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
     menu.restore();
     resize?.disconnect();
     if (chart) {
+      if (pick && ((pick.key && !layout.rows.some(r=>r.key===pick.key)) || pick.col > chart.axis.max)) pick = null;
       if (selected) {
         const n = layout.owners.get(selected.number)?.n;
         selected = n?.id === selected.id ? n : null;
+        if (!selected) pick = null;
+      }
+      if (!selected) resetDetail();
+      else if (!closed) {
+        if (reading) showDetail(failed ? "failed" : detail ? "ok" : "loading");
+        else loadDetail();
       }
       for (const row of root.querySelectorAll(".gt-unit")) resize?.observe(row);
       paint();
@@ -134,6 +211,7 @@ function mount(root, ctx) {
     }
   }
   async function request() {
+    resetDetail();
     const task = token = {};
     if (selected) selected = { id:selected.id, number:selected.number };
     placements = null;
@@ -159,10 +237,24 @@ function mount(root, ctx) {
     if (!current()) return;
     const button = event.target.closest("button");
     if (button?.hasAttribute("data-help")) return toggleHelp();
+    if (button?.hasAttribute("data-detail-retry") && selected) { resetDetail(); return loadDetail(); }
+    if (event.target.closest(".gt-detail")) return;
+    if (button?.hasAttribute("data-locate") && selected) {
+      if (closed) { closed=false; showDetail(failed ? "failed" : detail ? "ok" : "loading"); }
+      root.querySelector(`[data-row="${selected.id}"] .gt-box`)?.scrollIntoView?.({block:"center",inline:"center"});
+      return;
+    }
     const row = event.target.closest("[data-number]");
-    if (chart && row && !button && !event.target.closest("details")) select(row);
+    const track = event.target.closest(".gt-track"), key = track?.closest("[data-row]")?.dataset.row;
+    if (chart && button?.dataset.column) choose({type:"column",col:Number(button.dataset.column)},button);
+    else if (chart && !button && track && key && !event.target.closest(".gt-box")) {
+      const col = chart.axis.column(event.clientX-track.getBoundingClientRect().left);
+      if (col>0 && (row || key.startsWith("outside-"))) choose({type:"cell",key,col});
+    }
+    else if (chart && row && !button) select(row,event.target.closest(".gt-name,.gt-box") || row);
     else if (button?.hasAttribute("data-retry")) request();
     else if (button?.dataset.range && range !== button.dataset.range) {
+      pick = selected = null;
       range = button.dataset.range;
       request();
     } else if (chart && button) {
@@ -202,6 +294,7 @@ function mount(root, ctx) {
       ctx = next;
       watch.follow(ctx.orca);
       if (!available(ctx)) {
+        resetDetail();
         token = chart = placements = layout = null;
         resize?.disconnect();
         motion.watch(null);
@@ -213,6 +306,7 @@ function mount(root, ctx) {
     },
     dispose() {
       for (const [name,fn] of Object.entries(handles)) root.removeEventListener(name,fn);
+      resetDetail();
       menu.dispose();
       watch.stop();
       motion.stop();
@@ -225,7 +319,7 @@ function mount(root, ctx) {
   };
 }
 export default {
-  id: "gantt", title: "工程表", icon: "table", styles: ["/assets/views/graph.css", "/assets/views/gantt.css"],
+  id: "gantt", title: "工程表", icon: "table", styles: ["/assets/views/_shared/parts.css","/assets/views/_shared/scope_tabs.css","/assets/views/_shared/panel.css","/assets/views/graph.css", "/assets/views/gantt.css"],
   render(root, ctx) {
     if (screen?.repository !== ctx.repository) {
       screen?.dispose();

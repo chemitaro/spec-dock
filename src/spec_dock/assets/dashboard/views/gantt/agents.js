@@ -117,7 +117,7 @@ export function paintAgents(root, ctx, layout, open) {
   }
   if (state) {
     const orca = {status:()=>"ok",marks:()=>reader.marks(),forScope:(_,key)=>state.buckets.get(key) || []};
-    paintOrcaMarks(root,{orca},ctx.data);
+    paintOrcaMarks(root.querySelector(".gt-world"),{orca},ctx.data);
     for (const el of root.querySelectorAll(".gt-marks")) {
       if (!markIds(el)?.length) label.textContent = "一部の印を表示できません";
     }

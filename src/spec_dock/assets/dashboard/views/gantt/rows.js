@@ -189,6 +189,6 @@ export function table(chart, open, layout) {
   return `<div class="gx gt-scroll"><div class="gt-world" style="--track:${axis.width}px">
     <div class="gt-axis"><div class="gt-label">着手の順<button data-resize aria-label="固定列の幅を変更">↔</button></div><div class="gt-track">${ticks.join("")}</div></div>
     <div class="gt-spacer"></div><div class="gt-overlay"><div class="gx-world"></div></div>
-    <div class="gt-body"><div class="gt-grid">${grid}</div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}</div>
+    <div class="gt-body"><div class="gt-shades"></div><div class="gt-grid">${grid}</div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}</div>
     <svg class="gt-links" aria-hidden="true"></svg></div></div>`;
 }

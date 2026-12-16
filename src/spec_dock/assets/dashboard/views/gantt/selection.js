@@ -56,23 +56,37 @@ function description(chart, bundle) {
 }
 
 // Run in the gutters between stage columns, turning above or below the endpoint boxes.
-export function paintSelection(root, chart, layout, n) {
+export function paintSelection(root, chart, layout, n, detail) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
   const layer = world.querySelector(".gt-links"), info = root.querySelector(".gt-info");
+  for (const el of world.querySelectorAll(".is-poff,.is-sel")) el.classList.remove("is-poff","is-sel");
   for (const el of world.querySelectorAll("[data-highlight]")) {
     el.removeAttribute("data-highlight");
     el.querySelector(".gt-note").textContent = "";
     el.querySelector(".gt-extra").innerHTML = "";
     el.querySelector(".gt-anchor").innerHTML = "";
   }
-  const expanded = info.querySelector("details")?.open && Number(info.dataset.number) === n?.number;
+  const expanded = info.querySelector(".gt-relations")?.open && Number(info.dataset.selection) === n?.number;
   layer.innerHTML = info.innerHTML = "";
   if (!n) return;
   const {bundles,highlights,interval,text} = selection(chart,layout,n);
   const elements = new Map([...world.querySelectorAll("[data-row]")].map(el => [el.dataset.row,el]));
   const own = elements.get(n.id);
   own.setAttribute("data-highlight","selected");
+  own.querySelector(".gt-box").classList.add("is-sel");
+  const related = new Set([n.number,...chart.desc(n.id).map(s=>s.number)]);
+  for (const b of bundles) for (const e of b.edges) { related.add(e.from); related.add(e.to); }
+  const downstream = n.state==="done" ? detail?.downstream_all : detail?.downstream;
+  for (const side of [detail?.upstream,downstream]) if (side) {
+    for (const id of [...side.direct,...side.indirect]) related.add(chart.byId.get(id)?.number);
+  }
+  const owners = new Set();
+  for (const number of related) {
+    let node = chart.byNumber.get(number);
+    while (node) { owners.add(layout.owners.get(node.number)); node = chart.byNumber.get(node.parent); }
+  }
+  for (const row of layout.rows) if (row.key && !owners.has(row)) elements.get(row.key)?.classList.add("is-poff");
   if (interval) {
     const {left,width} = chart.axis.interval(...interval);
     own.querySelector(".gt-extra").innerHTML = `<div class="gt-prereq" data-interval="${interval.join("-")}" style="left:${left}px;width:${width}px"></div>`;
@@ -91,6 +105,20 @@ export function paintSelection(root, chart, layout, n) {
     if (!target.hasAttribute("data-highlight")) target.setAttribute("data-highlight", "endpoint");
     target.querySelector(".gt-anchor").innerHTML = '<span class="gt-hidden">◆</span>';
   }
+  const roots = new Map();
+  for (const id of detail?.root_waits.scope_ids || []) {
+    const number = chart.byId.get(id)?.number, row = layout.owners.get(number);
+    if (!row) continue;
+    if (!roots.has(row)) roots.set(row,[]);
+    roots.get(row).push("#"+number);
+  }
+  for (const [row,ids] of roots) {
+    const el = elements.get(row.key);
+    if (!el.hasAttribute("data-highlight")) el.setAttribute("data-highlight","root");
+    const note = el.querySelector(".gt-note");
+    note.textContent = "◎大もと"+ids.length+" "+note.textContent;
+    note.title = ids.join("、");
+  }
   const descriptions = bundles.map(b => esc(description(chart,b)));
   // Keep labels in normal flow even when many arrows terminate at the same point.
   const labels = bundles.map(b => {
@@ -98,9 +126,9 @@ export function paintSelection(root, chart, layout, n) {
     const peer = b.direction === "入" ? b.from : b.to;
     return `<span class="gt-bundle">${b.direction}${b.edges.length} ${boundaries[edge.boundary]} ${edge.inherited ? "継承" : "本人"} ${b.done ? "終了" : "待ち"} · ${esc(peer.n ? "#"+peer.n.number : peer.key)}</span>`;
   });
-  info.dataset.number = n.number;
-  info.innerHTML = `${text} ${labels.join(" ")} <details><summary>依存の内訳 ${bundles.length}束</summary>${descriptions.join("<br>")}</details>`;
-  info.querySelector("details").open = expanded;
+  info.dataset.selection = n.number;
+  info.innerHTML = `<button data-locate>選択へ</button> ${text} <details><summary>行の情報</summary>${own.querySelector(".gt-tip").innerHTML}</details> ${labels.join(" ")} <details class="gt-relations"><summary>依存の内訳 ${bundles.length}束</summary>${descriptions.join("<br>")}</details>`;
+  info.querySelector(".gt-relations").open = expanded;
   const origin = world.getBoundingClientRect();
   function point(row, hidden, side) {
     const el = elements.get(row.key);
