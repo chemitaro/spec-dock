@@ -628,3 +628,32 @@ def test_structure_serves_long_sibling_chain_with_terminal_cycle(env: Env) -> No
     assert stages[last] == stages[last - 1] == {"all": None, "open": None}
     assert stages[last + 1] == stages[last - 2] == {"all": 1, "open": 1}
     assert stages[3] == {"all": last - 4, "open": last - 4}
+
+
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_todo_body_is_a_fixed_opaque_document(env: Env, method: str) -> None:
+    response = env.http.handle(Request(method, "/todo-body", {"body": ["SECRET"]}, {"host": HOST}))
+    assert response.status == 200 and b"SECRET" not in response.body
+    assert response.header("Content-Type") == "text/html; charset=utf-8"
+    assert response.header("Cache-Control") == "no-store"
+    assert response.header("Referrer-Policy") == "no-referrer"
+    assert response.header("X-Content-Type-Options") == "nosniff"
+    assert response.header("Access-Control-Allow-Origin") is None
+    csp = response.header("Content-Security-Policy")
+    assert csp
+    assert set(csp.split("; ")) == {
+        *(f"{name}-src 'none'" for name in ("default", "connect", "object", "frame", "img")),
+        "base-uri 'none'",
+        "form-action 'none'",
+        EMBED,
+        "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
+        f"style-src {ORIGIN}/ds/ds.css {ORIGIN}/assets/views/todos/body.css",
+        f"script-src {ORIGIN}/assets/views/todos/body.js {ORIGIN}/ds/vendor/marked.umd.js "
+        f"{ORIGIN}/vendor/plantuml/1.2026.6/viz-global.js {ORIGIN}/vendor/plantuml/1.2026.6/plantuml.js 'wasm-unsafe-eval'",
+    }
+    assert env.get("/todo-body", host="evil:47800").status == 421
+    assert env.http.handle(Request("POST", "/todo-body", headers={"host": HOST})).status == 405
+    assert "wasm" not in env.get("/todos").header("Content-Security-Policy")
+    for path, cors in [("/assets/views/todos/body.js", None), ("/ds/ds.css", "*"), ("/api/v1/todos", None)]:
+        asset = env.get(path)
+        assert asset.status == 200 and asset.header("Access-Control-Allow-Origin") == cors

@@ -68,3 +68,4 @@
     & .sd-seg { max-width: 100%; overflow-x: auto; }
   }
 }
+[data-view="todos"] .td-body iframe { display: block; width: 100%; border: 0; }

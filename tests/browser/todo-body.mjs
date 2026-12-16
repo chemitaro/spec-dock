@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const [chrome, base, scenario] = process.argv.slice(2);
+const data = JSON.parse(readFileSync(0, "utf8"));
+const child = spawn(
+  chrome,
+  [
+    "--headless=new",
+    "--disable-features=MacAppCodeSignClone",
+    "--no-first-run",
+    "--disable-gpu",
+    "--use-mock-keychain",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-extensions",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "--user-data-dir=" + process.env.HOME + "/chrome-" + process.pid,
+    "--remote-debugging-port=0",
+    "about:blank",
+  ],
+  { stdio: "ignore" }
+);
+let endpoint;
+for (let i = 0; i < 200 && !endpoint; i++) {
+  await sleep(50);
+  try {
+    const [port, path] = readFileSync(
+      process.env.HOME + "/chrome-" + process.pid + "/DevToolsActivePort",
+      "utf8"
+    ).split("\n");
+    endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
+  } catch {}
+}
+await once(endpoint, "open");
+let serial = 0,
+  page,
+  frame,
+  target;
+const pending = new Map(),
+  errors = [],
+  requests = [],
+  violations = [];
+function send(method, params = {}, sessionId = page) {
+  return new Promise((resolve, reject) => {
+    const id = ++serial;
+    pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (pending.has(id)) reject(Error(method + " timeout"));
+    }, 25000).unref();
+    endpoint.send(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }));
+  });
+}
+endpoint.onmessage = ({ data: line }) => {
+  const { id, result, error, method, params: p, sessionId: s } = JSON.parse(line);
+  if (id) {
+    const call = pending.get(id);
+    pending.delete(id);
+    if (error) call.reject(Error(error.message));
+    else call.resolve(result);
+  } else if (method === "Target.attachedToTarget") {
+    if (p.targetInfo.targetId !== target) setup(p.sessionId, p.targetInfo).catch((e) => errors.push(String(e)));
+  } else if (
+    method === "Runtime.executionContextCreated" &&
+    p.context.auxData?.isDefault &&
+    p.context.auxData.frameId !== target
+  ) {
+    frame = { s, id: p.context.id };
+  } else if (method === "Runtime.exceptionThrown")
+    errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
+  else if (method === "Runtime.bindingCalled") violations.push(JSON.parse(p.payload));
+  else if (method === "Fetch.requestPaused") intercept(p, s);
+};
+const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+async function setup(s, info) {
+  if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
+  await send("Fetch.enable", {}, s);
+  await send("Runtime.addBinding", { name: "recordCsp" }, s);
+  await send(
+    "Page.addScriptToEvaluateOnNewDocument",
+    {
+      source: `addEventListener("securitypolicyviolation",e=>recordCsp(JSON.stringify([e.effectiveDirective,e.blockedURI,e.sourceFile])))`,
+    },
+    s
+  );
+  await send("Runtime.enable", {}, s);
+  await send("Target.setAutoAttach", { ...auto, filter: [{ type: "iframe" }, { exclude: true }] }, s);
+  await send("Runtime.runIfWaitingForDebugger", {}, s);
+  if (info.targetId === target) page = s;
+}
+function intercept(p, s) {
+  const { url, method } = p.request;
+  requests.push([method, url]);
+  if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
+    errors.push(url);
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
+  }
+  return send("Fetch.continueRequest", { requestId: p.requestId }, s).catch(() => {});
+}
+async function evaluate(expression, ctx) {
+  const r = await send(
+    "Runtime.evaluate",
+    { expression, contextId: ctx?.id, returnByValue: true, awaitPromise: true, userGesture: true },
+    ctx?.s
+  );
+  if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || expression);
+  return r.result.value;
+}
+async function until(expression, inside = false) {
+  const end = Date.now() + 14000;
+  while (Date.now() < end) {
+    try {
+      if ((!inside || frame) && (await evaluate(expression, inside ? frame : null))) return;
+    } catch {}
+    await sleep(50);
+  }
+  throw Error(
+    JSON.stringify({
+      expression,
+      errors,
+      violations,
+      frame,
+      body: await evaluate("document.body.innerText"),
+      requests: requests.slice(-6),
+    })
+  );
+}
+const path = "/r/github.com/example/repo/todos";
+async function go(url) {
+  frame = null;
+  await send("Page.navigate", { url: base + url });
+  await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
+}
+try {
+  target = (await send("Target.createTarget", { url: "about:blank" })).targetId;
+  const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
+  await setup(sessionId, { targetId: target, type: "page" });
+  if (scenario === "old") {
+    for (const url of ["/todos", path]) {
+      await go(url);
+      await until(`document.querySelector('.td-card')?.innerText.includes('開いている')`);
+      await evaluate("document.querySelector('.td-card').click()");
+      await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
+      assert(
+        await evaluate(
+          `document.querySelector('.td-cover').innerText.includes('開いている')&&!document.querySelector('.td-body,iframe,.td-options,form')`
+        )
+      );
+    }
+    await go(path + "?closed=1");
+    await until("document.querySelector('[data-id=t-0002]')?.innerText.includes('完了')");
+  }
+  if (scenario === "old") {
+    await go("/todo-body");
+    assert.equal(await evaluate("document.querySelector('main').textContent"), "");
+    await go(path);
+    await until("document.querySelector('.td-card')");
+    assert(
+      await evaluate(`(async()=>{
+      const view=(await import("/assets/views/todos.js")).default;
+      const root=document.querySelector("#view");
+      const jobs=[];
+      const native=fetch;
+      window.fetch=url=>url.includes("/todos/t-")?new Promise(resolve=>jobs.push(resolve)):native(url);
+      const show=(repository,revision)=>view.render(root,{repository,data:{revision},route:{params:new URLSearchParams(),todo:"t-0001",path:"/todos"},href:x=>x});
+      const finish=async(i,body)=>{
+        jobs[i](Response.json({todo:{title:body,id:"t-0001",status:"open",body}}));
+        await new Promise(r=>setTimeout(r,10));
+      };
+      const a="github.com/example/repo",b="github.com/example/other";
+      show(a,1); show(b,1); show(a,2);
+      await finish(2,"新");
+      const current=root.querySelector("iframe");
+      await finish(0,"旧"); await finish(1,"別");
+      show(a,3); await finish(3,"新");
+      const kept=current&&current===root.querySelector("iframe")&&root.querySelector("pre").textContent==="新";
+      show(b,4); view.dispose(); await finish(4,"破棄");
+      return kept&&!root.querySelector("iframe");
+    })()`)
+    );
+  }
+  if (scenario === "plain") {
+    const [id, text, embed] = data;
+    await go(path + "/" + id + (embed ? "?embed=1" : ""));
+    await until("document.querySelector('.td-body pre')?.textContent===" + JSON.stringify(text));
+    await until(
+      "document.querySelector('main')?.innerText.includes('空行')||document.querySelector('main')?.innerText.includes('記号')",
+      true
+    );
+    assert.equal(
+      await evaluate("document.querySelector('iframe').sandbox.value"),
+      "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+    );
+    assert(!(await evaluate("document.querySelector('main b')!==null", frame)));
+  }
+  assert.deepEqual(errors, []);
+  assert.deepEqual(violations, []);
+  assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
+} catch (e) {
+  console.error(e, requests.slice(-8), errors);
+  throw e;
+} finally {
+  const exit = once(child, "exit");
+
+  await send("Browser.close", {}, null).catch(() => {});
+  endpoint.close();
+  await exit;
+}

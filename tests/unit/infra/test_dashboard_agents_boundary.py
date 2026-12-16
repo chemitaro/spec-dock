@@ -25,7 +25,7 @@ def test_the_orca_and_agents_files_name_no_write_path_and_no_post_message() -> N
             assert word not in text, f"{path.name}: {word}"
 
 
-def test_post_message_is_only_the_embed_notice_to_the_parent() -> None:
+def test_post_message_is_limited_to_embed_routing_and_isolated_todo_body() -> None:
     found = [
         (path.relative_to(DASHBOARD).as_posix(), line.strip())
         for path in sorted(DASHBOARD.rglob("*.js"))
@@ -40,6 +40,15 @@ def test_post_message_is_only_the_embed_notice_to_the_parent() -> None:
     ]
     windows = [f for f in found if not any(f[0] == p and f[1].startswith(start) for p, start in worker)]
     assert len(found) - len(windows) == 3  # the pool's request, the worker's answer and its failure
+    # Only the fixed handshake addresses an opaque window. The body travels over a private port.
+    windows.remove(("views/todos/frame.js", 'frame.contentWindow.postMessage("todo-body", "*", [port2]);'))
+    windows.remove(("views/todos/frame.js", "port1.postMessage(source);"))
+    for payload in ('"ready"', '"rendered"', '"failed"'):
+        windows.remove(("views/todos/body.js", f"port.postMessage({payload});"))
+    windows.remove((
+        "views/todos/body.js",
+        "new ResizeObserver(() => port.postMessage(main.getBoundingClientRect().height)).observe(main);",
+    ))
     assert len(windows) == 1
     assert windows[0][0] == "core/embed.js" and windows[0][1].startswith("window.parent.postMessage(")
 

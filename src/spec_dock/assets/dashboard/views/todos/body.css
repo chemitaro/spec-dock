@@ -1,0 +1,2 @@
+body { min-height: 0; background: transparent; }
+main { display: flow-root; white-space: pre-wrap; overflow-wrap: anywhere; }

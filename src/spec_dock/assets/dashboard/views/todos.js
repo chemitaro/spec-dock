@@ -1,6 +1,7 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は表示中の全リポジトリ（横断の概況と同じ層）、
 // `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。見るだけで、登録・完了・延期の口も、写せる
 // コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
+import { mountBody } from "./todos/frame.js";
 import * as api from "../core/api.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
@@ -15,7 +16,7 @@ import {
   kindsOf,
   localTime,
   repoName,
-  safeMarkdown,
+
   tagsOf,
   todoOptions,
   withParam,
@@ -24,6 +25,9 @@ import {
 const REFRESH_MS = 5000;
 
 const S = {
+  request: 0,
+  detail: null,
+  release: null,
   key: null, // what is loaded: "<repo or *>|<status>|<todo id>"
   doc: null, // the list document or the one task
   error: null,
@@ -39,25 +43,26 @@ function keyOf(ctx) {
   return `${ctx.repository || "*"}|${statusOf(todoOptions(ctx.route.params))}|${ctx.route.todo || ""}`;
 }
 
-async function load(ctx, key) {
+async function load(ctx, request) {
   const repo = ctx.repository;
   const status = statusOf(todoOptions(ctx.route.params));
   try {
     const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : repo ? await api.repositoryTodos(repo, status) : await api.todos(status);
-    if (S.key !== key) return;
+    if (S.request !== request) return;
     S.doc = doc;
     S.error = null;
   } catch (error) {
-    if (S.key !== key) return;
+    if (S.request !== request) return;
     S.doc = null;
     S.error = { message: error.message, code: error.body?.error?.code, status: error.status, next: error.body?.error?.next_steps || [] };
   }
   if (S.mounted) draw(S.mounted.root, S.mounted.ctx);
 }
 
-function reload(ctx, key) {
-  S.loading = load(ctx, key).finally(() => {
-    S.loading = null;
+function reload(ctx) {
+  const request = ++S.request;
+  S.loading = load(ctx, request).finally(() => {
+    if (request === S.request) S.loading = null;
   });
   return S.loading;
 }
@@ -68,9 +73,10 @@ async function tick() {
   if (!mounted || document.hidden || S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
+    if (mounted !== S.mounted) return;
     if (revision !== S.revision) {
       S.revision = revision;
-      await reload(mounted.ctx, S.key);
+      await reload(mounted.ctx);
     }
   } catch {
     // keep the last list; the next tick tries again
@@ -103,7 +109,7 @@ function card(item, ctx, showRepo) {
   if (blocks.length) meta.push(`<span class="td-blocks" title="これが終わるまで進められない Scope">${ic("person")}止める ${blocks.map((id) => `<span class="ds-docid">${esc(id)}</span>`).join(" ")}</span>`);
   if (counts.total) meta.push(`<span>${ic("check")}残り ${esc(counts.open)}／${esc(counts.total)}</span>`);
   for (const tag of todo.tags || []) meta.push(`<span class="td-tag">#${esc(tag)}</span>`);
-  const state = todo.status !== "open" ? `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>` : "";
+  const state = `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>`;
   return (
     `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
     `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span>${state}${dueBadge(todo, derived)}</span>` +
@@ -227,6 +233,10 @@ function oneView(ctx) {
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
     `</header>` +
+    `<div class="td-decision">` +
+    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
+    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
+    `<!-- todo-answer --></div>` +
     kv([
       ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],
       ["状態", esc(state) + (todo.status === "snoozed" && todo.snooze_until ? `<span class="sd-muted">（${esc(localTime(todo.snooze_until))} まで）</span>` : "")],
@@ -239,8 +249,6 @@ function oneView(ctx) {
       ["関係する Scope", related.length ? related.map((id) => scopeLink(ctx, repo, id)).join(" ") : `<span class="sd-muted">ない</span>`],
       todo.tags?.length ? ["タグ", todo.tags.map((tag) => `<span class="td-tag">#${esc(tag)}</span>`).join(" ")] : null,
     ]) +
-    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body">${safeMarkdown(todo.body)}</div>` : "") +
-    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
     (subtasks ? `<h2 class="sd-sec">${ic("check")}サブタスク<span class="sd-sec__aside">残り ${esc(derived.subtask_counts?.open ?? 0)}／${esc(derived.subtask_counts?.total ?? 0)}</span></h2><ul class="td-subtasks">${subtasks}</ul>` : "") +
     (resolution
       ? `<h2 class="sd-sec">${ic("checkCircle")}答え</h2>${kv([
@@ -271,12 +279,20 @@ function errorView(ctx) {
 }
 
 function draw(root, ctx) {
+  const detail = ctx.route.todo && S.doc ? JSON.stringify([S.key, ctx.route.path, S.doc]) : null;
+  if (detail && detail === S.detail && root.firstElementChild === S.page) return;
+  S.release?.();
+  S.release = null;
+  S.detail = detail;
   let body;
   if (S.error) body = errorView(ctx);
   else if (!S.doc) body = `<p class="sd-muted" aria-busy="true">読み込んでいます…</p>`;
   else body = ctx.route.todo ? oneView(ctx) : listView(ctx);
   const scrollTop = root.scrollTop;
   root.innerHTML = `<div class="sd-page td-page">${newTabLink(ctx)}${body}</div>`;
+  S.page = root.firstElementChild;
+  const slot = root.querySelector(".td-body");
+  if (slot) S.release = mountBody(slot, S.doc.todo.body);
   root.scrollTop = scrollTop;
 }
 
@@ -289,10 +305,10 @@ function render(root, ctx) {
     S.doc = null;
     S.error = null;
     S.revision = revision;
-    reload(ctx, key);
+    reload(ctx);
   } else if (ctx.repository && revision !== S.revision) {
     S.revision = revision; // the shell saw a new revision (a task written by the CLI, iss-00554 R-07)
-    reload(ctx, key);
+    reload(ctx);
   }
   draw(root, ctx);
   if (!S.timer) S.timer = setInterval(tick, REFRESH_MS);
@@ -306,6 +322,9 @@ export default {
   render,
   dispose() {
     clearInterval(S.timer);
+    S.request++;
+    S.release?.();
+    S.release = S.detail = S.page = S.loading = null;
     Object.assign(S, { key: null, doc: null, error: null, revision: null, timer: null, mounted: null });
   },
 };
