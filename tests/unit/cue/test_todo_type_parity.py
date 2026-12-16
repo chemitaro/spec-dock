@@ -131,6 +131,13 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
     documents = {
         f"{label}/{i}.json": r for label, rows in (("valid", valid), ("invalid", invalid)) for i, r in enumerate(rows)
     }
+    parents = [*valid, *(value for name, value in _fixtures().items() if name.startswith("valid/"))]
+    assert {parent["status"] for parent in parents} == {"open", "answered", "snoozed", "done", "cancelled"}
+    for index, parent in enumerate(parents):
+        for field in ("resolution", "snooze_until"):
+            incomplete = dict(parent)
+            del incomplete[field]
+            documents[f"invalid/{index}-{parent['status']}-missing-{field}.json"] = incomplete
     expected = {key for key in documents if key.startswith("invalid/")}
     assert {key for key, r in documents.items() if validate(r)} == expected
     failures, unmatched = cue_failures(locate_cue(timeout=30), documents, cwd=tmp_path, timeout=60)

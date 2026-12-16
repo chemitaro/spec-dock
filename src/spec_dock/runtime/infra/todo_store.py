@@ -83,7 +83,9 @@ class TodoStore:
     def guard_root(self) -> None:
         if self.root.is_symlink() or (self.root.exists() and not self.root.is_dir()):
             raise TodoError(
-                "TODO_RECORD_INVALID", "todos must be a physical directory", next_step="spec-dock todo check"
+                "TODO_RECORD_INVALID",
+                "todos must be a physical directory",
+                next_step="Preserve the existing data and restore todos/ as a physical directory, not a symlink.",
             )
 
     def scan(self) -> Scan:

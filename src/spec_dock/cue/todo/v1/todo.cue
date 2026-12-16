@@ -122,12 +122,12 @@ import (
 	_events: strings.Join([for h in history if list.Contains(["answered", "answer_edited", "answer_collected"], h.action) {_codes[h.action]}], "") & =~"^(AE*C)*(AE*)?$"
 	_receipts: [for h in history if h.action == "answer_collected" {h.collection_id}] & list.UniqueItems()
 	if _events != "" {
-		snooze_until: null
-		status:       !="snoozed"
+		snooze_until!: null
+		status:        !="snoozed"
 	}
 	if status == "answered" {
-		resolution: null
-		_events:    =~"[AE]$"
+		resolution!: null
+		_events:     =~"[AE]$"
 	}
 	if status != "answered" {
 		_events: !~"[AE]$"
@@ -152,19 +152,19 @@ import (
 		}
 	}
 	if status == "snoozed" {
-		snooze_until: #Time
+		snooze_until!: #Time
 	}
 	if status == "open" || status == "snoozed" {
-		resolution: null
+		resolution!: null
 	}
 	if status == "done" || status == "cancelled" {
-		resolution: #Resolution
+		resolution!: #Resolution
 		if resolution.choice != null {
 			_choiceKnown: list.Contains(_optionKeys, resolution.choice) & true
 		}
 	}
 	if status == "cancelled" {
-		resolution: note: #Text
+		resolution!: note: #Text
 	}
 	...
 }

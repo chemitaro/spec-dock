@@ -557,6 +557,11 @@ def test_todo_rejects_misplaced_and_links(world: WriteWorld, clock: Clock, tmp_p
         target.rename(outside)
         target.symlink_to(outside)
         assert todo(world, "done", task)[0] == 3
+        if target == world.catalog / "todos":
+            code, result = todo(world, "check")
+            assert code == 3 and result["error"]["code"] == "TODO_RECORD_INVALID"
+            step = result["error"]["details"]["next_step"]
+            assert "physical directory" in step and "spec-dock todo check" not in step
         target.unlink()
         outside.rename(target)
         assert path.read_bytes() == raw and world.changesets() == before
