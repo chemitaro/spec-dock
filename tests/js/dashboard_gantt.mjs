@@ -17,7 +17,7 @@ assert.equal(parseRoute("/gantt").view, "overview");
 assert.equal(parseRoute(`/r/${repository}/`).view, "graph");
 const { gantt } = (await load("views/index.js")).VIEWS;
 const root = new Element("main");
-const ctx = { repository, route, data: band.structure, current: () => ctx };
+const ctx = { href:x=>x, repository, route, data: band.structure, current: () => ctx };
 const render = () => gantt.render(root, ctx);
 const tick = async () => { await settle(2); page.flushFrames(); };
 const click = async selector => { root.querySelector(selector).dispatch("click"); await tick(); };
@@ -36,6 +36,13 @@ requests[0].resolve(json(band.now));
 requests[1].reject(new Error("late"));
 await tick();
 assert.match(root.textContent, /対象なし/);
+assert.equal(root.querySelector("[data-help]")?.textContent,"?");
+assert.equal(root.querySelectorAll(".gt-legend").length,0);
+await click("[data-help]");
+assert.equal(root.querySelectorAll(".gt-sample").length,4);
+root.dispatch("keydown",{key:"Escape"});
+assert.equal(root.querySelector("[data-help]").getAttribute("aria-expanded"),"false");
+assert.equal(root.querySelectorAll("[data-act=\"range\"]").length,6);
 for (const bad of [null, { ...band.now, notices:[null] }, { ...band.now, revision: "old" }, band.next, ...[
   c => c.nodes.push({id:null,kind:"missing",number:999,title:"",parent:null,stage:null,lifecycle:"missing",diagnostics:[],state:'x" data-extra="bad'}),
   c => c.nodes.push(c.nodes[0]), c => c.nodes[0].id = "bad", c => c.nodes[0].readiness.in_progress = 1,
@@ -84,7 +91,7 @@ outside.now.gantt.nodes.push(
   { ...boundary, number:997, kind:"external", lifecycle:"closed", diagnostics:[{code:"A", cause:1}, {code:"B", cause:2}] },
 );
 await show(outside);
-const outsideStatus = number => root.querySelector(`[data-row="outside-${number}"]`).querySelector(".gt-label").querySelector("div").textContent;
+const outsideStatus = number => root.querySelector(`[data-row="outside-${number}"]`).querySelector(".gt-tip").querySelector("div").textContent;
 assert.equal(outsideStatus(999), "unknown · DEPENDENCY_NOT_IN_SNAPSHOT #999");
 assert.equal(outsideStatus(998), "open");
 assert.equal(outsideStatus(997), "closed · A #1、B #2");
@@ -92,8 +99,11 @@ await show(band);
 assert.deepEqual(rows(), [1]);
 await click("[data-expand]");
 assert.deepEqual(rows(), [1,2,3]);
-assert.deepEqual(root.querySelectorAll(".gt-work").map(el => el.dataset.interval), ["1-1","1-1"]);
-assert.deepEqual(root.querySelectorAll(".gt-diamond").map(el => el.dataset.stage), ["3","2"]);
+assert.deepEqual(root.querySelectorAll(".gt-frame").map(el => el.dataset.interval), ["1-3","1-2"]);
+assert.equal(root.querySelectorAll(".gt-work").length,0);
+assert.equal(root.querySelectorAll(".gt-diamond").length,0);
+assert.equal(root.querySelectorAll(".gx-box").length,3);
+assert.equal(root.querySelectorAll(".gt-tick")[0].textContent,"1");
 await show(examples.siblings, "all");
 await click("[data-expand]");
 assert.deepEqual(rows(), [1,6,4,5,2,3]);
@@ -105,7 +115,7 @@ for (const ex of [examples.next, examples.parents]) for (const span of ["all","n
   await show(ex, span);
   await click("[data-expand]");
   assert.deepEqual(rows().sort((a,b)=>a-b), ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.number));
-  assert.equal(root.querySelectorAll(".gt-tick").length, Math.max(...ex[span].gantt.nodes.map(n=>n.stage)));
+  assert.equal(root.querySelectorAll(".gt-tick").length-1, Math.max(...ex[span].gantt.nodes.map(n=>n.stage)));
 }
 const { scale } = await load("views/gantt/rows.js");
 assert.deepEqual(scale(3, i => i * 100).interval(2,3), {left:100, width:500});
@@ -125,14 +135,32 @@ await show(examples.join);
 await click("[data-expand]");
 const lines = () => root.querySelectorAll(".gt-link");
 assert.equal(lines().length, 0);
+await click('[data-column="2"]');
+assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,"2");
+root.querySelector('[data-number="6"] .gt-track').dispatch("click",{clientX:49});
+await tick();
+assert.equal(root.querySelector(".gt-row-shade")?.dataset.rowKey,"iss-00006");
+assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,"2");
+assert.equal(lines().length,0);
 await click('[data-number="6"]');
-assert.equal(lines().length, 3);
+assert.equal(lines().length, 5);
+assert.equal(root.querySelectorAll(".gt-link.is-p1 .ah").length,3);
+assert.equal(root.querySelectorAll(".gt-link.is-p2 .ln").length,2);
+assert.match(requests.at(-1).url,/scopes\/iss-00006/);
+await answer({...examples.join.structure,scope:{id:"iss-00006",number:6},revision:"stale"});
+assert.ok(root.querySelector("[data-detail-retry]"));
+assert.equal(lines().length,5);
+await click("[data-detail-retry]");
+const lateDetail=requests.at(-1);
 assert.match(root.textContent, /直接2・間接1・合計3/);
 assert.equal(root.querySelector(".gt-prereq").dataset.interval, "1-3");
-assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["4→6","5→6","6→7"]);
+assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["3→4","3→5","4→6","5→6","6→7"]);
 root.querySelector('[data-number="4"]').dispatch("keydown", {key:"Enter"});
 await tick();
-assert.equal(lines().length,2);
+assert.equal(lines().length,3);
+lateDetail.reject(Error("late"));
+await tick();
+assert.equal(root.querySelector("[data-detail-retry]"),null);
 root.dispatch("keydown", {key:"Escape"});
 await tick();
 assert.equal(lines().length,0);
@@ -166,14 +194,27 @@ await show(examples.fold, "all");
 await click("[data-expand]");
 await click('[data-number="6"]');
 assert.equal(lines().length,3);
-assert.ok(lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.ok(lines().some(el=>el.classList.contains("is-done")));
 await click('[data-toggle="2"]');
-assert.equal(lines().length,2);
-assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6,4→6","6→7"]);
-assert.ok(!lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.equal(lines().length,3);
+assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6","4→6","6→7"]);
+assert.ok(lines().some(el=>el.classList.contains("is-done")));
 assert.equal(root.querySelectorAll(".gt-hidden").length,1);
+await click(".gt-hidden");
+assert.equal(root.querySelectorAll(".gt-link").length,3);
+assert.equal(root.querySelector('[data-highlight="selected"]').dataset.number,"6");
 await click('[data-number="6"]');
 assert.equal(root.querySelectorAll(".gt-hidden").length,0);
+await click('[data-number="6"] .gt-box');
+await range("now");
+await answer(examples.fold.now);
+assert.equal(root.querySelector("[data-shaded]"),null);
+assert.equal(root.querySelector(".gt-link"),null);
+assert.equal(root.querySelector(".sd-pn"),null);
+await click('[data-column="2"]');
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+assert.equal(root.querySelector(".gt-col-shade"),null);
 const { fakeOrca } = await import("./fake_dom.mjs");
 const reader = ctx.orca = fakeOrca({}, {command:true});
 const staffed = structuredClone(examples.join);
@@ -211,8 +252,22 @@ await click("[data-expand]");
 for (const n of [3,5]) assert.match(root.querySelector(`[data-number="${n}"]`).textContent,/配置不明/);
 const placement = n=>root.querySelector(`[data-number="${n}"] .gt-box`).textContent;
 assert.match(placement(4),/配置1体・0体稼働/);
+assert.equal(root.querySelectorAll(".orca-mark").length,0);
+await click('[data-agents="4"]');
 assert.deepEqual(root.querySelectorAll(".orca-mark").map(el=>el.dataset.agentId),["c"]);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+const ambiguous=structuredClone(summary);
+ambiguous.worktrees[0].path="/w/3";
+reader.set({summary:ambiguous});
+reader.news();
+await tick();
+await click('[data-number="3"]');
+assert.equal(root.querySelectorAll(".gt-detail .orca-mark").length,0);
+await click('[data-number="4"]');
+assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
+reader.news();
+await tick();
+assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
 const damaged = structuredClone(summary);
 damaged.worktrees[0].agents = null;
 reader.set({summary:damaged});
@@ -221,6 +276,8 @@ await click("[data-expand]");
 assert.match(placement(3),/配置不明/);
 assert.match(placement(4),/配置2体・0体稼働/);
 assert.match(placement(5),/配置0体・0体稼働/);
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-agents="4"]');
 assert.ok(root.querySelector('.gx-cmd [data-id="a>c"]'));
 reader.set({summary});
 await show(staffed);
@@ -259,7 +316,7 @@ assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"working");
 summary.worktrees.pop();
 reader.news();
 await tick();
-const beforeNews = requests.length;
+const beforeNews = requests.filter(r=>r.url.includes("/gantt?")).length;
 await click('[data-agents="3"]');
 assert.equal(root.querySelectorAll(".orca-mark").length,2);
 assert.equal(lines().length,0);
@@ -267,7 +324,7 @@ summary.worktrees[0].agents[1].mark="working";
 reader.news();
 await tick();
 assert.match(box(3).textContent,/配置2体・2体稼働/);
-assert.equal(requests.length,beforeNews);
+assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
 summary.worktrees.push(wt("more","/w/5","b5",[agent("d","done"),agent("","working")]));
 reader.news();
 await tick();
@@ -280,7 +337,7 @@ for (const status of ["off","loading","unreachable","ok"]) {
   await tick();
   assert.match(box(3).textContent,status==="ok"?/配置2体・2体稼働/:/配置不明/);
 }
-assert.equal(requests.length,beforeNews);
+assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
 const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").map(el=>el.dataset.id))].sort();
 assert.deepEqual(commands(), ["a>b","a>c"]);
 await click('[data-agents="3"]');
@@ -313,7 +370,7 @@ assert.deepEqual(commands(),[]);
 feed.onDocument(live);
 await tick();
 assert.deepEqual(commands(),["a>c"]);
-assert.equal(requests.length,beforeNews);
+assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
 gantt.dispose();
 const disposed = root.innerHTML;
 feed.onError();
@@ -342,11 +399,27 @@ for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643
     for (let p=n.parent;p;p=chart.byNumber.get(p).parent) open.add(chart.byNumber.get(p).id);
     const layout = visible(chart,open);
     const result = selection(chart,layout,n);
-    for (const [direction,end] of [["入","to"],["出","from"]]) {
-      const actual = result.bundles.filter(b=>b.direction===direction).flatMap(b=>b.edges.map(key)).sort();
-      assert.deepEqual(actual,wire.edges.filter(e=>e[end]===n.number).map(key).sort());
+    const expected = new Set();
+    for (const [end,other] of [["from","to"],["to","from"]]) {
+      const seen = new Set([n.number]);
+      let previous;
+      do {
+        previous=seen.size;
+        for (const edge of wire.edges) if (seen.has(edge[end])) {
+          seen.add(edge[other]);
+          expected.add(edge);
+        }
+      } while (seen.size!==previous);
+      assert.deepEqual((end==="from" ? n.outgoing : n.incoming).map(key).sort(),
+        wire.edges.filter(e=>e[end]===n.number).map(key).sort());
     }
-    for (const kind of ["direct","indirect"]) {
+    assert.deepEqual(result.bundles.flatMap(b=>b.edges.map(key)).sort(),[...expected].map(key).sort());
+    for (const b of result.bundles) for (const e of b.edges) {
+      assert.equal(b.direct,e.from===n.number || e.to===n.number);
+      const source=chart.byNumber.get(e.from);
+      assert.equal(b.done,source.state==="done" || source.lifecycle==="closed");
+    }
+    for (const kind of ["direct","indirect","childrenOfPrerequisites"]) {
       assert.deepEqual([...result.highlights.values()].flatMap(h=>h[kind]).sort(),[...f[kind]].sort());
     }
   }
@@ -371,13 +444,49 @@ render();
 await answer(revision(examples.join.now,"three"));
 previous.reject(Error("late"));
 await tick();
-assert.equal(lines().length,3);
+assert.equal(lines().length,5);
 ctx.data=revision(band.structure,"four");
 render();
 await answer(revision(band.now,"four"));
 assert.equal(lines().length,0);
 assert.equal(root.querySelector("[data-highlight]"),null);
 gantt.dispose();
+
+// A changed number of stages must not convert an undetermined column into a numbered one.
+await show(examples.counts);
+const lastTick = () => root.querySelectorAll(".gt-tick").at(-1);
+const oldUnknown = lastTick().dataset.column;
+await click(`[data-column="${oldUnknown}"]`);
+async function refresh(ex, version) {
+  ctx.data=revision(ex.structure,version);
+  render();
+  await answer(revision(ex.now,version));
+}
+await refresh(examples.join,"longer");
+assert.equal(lastTick().getAttribute("data-shaded"),"true");
+assert.notEqual(lastTick().dataset.column,oldUnknown);
+await click(`[data-column="${oldUnknown}"]`);
+await refresh(examples.counts,"shorter");
+assert.equal(root.querySelector(".gt-col-shade"),null);
+
+await click(`[data-column="${lastTick().dataset.column}"]`);
+await refresh({structure:band.structure,now:empty},"empty");
+assert.equal(root.querySelector(".gt-tick"),null);
+await refresh(examples.join,"repopulated");
+assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
+
+// Discarding a response while navigating must allow a retry on return.
+await show(examples.join);
+await click("[data-expand]");
+await click('[data-number="6"]');
+ctx.current=()=>null;
+await answer({},503);
+ctx.current=()=>ctx;
+const interrupted=requests.length;
+render();
+assert.equal(requests.length,interrupted+1);
+await answer({},503);
+assert.ok(root.querySelector("[data-detail-retry]"));
 
 // A response during a pending navigation must not strand a subsequent return.
 await show(band);

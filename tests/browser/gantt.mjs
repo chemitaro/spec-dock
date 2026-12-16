@@ -21,13 +21,73 @@ window.expandCycle=async()=>{
   await frame();
   hit('[data-number="6"]');
   await until(()=>picked(6) && find(".gt-link"),"cycle selection");
+  window.auditArrows();
   check(!find(".gt-label img"),"unsafe title");
 };
 const gaps=[];
 let last=0;
 function sample(t){if(last)gaps.push(t-last);last=t;requestAnimationFrame(sample);}
 requestAnimationFrame(sample);
-window.measureGantt=async()=>{
+window.checkViewport=async()=>{
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>commands()===5,"viewport ready");
+  const scroll=()=>find(".gt-scroll");
+  scroll().scrollTo(400,800);
+  const toggle=all("[data-toggle]").find(el=>{
+    const y=el.getBoundingClientRect().top-scroll().getBoundingClientRect().top;
+    return y>30 && y<scroll().clientHeight-24;
+  });
+  check(toggle,"visible toggle");
+  toggle.click();
+  await frame(); await frame();
+  check(scroll().scrollTop===800 && scroll().scrollLeft===400,"lost scroll position");
+  hit("[data-expand]");
+  await frame();
+  for(let i=0;i<5;i++) find("[data-resize]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+  const row=find('[data-stage="12"][data-number]');
+  row.querySelector(".gt-name").click();
+  await until(()=>picked(row.dataset.number) && find("[data-locate]"),"row picked");
+  const visible=el=>{
+    const rect=el.getBoundingClientRect();
+    const sheet=find(".gt-detail .sd-pn.is-open");
+    const bottom=scroll().getBoundingClientRect().bottom;
+    check(sheet && rect.top>=find(".gt-axis").getBoundingClientRect().bottom &&
+      rect.bottom<=Math.min(bottom,sheet.getBoundingClientRect().top),"detail covers target");
+    check(rect.left>=find(".gt-axis .gt-label").getBoundingClientRect().right &&
+      rect.right<=scroll().getBoundingClientRect().right,"sticky label covers target");
+  };
+  await Promise.all(find(".gt-detail .sd-pn").getAnimations().map(animation=>animation.finished));
+  hit("[data-locate]");
+  await frame();
+  visible(row.querySelector(".gt-box"));
+  hit(".gt-relations summary");
+  hit("[data-bundle]");
+  await frame();
+  const endpoints=all(".gt-traced:not(.gt-link)");
+  check(endpoints.length===2,"traced endpoints");
+  visible(endpoints.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left)[0]);
+  const last=all(".gt-row[data-number]").at(-1);
+  last.querySelector(".gt-name").click();
+  await until(()=>picked(last.dataset.number) && find("[data-locate]"),"last row picked");
+  hit("[data-locate]");
+  await frame();
+  visible(last.querySelector(".gt-box"));
+};
+// Traverse the response in each direction independently of the display and bundling code.
+function expectedPairs(edges, number) {
+  const expected=new Set();
+  for(const [start,end] of [["from","to"],["to","from"]]){
+    const reached=new Set([number]);
+    for(const n of reached) for(const edge of edges) if(edge[start]===n){
+      expected.add(edge);
+      reached.add(edge[end]);
+    }
+  }
+  return [...expected].map(e=>e.from+"→"+e.to);
+}
+window.measureGantt=async edges=>{
+  const audit=n=>checkLines(false,expectedPairs(edges,n));
   const results={};
   const measure=async(key,action,done)=>{
     const start=performance.now();
@@ -37,25 +97,32 @@ window.measureGantt=async()=>{
   };
   await until(()=>commands()===1 && all("[data-number]").length===3,"initial");
   results.initial=Math.round(performance.now()*10)/10;
-  const expanded=()=>all("[data-number]").length===537 && commands()===5 && all(".gt-marks .orca-mark").length===6;
+  const expanded=()=>all("[data-number]").length===537 && commands()===5 && all("[data-agents]").length===6;
   const collapsed=()=>all("[data-number]").length===3 && commands()===1;
   const range=span=>hit(`[data-range="${span}"]`);
   await measure("all",()=>range("all"),collapsed);
   await measure("expand",()=>hit("[data-expand]"),expanded);
   check(!find(".gt-link"),"unselected");
   const row=n=>hit(`[data-number="${n}"]`);
+  const selectedAt=performance.now();
   await measure("select",()=>row(58),()=>picked(58) && find(".gt-link"));
+  await until(()=>find(".pn-body")&&!find(".pn-loading")&&!find("[data-detail-retry]"),"detail");
+  results.detail=Math.round((performance.now()-selectedAt)*10)/10;
+  audit(58);
   await measure("replace",()=>row(59),()=>picked(59) && find(".gt-prereq"));
+  audit(59);
   await measure("clear",()=>row(59),()=>!find(".gt-link")&&!find(".gt-prereq"));
   const scroll=find(".gt-scroll");
-  await measure("vertical",()=>{scroll.scrollTop=3800;},()=>scroll.scrollTop===3800);
-  await measure("horizontal",()=>{scroll.scrollLeft=800;},()=>scroll.scrollLeft===800);
+  await measure("vertical",()=>{scroll.scrollTop=scroll.scrollHeight;},()=>scroll.scrollTop+scroll.clientHeight===scroll.scrollHeight);
+  await measure("horizontal",()=>{scroll.scrollLeft=scroll.scrollWidth;},()=>scroll.scrollLeft+scroll.clientWidth===scroll.scrollWidth);
   check(Math.abs(find(".gt-label").getBoundingClientRect().left-scroll.getBoundingClientRect().left)<2,"sticky");
   scroll.scrollTo(0,0);
   await measure("withNews",()=>{
     row(58);window.news(false);row(59);row(60);
   },()=>picked(60)&&find(".gt-link")&&find('[data-number="58"] .gt-box').textContent.includes("0体稼働"));
+  audit(60);
   await measure("restore",()=>window.news(),()=>find('[data-number="58"] .gt-box').textContent.includes("1体稼働"));
+  audit(60);
   await measure("collapse",()=>hit("[data-collapse]"),()=>collapsed()&&!find(".gt-link"));
   await measure("now",()=>range("now"),collapsed);
   await measure("next",()=>range("next"),collapsed);
@@ -66,13 +133,13 @@ window.measureGantt=async()=>{
   await until(()=>find(".gt-history").textContent.includes("前回")&&commands()===1,"hold");
   window.news();
   await until(()=>!find(".gt-history").textContent&&commands()===1,"recover");
-  hit("[data-expand]");
-  await until(expanded,"restore all");
+  await measure("reexpand",()=>hit("[data-expand]"),expanded);
   row(59);
   await until(()=>picked(59)&&find(".gt-link"),"final");
   check(all(".gt-link").some(el=>el.dataset.pairs.includes("58→59")),"real endpoints");
   check(all(".gt-link path").every(el=>!el.getAttribute("d").includes("NaN")),"finite path");
   window.geometry();
+  audit(59);
   results.over50=gaps.filter(g=>g>50).length;
   results.longest=Math.round(Math.max(...gaps)*10)/10;
   return results;
@@ -88,28 +155,19 @@ window.geometry = ()=>{
   }
 };
 // Compare painted SVG endpoints in screen coordinates with independently measured DOM boxes.
-function checkLines(folded=false) {
+function checkLines(folded=false,expected=null) {
   const rect = el=>el.getBoundingClientRect();
   const center = r=>(r.left+r.right)/2;
   const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
   const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
-  for (const line of all(".gt-link")) {
-    const path = line.querySelector("path");
-    const pair = line.dataset.pairs.split(",")[0].split("→");
-    pair.forEach((id,i)=>{
-      const r = rect(find(`[data-number="${id}"] .gt-end`) || find(".gt-hidden"));
-      const p = point(path,i);
-      near(p.x,center(r),"dependency x #"+id);
-      near(p.y,Math.abs(p.y-r.top)<1 ? r.top : r.bottom,"dependency y #"+id);
-    });
-  }
+  window.auditArrows(expected);
   const paths = all(".gx-cmd .cl-glow");
   check(paths.length>0,"command geometry");
   for (const path of paths) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
       const mark = find(`.gt-marks [data-agent-id="${id}"]`);
-      const box = mark?.closest(".gt-box") || (folded && find('[data-number="4"] .gt-box'));
+      const box = mark || find(`[data-number="${id.slice(1)}"] .gt-box`) || (folded && find('[data-number="4"] .gt-box'));
       check(box,"command box "+id);
       const p = point(path,i);
       near(p.x,center(rect(mark || box)),"command x "+id);
@@ -117,59 +175,78 @@ function checkLines(folded=false) {
     });
   }
 }
+// Known colors fixture: include the summary row, intervening group and final mark tray.
+function checkFrames(folded=false) {
+  const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
+  const row=n=>find(`[data-number="${n}"]`);
+  for(const [n,last,end,depth] of [[1,219,3,0],[4,folded?4:59,2,1],[22,219,3,1]]){
+    const rect=row(n).querySelector(".gt-frame").getBoundingClientRect();
+    const bottom=row(last).closest(".gt-unit").getBoundingClientRect().bottom;
+    const near=(a,b)=>Math.abs(a-b)<1;
+    check(near(rect.top,row(n).getBoundingClientRect().top) && near(rect.bottom,bottom-depth) &&
+      near(rect.left,ticks[0].left+2*depth) && near(rect.right,ticks[end-1].right-2*depth),"frame bounds #"+n);
+  }
+}
 window.checkScale=async uneven=>{
   await window.checkRange("all");
   hit("[data-expand]");
   await until(()=>commands()===5,"scale commands");
+  await openMarks();
   hit('[data-number="218"]');
   await until(()=>picked(218)&&all(".gt-link").length===2,"scale selection");
   const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
-  check(ticks.length>=2 && ticks.every((t,i)=>t.width===(uneven ? (i%2 ? 260 : 170) : 182)),"scale widths");
+  check(ticks.length>=2 && ticks.every((t,i)=>t.width===(uneven ? (i%2 ? 72 : 48) : 48)),"scale widths");
   window.geometry();
-  for (const band of all(".gt-work,.gt-prereq")) {
+  for (const band of all(".gt-prereq")) {
     const [a,z]=band.dataset.interval.split("-").map(Number);
     const r=band.getBoundingClientRect();
     check(Math.abs(r.left-ticks[a-1].left)<1 && Math.abs(r.right-ticks[z-1].right)<1,"band");
   }
-  check(find(".gt-prereq") && find(".gt-work"),"both bands");
+  check(find(".gt-prereq") && find(".gt-frame"),"both bands");
   await frame(); await frame();
   checkLines();
+  checkFrames();
   const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
     all(".gt-link").map(el=>el.dataset.pairs)];
   const before=signature();
   // Make the marks wrap, forcing a block-size change and a second measurement.
-  const slot=()=>find('[data-number="58"] .gt-marks');
+  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-marks");
   window.news(true,6);
   await until(()=>slot().querySelectorAll(".orca-mark").length===7,"more agents");
   await frame(); await frame();
   const marks=slot().querySelectorAll(".orca-mark");
   check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
+  check(find('.gx-cmd [data-child="waiting-5"]'),"wrapped command");
   checkLines();
+  checkFrames();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
   window.news();
   await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
   await frame(); await frame();
   checkLines();
+  checkFrames();
   return before;
 };
 window.checkColors=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5 && all(".gt-marks .orca-mark").length===6,"six agents");
+  await until(()=>commands()===5 && all("[data-agents]").length===6,"six agents");
+  await openMarks();
   for(const state of ["ready","doing","done","blocked","unknown"]){
     const box=find(`[data-number][data-st="${state}"] .gt-box`);
     check(box && getComputedStyle(box).getPropertyValue("--st"),state);
   }
   hit('[data-number="218"]');
   await until(()=>all(".gt-link").length===2,"mixed");
-  check(all(".gt-link [stroke-dasharray]").length===1,"single dashed");
+  check(all(".gt-link.is-done").length===1,"single dashed");
   hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===1,"folded");
-  check(!find(".gt-link [stroke-dasharray]") && find(".gt-hidden"),"mixed solid");
+  await until(()=>all(".gt-link").length===2 && find(".gt-hidden"),"folded");
+  check(find(".gt-link.is-done") && find(".gt-link.is-wait"),"separate finished and waiting");
   await frame(); await frame();
   checkLines(true);
+  checkFrames(true);
   hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2,"expand again");
+  await until(()=>all(".gt-link").length===2&&!find(".gt-hidden"),"expand again");
   const button = find('[data-agents="58"]');
   button.focus();
   button.click();
@@ -182,4 +259,161 @@ window.checkColors=async()=>{
   window.geometry();
   find('[data-number="58"]').scrollIntoView({block:"center"});
   await frame();
+};
+
+window.density=async()=>{
+  await until(()=>commands()===1,"initial commands");
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>commands()===5 && all("[data-agents]").length===6,"individual marks");
+  const m=densityMetrics();
+  check(m.marks===0 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
+  check(all(".gt-row").every(el=>el.getBoundingClientRect().height===22),"row height");
+  return m;
+};
+function densityMetrics(){
+  const scroll=find(".gt-scroll"), rect=el=>el.getBoundingClientRect();
+  const {left,top}=rect(scroll), x=rect(find(".gt-axis .gt-label")).right, y=rect(find(".gt-axis")).bottom;
+  const rows=all(".gt-row"), scopes=all(".gt-row[data-number]");
+  check(scopes.length===537 && new Set(scopes.map(el=>el.dataset.number)).size===537,"unique scopes");
+  check(!scroll.scrollLeft&&!scroll.scrollTop&&!find("[data-highlight]"),"origin");
+  const visible=rows.filter(el=>rect(el).top>=y&&rect(el).bottom<=top+scroll.clientHeight);
+  const ticks=all(".gt-tick").slice(0,-1).filter(el=>rect(el).left>=x&&rect(el).right<=left+scroll.clientWidth);
+  return {rows:rows.length,scopes:scopes.length,groups:rows.length-scopes.length,
+    visible:visible.length,visibleScopes:visible.filter(el=>el.dataset.number).length,columns:ticks.length,
+    height:scroll.scrollHeight,width:scroll.scrollWidth,axis:rect(find(".gt-axis")).height,
+    body:rows.reduce((v,r)=>v+rect(r).height,0),marks:all(".gt-marks .orca-mark").length,commands:commands()};
+}
+
+window.openMarks=async()=>{
+  const started=performance.now();
+  for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
+  await until(()=>commands()===5&&all(".gt-marks .orca-mark").length===6,"six individual marks");
+  await frame();
+  if(all(".gt-row[data-number]").length===537){
+    const metrics=densityMetrics();
+    check(metrics.visible>5 && metrics.columns>6 && metrics.height<65854 && metrics.width<7772,"individual density");
+    return {...metrics,openMs:Math.round((performance.now()-started)*10)/10};
+  }
+};
+
+// Inspect rendered paths, including their inherited rotation, without consulting router data.
+window.auditArrows=(expected=null)=>{
+  const lines=all(".gt-links > g"), pairs=lines.flatMap(el=>el.dataset.pairs.split(","));
+  check(lines.length>0 && lines.length===all(".gt-link").length,"missing arrows");
+  if(expected) check(pairs.sort().join()===expected.slice().sort().join(),"wrong edges "+pairs);
+  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs};
+  const near=(a,b)=>Math.abs(a-b)<1;
+  for(const line of lines){
+    const path=line.querySelector(".ln"), head=line.querySelector(".ah"), label=line.dataset.pairs;
+    check(path&&head&&line.querySelectorAll("path").length===2,"arrowhead "+label);
+    const point=(el,d)=>el.getPointAtLength(d).matrixTransform(el.getScreenCTM());
+    const a=point(path,0), z=point(head,0), end=point(path,path.getTotalLength());
+    const down=z.y>a.y, sign=down?1:-1;
+    const [from,to]=label.split(",")[0].split("→");
+    const box=(id,side)=>find(`[data-proxy="${line.dataset.route}-${side}"]`) ||
+      find(`[data-number="${id}"] .gt-end`) || all(".gt-anchor .gt-hidden").find(el=>{
+        const r=el.getBoundingClientRect();
+        return side==="from"?near(r.right,a.x)&&a.y>r.top&&a.y<r.bottom:z.x>r.left&&z.x<r.right&&near(down?r.top:r.bottom,z.y);
+      });
+    const source=box(from,"from")?.getBoundingClientRect(), target=box(to,"to")?.getBoundingClientRect();
+    check(source&&target&&near(a.x,source.right)&&a.y>source.top&&a.y<source.bottom,"right exit "+label);
+    check(z.x>a.x && z.x>target.left&&z.x<target.right&&near(z.y,down?target.top:target.bottom),"entry "+label);
+    const wing=point(head,Math.hypot(7,4)), other=point(head,Math.hypot(7,4)+8);
+    check(near(end.x,z.x)&&near((z.y-end.y)*sign,6)&&near((z.y-wing.y)*sign,7)&&
+      near(wing.y,other.y)&&near(Math.abs(wing.x-other.x),8)&&near((wing.x+other.x)/2,z.x),"triangle "+label);
+    const d=path.getAttribute("d");
+    check(/^M[-.\d ]+L[-.\d ]+(A[-.\d ]+)?L[-.\d ]+$/.test(d),"turns "+label);
+    let angle=0, prev=a;
+    const length=path.getTotalLength();
+    for(let j=1;j<=40;j++){
+      const next=point(path,length*j/40), dx=next.x-prev.x, dy=(next.y-prev.y)*sign;
+      const slope=Math.atan2(dy,dx);
+      check(dx>-.05&&dy>-.05&&slope>=angle-.05,"backtracking "+label);
+      angle=slope;prev=next;
+    }
+    const style=getComputedStyle(path);
+    check(style.strokeWidth===(line.classList.contains("is-p1")?"3px":"2px") &&
+      style.strokeDasharray===(line.classList.contains("is-done")?"4px, 3px":"none")&&
+      style.stroke===getComputedStyle(head).fill,"line style "+label);
+    counts.right++;counts[down?"top":"bottom"]++;counts.one++;
+  }
+  return counts;
+};
+
+window.selectionAudit=mode=>{
+  const row=find('[data-number="34"]'), col=find('[data-column="3"]');
+  const hasRow=mode!=="column", hasCol=mode==="cell"||mode==="column", select=!hasCol;
+  const h=find(".gt-row-shade"),v=find(".gt-col-shade");
+  check(all(".gt-row-shade").length===Number(hasRow)&&all(".gt-col-shade").length===Number(hasCol),"bands "+mode);
+  check(all("[data-shaded]").length===Number(hasRow)+Number(hasCol),"headers");
+  const rect=el=>el.getBoundingClientRect(), near=(a,b)=>Math.abs(a-b)<1;
+  if(hasRow){
+    const track=rect(row.querySelector(".gt-track"));
+    check(row.querySelector("[data-shaded]") && h.dataset.rowKey===row.dataset.row &&
+      ["left","right","top","bottom"].every(k=>near(rect(h)[k],track[k])),"row coverage");
+  }
+  if(hasCol){
+    const body=rect(find(".gt-body"));
+    check(col.hasAttribute("data-shaded") && v.dataset.colKey==="3"&&near(rect(v).left,rect(col).left)&&
+      near(rect(v).right,rect(col).right)&&near(rect(v).top,body.top)&&near(rect(v).bottom,body.bottom),"column coverage");
+  }
+  check(!!picked(34)===select && !!find(".sd-pn.is-open")===select && !!find(".gt-prereq")===select,"exclusive selection");
+  check(all(".gt-link").length===(select?8:0),"selection edges");
+  return {mode,selected:picked(34)?.dataset.number,row:h&&rect(h).toJSON(),column:v&&rect(v).toJSON(),edges:all(".gt-link").length};
+};
+
+window.gridAudit=()=>{
+  const grid=find(".gt-grid"), frame=find(".gt-frame"), tick=find(".gt-tick"), track=find(".gt-row .gt-track");
+  const vertical=getComputedStyle(grid.querySelector("i")),horizontal=getComputedStyle(track,"::after");
+  check(+getComputedStyle(grid).zIndex>(parseInt(getComputedStyle(frame).zIndex)||0) &&
+    vertical.borderLeftStyle==="dashed" && vertical.borderLeftWidth==="1px" && horizontal.height==="1px" &&
+    vertical.borderLeftColor===horizontal.backgroundColor && vertical.borderLeftColor.includes("0.22"),"grid paint");
+  check(Math.abs(grid.children[1].getBoundingClientRect().left+1-tick.getBoundingClientRect().right)<1,"grid alignment");
+  return {vertical:vertical.borderLeftColor,horizontal:horizontal.backgroundColor};
+};
+
+window.negativeControls=()=>{
+  const line=find(".gt-link"), path=line.querySelector(".ln"), head=line.querySelector(".ah"), grid=find(".gt-grid");
+  const d=path.getAttribute("d"), old=head.getAttribute("d");
+  const controls=[
+    [()=>head.setAttribute("d",old.replace(/^M[-.\d]+ [-.\d]+/,"M0 0")),()=>head.setAttribute("d",old)],
+    [()=>path.setAttribute("d",d+" L0 0 L2 2"),()=>path.setAttribute("d",d)],
+    [()=>head.remove(),()=>line.append(head)],
+    [()=>path.style.strokeDasharray=line.classList.contains("is-done")?"none":"4 3",()=>path.style.removeProperty("stroke-dasharray")],
+    [()=>grid.style.zIndex="-1",()=>grid.style.removeProperty("z-index")],
+  ];
+  let failed=0;
+  for(const [breakIt,restore] of controls){
+    breakIt();
+    try { window.auditArrows(); window.gridAudit(); }
+    catch { failed++; }
+    finally { restore(); }
+    window.auditArrows(); window.gridAudit();
+  }
+  return failed;
+};
+
+// Decode the captured PNG in Chrome. Sample the painted grid, not just its declared colour.
+window.pixelAudit=async encoded=>{
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+  const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext("2d");
+  ctx.drawImage(bitmap,0,0);
+  const rgb=(x,y)=>[...ctx.getImageData(Math.round(x),Math.round(y),1,1).data].slice(0,3);
+  const diff=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+  const r=find('[data-number="34"]').getBoundingClientRect();
+  const left=find('[data-column="3"]').getBoundingClientRect().left;
+  const y=r.top+5;
+  const cross=rgb(left+8,y),row=rgb(left+56,y),column=rgb(left+8,y-22),off=rgb(left+56,y-22);
+  check(diff(cross,row)>1&&diff(cross,column)>1&&diff(row,off)>1&&diff(column,off)>1,"intersection");
+  const samples=[];
+  for (const offset of [0,48]) {
+    const x=left+offset;
+    const v=Math.max(...Array.from({length:12},(_,i)=>diff(rgb(x-1,y+i),rgb(x-3,y+i))));
+    const h=diff(rgb(x+10,r.top-1),rgb(x+10,r.top-3));
+    check(v>1&&h>1,"grid pixels");
+    samples.push({v,h});
+  }
+  return {cross,row,column,off,samples};
 };
