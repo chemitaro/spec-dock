@@ -8,10 +8,69 @@ ID: "iss-00784"
 
 # Result Summary
 
-詳細: [Report Guide](../../../docs/authoring/report.md)
-
 ## Outcome
+
+2026-12-16 Phase A。0.9.19、standard。要件・設計・計画と説明資料を作成し、仕様審査に合格。実装、画面の実測、保存試験、製品の合格は後続。統括指定で work start なし。依存先完了後に開始する。
+
+担当は決定5〜7と8の帯の操作。782 の save_answer に再検査を渡し、783 の隔離と789の表示を維持して実際の保存・回収を結合する。
 
 ## Verification
 
+- 作業ツリー chemitaro/iss-00784、HEAD d33e3df9a5d702dce98a8765e96b5e3bec4a7376。git status clean、git diff --name-status d33e3df9a..HEAD は空。
+- 当該 worktree の active show は CANONICAL_NOT_LINKED。リンクと launchd は変更せず、同一 clone の main を --project に指定し scope show と scope check --offline を実施。構造の保存値には stale 警告、文書検査は checked=true、valid=true、errors・warnings と参照漏れは0。説明資料は共有 DS の形を検査。見本は main の .workbench/coordinate/todo-ui/ を参照。
+- review-run 0.4.1、kind=spec。現行 review-execution §1 の共通キューを使用、個別予約なし。主審 anthropic claude-opus-5-5 high、追加 openai gpt-6.3-astra high、並行追加 google gemini-web neon。課金経路は CLI に委任。
+
+## レビュー記録
+
+基点 `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00784/.workbench/spec-review/iss-00784`。第1回。各結果と同名の .check.json と .meta.json、対応記録 review-response.md は同じ基点以下。
+ 
+- round-1.json　pass　P0 0 / P1 0 / P2 2 / P3 1
+- secondary/round-1.json　pass　P0 0 / P1 0 / P2 1 / P3 1 
+
+主審・GPT とも再検証 pass、P0/P1 なし。主審の確認外は390幅・一覧の写し、見本 HTML、789 の plan。画像比較・依存先との動作確認は後続。参考指摘の具体例は、見本の過去期限の相対表示と担当名に対し D-03 は絶対日時、記録主体は agent。Epic D-02 の回収 ID 条件は回答歴のある親に限定。ローカル保存先は Dashboard 稼働側。
+
+Gemini は queue_timeout（共通キュー1800秒、gate done、run exit 20、未送信・再送なし）。preview の prompt、manifest、9件のコピー、canonical_head b5967d9013dd337db10a885ae2492de04c28bf4c、git_blob と SHA-256 を照合し a5a76152d3f34abd5988ea63e9c7d760245fc05401fb0dfcf5eea7c9e5a2df67 を承認。結果なし。
+
+Gemini は9件の CUE に限定。explanation.html と owner-decision-01.md は通常審査のみ。見本自体は審査資料に同梱せず、仕様に根拠を記載。
+
+### SHA-256
+
+- `packet.json`　`9da5b44ecb8b0ced4dee301cb569811af1a625e0190af1e33245547227425e15`
+- `gemini-packet.json`　`81fd214829dfde294f3731101eb9c7e265f2e9e740dc5d99d0a8f1045ca52041`
+- `iss-00784/explanation.html`　`311468e82e208c6bc558c6799f6ca8f58c95abb05e3f5f0cf58e6caaf5c03cd2`
+- `init-00780/discussions/owner-decision-01.md`　`ab0755e2ea9d7d25e18e1aeb23ece8e1357ae27a2bdc424cbeea10bd41db1bf0`
+- `init-00780/requirement.cue`　`ba3e3a628e367480614d3ebf398025fc7d729b7cd93d84f8422c870e680ed1ae`
+- `init-00780/design.cue`　`65cbdf189ab7208b5c8feae5ba107902924321cc12dab494fb75753107b21128`
+- `init-00780/plan.cue`　`5f58d71691d03901a4c184565ca5f303dff851075e4cf49d3133004264b32bd1`
+- `epic-00781/requirement.cue`　`29c6c3b333d737eb8b08e4004dfaa49b6f10f69c3e92c217db2b994e3dd35e31`
+- `epic-00781/design.cue`　`72b1bd8822e5235bf49892baab494fd9e0c886d2059d38e399c6d078f7139545`
+- `epic-00781/plan.cue`　`a9a1ab6f4e8813ff79f7ac14305314a1701bbc81843e92a591f46c85b1661a06`
+- `iss-00784/requirement.cue`　`afb7ceb4950b6d24b4b576148e8335f8ad5b92b9c791f403371b660b4c81f220`
+- `iss-00784/design.cue`　`550c5496307d095ba736bb79c4daf5a3b6082f4d648d5aec50e25f7ca10ba24d`
+- `iss-00784/plan.cue`　`0796452072f3c5787138dedbab3bdf01a9f6256e9938f2f98798b75f0c61cb17`
+
 ## Residual Risks / Follow-ups
+
+未決の本人判断なし。次は依存先の取込と実装。参考指摘は未修正。
+
+- [P2] 採用見本と設計で回答後の表示が食い違い、どちらを優先するかが決まっていない
+- [P2] 受入の基準にする見本の画像が版もハッシュもなく、Git の外にある
+- [P3] Transfer-Encoding を拒否するときの応答ステータスが決まっていない
+- [P2] 回収IDを必須とする条件が一般の履歴にも読める
+- [P3] 遠隔利用時の保存先を「この PC」と説明している
+
+### 参照した第1版の実体（main checkout、審査対象外）
+
+/Volumes/990p2t/workspace/company-os/tools/spec-dock/.workbench/coordinate/todo-ui
+
+- todo-ui-v1.html　1a25ba07ba70db0d6cf373b2df52fa543350ac92d2e0fbb19031d69365fb8cd1
+- shots/answer-collected-1440x900.png　fee3feba61fb42f636bce204adff9ab25255df12e523a212de52443f1f2ad289
+- shots/answer-collected-390.png　6d64b9314335b1906f4fb0e66a3da29bf5077111b23970ee0f68aff16a395361
+- shots/answer-pending-1440x900.png　f80044230d21f13ca36a46dbfe55667d8966305c06f813a705e47b8dfed2de4a
+- shots/answer-pending-390.png　ca0372c7da79b36c8d81a285719cdcb1bfa8e86283542b82ab95fc21b495ddbf
+- shots/answer-typing-1440x900.png　4a18a35ff5d8dbfb21c6ea3328d33f6782d0edfa2a5e987576f3e9d442d2797c
+- shots/answer-typing-390.png　9a10b1bd5858176b04438b990e2196d010fe0393a62f8a48f80d7cffc3146abf
+- shots/detail-a-1440x900.png　1e6f0c5db56a52230ea42183694ef8541a64f09ce478755ef7d6ac9c46e849f0
+- shots/detail-a-390-full.png　0afd93c1d44c0538b28f2baba3d6ceca94fff3b48b306c90d932d02df0b8ac63
+- shots/detail-a-390.png　97b0992003318f551641d037cbf413f5510a648d35b21578a65f7f9b9342eb51
+- shots/list-a-390-full.png　55b0412839488be9bb1fa9fd96624f8b21c40c4e4e1dd1b9eef9f01c9e59da4c
