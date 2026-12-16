@@ -10,6 +10,7 @@ background: "現在は会話などで回答を受けて閉じる。本人の回�
 includes: ["0.9.19 向け epic-00781 の A。親と同じ番号で R-03〜07、F-03〜05 の記録・共通保存・CLI 部分を扱う。全 kind、human / agent 登録、checklist も親単位。"]
 excludes: ["子ごとの回答、回答用 CLI、通知・自動完了、GitHub API への送信、版更新・公開・常用環境の変更", "本文の描画は iss-00783、回答 POST・画面と DOM は iss-00784、使い方と通し検証は iss-00785。decide 登録検査・その警告は iss-00786。"]
 decisions: [
+	"2026-12-16 統括回答 msg_105721e4747b・改訂 Epic D-10。A の実装時に限り公開契約3文書と inventory・列挙試験を更新し、A 実装 worktree だけに静的更新。利用手順と最終同期は D1。",
 	"2026-12-16 本人依頼（init-00780/discussions/origin.md）と統括決定 msg_e8cac8cb71b1（Epic decisions）。未回収の間だけ answered。collect は open に戻し、追記を認める。完了は反映後の別操作。",
 	"同日、本人の追加決定 msg_b867c8ede117 と coordinate references/questions.md §4。問い・事実・選択肢の影響・分析と推奨理由・止まる仕事と進む仕事・期限と回答後の担当行動を一枚にする。A は本文と選択肢等を保存したまま引き継ぐ。",
 ]
@@ -47,6 +48,7 @@ requirements: {
 		acceptance: [
 			"既存 todos/YYYY-MM/t-xxxx.json だけを置換し、成功1回につきその相対パスだけの changeset が1件。読取、予定、公開前の拒否で対象 bytes と changeset は変化しない。直接の外部通信は0件。",
 			"旧 v1 は移行不要で未知欄を保持。todo check と Python・CUE の共通例で正常・不正の集合が一致し、不正な新操作や状態を拒否する。旧 CLI が回答歴を読めない条件を確認できる。",
+			"公開コマンド一覧と help・補完に collect が1件加わる。reference_cli.md・README.md・cli-redesign-guide.html の公開契約、inventory、wheel、新規・更新先、A 実装 worktree が一致する。他の静的資産は変えない。",
 		]
 	}
 }
