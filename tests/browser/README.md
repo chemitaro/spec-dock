@@ -58,3 +58,11 @@ wheel の site-packages からロードしたことを確認し、一時の HOME
 - `selection-{row,column,cell,bar}` は crowd の #34 と第3列。実クリックで網掛けの端、見出し、依存、詳細を確認し、明暗の PNG で交点・単独の帯・背景・格子を検査する。凡例は `[data-help]` だけ。閉・開・Escape の PNG と HTML は `legend-*`。狭幅では `[data-act="view"]` の後に `[role="menuitemradio"][data-range="all"]`、広幅では `.tools-pc [data-range="all"]` を押す。
 - `crowd-13` は7件の鎖、34 は前後各4件、77 は7本の合流、85 は別 Epic から上向きに受ける例。`.gt-relations summary` を開き、`[data-bundle]` から1束ずつ追う。対応する `.gt-link[data-route]` が前面に出る。写しは `focus-*`。座標は SVG の回転を画面座標に戻し、実バーと照合する。矢尻位置、余計な折れ、矢尻欠落、破線の反転、格子の重ね順を崩した5例は検査が拒否し、復元後は通ることを確認する。
 - 別依頼の写しでは新しい環境を使い、元の撮影用ファイルは読み取り専用とする。行は `.gt-row[data-number="60"] .gt-name` または同じ行の `.gt-box`。空きセルは位置選択なので行の中央を押さない。親は `[data-toggle]`、配置は `[data-agents]`、個別印は同じ `.gt-unit` の `.gt-marks .orca-mark`。欠落行は `[data-row="outside-999"]`。依存の実端は `data-pairs`（例 `59→58`）、次数は `.is-p1` と `.is-p2`、終了は `.is-done`。#60 で #59→#58 の細い破線を確認し、#4 は出側の例として扱う。選択変更後は対象行の `data-highlight="selected"` と詳細、必要な線と印、次の描画フレームを待つ。旧資料の再制作・公開はこの試験には含まない。
+
+### iss-00779 の枠と進捗
+
+上の配布試験を基点 `d33e3df9a` と候補の各 clean SHA で別々に実行する。最後のコマンドの標準出力と終了値を残す。Chrome の起動引数には `--disable-features=MacAppCodeSignClone` を指定済み。基点の `density.json` と `individual.json` は完全表示23列。候補は番号列の総数も `totalColumns` に出し、総数が23未満なら全列が見えることを検査する。
+
+- 候補の人工例は `/r/github.com/o/progress/gantt`。全体・全展開で #10 を軸の下へスクロールし、配置の反映と描画を待つ。`progress-{1440,390}-{light,dark}.png` と同名の `.state.json`、14枠の計算色・矩形・文字の `.json` を保存する。#11 は取りやめを含む閉じ待ち、#21 は同じ1/2で完了、#30 は2/2で閉じ待ち、#41 は1/4。構造の図は末尾 `-graph`、その選択は `-graph-selected`。同じ番号の状態印と四辺を照合する。
+- #20 の開閉と終了 Issue の集約、固定列の縮小、#21 の選択・凡例・「選択へ」の後が `-selected`。解除して「これから」から全体に戻した写しは `-restored`。固定列の幅は最小216px（画面内に表を1列確保）。補助情報は行のフォーカスと行の情報で確認できる。
+- colors で #218 を選び、#4 の展開・畳み・再展開を `endpoints-{expanded,folded,reopened}-幅-テーマ.png` に保存する。58→218 と59→218 が畳んだときだけ欄外2対になり、内訳から追える。crowd の #85 で #80 を畳んだ `crowd-proxy.png` は表内の代理1個。基点の試験にこれらの追加撮影はない。

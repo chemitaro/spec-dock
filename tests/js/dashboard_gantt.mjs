@@ -82,6 +82,10 @@ async function show(example, span = "now") {
   await answer(example[span]);
   assert.equal(root.querySelector("[data-retry]"), null, root.textContent);
 }
+function leafStages(nodes) {
+  const parents = new Set(nodes.map(n=>n.parent));
+  return [...new Set(nodes.filter(n=>n.id && n.stage && !parents.has(n.number)).map(n=>n.stage))].sort((a,b)=>a-b);
+}
 const rows = () => root.querySelectorAll("[data-number]").map(el => Number(el.dataset.number));
 const outside = structuredClone(band);
 const boundary = { id:null, title:"", parent:null, stage:null };
@@ -99,11 +103,57 @@ await show(band);
 assert.deepEqual(rows(), [1]);
 await click("[data-expand]");
 assert.deepEqual(rows(), [1,2,3]);
-assert.deepEqual(root.querySelectorAll(".gt-frame").map(el => el.dataset.interval), ["1-3","1-2"]);
+assert.deepEqual(root.querySelectorAll(".gt-frame").map(el => el.dataset.interval), ["1-1","1-1"]);
 assert.equal(root.querySelectorAll(".gt-work").length,0);
 assert.equal(root.querySelectorAll(".gt-diamond").length,0);
 assert.equal(root.querySelectorAll(".gx-box").length,3);
-assert.equal(root.querySelectorAll(".gt-tick")[0].textContent,"1");
+assert.deepEqual(root.querySelectorAll(".gt-tick").map(el=>el.textContent),["1","未定"]);
+assert.doesNotMatch(root.textContent,/◇/);
+assert.match(root.querySelector('[data-number="1"] .gt-tip').textContent,/表示列 1.*作業 1〜1.*完了位置 3/);
+await show(examples.successor,"all");
+await click("[data-expand]");
+const displayed = n=>root.querySelector(`[data-number="${n}"]`).dataset.stage;
+assert.deepEqual([1,2,3,4,5].map(displayed),["1","1","1","2","1"]);
+assert.match(root.querySelector('[data-number="5"]').textContent,/未詳細/);
+assert.match(root.textContent,/未所属/);
+await click('[data-number="4"]');
+assert.equal(root.querySelector(".gt-prereq").dataset.interval,"1-2");
+assert.equal(root.querySelector(".gt-link").dataset.pairs,"1→4");
+assert.equal(displayed(8),"");
+const mixed = structuredClone(examples.successor);
+const changeStage = (n,value)=>mixed.all.gantt.nodes.find(node=>node.number===n).stage=value;
+changeStage(5,2); // Another branch uses an intermediate stage.
+await show(mixed,"all");
+await click("[data-expand]");
+assert.equal(displayed(4),"3");
+changeStage(5,null);
+changeStage(7,null);
+await show(mixed,"all");
+await click("[data-expand]");
+assert.equal(displayed(7),"");
+assert.equal(root.querySelector('[data-number="7"] .gt-frame').dataset.interval,"2-3");
+changeStage(5,1);
+await show(mixed,"all");
+await click("[data-expand]");
+assert.equal(displayed(7),"2");
+assert.match(root.querySelector('[data-number="7"]').textContent,/完了位置 未定/);
+await click('[data-number="7"]');
+assert.equal(root.querySelector(".gt-prereq"),null);
+const unknown = structuredClone(band);
+for (const n of unknown.now.gantt.nodes) n.stage=null;
+await show(unknown);
+assert.deepEqual(root.querySelectorAll(".gt-tick").map(el=>el.textContent),["未定"]);
+assert.match(root.textContent,/判明分・未定1件/);
+const filtered = structuredClone(band);
+filtered.now.gantt.nodes.pop();
+filtered.now.gantt.focus.pop();
+filtered.now.gantt.nodes[0].stage=2;
+filtered.now.gantt.nodes[1].stage=1;
+for (const f of filtered.now.gantt.focus) f.indirect=f.childrenOfPrerequisites=f.number===1?[2]:[];
+await show(filtered);
+await click("[data-expand]");
+assert.match(root.querySelector('[data-number="2"]').textContent,/子は範囲外/);
+assert.equal(displayed(2),"1");
 await show(examples.siblings, "all");
 await click("[data-expand]");
 assert.deepEqual(rows(), [1,6,4,5,2,3]);
@@ -115,7 +165,7 @@ for (const ex of [examples.next, examples.parents]) for (const span of ["all","n
   await show(ex, span);
   await click("[data-expand]");
   assert.deepEqual(rows().sort((a,b)=>a-b), ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.number));
-  assert.equal(root.querySelectorAll(".gt-tick").length-1, Math.max(...ex[span].gantt.nodes.map(n=>n.stage)));
+  assert.equal(root.querySelectorAll(".gt-tick").length-1, leafStages(ex[span].gantt.nodes).length);
 }
 const { scale } = await load("views/gantt/rows.js");
 assert.deepEqual(scale(3, i => i * 100).interval(2,3), {left:100, width:500});
@@ -131,6 +181,33 @@ await click('[data-group="epic-00002:done"]');
 assert.ok(!rows().includes(4) && !rows().includes(5));
 await click('[data-group="epic-00002:done"]');
 assert.equal(rows().length, 7);
+await show(examples.progress,"all");
+await click("[data-expand]");
+function checkProgress(number,fraction,closing=false) {
+  const label=root.querySelector(`[data-number="${number}"] .gt-name`);
+  assert.equal(label.querySelectorAll(".gt-ring").length,1);
+  assert.equal(label.querySelector(".gt-fraction").textContent,fraction);
+  assert.ok(label.getAttribute("aria-label").includes(fraction));
+  const [done,total]=fraction.split("/").map(Number);
+  assert.equal(label.querySelector(".gt-arc").getAttribute("stroke-dasharray"),`${total ? done/total : 0} 1`);
+  assert.equal(label.querySelectorAll(".gt-closing").length,Number(closing));
+  if (closing) assert.equal(label.querySelector(".gt-closing").textContent,"閉じ待ち");
+}
+checkProgress(10,"0/2");
+checkProgress(11,"1/2",true);
+checkProgress(14,"0/0");
+checkProgress(21,"1/2");
+checkProgress(30,"2/2",true);
+checkProgress(40,"0/1");
+checkProgress(41,"1/4");
+assert.equal(root.querySelectorAll(".gt-ring").length,14);
+assert.equal(root.querySelectorAll(".gt-closing").length,2);
+assert.equal(root.querySelectorAll(".gt-body .sbar").length,0);
+await click('[data-toggle="11"]');
+checkProgress(11,"1/2",true);
+await show(examples.progress,"next");
+await click("[data-expand]");
+checkProgress(41,"1/4");
 await show(examples.join);
 await click("[data-expand]");
 const lines = () => root.querySelectorAll(".gt-link");
@@ -185,6 +262,8 @@ await click("[data-expand]");
 await click('[data-number="6"]');
 await click('[data-toggle="2"]');
 assert.equal(lines().length,2);
+assert.equal(root.querySelectorAll(".gt-pair").length,0);
+assert.equal(root.querySelectorAll(".gt-anchor .gt-hidden").length,1);
 assert.equal(new Set(lines().map(el=>el.querySelector("path").getAttribute("d"))).size,2);
 const labels = root.querySelectorAll(".gt-bundle").map(el=>el.textContent);
 assert.equal(labels.length,2);
@@ -199,7 +278,8 @@ await click('[data-toggle="2"]');
 assert.equal(lines().length,3);
 assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6","4→6","6→7"]);
 assert.ok(lines().some(el=>el.classList.contains("is-done")));
-assert.equal(root.querySelectorAll(".gt-hidden").length,1);
+assert.equal(root.querySelectorAll(".gt-pair").length,2);
+assert.equal(root.querySelectorAll(".gt-hidden").length,4);
 await click(".gt-hidden");
 assert.equal(root.querySelectorAll(".gt-link").length,3);
 assert.equal(root.querySelector('[data-highlight="selected"]').dataset.number,"6");
@@ -392,6 +472,11 @@ for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643
   prepare(chart,open);
   indexEdges(chart);
   const wire = ex[span].gantt;
+  const stages = leafStages(wire.nodes);
+  assert.equal(chart.max,stages.length);
+  for (const leaf of wire.nodes.filter(n=>n.id && !wire.nodes.some(child=>child.parent===n.number))) {
+    assert.equal(chart.byNumber.get(leaf.number).col,leaf.stage ? stages.indexOf(leaf.stage)+1 : stages.length+1);
+  }
   const key = e => [e.from,e.to,e.boundary,e.inherited,e.declaredBy].join("/");
   for (const f of wire.focus) {
     const n = chart.byNumber.get(f.number);
@@ -472,7 +557,12 @@ assert.equal(root.querySelector(".gt-col-shade"),null);
 await click(`[data-column="${lastTick().dataset.column}"]`);
 await refresh({structure:band.structure,now:empty},"empty");
 assert.equal(root.querySelector(".gt-tick"),null);
+await refresh(examples.progress,"refetched");
+await click("[data-expand]");
+checkProgress(41,"1/4");
 await refresh(examples.join,"repopulated");
+await click("[data-expand]");
+checkProgress(2,"0/5");
 assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
 
 // Discarding a response while navigating must allow a retry on return.
