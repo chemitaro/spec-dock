@@ -85,7 +85,9 @@ function render(root, tokens) {
     switch (t.type) {
       case "link": {
         const malformed = /^www\./i.test(t.raw) || (t.autolink && /\]\($/.test(tokens[index - 1]?.raw || ""));
-        const href = !malformed && !t.raw.includes("\\") && material(t.href);
+        // Marked unescapes punctuation in href. Check the original destination too, excluding the label.
+        const destination = t.raw.startsWith("[") ? t.raw.slice(t.raw.indexOf("](") + 1) : t.raw;
+        const href = !malformed && !destination.includes("\\") && material(t.href);
         if (href && !root.closest("a")) render(link(root, href), t.tokens);
         else root.append(t.raw);
         break;
@@ -560,18 +562,29 @@ function safeSvg(markup) {
       (paint !== "stroke" || Number(inherited("stroke-width", 1)) > 0)
     );
   }
+  // A diagonal segment has a nonempty bounding box but no interior. Rasterize
+  // only the validated geometry, with a fixed budget independent of SVG size.
+  function hasInterior(shape) {
+    const { x, y, width, height } = shape.getBBox();
+    if (!width || !height) return false;
+    const size = 64;
+    const ctx = new OffscreenCanvas(size, size).getContext("2d");
+    ctx.scale(size / width, size / height);
+    ctx.translate(-x, -y);
+    const path = shape.localName === "path" ? shape.getAttribute("d") : "M" + shape.getAttribute("points");
+    ctx.fill(new Path2D(path));
+    // Ignore antialiasing residue along coincident edges.
+    return ctx.getImageData(0, 0, size, size).data.some((value) => value >= 128);
+  }
   function visibleShape(shape) {
     const n = (key) => Number(shape.getAttribute(key));
     switch (shape.localName) {
       case "line":
         return (n("x1") !== n("x2") || n("y1") !== n("y2")) && painted(shape, "stroke");
       case "path":
-        if (!/[lhvcsqta]/i.test(shape.getAttribute("d") || "")) return false;
-        break;
       case "polygon":
       case "polyline":
-        if (!shape.hasAttribute("points")) return false;
-        break;
+        return shape.getTotalLength() > 0 && (painted(shape, "stroke") || (painted(shape, "fill") && hasInterior(shape)));
       case "rect":
         if (!n("width") || !n("height")) return false;
         break;

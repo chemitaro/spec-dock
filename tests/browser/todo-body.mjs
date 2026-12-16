@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(0, "utf8"));
+const embedded = (scenario === "plain" && data[2]) || (scenario === "untrusted" && data);
+let host, outer;
+let dashboard;
 const profile = mkdtempSync(process.env.HOME + "/chrome-");
 const child = spawn(
   chrome,
@@ -74,7 +78,9 @@ endpoint.onmessage = ({ data: line }) => {
     ![...popups.values()].includes(s) &&
     p.context.auxData.frameId !== target
   ) {
-    frame = { s, id: p.context.id };
+    const ctx = { s, id: p.context.id };
+    if (embedded && p.context.origin === base && !dashboard) dashboard = ctx;
+    else frame = ctx;
   } else if (method === "Runtime.exceptionThrown")
     errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
   else if (method === "Runtime.bindingCalled") violations.push(JSON.parse(p.payload));
@@ -136,6 +142,10 @@ function intercept(p, s) {
     errors.push("unexpected popup request " + url);
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
   }
+  if (host && url === host && method === "GET" && p.resourceType === "Document" && p.frameId === target)
+    return send("Fetch.continueRequest", { requestId: p.requestId }, s);
+  if (scenario === "old" && url === base + "/assets/views/todos/frame.js")
+    return sleep(100).then(() => send("Fetch.continueRequest", { requestId: p.requestId }, s));
   if (missing === "silent" && url === base + "/todo-body") return;
   if (missing && url === base + missing)
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
@@ -144,6 +154,7 @@ function intercept(p, s) {
     const body = `export function renderToString(lines,ok,fail){
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
       switch(lines[1]) {
+        case "invisible": return ok(svg.replace(/ style="[^"]+"/,""));
         case "broken": return ok("<svg>");
         case "diagnostic": return ok(svg.replace("safe","Diagram not supported"));
         case "timeout": return setTimeout(()=>ok(svg),120);
@@ -172,7 +183,7 @@ function intercept(p, s) {
   }
   return send("Fetch.continueRequest", { requestId: p.requestId }, s).catch(() => {});
 }
-async function evaluate(expression, ctx) {
+async function evaluate(expression, ctx = dashboard) {
   const r = await send(
     "Runtime.evaluate",
     { expression, contextId: ctx?.id, returnByValue: true, awaitPromise: true, userGesture: true },
@@ -185,7 +196,7 @@ async function until(expression, inside = false) {
   const end = Date.now() + 14000;
   while (Date.now() < end) {
     try {
-      if ((!inside || frame) && (await evaluate(expression, inside ? frame : null))) return;
+      if ((!inside || frame) && (await evaluate(expression, inside ? frame : dashboard))) return;
     } catch {}
     await sleep(50);
   }
@@ -201,6 +212,27 @@ async function until(expression, inside = false) {
   );
 }
 const path = "/r/github.com/example/repo/todos";
+async function openDetail(id) {
+  if (!embedded) return go(path + "/" + id);
+  // A real second loopback origin exercises frame-ancestors on both descendants.
+  outer = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end(`<link rel="icon" href="data:,"><iframe width="720" height="900" src="${base}${path}/${id}?embed=1"></iframe>`);
+  });
+  outer.listen(0, "127.0.0.1");
+  await once(outer, "listening");
+  host = "http://127.0.0.1:" + outer.address().port + "/test-host";
+  await send("Page.navigate", { url: host });
+  await until("parent !== self && location.search === '?embed=1' && document.readyState === 'complete'");
+  assert(await evaluate(`new Promise(resolve=>{
+    const child=document.querySelector("iframe").contentWindow;
+    addEventListener("message", e=>{
+      if(e.source===child && e.origin===${JSON.stringify(base)} && e.data?.type==="ready") resolve(true);
+    });
+    child.postMessage({source:"host",v:1,type:"hello"},${JSON.stringify(base)});
+    setTimeout(()=>resolve(false),3000);
+  })`, null));
+}
 async function go(url) {
   frame = null;
   await send("Page.navigate", { url: base + url });
@@ -240,15 +272,19 @@ try {
       window.fetch=url=>url.includes("/todos/t-")?new Promise(resolve=>jobs.push(resolve)):native(url);
       const show=(repository,revision)=>view.render(root,{repository,data:{revision},route:{params:new URLSearchParams(),todo:"t-0001",path:"/todos"},href:x=>x});
       const finish=async(i,body)=>{
-        jobs[i](Response.json({todo:{title:body,id:"t-0001",status:"open",body}}));
-        await new Promise(r=>setTimeout(r,10));
+        jobs[i]({ok:true,json:async()=>({todo:{title:body,id:"t-0001",status:"open",body}})});
+        // Drain the mocked fetch/json promise chain before the next revision.
+        await new Promise(r=>setTimeout(r,0));
       };
       const a="github.com/example/repo",b="github.com/example/other";
       show(a,1); show(b,1); show(a,2);
       await finish(2,"新");
-      const current=root.querySelector("iframe");
-      for(let i=0;i<200&&!current.height;i++) await new Promise(r=>setTimeout(r,20));
-      if(!current.height) throw Error("frame was not mounted");
+      const deadline=performance.now()+10000;
+      while(!root.querySelector(".td-body iframe")?.height) {
+        if(performance.now()>deadline) throw Error("frame was not mounted");
+        await new Promise(r=>setTimeout(r,20));
+      }
+      const current=root.querySelector(".td-body iframe");
       await finish(0,"旧"); await finish(1,"別");
       show(a,3); await finish(3,"新");
       const kept=current&&current===root.querySelector("iframe")&&root.querySelector("pre").textContent==="新";
@@ -283,7 +319,9 @@ try {
     const hrefs = (selector) =>
       `[...document.querySelectorAll("${selector}")].map(a=>a.target==="_blank"&&a.rel==="noopener noreferrer"&&a.referrerPolicy==="no-referrer"&&a.href)`;
     assert.deepEqual(await evaluate(hrefs(".td-links a")), [good, tail]);
-    assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, tail, good, good]);
+    assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, good, tail, good, good]);
+    assert.equal(await evaluate("document.querySelector('main a').textContent", frame), "費用 *概算*");
+    assert.equal(await evaluate("document.querySelector('.ds-sources a').textContent", frame), "資料 *詳細*");
     assert(!requests.some(([, url]) => url === good));
 
     allowedMaterial = good;
@@ -382,8 +420,8 @@ try {
     }
   }
   if (scenario === "plain") {
-    const [id, text, embed] = data;
-    await go(path + "/" + id + (embed ? "?embed=1" : ""));
+    const [id, text] = data;
+    await openDetail(id);
     await until("document.querySelector('.td-body pre')?.textContent===" + JSON.stringify(text));
     await until(
       "document.querySelector('main')?.innerText.includes('空行')||document.querySelector('main')?.innerText.includes('記号')",
@@ -426,7 +464,7 @@ try {
     }
   }
   if (scenario === "untrusted") {
-    await go(path + "/t-0001");
+    await openDetail("t-0001");
     await until("document.querySelector('.ds-card')", true);
     assert(
       await evaluate(
@@ -435,6 +473,8 @@ try {
       )
     );
     await until("!!document.querySelector('.td-body iframe')?.height");
+    assert(await evaluate('parent !== self && origin === "null"', frame));
+    assert.equal(await evaluate("parent !== top", frame), embedded);
     assert.deepEqual(await evaluate("window.fakes", frame), []);
     const height = await evaluate("document.querySelector('.td-body iframe').height");
     await evaluate(
@@ -450,7 +490,12 @@ try {
       const safe=head+'<text x="1" y="12">題</text>'+line+'</svg>';
       const node=safeSvg(safe);
       if(node.querySelector("[style],[unknown]")||node.querySelector("path").getAttribute("stroke-width")!=="2") throw Error("style");
+      for(const fill of ['<path d="M1 2 L40 30 L1 25 Z"/>','<polygon points="1,2 40,30 1,25"/>']) {
+        if(!safeSvg(safe.replace(line,fill))) throw Error("lost visible fill");
+      }
       return [
+        ...['<path d="M1 2 L40 30"/>','<path d="M1 1 L2 2 L30 30 Z"/>','<polyline points="1,1 2,2 3,3"/>',
+          '<polygon points="1,2 40,30"/>'].map(x=>safe.replace(line,x)),
         ...['<script/>','<image/>','<use/>','<foreignObject/>','<a/>','<animate/>','<g xmlns="urn:bad"/>','<g onload="x"/>','<g href="x"/>','<g style="fill:url(x)"/>'].map(x=>safe.replace('</svg>',x+'</svg>')),
         ...["scale(0)","scale(1 0)","matrix(1 2 2 4 0 0)","translate(600 0)"].map(t=>
           safe.replace('<text','<g transform="'+t+'"><text').replace('</svg>','</g></svg>')),
@@ -488,14 +533,16 @@ try {
   }
   if (scenario === "narrow") {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await go(path + "/t-0001");
+    const [repository, long] = data;
+    await go("/r/" + repository + "/todos/t-0001");
     await until("document.querySelector('figure svg')", true);
+    assert((await evaluate("document.querySelector('.td-cover__kicker').innerText")).includes(repository.split("/").at(-1)));
     for (const [ctx, selectors] of [
       [null, [".td-options .ds-docid", ".sd-kv dd .ds-docid"]],
       [frame, [".ds-card .ds-badge", ".ds-decision .ds-badge"]],
     ]) {
       for (const selector of selectors)
-        assert.equal(await evaluate(`document.querySelector('${selector}')?.textContent`, ctx), data, selector);
+        assert.equal(await evaluate(`document.querySelector('${selector}')?.textContent`, ctx), long, selector);
       const overflow = await evaluate(
         `[...document.querySelectorAll('.ds-badge,.ds-docid')].filter(e=>{
           const rect=e.getBoundingClientRect();
@@ -606,6 +653,7 @@ try {
   const exit = once(child, "exit");
 
   await send("Browser.close", {}, null).catch(() => {});
+  outer?.close();
   endpoint.close();
   await exit;
   rmSync(profile, { recursive: true, force: true, maxRetries: 3 });

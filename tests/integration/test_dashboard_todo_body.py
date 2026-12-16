@@ -37,13 +37,14 @@ def files(catalog: Path) -> dict[Path, bytes | None]:
 
 @pytest.fixture
 def server(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> Iterator[tuple[WriteWorld, DashboardServer]]:
     world = WriteWorld.create(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(todo_common, "utc_now", Clock())
     state = tmp_path / "dashboard"
-    register(state, "github.com/example/repo", world.catalog)
-    write_snapshot(state, sample("github.com/example/repo"))
+    repository = getattr(request, "param", "github.com/example/repo")
+    register(state, repository, world.catalog)
+    write_snapshot(state, sample(repository))
     dashboard = DashboardServer(state, port=0, probe=Probe(None))
     dashboard.site.now = lambda: NOW
     monkeypatch.setattr(dashboard.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
@@ -189,10 +190,12 @@ def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
         "https://host.test/&#x0a;x",
     ]
     body = [
+        rf"[費用 \*概算\*]({good})",
         f"[開く]({good})",
+        r"[不許可](https://host.test/\(x\))",
         tailscale,
         "www.example.invalid",
-        f":::sources\n- [資料]({good})\n:::",
+        f":::sources\n- [資料 \\*詳細\\*]({good})\n:::",
         f":::cards\n## 例 {{link={good}}}\n文\n:::",
     ]
     body.extend(f'[不許可]({url})\n\n:::cards\n## 例 {{href="{url}"}}\n内容\n:::' for url in bad)
@@ -234,6 +237,10 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     assert files(world.catalog) == before
 
 
+LONG_REPO = "github.com/example/" + "w" * 80
+
+
+@pytest.mark.parametrize("server", [LONG_REPO], indirect=True)
 def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
     long = "a" * 180
@@ -262,12 +269,12 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         },
         links=["https://example.test/" + long],
     )
-    browser(dashboard, "narrow", long)
+    browser(dashboard, "narrow", [LONG_REPO, long])
 
 
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
-    cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "ok"]
+    cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "invisible", "ok"]
     decision(world, "t-0001", "\n\n".join(diagram(case) for case in cases))
     browser(dashboard, "recovery", cases)
 
@@ -289,7 +296,8 @@ def test_untrusted_body(server: tuple[WriteWorld, DashboardServer]) -> None:
 """
     decision(world, "t-0001", body)
     before = files(world.catalog)
-    browser(dashboard, "untrusted", None)
+    for embedded in (False, True):
+        browser(dashboard, "untrusted", embedded)
     assert files(world.catalog) == before
 
 

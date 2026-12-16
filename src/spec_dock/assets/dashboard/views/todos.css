@@ -42,7 +42,7 @@
   & .td-tags a[aria-pressed="true"] { background: var(--ds-accent-soft); border-color: var(--ds-accent-line); color: var(--ds-accent-strong); }
 
   /* ---------- One task ---------- */
-  & .td-cover { padding: clamp(16px, 3vw, 26px); border: 1px solid var(--ds-border); border-top: 4px solid var(--ds-accent); border-radius: var(--ds-radius-l); background: var(--ds-surface); }
+  & .td-cover { overflow-wrap: anywhere; padding: clamp(16px, 3vw, 26px); border: 1px solid var(--ds-border); border-top: 4px solid var(--ds-accent); border-radius: var(--ds-radius-l); background: var(--ds-surface); }
   & .td-cover[data-overdue="1"] { border-top-color: var(--ds-danger); }
   & .td-cover:is([data-status="done"], [data-status="cancelled"]) { border-top-color: var(--ds-border-2); }
   & .td-cover__kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 700; }
