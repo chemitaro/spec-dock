@@ -19,6 +19,15 @@ Business commands support Linux and macOS with Python 3.10+. Other operating sys
 
 Choose package update, static installation/update, or lifecycle operation according to the layer that actually owns the requested outcome. Do not describe parity between layers as proof that another layer was updated.
 
+## 版と凍結
+
+ここは、下の `canonical link`、`work finish`、`installation update` などの案内より先に従う。手順の全体は `spec-dock/docs/migration.md` の「static資産の更新・削除」、診断の読み方とコマンドごとの扱いは `spec-dock/docs/reference_cli.md` の「版の確認と変更の可否」にある。
+
+- 変更（通常の変更とその `--dry-run`、`installation update` と `uninstall`、直接の編集、PR の反映）を依頼・割当・実行する前に、所管の GM・PM の Scope 直下の `discussions/freeze-ledger.json` で、その repository の最新の行と共有の状態を確かめる。凍結、未確認、根拠の欠け、矛盾、未同期なら変更せず、統括（いなければ利用者）に返す。版が一致していても同じ。閲覧は続けてよい。CLI は台帳を読まない。台帳を作り、追記するのは所管の GM・PM だけ。
+- `SPEC_DOCK_VERSION_MISMATCH` か `SPEC_DOCK_VERSION_UNVERIFIED` で止まったら、同じコマンドを再送せず、`details.next_step` と `spec-dock installation show --target <root> --json` で照合して統括に返す。`next_step` は更新の許可ではない。`spec-dock/system/spec-dock-version` だけを直さない。選択を偽らない。止まったまま `canonical link` や `work finish` を繰り返さない。
+- 閲覧の結果に付いた同じ警告は、結果を使ってよいが、書く許可にはならない。
+- 終了6（partial）なら、`effects` と現物（HEAD、branch、選択、作成先、登録、保全物）を照らしてから、新しい明示の操作を決める。
+
 ## 仕様の扱い
 
 `spec-dock/workspace.json` の `schema_version` が 4 のリポジトリでは、次に従う。
@@ -76,7 +85,7 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 人にしかできない判断・確認・操作を、そのリポジトリのカタログの `todos/` に登録して追う（`spec-dock todo`。使い方、記録の形、設定、集約は `spec-dock/docs/todo.md`、引数と契約は `spec-dock/docs/reference_cli.md`）。GitHub には何も送らない。
 
 - 登録しない：会話の中で答えが返るもの（Claude Code や Codex の複数の質問も同じ）。PR のマージ待ち（ダッシュボードの表示を使う。意図して登録するのは妨げない）。作業者から統括への問いは Orca で行う。統括が答えられず人に上げるときだけ、統括が `decide` で登録する。
-- 登録する：答えを待ったままターンを終えるとき、人しかできない操作をすぐにしてもらえないとき、数日かかる確かめ、期限のある行為。`spec-dock todo add --by agent --role <役割> --kind <種類>`（`decide`、`check`、`operate`、`act`、`checklist` から選ぶ。`todo` は人だけ）で、`--body`（背景と問い。束にも要る）、`--reply-to`（答える場所）、`--effort`（所要時間）を書く。止める Scope があれば `--blocks <ID>` を付ける。登録してから、止まらない作業を続ける。
+- 登録する：答えを待ったままターンを終えるとき、人しかできない操作をすぐにしてもらえないとき、数日かかる確かめ、期限のある行為。`spec-dock todo add --by agent --role <役割> --kind <種類>`（`decide`、`check`、`operate`、`act`、`checklist` から選ぶ。`todo` は人だけ）で、`--body`（背景と問い。束にも要る）、`--reply-to`（答える場所）、`--effort`（所要時間）を書く。`decide` は選択肢と推奨を付ける。止める Scope があれば `--blocks <ID>` を付ける。登録してから、止まらない作業を続ける。
 - 人もエージェントも `decide` には空白でない本文（`--body` または `--body-file`）、異なるキーの `--option KEY=TEXT` 2件以上、その中の `--recommend KEY` と空白でない理由 `--reason TEXT` が必要です。本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書きます。
 - `todo update` で親の種類・本文・選択肢・推奨を指定すると、同じ値でも更新後が `decide` なら判断材料をすべて検査します。未指定欄は保持し、選択肢の指定は全置換です。推奨キーと理由は一緒に指定します。題名や期限だけの変更は対象外です。
 - `todo check` は有効な親（`open` と `snoozed`）の本文不足と、`decide` の選択肢不足・推奨なしを親ごとに1件の `TODO_CONTENT_MISSING` で知らせます。警告だけなら終了0です。
