@@ -59,9 +59,12 @@ def encode(record: dict[str, object]) -> bytes:
 
 
 def decode(payload: bytes) -> object:
-    document: object = json.loads(payload.decode("utf-8"))
-    # Escaped lone surrogates survive json.loads but cannot be passed to CUE or the renderer.
-    json.dumps(document, ensure_ascii=False).encode("utf-8")
+    try:
+        document: object = json.loads(payload.decode("utf-8"))
+        # Escaped lone surrogates survive json.loads but cannot be passed to CUE or the renderer.
+        json.dumps(document, ensure_ascii=False).encode("utf-8")
+    except RecursionError as error:
+        raise ValueError("JSON nesting is too deep") from error
     return document
 
 

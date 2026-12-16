@@ -12,7 +12,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application import todo_common
-from spec_dock.runtime.application.canonical_catalog import catalog_changes, require_linked
+from spec_dock.runtime.application.canonical_catalog import catalog_changes
 from spec_dock.runtime.application.canonical_writes import CATALOG_LOCK_TIMEOUT
 from spec_dock.runtime.application.todo_check import conflict_warning
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
@@ -171,7 +171,8 @@ def _write(
     """Build and write one record under the catalog lock; `build` returns (path, record, expected, changed)."""
 
     def recheck() -> bool:
-        return require_linked(repository.context, timeout=namespace.timeout).catalog == repository.catalog
+        current = open_repository(repository.context, namespace)
+        return current.catalog == repository.catalog and current.repository == repository.repository
 
     return _publish(
         repository.store,
@@ -292,9 +293,11 @@ def _publish(
     warnings = [*initial, *(conflict_warning(store.relative(p)) for p in scan.conflict_copies)]
     if changed and not dry_run:
         warnings += extra_warnings(todo_id)
-    view = todo_view(record, now=todo_common.utc_now(), repository=repository, path=shown, warnings=warnings)
-    view["revision"] = todo_revision(
+    revision = todo_revision(
         store, repository, path, encode(record) if changed or expected is None else expected.payload
+    )
+    view = todo_view(
+        record, now=todo_common.utc_now(), repository=repository, path=shown, warnings=warnings, revision=revision
     )
     if dry_run:
         if command == "todo collect":

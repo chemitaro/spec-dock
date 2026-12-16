@@ -46,12 +46,16 @@ class Classified:
     warnings: tuple[Diagnostic, ...]
 
 
+def _placed(path: Path, record: dict[str, object]) -> bool:
+    return record.get("id") == path.stem and str(record["created_at"])[:7] == path.parent.name
+
+
 def classify(store: TodoStore, read: ReadAll) -> Classified:
     """Valid v1 records, and the files that are not (each reported once, pointing to `todo check`)."""
     valid: list[StoredRecord] = []
     invalid: list[str] = [store.relative(path) for path, _reason in read.invalid]
     for item in read.records:
-        if item.record.get("schema") == SCHEMA and not validate(item.record):
+        if item.record.get("schema") == SCHEMA and not validate(item.record) and _placed(item.path, item.record):
             valid.append(item)
         else:
             invalid.append(store.relative(item.path))
@@ -182,7 +186,7 @@ def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     problems = validate(record)
     if problems:
         raise _record_invalid(relative, "; ".join(f"{item.field} {item.message}" for item in problems))
-    if record.get("id") != path.stem or str(record["created_at"])[:7] != path.parent.name:
+    if not _placed(path, record):
         raise TodoError(
             "TODO_RECORD_MISPLACED", "task ID or creation month differs from its path", next_step=CHECK_STEP
         )
@@ -240,6 +244,12 @@ def show_from_store(
             next_step=f"spec-dock todo show {parent_id(todo_id)}",
         )
     warnings = (*warnings, *record_conflicts(store, todo_id))
-    view = todo_view(loaded.record, now=now, repository=repository, path=store.relative(loaded.path), warnings=warnings)
-    view["revision"] = todo_revision(store, repository, loaded.path, loaded.snapshot.payload)
+    view = todo_view(
+        loaded.record,
+        now=now,
+        repository=repository,
+        path=store.relative(loaded.path),
+        warnings=warnings,
+        revision=todo_revision(store, repository, loaded.path, loaded.snapshot.payload),
+    )
     return view, warnings

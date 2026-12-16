@@ -65,18 +65,18 @@ import (
 	note!:   string | null
 	fields!: [...string]
 	if action == "answered" || action == "answer_edited" || action == "answer_collected" {
-		at:     !~"^0000-"
-		role:   null
-		target: null
-		fields: []
+		at!:     !~"^0000-"
+		role!:   null
+		target!: null
+		fields!: []
 		if action == "answer_collected" {
-			by:             "agent"
-			note:           null
+			by!:            "agent"
+			note!:          null
 			collection_id!: string & =~"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 		}
 		if action != "answer_collected" {
-			by:             "human"
-			note:           string & !~"\u0000" & =~"[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+			by!:            "human"
+			note!:          string & !~"\u0000" & =~"[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
 			collection_id?: string & !~"(?s)^"
 		}
 	}

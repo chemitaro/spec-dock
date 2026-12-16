@@ -96,6 +96,11 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
         row(a) | {"resolution": closed["resolution"]},
     ]
     for event in (a, e, c):
+        for missing in ("by", "role", "target", "fields", "at", "note"):
+            broken = {k: v for k, v in event.items() if k != missing}
+            invalid.append(
+                row(a, broken, status="open") if event == c else row(a, broken) if event == e else row(broken)
+            )
         for key, bad in [
             ("by", "human" if event == c else "agent"),
             ("role", "role"),

@@ -78,6 +78,12 @@ def test_todo_interleavings(
     answer(pending["revision"], "乙")
     assert run("collect", task, "--expect-revision", pending["revision"], code=3)["code"] == "TODO_ANSWER_STALE"
     edited = run("show", task)
+    before = path.read_bytes(), world.changesets()
+    with monkeypatch.context() as changed:
+        origins = iter([repo, GithubRepository("other", "repo")])
+        changed.setattr(todo_common, "repository_for_checkout", lambda *args, **kwargs: next(origins))
+        assert run("collect", task, "--expect-revision", edited["revision"], code=3)["code"] == "TODO_ANSWER_STALE"
+    assert before == (path.read_bytes(), world.changesets())
     receipt = run("collect", task)
     assert receipt["todo"]["history"][-2]["note"] == "乙"
     with pytest.raises(TodoError, match="TODO_ANSWER_STALE"):

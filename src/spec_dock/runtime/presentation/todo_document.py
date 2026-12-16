@@ -39,10 +39,12 @@ def todo_view(
     now: datetime,
     repository: GithubRepository | None,
     path: str,
+    revision: str,
     warnings: Sequence[Diagnostic] = (),
 ) -> dict[str, object]:
     view = derived(record, now)
     result: dict[str, object] = {
+        "revision": revision,
         "todo": dict(record),
         "derived": view,
         "ref": todo_ref(repository, str(record.get("id"))),
@@ -53,7 +55,8 @@ def todo_view(
 
     task = record["id"]
     if view["answer_state"] == "pending":
-        result["next_step"] = f"spec-dock todo collect {task}"
+        target = repository.key if repository else "このリポジトリ"
+        result["next_step"] = f"{target} の checkout で spec-dock todo collect {task} --expect-revision {revision}"
     elif view["answer_state"] == "collected" and record["status"] == "open":
         result["next_step"] = (
             f"回収内容と反映先を照合し、残りの子を閉じてから spec-dock todo done {task} --by agent --expect-collection {view['collection_id']} --record <原文の参照先>"
