@@ -586,3 +586,82 @@ def test_todo_handoff_text(world: WriteWorld, clock: Clock) -> None:
             assert "乙" in shown and "answer_collected" in shown
             assert f"--expect-collection {data['derived']['collection_id']}" in shown
             assert "回収済み" in text(world, "list")
+
+
+def test_todo_collect_cli(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    item = added(world, "--title", "問", "--kind", "checklist", "--item", "子")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    repo = GithubRepository("example", "repo")
+
+    def show() -> dict[str, Any]:
+        return todo(world, "show", task)[1]["data"]["result"]
+
+    def answer(note: str) -> None:
+        assert save_answer(world.catalog, repo, task, note, show()["revision"], recheck=lambda: True).exit_code == 0
+
+    answer("甲")
+    previous = show()["revision"]
+    answer("乙")
+    revision = show()["revision"]
+    before = path.read_bytes(), world.changesets()
+    for args in [
+        (task + ".1",),
+        (item["ref"],),
+        (task, "--expect-revision", "A" * 64),
+        (task, "--by", "agent"),
+        (task, "--role", "x"),
+        (task, "--all-repositories"),
+    ]:
+        assert todo(world, "collect", *args)[0] == 2
+    assert todo(world, "done", task, "--expect-collection", "bad")[0] == 2
+    assert todo(world, "collect", task, "--expect-revision", previous)[1]["error"]["code"] == "TODO_ANSWER_STALE"
+    args = ("collect", task, "--expect-revision", revision)
+    code, plan = todo(world, *args, "--dry-run")
+    assert code == 0 and plan["status"] == "planned"
+    planned = plan["data"]["result"]["derived"]["collection_id"]
+    assert before == (path.read_bytes(), world.changesets())
+    code, success = todo(world, *args)
+    assert code == 0 and success["status"] == "succeeded"
+    result = success["data"]["result"]
+    assert result == show()
+    old = result["derived"]["collection_id"]
+    assert old != planned and result["todo"]["history"][result["derived"]["answer_index"]]["note"] == "乙"
+    assert not todo(world, "list", "--status", "answered")[1]["data"]["result"]["items"]
+    assert todo(world, "collect", task)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert todo(world, "done", task, "--expect-collection", planned)[1]["error"]["code"] == "TODO_ANSWER_STALE"
+    answer("丙")
+    assert todo(world, "done", task, "--expect-collection", old)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert "丙" in text(world, "collect", task)
+    current = show()
+    latest = current["derived"]["collection_id"]
+    before = path.read_bytes(), world.changesets()
+    for action, extras in [("done", ["--by", "agent"]), ("cancel", ["--reason", "理由"])]:
+        for bulk in [[], ["--include-subtasks"]]:
+            code, failed = todo(world, action, task, "--expect-collection", old, *extras, *bulk)
+            assert code == 3 and failed["error"]["code"] == "TODO_ANSWER_STALE"
+            assert before == (path.read_bytes(), world.changesets())
+    applied = tmp_path / "applied"
+    applied.write_text(current["todo"]["history"][current["derived"]["answer_index"]]["note"])
+    assert applied.read_text() == "丙"
+    assert todo(world, "done", task, "--expect-collection", latest, "--include-subtasks")[0] == 2
+    assert (
+        todo(
+            world,
+            "done",
+            task,
+            "--by",
+            "agent",
+            "--expect-collection",
+            latest,
+            "--record",
+            "log.md",
+            "--include-subtasks",
+        )[0]
+        == 0
+    )
+    assert show()["todo"]["subtasks"][0]["status"] == "done"
+    assert todo(world, "reopen", task)[0] == 0 and show()["derived"]["collection_id"] == latest

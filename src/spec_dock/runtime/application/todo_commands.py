@@ -19,6 +19,7 @@ from spec_dock.runtime.application.todo_common import open_repository, todo_hand
 from spec_dock.runtime.application.todo_list import LoadedRecord, classify, load_record, normalize_scope, todo_revision
 from spec_dock.runtime.domain.todo_model import count_limits, format_time, parse_when, relative
 from spec_dock.runtime.domain.todo_record import (
+    COLLECTION_ID,
     SUBTASK_ID_PATTERN,
     TodoError,
     answer_info,
@@ -296,6 +297,8 @@ def _publish(
         store, repository, path, encode(record) if changed or expected is None else expected.payload
     )
     if dry_run:
+        if command == "todo collect":
+            view["next_step"] = "予定の回収 ID は未保存です。実際に回収してから反映してください。"
         return OperationResult(
             command,
             "planned",
@@ -437,6 +440,11 @@ def _transition_command(
     by, role = _actor(namespace)
     todo_id = normalize_id(namespace.id)
     values = options(now)
+    if action in ("done", "cancel"):
+        receipt = namespace.expect_collection
+        if receipt is not None and (not COLLECTION_ID.fullmatch(receipt) or _target(todo_id)):
+            raise _invalid("--expect-collection", "requires a parent and a lowercase UUIDv4")
+        values["expect_collection"] = receipt
 
     def build() -> tuple[Path, dict[str, object], FileSnapshot | None, bool]:
         loaded = _load_for_change(repository.store, todo_id)
@@ -449,6 +457,24 @@ def _transition_command(
         build,
         extra_warnings=(lambda parent: _limit_warnings(repository, parent)) if limits else (lambda _parent: []),
     )
+
+
+@todo_handler
+def collect_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    todo_id = normalize_id(namespace.id)
+    if _target(todo_id):
+        raise _invalid("id", "must name a parent")
+    revision = namespace.expect_revision
+    if revision is not None and not re.fullmatch(r"[0-9a-f]{64}", revision):
+        raise _invalid("--expect-revision", "requires a lowercase SHA-256")
+    repository = open_repository(context, namespace)
+
+    def build() -> tuple[Path, dict[str, object], FileSnapshot, bool]:
+        loaded = load_version(repository.store, repository.repository, todo_id, revision)
+        record = transition(loaded.record, "collect", now=_now()[1], by="agent", role=None)
+        return loaded.path, record, loaded.snapshot, True
+
+    return _write(namespace, repository, build)
 
 
 @todo_handler
