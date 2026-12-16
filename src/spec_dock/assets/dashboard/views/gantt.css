@@ -4,6 +4,7 @@
 .gx.gt-scroll { position:relative; inset:auto; overflow:auto; min-height:0; flex:1; isolation:isolate; container-type:inline-size; }
 .gt-world { --label:min(var(--preferred,min(320px,49cqw)),100cqw - 96px); position:relative; width:calc(var(--label) + var(--track)); min-width:100%;
   background:radial-gradient(color-mix(in srgb,var(--ds-border-2) 28%,transparent) 1px,transparent 1.2px) 0 0/22px 22px; }
+.gt-world .gt-box,.gt-world .gt-hidden { scroll-margin-left:var(--label); scroll-margin-top:22px; }
 .gt-axis,.gt-row { display:grid; grid-template-columns:var(--label) var(--track); height:22px; }
 .gt-body,.gt-track { position:relative; }
 .gt-axis,.gt-heading { position:sticky; z-index:10; background:var(--ds-bg-2); }

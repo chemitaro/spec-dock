@@ -238,6 +238,9 @@ def exercise(browser, base, output, state):
                     page.wait_for_selector(".gt-world")
                     page.go_forward()
                     page.wait_for_selector('[data-view="graph"]')
+    page.goto(f"{base}/r/github.com/o/r/gantt")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkViewport()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     uniform = page.evaluate("window.checkScale(false)")
     page.locator("a.tab:visible").first.click()
@@ -313,10 +316,14 @@ def exercise(browser, base, output, state):
                 )
                 capture(output / f"focus-{number}-{index}.png")
             page.locator(".gt-relations summary").click()
+    response = page.request.get(f"{base}/api/v1/r/github.com/o/r/gantt?range=all")
+    assert response.ok
+    edges = response.json()["gantt"]["edges"]
+    assert len(edges) == 985
     values: dict[str, list[float]] = {}
     for run in range(3):
         page.goto(f"{base}/r/github.com/o/r/gantt")
-        result = page.evaluate("window.measureGantt()")
+        result = page.evaluate("window.measureGantt", edges)
         print(json.dumps(result), flush=True)
         for key, value in result.items():
             values.setdefault(key, []).append(value)

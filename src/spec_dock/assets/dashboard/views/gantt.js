@@ -1,7 +1,7 @@
 import { createMotion } from "./graph/command_view.js";
 import { paintCommands } from "./gantt/commands.js";
 import { createOrcaWatch } from "./_shared/orca_marks.js";
-import { paintAgents } from "./gantt/agents.js";
+import { paintAgents, panelContext } from "./gantt/agents.js";
 import { indexEdges, paintSelection, traceRoute } from "./gantt/selection.js";
 import { prepare, visible, table, sizeFrames } from "./gantt/rows.js";
 import { createScopePanel } from "./_shared/panel.js";
@@ -60,6 +60,7 @@ function mount(root, ctx) {
   }
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
   function choose(next, target) {
+    if (next?.col === chart.axis.max) next.col = "unknown";
     pick = pick?.key === next?.key && pick?.col === next?.col ? null : next;
     selected = pick?.type === "row" ? chart.byNumber.get(pick.number) : null;
     resetDetail();
@@ -75,14 +76,15 @@ function mount(root, ctx) {
     if (!body) return;
     for (const el of root.querySelectorAll("[data-shaded]")) el.removeAttribute("data-shaded");
     const row = pick?.key && body.querySelector(`[data-row="${pick.key}"]`);
-    const tick = pick?.col && root.querySelector(`[data-column="${pick.col}"]`);
+    const col = pick?.col === "unknown" ? chart.axis.max : pick?.col;
+    const tick = col && root.querySelector(`[data-column="${col}"]`);
     const top = row && row.getBoundingClientRect().top-body.getBoundingClientRect().top;
     row?.querySelector(".gt-label").setAttribute("data-shaded","true");
     tick?.setAttribute("data-shaded","true");
-    const span = tick && chart.axis.interval(pick.col,pick.col);
+    const span = tick && chart.axis.interval(col,col);
     body.querySelector(".gt-shades").innerHTML =
       (row ? `<div class="gt-row-shade" data-row-key="${esc(pick.key)}" style="top:${top}px"></div>` : "") +
-      (tick ? `<div class="gt-col-shade" data-col-key="${pick.col}" style="margin-left:${span.left}px;width:${span.width}px"></div>` : "");
+      (tick ? `<div class="gt-col-shade" data-col-key="${col}" style="margin-left:${span.left}px;width:${span.width}px"></div>` : "");
   }
   function toggleHelp() {
     help = !help;
@@ -147,11 +149,16 @@ function mount(root, ctx) {
         extraActions:()=>failed ? '<button data-detail-retry>再試行</button>' : "",
       });
     }
-    panel.show({ctx,scope:chart.byId.get(selected.id),doc:detail,docState:state,byId:chart.byId});
+    panel.show({ctx:panelContext(ctx,layout),scope:chart.byId.get(selected.id),doc:detail,docState:state,byId:chart.byId});
   }
   async function loadDetail() {
     const task = reading = {}, requestToken = token, id = selected.id;
-    const live = ()=>reading===task && token===requestToken && current() && selected?.id===id;
+    const live = ()=>{
+      if (reading!==task || token!==requestToken || selected?.id!==id) return false;
+      if (current()) return true;
+      reading = null; // Navigation can be cancelled before this mount is disposed.
+      return false;
+    };
     showDetail("loading");
     try {
       const doc = await scope(repository,id,ctx.baseline);
@@ -178,6 +185,7 @@ function mount(root, ctx) {
     const tabs = rangesHtml(range) + viewMenuHtml({range,open:menu.isOpen(),id:"gt-menu"});
     const age = chart && (chart.snapshot.stale || chart.notices.some(n => n.code === "SNAPSHOT_STALE"));
     const scroll = root.querySelector(".gt-scroll");
+    const left = scroll?.scrollLeft, top = scroll?.scrollTop;
     dirty = true;
     layout = chart && visible(chart, open);
     const tools = chart?.nodes.length ? '<button data-expand>全展開</button><button data-collapse>折り畳む</button>' : "";
@@ -189,7 +197,7 @@ function mount(root, ctx) {
     menu.restore();
     resize?.disconnect();
     if (chart) {
-      if (pick && ((pick.key && !layout.rows.some(r=>r.key===pick.key)) || pick.col > chart.axis.max)) pick = null;
+      if (pick && ((pick.key && !layout.rows.some(r=>r.key===pick.key)) || (typeof pick.col === "number" && pick.col > chart.max))) pick = null;
       if (selected) {
         const n = layout.owners.get(selected.number)?.n;
         selected = n?.id === selected.id ? n : null;
@@ -206,8 +214,8 @@ function mount(root, ctx) {
     if (focusRange) root.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
     const next = root.querySelector(".gt-scroll");
     if (scroll && next) {
-      next.scrollLeft = scroll.scrollLeft;
-      next.scrollTop = scroll.scrollTop;
+      next.scrollLeft = left;
+      next.scrollTop = top;
     }
   }
   async function request() {
@@ -242,7 +250,11 @@ function mount(root, ctx) {
     if (button?.hasAttribute("data-detail-retry") && selected) { resetDetail(); return loadDetail(); }
     if (event.target.closest(".gt-detail")) return;
     if (button?.hasAttribute("data-locate") && selected) {
-      if (closed) { closed=false; showDetail(failed ? "failed" : detail ? "ok" : "loading"); }
+      if (closed) {
+        closed=false;
+        if (reading) showDetail(failed ? "failed" : detail ? "ok" : "loading");
+        else loadDetail();
+      }
       root.querySelector(`[data-row="${selected.id}"] .gt-box`)?.scrollIntoView?.({block:"center",inline:"center"});
       return;
     }

@@ -79,7 +79,24 @@ export function placements(data, summary, layout) {
     buckets.get(key).push(...list);
     if (s.id !== id) outside.set(key,(outside.get(key)||0)+list.reduce((sum,w)=>sum+w.agents.length,0));
   }
-  return { structure, summary:local, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
+  return { structure, summary:local, byScope, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
+}
+
+// The shared panel also asks current() for a fresh context on each notification.
+export function panelContext(ctx, layout) {
+  if (!ctx?.orca) return ctx;
+  const reader = ctx.orca;
+  const orca = Object.create(reader);
+  let cached;
+  orca.forScope = (data,id) => {
+    if (reader.status() !== "ok") return [];
+    const summary = reader.summary();
+    if (!cached || cached.data !== data || cached.summary !== summary) {
+      cached = {data,summary,byScope:placements(data,summary,layout)?.byScope};
+    }
+    return cached.byScope?.get(id)?.filter(w=>valid(w.id)) ?? [];
+  };
+  return {...ctx,orca,current:()=>panelContext(ctx.current(),layout)};
 }
 
 export function paintAgents(root, ctx, layout, open) {

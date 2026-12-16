@@ -256,6 +256,18 @@ assert.equal(root.querySelectorAll(".orca-mark").length,0);
 await click('[data-agents="4"]');
 assert.deepEqual(root.querySelectorAll(".orca-mark").map(el=>el.dataset.agentId),["c"]);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+const ambiguous=structuredClone(summary);
+ambiguous.worktrees[0].path="/w/3";
+reader.set({summary:ambiguous});
+reader.news();
+await tick();
+await click('[data-number="3"]');
+assert.equal(root.querySelectorAll(".gt-detail .orca-mark").length,0);
+await click('[data-number="4"]');
+assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
+reader.news();
+await tick();
+assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
 const damaged = structuredClone(summary);
 damaged.worktrees[0].agents = null;
 reader.set({summary:damaged});
@@ -439,6 +451,36 @@ await answer(revision(band.now,"four"));
 assert.equal(lines().length,0);
 assert.equal(root.querySelector("[data-highlight]"),null);
 gantt.dispose();
+
+// A changed number of stages must not convert an undetermined column into a numbered one.
+await show(examples.counts);
+const lastTick = () => root.querySelectorAll(".gt-tick").at(-1);
+const oldUnknown = lastTick().dataset.column;
+await click(`[data-column="${oldUnknown}"]`);
+async function refresh(ex, version) {
+  ctx.data=revision(ex.structure,version);
+  render();
+  await answer(revision(ex.now,version));
+}
+await refresh(examples.join,"longer");
+assert.equal(lastTick().getAttribute("data-shaded"),"true");
+assert.notEqual(lastTick().dataset.column,oldUnknown);
+await click(`[data-column="${oldUnknown}"]`);
+await refresh(examples.counts,"shorter");
+assert.equal(root.querySelector(".gt-col-shade"),null);
+
+// Discarding a response while navigating must allow a retry on return.
+await show(examples.join);
+await click("[data-expand]");
+await click('[data-number="6"]');
+ctx.current=()=>null;
+await answer({},503);
+ctx.current=()=>ctx;
+const interrupted=requests.length;
+render();
+assert.equal(requests.length,interrupted+1);
+await answer({},503);
+assert.ok(root.querySelector("[data-detail-retry]"));
 
 // A response during a pending navigation must not strand a subsequent return.
 await show(band);

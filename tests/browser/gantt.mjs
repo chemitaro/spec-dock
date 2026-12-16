@@ -28,7 +28,55 @@ const gaps=[];
 let last=0;
 function sample(t){if(last)gaps.push(t-last);last=t;requestAnimationFrame(sample);}
 requestAnimationFrame(sample);
-window.measureGantt=async()=>{
+window.checkViewport=async()=>{
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>commands()===5,"viewport ready");
+  const scroll=()=>find(".gt-scroll");
+  scroll().scrollTo(400,800);
+  const toggle=all("[data-toggle]").find(el=>{
+    const y=el.getBoundingClientRect().top-scroll().getBoundingClientRect().top;
+    return y>30 && y<scroll().clientHeight-24;
+  });
+  check(toggle,"visible toggle");
+  toggle.click();
+  await frame(); await frame();
+  check(scroll().scrollTop===800 && scroll().scrollLeft===400,"lost scroll position");
+  hit("[data-expand]");
+  await frame();
+  for(let i=0;i<5;i++) find("[data-resize]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
+  const row=find('[data-stage="12"][data-number]');
+  row.querySelector(".gt-name").click();
+  await until(()=>picked(row.dataset.number) && find("[data-locate]"),"row picked");
+  const visible=el=>{
+    const rect=el.getBoundingClientRect();
+    check(rect.left>=find(".gt-axis .gt-label").getBoundingClientRect().right &&
+      rect.right<=scroll().getBoundingClientRect().right,"sticky label covers target");
+  };
+  hit("[data-locate]");
+  await frame();
+  visible(row.querySelector(".gt-box"));
+  hit(".gt-relations summary");
+  hit("[data-bundle]");
+  await frame();
+  const endpoints=all(".gt-traced:not(.gt-link)");
+  check(endpoints.length===2,"traced endpoints");
+  visible(endpoints.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left)[0]);
+};
+// Traverse the response in each direction independently of the display and bundling code.
+function expectedPairs(edges, number) {
+  const expected=new Set();
+  for(const [start,end] of [["from","to"],["to","from"]]){
+    const reached=new Set([number]);
+    for(const n of reached) for(const edge of edges) if(edge[start]===n){
+      expected.add(edge);
+      reached.add(edge[end]);
+    }
+  }
+  return [...expected].map(e=>e.from+"→"+e.to);
+}
+window.measureGantt=async edges=>{
+  const audit=n=>checkLines(false,expectedPairs(edges,n));
   const results={};
   const measure=async(key,action,done)=>{
     const start=performance.now();
@@ -49,9 +97,9 @@ window.measureGantt=async()=>{
   await measure("select",()=>row(58),()=>picked(58) && find(".gt-link"));
   await until(()=>find(".pn-body")&&!find(".pn-loading")&&!find("[data-detail-retry]"),"detail");
   results.detail=Math.round((performance.now()-selectedAt)*10)/10;
-  checkLines();
+  audit(58);
   await measure("replace",()=>row(59),()=>picked(59) && find(".gt-prereq"));
-  checkLines();
+  audit(59);
   await measure("clear",()=>row(59),()=>!find(".gt-link")&&!find(".gt-prereq"));
   const scroll=find(".gt-scroll");
   await measure("vertical",()=>{scroll.scrollTop=scroll.scrollHeight;},()=>scroll.scrollTop+scroll.clientHeight===scroll.scrollHeight);
@@ -61,9 +109,9 @@ window.measureGantt=async()=>{
   await measure("withNews",()=>{
     row(58);window.news(false);row(59);row(60);
   },()=>picked(60)&&find(".gt-link")&&find('[data-number="58"] .gt-box').textContent.includes("0体稼働"));
-  checkLines();
+  audit(60);
   await measure("restore",()=>window.news(),()=>find('[data-number="58"] .gt-box').textContent.includes("1体稼働"));
-  checkLines();
+  audit(60);
   await measure("collapse",()=>hit("[data-collapse]"),()=>collapsed()&&!find(".gt-link"));
   await measure("now",()=>range("now"),collapsed);
   await measure("next",()=>range("next"),collapsed);
@@ -80,7 +128,7 @@ window.measureGantt=async()=>{
   check(all(".gt-link").some(el=>el.dataset.pairs.includes("58→59")),"real endpoints");
   check(all(".gt-link path").every(el=>!el.getAttribute("d").includes("NaN")),"finite path");
   window.geometry();
-  checkLines();
+  audit(59);
   results.over50=gaps.filter(g=>g>50).length;
   results.longest=Math.round(Math.max(...gaps)*10)/10;
   return results;
@@ -96,12 +144,12 @@ window.geometry = ()=>{
   }
 };
 // Compare painted SVG endpoints in screen coordinates with independently measured DOM boxes.
-function checkLines(folded=false) {
+function checkLines(folded=false,expected=null) {
   const rect = el=>el.getBoundingClientRect();
   const center = r=>(r.left+r.right)/2;
   const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
   const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
-  window.auditArrows();
+  window.auditArrows(expected);
   const paths = all(".gx-cmd .cl-glow");
   check(paths.length>0,"command geometry");
   for (const path of paths) {
@@ -114,6 +162,18 @@ function checkLines(folded=false) {
       near(p.x,center(rect(mark || box)),"command x "+id);
       near(p.y,rect(box).top,"command y "+id);
     });
+  }
+}
+// Known colors fixture: include the summary row, intervening group and final mark tray.
+function checkFrames(folded=false) {
+  const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
+  const row=n=>find(`[data-number="${n}"]`);
+  for(const [n,last,end,depth] of [[1,219,3,0],[4,folded?4:59,2,1],[22,219,3,1]]){
+    const rect=row(n).querySelector(".gt-frame").getBoundingClientRect();
+    const bottom=row(last).closest(".gt-unit").getBoundingClientRect().bottom;
+    const near=(a,b)=>Math.abs(a-b)<1;
+    check(near(rect.top,row(n).getBoundingClientRect().top) && near(rect.bottom,bottom-depth) &&
+      near(rect.left,ticks[0].left+2*depth) && near(rect.right,ticks[end-1].right-2*depth),"frame bounds #"+n);
   }
 }
 window.checkScale=async uneven=>{
@@ -134,6 +194,7 @@ window.checkScale=async uneven=>{
   check(find(".gt-prereq") && find(".gt-frame"),"both bands");
   await frame(); await frame();
   checkLines();
+  checkFrames();
   const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
     all(".gt-link").map(el=>el.dataset.pairs)];
   const before=signature();
@@ -146,11 +207,13 @@ window.checkScale=async uneven=>{
   check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
   check(find('.gx-cmd [data-child="waiting-5"]'),"wrapped command");
   checkLines();
+  checkFrames();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
   window.news();
   await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
   await frame(); await frame();
   checkLines();
+  checkFrames();
   return before;
 };
 window.checkColors=async()=>{
@@ -170,6 +233,7 @@ window.checkColors=async()=>{
   check(find(".gt-link.is-done") && find(".gt-link.is-wait"),"separate finished and waiting");
   await frame(); await frame();
   checkLines(true);
+  checkFrames(true);
   hit('[data-toggle="4"]');
   await until(()=>all(".gt-link").length===2&&!find(".gt-hidden"),"expand again");
   const button = find('[data-agents="58"]');
