@@ -69,3 +69,6 @@
   }
 }
 [data-view="todos"] .td-body iframe { display: block; width: 100%; border: 0; }
+[data-view="todos"] .td-decision { min-width: 0; overflow-wrap: anywhere; }
+[data-view="todos"] :is(.td-options, .td-links) { grid-template-columns: minmax(0, 1fr); }
+[data-view="todos"] .td-links a { max-width: 100%; }

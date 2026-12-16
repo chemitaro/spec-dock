@@ -4,3 +4,10 @@ main > :first-child { margin-top: 0; }
 main > :last-child { margin-bottom: 0; }
 main p { margin-block: .75em; }
 main pre { overflow: auto; white-space: pre; }
+.ds-diagram { margin-inline: 0; background: white; }
+.ds-diagram__canvas { display: block; min-height: 0; overflow: auto; }
+.ds-diagram__canvas.expanded svg { max-width: none; }
+.ds-diagram text { white-space: pre; }
+.ds-table__scroll table { overflow-wrap: normal; }
+.ds-diagram button { margin: 4px 0 10px; padding: 5px 12px; border-radius: var(--ds-radius); border: 1px solid var(--ds-border); color: var(--ds-text); background: var(--ds-surface); cursor: pointer; }
+.ds-diagram summary { cursor: pointer; }

@@ -171,3 +171,48 @@ def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
     body.extend(f'[不許可]({url})\n\n:::cards\n## 例 {{href="{url}"}}\n内容\n:::' for url in bad)
     decision(world, "t-0001", "\n\n".join(body), links=[good, tailscale, *bad])
     browser(dashboard, "materials", [good, tailscale])
+
+
+def diagram(source: str, lang: str = "plantuml id=seq") -> str:
+    return f"```{lang}\n@startuml\n{source}\n@enduml\n```"
+
+
+def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    blocks = [
+        "前の文",
+        diagram("Alice -> Bob: Hello"),
+        diagram("not a valid diagram here"),
+        diagram("!include local.puml"),
+        diagram("Alice -> Bob: <img:https://example.invalid/x>"),
+        diagram("Alice -> Bob: [[https://example.invalid/x]]"),
+        diagram("[Client] --> [Server]", "puml"),
+        "後の文",
+    ]
+    decision(world, "t-0001", "\n\n".join(blocks))
+    before = files(world.catalog)
+    browser(dashboard, "diagrams", None)
+    assert files(world.catalog) == before
+
+
+def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    long = "a" * 180
+    body = "\n\n".join([
+        "https://example.test/" + long,
+        "|甲|乙|\n|---|---|\n|" + long + "|2|",
+        "~~~\n" + long + "\n~~~",
+        diagram("Alice -> Bob: " + long),
+        "末尾",
+    ])
+    put(
+        world.catalog, "t-0001", body=body, options=[{"key": "x", "text": long}], links=["https://example.test/" + long]
+    )
+    browser(dashboard, "narrow", None)
+
+
+def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "ok"]
+    decision(world, "t-0001", "\n\n".join(diagram(case) for case in cases))
+    browser(dashboard, "recovery", cases)

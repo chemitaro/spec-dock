@@ -28,6 +28,7 @@ function start(event) {
       if (front) add(main, "pre", "", front[0]);
       markdown(main, front ? data.slice(front[0].length) : data);
       port.postMessage("rendered");
+      drawDiagrams();
       new ResizeObserver(() => port.postMessage(main.getBoundingClientRect().height)).observe(main);
     } catch {
       port.postMessage("failed");
@@ -124,7 +125,8 @@ function render(root, tokens) {
         add(root, "code", "", t.text);
         break;
       case "code":
-        add(add(root, "pre"), "code", "", t.text);
+        if (/^(?:plantuml|puml)(?:\s+id=\S+)?$/i.test(t.lang || "") && closedFence(t.raw)) diagram(root, t);
+        else add(add(root, "pre"), "code", "", t.text);
         break;
       default:
         root.append(t.raw);
@@ -358,4 +360,186 @@ function component(root, t) {
     if (m?.[2]) markdown(add(box, "div", flow ? "ds-flow-chain__desc" : "ds-step__body"), m[2]);
     if (flow) add(li, "span", "ds-flow-chain__arrow", "→");
   }
+}
+
+const diagrams = [];
+function closedFence(raw) {
+  const start = /^ {0,3}(`{3,}|~{3,})/.exec(raw);
+  const end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(raw.trimEnd().split("\n").at(-1));
+  return start && end && end[1].startsWith(start[1]);
+}
+function diagram(root, t) {
+  const figure = add(root, "figure", "ds-diagram ds-figure");
+  figure.id = "diagram-" + (diagrams.length + 1);
+  const canvas = add(figure, "div", "ds-diagram__canvas", "描画中…");
+  const original = add(figure, "details");
+  add(original, "summary", "", "図の原文");
+  add(original, "pre", "", t.raw);
+  diagrams.push({ figure, canvas, original, source: t.text });
+}
+function deadline(task) {
+  let timer;
+  const limit = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Error("timeout")), 30000);
+  });
+  return Promise.race([task, limit]).finally(() => clearTimeout(timer));
+}
+async function loadRenderer() {
+  const base = "/vendor/plantuml/1.2026.6/";
+  await new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.onload = resolve;
+    script.onerror = reject;
+    script.src = base + "viz-global.js";
+    document.head.append(script);
+  });
+  return import(new URL(base + "plantuml.js", location.href).href);
+}
+function prohibited(source) {
+  return /!|%|\[\[|\]\]|<\s*(?:img|image|svg|a\b|sprite)|(?:https?|ftp|file|data|javascript|jar):|:\/\/|\\\\|\b(?:url|include|import|sprite|load_json|load_yaml)\b|@(?:start|end)(?!uml\b)/i.test(
+    source
+  );
+}
+async function drawDiagrams() {
+  let renderer;
+  for (const { figure, canvas, original, source } of diagrams) {
+    let reason = "禁止された参照または命令があります。";
+    try {
+      if (prohibited(source)) throw Error();
+      reason = "図の描画部品を読み込めません。";
+      renderer ??= deadline(loadRenderer());
+      const mod = await renderer;
+      reason = "図を描けません。構文と原文を確認してください。";
+      const markup = await deadline(
+        new Promise((resolve, reject) => mod.renderToString(source.split("\n"), resolve, reject))
+      );
+      const svg = safeSvg(markup);
+      canvas.replaceChildren(svg);
+      const zoom = document.createElement("button");
+      zoom.type = "button";
+      zoom.textContent = "図を拡大";
+      zoom.onclick = () => {
+        const large = canvas.classList.toggle("expanded");
+        zoom.textContent = large ? "図を縮小" : "図を拡大";
+      };
+      canvas.after(zoom);
+      figure.dataset.status = "success";
+    } catch (error) {
+      canvas.replaceChildren();
+      add(canvas, "p", "ds-diagram__error", error?.message === "timeout" ? "図の描画が時間切れになりました。" : reason);
+      original.open = true;
+      figure.dataset.status = "failed";
+    }
+  }
+}
+
+const svgNS = "http://www.w3.org/2000/svg";
+const svgTags = new Set("svg g title desc rect circle ellipse line polygon polyline path text tspan".split(" "));
+const number = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i;
+const finite = (s) => number.test(s) && Number.isFinite(Number(s));
+const numbers = (s) => s.trim().split(/[,\s]+/);
+function geometry(value) {
+  const tokens = value.match(/[a-z]|[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[^,\s]/gi) || [];
+  if (!/^[Mm]$/.test(tokens[0])) return false;
+  const counts = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+  for (let i = 0; i < tokens.length; ) {
+    const command = tokens[i++].toUpperCase();
+    const count = counts[command];
+    if (count === undefined) return false;
+    if (!count) continue;
+    do {
+      const args = tokens.slice(i, i + count);
+      if (args.length !== count || !args.every(finite)) return false;
+      if (command === "A" && (args[0] < 0 || args[1] < 0 || !/^[01][01]$/.test(args[3] + args[4]))) return false;
+      i += count;
+    } while (i < tokens.length && finite(tokens[i]));
+  }
+  return true;
+}
+function attribute(key, value) {
+  if (key === "d") return geometry(value);
+  if (key === "points")
+    return numbers(value).length >= 4 && numbers(value).length % 2 === 0 && numbers(value).every(finite);
+  if (key === "viewBox") {
+    const a = numbers(value);
+    return a.length === 4 && a.every(finite) && a[2] > 0 && a[3] > 0;
+  }
+  if (key === "transform") {
+    const m = /^(translate|scale|rotate|matrix|skewX|skewY)\(([^()]*)\)$/.exec(value);
+    if (!m) return false;
+    const a = numbers(m[2]);
+    return (
+      a.every(finite) &&
+      { matrix: [6], rotate: [1, 3], scale: [1, 2], translate: [1, 2], skewX: [1], skewY: [1] }[m[1]].includes(a.length)
+    );
+  }
+  if (/^(?:x|y|x1|x2|y1|y2|cx|cy|dx|dy)$/.test(key)) return finite(value);
+  if (/^(?:r|rx|ry|stroke-width|textLength)$/.test(key)) return finite(value) && value >= 0;
+  if (/^(?:width|height|font-size)$/.test(key)) return finite(value) && value > 0;
+  if (/^(?:stroke|fill)$/.test(key))
+    return /^(?:#[\da-f]{3}|#[\da-f]{6}|none|black|white|red|blue|green|gray)$/i.test(value);
+  if (key === "stroke-dasharray") return numbers(value).every((n) => finite(n) && n >= 0);
+  if (/^(?:(?:fill|stroke)-)?opacity$/.test(key)) return finite(value) && value >= 0 && value <= 1;
+  if (key === "text-anchor") return /^(start|middle|end)$/.test(value);
+  if (key === "font-weight") return /^(normal|bold|[1-9]00)$/.test(value);
+  if (key === "font-style") return /^(normal|italic)$/.test(value);
+  if (key === "font-family") return /^(monospace|sans-serif|serif)$/i.test(value);
+  if (key === "lengthAdjust") return /^(spacing|spacingAndGlyphs)$/.test(value);
+  return false;
+}
+function safeSvg(markup) {
+  if (typeof markup !== "string" || /<!(?:DOCTYPE|ENTITY)|<\?/i.test(markup)) throw Error("xml");
+  const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+  const root = doc.documentElement;
+  if (
+    root.localName !== "svg" ||
+    doc.querySelector("parsererror") ||
+    root.getAttribute("data-diagram-type") === "error" ||
+    /Syntax Error\?|An error has occurred|Diagram not supported|PlantUML.*(?:line|From string)/is.test(root.textContent)
+  )
+    throw Error("diagnostic");
+  function copy(node) {
+    if (node.namespaceURI !== svgNS || !svgTags.has(node.localName)) throw Error("element");
+    const out = document.createElementNS(svgNS, node.localName);
+    function set(key, value) {
+      if (/^(width|height|font-size|stroke-width)$/.test(key)) value = value.replace(/px$/, "");
+      if (value === "#00000000" && (key === "fill" || key === "stroke")) value = "none";
+      if (attribute(key, value)) out.setAttribute(key, value);
+    }
+    for (const a of node.attributes) {
+      if (a.name === "xml:space" && a.value === "preserve") continue;
+      if (/^xmlns(?::xlink)?$/.test(a.name)) continue;
+      if (/^on|href|^src$|^base$/i.test(a.localName) || a.namespaceURI || /url\s*\(|var\s*\(|\\/i.test(a.value))
+        throw Error("attribute");
+      if (a.name === "style") {
+        for (const item of a.value.split(";")) {
+          const pair = /^\s*([a-z-]+)\s*:\s*([^:;]+)$/.exec(item);
+          if (pair) set(pair[1], pair[2].trim());
+        }
+      } else set(a.name, a.value);
+    }
+    for (const child of node.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) out.append(child.textContent);
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      if (
+        child.namespaceURI === svgNS &&
+        child.localName === "defs" &&
+        !child.children.length &&
+        !child.attributes.length
+      )
+        continue;
+      out.append(copy(child));
+    }
+    return out;
+  }
+  const svg = copy(root);
+  if (
+    !svg.hasAttribute("viewBox") ||
+    !svg.hasAttribute("width") ||
+    !svg.hasAttribute("height") ||
+    !svg.querySelector("text") ||
+    !svg.querySelector("line[stroke],path[d][stroke],rect[stroke],polygon[points]")
+  )
+    throw Error("empty");
+  return svg;
 }

@@ -78,12 +78,20 @@ endpoint.onmessage = ({ data: line }) => {
 const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 async function setup(s, info) {
   if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
+  await send("Page.enable", {}, s);
   await send("Fetch.enable", {}, s);
   await send("Runtime.addBinding", { name: "recordCsp" }, s);
   await send(
     "Page.addScriptToEvaluateOnNewDocument",
     {
-      source: `addEventListener("securitypolicyviolation",e=>recordCsp(JSON.stringify([e.effectiveDirective,e.blockedURI,e.sourceFile])))`,
+      source: `if(${scenario === "recovery"} && location.pathname==="/todo-body"){
+          const later=setTimeout;
+          window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
+        }
+        const instantiate=WebAssembly.instantiate;
+        window.wasmCalls=0;
+        WebAssembly.instantiate=async(...args)=>{const result=await instantiate(...args); window.wasmCalls++; return result};
+        addEventListener("securitypolicyviolation",e=>recordCsp(JSON.stringify([e.effectiveDirective,e.blockedURI,e.sourceFile])))`,
     },
     s
   );
@@ -95,6 +103,32 @@ async function setup(s, info) {
 function intercept(p, s) {
   const { url, method } = p.request;
   requests.push([method, url]);
+  if (scenario === "recovery" && url.endsWith("/plantuml.js")) {
+    const body = `export function renderToString(lines,ok,fail){
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
+      switch(lines[1]) {
+        case "broken": return ok("<svg>");
+        case "diagnostic": return ok(svg.replace("safe","Diagram not supported"));
+        case "timeout": return setTimeout(()=>ok(svg),120);
+        case "callback": return fail("error");
+        case "throw": throw Error("error");
+        default: ok(svg);
+      }
+    }`;
+    return send(
+      "Fetch.fulfillRequest",
+      {
+        requestId: p.requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: "Content-Type", value: "text/javascript" },
+          { name: "Access-Control-Allow-Origin", value: "*" },
+        ],
+        body: Buffer.from(body).toString("base64"),
+      },
+      s
+    );
+  }
   if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
     errors.push(url);
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
@@ -296,9 +330,95 @@ try {
     );
     assert(!(await evaluate("document.querySelector('main b')!==null", frame)));
   }
+  if (scenario === "recovery") {
+    await go(path + "/t-0001");
+    await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
+    await sleep(200);
+    assert.deepEqual(
+      await evaluate(
+        `[...document.querySelectorAll("figure")].map(f=>f.querySelector("svg")?"ok":f.querySelector("details").open&&f.querySelector(".ds-diagram__error")?"failed":"lost")`,
+        frame
+      ),
+      data.map((c) => (c === "ok" ? "ok" : "failed"))
+    );
+    assert(await evaluate("document.querySelectorAll('figure')[3].innerText.includes('時間切れ')", frame));
+  }
+  if (scenario === "narrow") {
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await go(path + "/t-0001");
+    await until("document.querySelector('figure svg')", true);
+    for (const ctx of [null, frame]) {
+      const dims = await evaluate(
+        `[document.documentElement,...document.querySelectorAll('#view,.td-page,main')].map(e=>[e.className,e.clientWidth,e.scrollWidth])`,
+        ctx
+      );
+      for (const [, client, width] of dims) assert(width <= client && client <= 390, JSON.stringify(dims));
+    }
+    const measured = await evaluate(
+      `(()=>{
+      document.querySelector('figure button').click();
+      const regions=['main>pre','.ds-table__scroll','.ds-diagram__canvas'].map(s=>document.querySelector(s));
+      return regions.map(e=>{
+        e.scrollLeft=e.scrollWidth;
+        return [e.scrollLeft,e.clientWidth,e.scrollWidth];
+      });
+    })()`,
+      frame
+    );
+    assert(
+      measured.every(([x, w, total]) => x > 0 && x + w >= total - 1),
+      JSON.stringify(measured)
+    );
+    assert(await evaluate("document.querySelector('main').innerText.endsWith('末尾')", frame));
+  }
+  if (scenario === "diagrams") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('後の文')", true);
+    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), 6);
+    await until("document.querySelectorAll('figure[data-status]').length===6", true);
+    const result = await evaluate(
+      `[...document.querySelectorAll('figure')].map(f=>({
+      state:f.dataset.status, text:f.innerText.slice(0,90), raw:f.querySelector('details').open,
+      svg:f.querySelectorAll('svg').length,
+      visible:[...f.querySelectorAll('svg')].every(svg=>{
+        const r=svg.getBoundingClientRect();
+        return r.width>0&&r.height>0&&!svg.querySelector('[style]')&&
+          [...svg.querySelectorAll('line,path')].some(l=>getComputedStyle(l).stroke!=="none"&&l.getTotalLength()>0)&&
+          [...svg.querySelectorAll('polygon,path')].some(l=>getComputedStyle(l).fill!=="none"&&getComputedStyle(l).opacity!=="0")&&
+          [...svg.querySelectorAll('text')].every(l=>getComputedStyle(l).fill!=="none"&&l.getBBox().height>0);
+      })
+    }))`,
+      frame
+    );
+    assert(await evaluate("wasmCalls>0", frame));
+    console.log("PlantUML style refusals", violations.length);
+    if (process.env.TODO_CAPTURE) {
+      for (const [index, sel] of ["first", "last"].entries()) {
+        await evaluate(`document.querySelector("figure:${sel}-of-type").scrollIntoView({block:"center"})`, frame);
+        await sleep(150);
+        const { data } = await send("Page.captureScreenshot");
+        (await import("node:fs")).writeFileSync(process.env.TODO_CAPTURE + index + ".png", Buffer.from(data, "base64"));
+      }
+    }
+    assert.deepEqual(
+      result.map((x) => x.svg),
+      [1, 0, 0, 0, 0, 1]
+    );
+    assert(result.every((x) => x.visible && x.raw === !x.svg));
+    assert.match(result[0].text, /Alice[\s\S]*Bob/);
+    assert.match(result[5].text, /Client[\s\S]*Server/);
+    for (const file of ["viz-global.js", "plantuml.js"])
+      assert(requests.some(([, url]) => url === base + "/vendor/plantuml/1.2026.6/" + file));
+    assert(
+      violations.every(
+        ([rule, uri, source]) => rule === "style-src-attr" && uri === "inline" && source?.endsWith("/plantuml.js")
+      )
+    );
+  }
   assert.deepEqual(errors, []);
-  assert.deepEqual(violations, []);
-  assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
+  if (!["diagrams", "narrow", "recovery"].includes(scenario)) assert.deepEqual(violations, []);
+  if (!["diagrams", "narrow", "recovery"].includes(scenario))
+    assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
   throw e;
