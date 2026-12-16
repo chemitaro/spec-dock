@@ -1,8 +1,10 @@
-# 札：工程表の情報の配置の資料（第3版、第17・18回の決定を反映、2026-12-16）
+# 札：工程表の情報の配置の資料（第4版、第20回の答えを反映、2026-12-16）
 
-- 実体（Git の外）：`.workbench/coordinate/gantt-layout/`。入口 `gantt-layout.html`（最新版へのリンクと版の一覧）、`gantt-layout-v3.html`（最新）、`gantt-layout-v2.html`（入れ子の3案と出典17件）、`gantt-layout-v1.html`（最初の分析）、`mocks/`、`shots/`。配信 http://100.85.74.8:8765/gantt-layout/gantt-layout-v3.html
+- 実体（Git の外）：`.workbench/coordinate/gantt-layout/`。入口 `gantt-layout.html`（最新版へのリンクと版の一覧）、`gantt-layout-v4.html`（最新）、`gantt-layout-v3.html`（第17・18回の見た目）、`gantt-layout-v2.html`（入れ子の3案と出典17件）、`gantt-layout-v1.html`（最初の分析）、`mocks/`、`shots/`。配信 http://100.85.74.8:8765/gantt-layout/gantt-layout-v4.html
 - 作り方（第19回の依頼、`owner-answers-19.md`）：改訂ごとに新しい版のファイルを作り、最新の見た目だけを載せ、古い版はリンクで残す。
-- 作成：Orca の worker（claude-opus-5-5 high。第1版 task_6969878bbce7、第2版 task_4c649912e2fb、第3版 task_7a6aa02afe10）。人工データのみ。
+- 作成：Orca の worker（claude-opus-5-5 high。第1版 task_6969878bbce7、第2版 task_4c649912e2fb、第3版 task_7a6aa02afe10、第4版 task_d7fe71c16331）。人工データのみ。
 - 第3版の内容：第14・16・17・18回の決まったこと21点（出典つき）と、7場面の見本（通常、行の見出しの選択、バーの選択、列の見出しの選択、「?」の凡例、537件の全展開で33行が見える、矢印が混み合う場面）。見本の矢印28本はすべて右の辺から出て上か下の辺で受け、曲がりは1か所。
 - 見本で気づいた点（扱いは iss-00776 の仕様で決める）：L字の縦の線が同じ列のほかのバーの上を通る。1つの列に6本以上入ると入口が重なる。
-- まだ決まっていないこと：なし。
+- 第4版の内容（第20回）：見本10（最新の見た目6、達成の状況の候補 A〜D の4）。人工データに終わった Epic #3 と閉じ待ちの Epic #5 を足した。
+- 第4版の推奨：枠の線を濃く（Epic 1.5px の濃い灰、Initiative 2px と上の 4px の青）。◇ は消す（rows.js・gantt.py で「親を閉じられる段」を示す工程表だけの印で、枠の右の端と重複。第8回の決定を取り消すので本人の判断が要る。左上の印は種類ではなく状態の印）。達成の状況は D（左の列の輪と完了/全体の数＋終わった枠を灰にし中を薄く、閉じ待ちは左の列の札）。B は塗りの長さが段の軸と混ざる。
+- 本人に決めてもらう点：◇ を消すか、達成の状況（推奨 D）、枠の線の濃さ。
