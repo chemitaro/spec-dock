@@ -5,12 +5,12 @@
   "kind": "decide",
   "status": "open",
   "created_at": "2026-12-16T05:21:29Z",
-  "updated_at": "2026-12-16T05:21:29Z",
+  "updated_at": "2026-12-16T05:38:18Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
   },
-  "body": "本人への問い（spec-dock todo）をリッチな本文と回答の欄で答えやすくする仕事（init-00780・epic-00781、0.9.19 の予定）で、todo の詳細の画面をスマホの幅にも合わせるかを決めてください。答えが来るまでは、スマホの幅にも合わせる前提で仕様を仮置き（未採用）として進め、戻し方を残します。",
+  "body": "1. 何を決めるか：本人への問い（todo）の詳細の画面を、iPhone でも見て答えるか（スマホの幅にも合わせるか）。\n\n2. 背景と事実：本人の依頼（2026-12-16）で、todo の本文を html-explain と同じリッチな HTML にし、本人が Dashboard で回答できるようにする仕事を進めている（init-00780・epic-00781、iss-00782〜785、0.9.19 の予定）。本人の言葉と要件の案は spec-dock の repository の init-00780/discussions/origin.md。今の Dashboard は Mac のブラウザーでの表示を前提にしている。\n\n3. 選択肢ごとの影響：\n   - iphone（iPhone でも答える）：詳細の画面と回答の欄を狭い幅でも崩れないようにし、狭い幅での表示を試験に入れる。外出先でも答えられる。作る量と試験は少し増える。あとで外すこともできる。\n   - mac（Mac だけ）：狭い幅への対応と試験を作らない。作る量は減る。外出先では答えられない。あとから足すこともできる。\n\n4. 分析と推奨：推奨は iphone。回答の欄はテキストボックスとボタンだけなので狭い幅でも作りやすく、外出先で答えられる利点が大きい（CTO の推奨と同じ）。\n\n5. 止まる仕事と進める仕事：止まる仕事はない。答えを待つ間は、iphone の前提で仕様を「仮置き・未採用」として書き進め、mac を選んだときの戻し方を残す。\n\n6. 期限と答えた後：期限はこの todo の due。答えたら、SpecDock の統括が仕様に反映（mac なら狭い幅の要件と試験を外す）し、todo を閉じる。\n",
   "options": [
     {
       "key": "iphone",
@@ -48,6 +48,29 @@
       "target": null,
       "note": null,
       "fields": []
+    },
+    {
+      "at": "2026-12-16T05:38:14Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "updated",
+      "target": null,
+      "note": "判断シートの6項目の形に本文を直した（coordinate の questions.md §4）",
+      "fields": [
+        "body",
+        "scopes"
+      ]
+    },
+    {
+      "at": "2026-12-16T05:38:18Z",
+      "by": "agent",
+      "role": "SpecDock の統括",
+      "action": "updated",
+      "target": null,
+      "note": "止まる仕事はないので blocks を外した",
+      "fields": [
+        "scopes"
+      ]
     }
   ]
 }
