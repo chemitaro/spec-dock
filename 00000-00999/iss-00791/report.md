@@ -6,12 +6,29 @@ ID: "iss-00791"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
-# Result Summary
+# Phase A の結果
 
-詳細: [Report Guide](../../../docs/authoring/report.md)
+2026-12-16 に仕様を作成し、scope check は終了0、エラー・警告・指摘なし。仕様審査は第1回で合格。実装、実機操作、版更新なし。Git は chemitaro/iss-00791、6b8c9b46be4fe8dc368d1b5c300b8dfced3d6440、clean、基点からの差分なし。
 
-## Outcome
+## 統括の判断
 
-## Verification
+Orca msg_f25948c8cc8a の Q1・Q3 により、正規の HOME と plist で既定 root または同じジョブに記録済みの同じ独自 root を許す。新規の独自 root は変更前に拒否する。試験の保証外は要件に記載。
+Q2 で統括が本件の続行を決定。epic-00763/discussions/origin.md と owner-decision-01.md Q3 の凍結決定は generic-mona が対象で、統括によれば chemitaro/spec-dock への凍結決定はない。2026-12-14 に本人が本リポジトリの開発・マージを統括に委任（iss-00757/plan.cue の merge_permission）。freeze-ledger.json は配布時に所管 GM・PM が作るもので本件の範囲外。台帳の確認済みという意味ではない。
 
-## Residual Risks / Follow-ups
+## レビュー記録
+
+review-run 0.4.2、spec、基点は上記 HEAD。証跡の基準ディレクトリは `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00791/.workbench/spec-review/iss-00791`。2担当の結果と check、meta、latest を照合し validate-review.py でも再検証した。
+
+- 主審 anthropic claude-opus-5-5 high は round-1.json、終了0、P0/P1 各0、P2 2、P3 1。注入 runner の扱い、別 root 拒否との優先順、子の環境から除く pytest 変数に注意。
+- 追加 openai gpt-6.3-astra high は secondary/round-1.json、終了0、P0/P1 各0、P2 2、P3 0。親 pytest の印による T-02 の検証の混同、事前検査後に拒否へ変わる例の不足を指摘。いずれも情報として記録。
+- 追加 google neon は未取得。現行 §1 に従い共通 FIFO を使用。browser status と doctor --kind task は成功したが、--preview が worktree_changed（終了20、validated=false）で停止。作業ツリーは clean、3文書の SHA-256 一致。canonical_head と git_blob を含む照合が成立せず、承認・送信なし。予約取消と gate の cancelled を確認。実同期には触れず、保存・共有は未確認。全担当の審査対象は CUE 3文書。explanation.html、report.md、discussions は Gemini の許可対象外で審査入力に含めていない。
+- 対応記録は review-response.md。未決の問いなし。
+
+### SHA-256
+
+- `packet.json`  `4decb65625288d6a3f913be289ecb9688678f8b8492b77013ce9204088dd2505`
+- `gemini-packet.json`  `010b9dbf267541be02fbdf480dd55ce5514fbe8d48cbc8e2485aed4fbf7b5020`
+- `requirement.cue`  `58ad10e0c3cdc2b5c5e804b469ed55c8db9177287368acbe3c1975fffb3dfdef`
+- `design.cue`  `350526a38f93c5b6d8089ab91e7e8964686d5369aa9d3bae7cea6c53b0347b49`
+- `plan.cue`  `590b3da8324a1835e580e82bdb2b921e0fcd387bc5e52545d67f552cc8e5d6c8`
+- `explanation.html`  `b5c554f7bc593d0ee13e57eebda227d5f7ce6c3b0ed4ddee2e1dacbf28ed7e00`
