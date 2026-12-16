@@ -65,3 +65,8 @@ scope check iss-00786 は終了0、誤り・警告・指摘なし。説明資料
 - P3 の wheel 試験は tests/unit/infra/test_provider_distribution.py に配置。uv run pytest -q tests/unit/infra/test_provider_distribution.py -k wheel_decision --tb=short は旧 help で1失敗（終了1）→配布元修正後 --basetemp=/private/tmp/iss-00786.8bfusZJS/fresh で1合格（0）。uv build --wheel、uv venv、uv pip install --no-index --no-deps、使い捨て Git 内の installation init、3コマンドの --help と文書・在庫ハッシュを確認。
 - AC7 の3点は /private/tmp/iss-00786.8bfusZJS/backup に退避して cmp。rsync の --only-existing は未対応（終了1）のため --existing に訂正。rsync --dry-run -ci --existing と diff で3点限定を確認後、同じ隔離先から rsync -ci --existing と cmp で反映・照合（終了0）。既存環境に installation update なし。P2 の canonical.md 診断表は D-03 の対象外で未変更。判断材料と警告は C62・C65・C70 と対象文書2点に反映。
 - uv run pytest tests/cli_runtime/test_issue549_todo.py tests/unit/cue/test_todo_type_parity.py tests/unit/infra/test_issue551_todo_rules.py tests/unit/infra/test_issue613_repository_nesting_docs.py tests/unit/infra/test_provider_distribution.py は41合格（終了0）。make lint は初回テストの異常型変数に型注釈がなく終了2、修正後と反映後とも終了0。git diff --check 終了0。spec-dock scope check iss-00786 --offline は終了0、valid=true、errors=0、warnings=0、別途 GITHUB_SNAPSHOT_STALE の通知あり。
+
+### 全試験と引き継ぎ
+
+- clean HEAD d489daf6df175692a12c71c55cd5ed2f81283f66 で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest を1回実行。6,626件収集、6,619合格、7スキップ、失敗なし、4436.87秒、終了0。ログは当該 worktree の .workbench/implement/iss-00786/full.log。S-01・S-02 の指定試験にスキップなし。
+- 仕様3点の変更なし。実在の todo、同期、共有環境への導入、push、PR、マージは実施せず。Phase C と iss-00782 統合時の再確認は後続担当。
