@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
 import re
 import shlex
 from typing import TYPE_CHECKING
@@ -11,7 +11,7 @@ import spec_dock
 from spec_dock.runtime.domain.installation_version import compare_versions
 from spec_dock.runtime.infra import version_marker
 from spec_dock.runtime.infra.version_marker import VERSION_FILE
-from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
+from spec_dock.runtime.presentation.command_data import DiagnosticData
 from spec_dock.runtime.presentation.envelope import (
     Diagnostic,
     Effect,
@@ -51,6 +51,21 @@ def _display_target(target: str) -> str:
         return "[redacted]"
     # Escape filename bytes after redaction to preserve credential word boundaries.
     return redact_text(target).encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+
+
+def _display_partial(value: object) -> object:
+    """Preserve typed payloads while protecting every copy of a path or ref."""
+    if isinstance(value, str):
+        return _display_target(value)
+    if isinstance(value, dict):
+        return {key: _display_partial(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_display_partial(item) for item in value)
+    if isinstance(value, list):
+        return [_display_partial(item) for item in value]
+    if is_dataclass(value) and not isinstance(value, type):
+        return replace(value, **{f.name: _display_partial(getattr(value, f.name)) for f in fields(value) if f.init})
+    return value
 
 
 def version_diagnostic(
@@ -140,15 +155,15 @@ def version_stop(
     partial = any(item.status in ("succeeded", "unknown") for item in effects)
     if partial:
         assert data is not None
-        if isinstance(data, FamilyData) and data.kind == "worktree":
-            path = data.result.get("path")
-            if isinstance(path, str):
-                data = replace(data, result={**data.result, "path": _display_target(path)})
-            effects = tuple(
-                replace(item, target=_display_target(item.target)) if item.target is not None else item
-                for item in effects
+        data = _display_partial(data)
+        effects = tuple(
+            replace(
+                item,
+                target=_display_target(item.target) if item.target is not None else None,
+                status="not_attempted" if item.status == "planned" else item.status,
             )
-        effects = tuple(replace(item, status="not_attempted") if item.status == "planned" else item for item in effects)
+            for item in effects
+        )
         prefix = "再送せず effects と現物の HEAD・branch・選択・作成先・登録・ロック・保全物を照合。"
         error = replace(
             error,

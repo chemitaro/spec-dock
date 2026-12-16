@@ -128,3 +128,30 @@ def test_protection_rechecked(world: CanonicalWorld, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(canonical_worktrees, "resolve_native_target", exchange)
     code, out = world.run("worktree", operation, str(other), "--dry-run")
     assert code == 3 and out["error"]["code"] == "CANONICAL_CATALOG_PROTECTED", out
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_partial_branch(world: CanonicalWorld, monkeypatch: pytest.MonkeyPatch, as_json: bool) -> None:
+    from spec_dock.cli import main
+    from spec_dock.runtime.application import direct_worktrees
+
+    other = world.worktree("other")
+    git(other, "branch", "-m", "token=sensitive-value")
+    git(world.main, "worktree", "lock", str(other))
+    original = direct_worktrees.run_git
+
+    def run(path, *argv, **kwargs):
+        result = original(path, *argv, **kwargs)
+        if argv[:2] == ("worktree", "unlock"):
+            (other / VERSION_FILE).unlink()
+        return result
+
+    monkeypatch.setattr(direct_worktrees, "run_git", run)
+    args = ["--project", str(world.main), "worktree", "remove", str(other), "--unlock", "--discard-ignored", "--yes"]
+    code = main(args + (["--json"] if as_json else []))
+    captured = world.capsys.readouterr()
+    assert code == 6 and other.exists()
+    output = (captured.out + captured.err).encode()
+    assert b"sensitive-value" not in output
+    assert b"git.worktree.unlock" in output and b"not_attempted" in output
+    assert b"[redacted]" in output

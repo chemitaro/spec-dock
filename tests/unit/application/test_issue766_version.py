@@ -98,3 +98,39 @@ def test_partial_worktree(operation: str, action: str, name: str, expected: str)
     assert [e["target"] for e in out["effects"]] == [expected, expected]
     assert [e["status"] for e in out["effects"]] == ["succeeded", "not_attempted"]
     assert "再送" in out["recovery"]["instructions"][0]
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize("name", ["secret=sensitive-value", "name\udcff"])
+@pytest.mark.parametrize("command", ["worktree remove", "worktree create", "work start", "branch switch"])
+def test_partial_output(command: str, name: str, as_json: bool) -> None:
+    from spec_dock.runtime.application.branch_operations import BranchData
+    from spec_dock.runtime.application.work_start import StartData
+
+    data: object
+    if command == "work start":
+        data = StartData("iss-00766", False, name, name, None)
+    elif command == "branch switch":
+        data = BranchData({"name": name, "switched": True})
+    else:
+        data = FamilyData("worktree", {"branch": name, "path": "/tmp/next", "observed": {"branch": name}})
+    diagnostic = guidance.version_diagnostic(
+        Path("/tmp/next"), compare_versions("0.9.10", "missing"), location="source"
+    )
+    result = guidance.version_stop(command, diagnostic, data=data, effects=(Effect("git.checkout", "succeeded", name),))
+    raw = render_json_v2(result) if as_json else "".join(render_text(result))
+    assert b"sensitive-value" not in raw.encode()
+    assert type(result.data) is type(data)
+    expected = "[redacted]" if name.startswith("secret") else r"name\xff"
+    if as_json:
+        out = json.loads(raw)
+        assert out["effects"][0]["target"] == expected
+        payload = out["data"]
+        if command == "work start":
+            assert payload["branch_before"] == payload["branch_after"] == expected
+        elif command == "branch switch":
+            assert payload["result"]["name"] == expected
+        else:
+            assert payload["result"]["branch"] == payload["result"]["observed"]["branch"] == expected
+    else:
+        assert "status=succeeded" in raw and "再送" in raw
