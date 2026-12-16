@@ -98,3 +98,7 @@ ID: "iss-00776"
 ### S-02 完了 d48583f57
 
 views/gantt.js・css、graph/draw.js・router.js、tests/js/dashboard_gantt.mjs・browser/gantt.py。uv run pytest -q tests/unit/presentation/test_dashboard_gantt_view.py は凡例ボタンなし exit 1 → 1 passed 0。uv run pytest -q tests/unit/presentation -k dashboard は724 passed 0、make lint 0。D-08 狭幅のメニューが通知と重なり1 → 下開きに直して0（.workbench/gantt.gjT2FT）。明暗×2幅、凡例開閉、循環、履歴、埋め込みと構造側の写し。
+
+### S-03 完了 51cd8be61
+
+views/gantt.js・css、gantt/{rows,agents,commands}.js、tests/js/dashboard_gantt.mjs・browser/gantt.{mjs,py}。同じ単体で親枠なし、全展開時に個別印1体（期待0）各1 → 1 passed 0。終了と待ちが同居した集約先の指揮は個別展開後に確認。uv run pytest -q tests/unit/presentation -k dashboard は724 passed、make lint、D-08 は各0（.workbench/gantt.sjilpD、途中で試験関数の公開漏れとセレクタを修正）。1440×900で①32行（Scope 29）23列13024×2288、②30行（Scope 27）23列13144×2288。各指揮5組。591×22＋軸22、②印120。依存の経路はまだ旧方式。
