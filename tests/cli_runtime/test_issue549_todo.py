@@ -465,6 +465,70 @@ def legacy(world: WriteWorld, **fields: object) -> dict[str, Any]:
     return result
 
 
+@pytest.mark.parametrize("child", [False, True])
+def test_update_note_history(world: WriteWorld, clock: Clock, child: bool) -> None:
+    task = added(world, "--title", "親", "--kind", "checklist", "--item", "子", "--item", "兄弟")
+    path = world.catalog / task["path"]
+    expected = task["todo"]
+    expected["extra"] = {"keep": True}
+    path.write_text(json.dumps(expected), encoding="utf-8")
+    item = expected["subtasks"][0] if child else expected
+    update = ("update", item["id"], "--by", "agent", "--role", "担当")
+    clock.advance(seconds=1)
+    now = "2026-11-04T01:00:01Z"
+    for note, title, fields in (
+        ("確認待ち", None, []),
+        ("確認待ち", None, []),
+        ("同値", item["title"], []),
+        ("", None, []),
+        ("  ", None, []),
+        ("変更", "改題", ["title"]),
+    ):
+        before = saved_state(world)
+        titles = ("--title", title) if title is not None else ()
+        if fields:
+            item["title"] = title
+        expected["updated_at"] = item["updated_at"] = now
+        expected["history"].append({
+            "action": "subtask_updated" if child else "updated",
+            "target": item["id"] if child else None,
+            "at": now,
+            "by": "agent",
+            "role": "担当",
+            "note": note,
+            "fields": fields,
+        })
+        for flags, status in ((("--dry-run",), "planned"), ((), "succeeded")):
+            code, payload = todo(world, *update, *titles, "--note", note, *flags)
+            assert code == 0 and payload["status"] == status, payload
+            assert payload["effects"] == [{"kind": "todo", "status": status, "target": task["path"]}]
+            assert payload["data"]["result"]["todo"] == expected
+            if flags:
+                assert saved_state(world) == before
+            else:
+                assert json.loads(path.read_bytes()) == expected
+
+    before = saved_state(world)
+    for args in ((), ("--title", "改題")):
+        code, payload = todo(world, *update, *args)
+        assert code == 0 and payload["status"] == "unchanged"
+        assert payload["data"]["result"]["todo"] == expected
+        assert saved_state(world) == before
+
+
+def test_note_does_not_bypass_update_checks(world: WriteWorld, clock: Clock) -> None:
+    parent = legacy(world, kind="decide")["todo"]["id"]
+    added(world, "--parent", parent, "--title", "子")
+    rejected(
+        world, ("update", parent, "--kind", "decide", "--note", "確認"), ["body", "options", "recommendation"], "body"
+    )
+    before = saved_state(world)
+    for flags in ((), ("--dry-run",)):
+        code, payload = todo(world, "update", f"{parent}.1", "--body", "禁止", "--note", "確認", *flags)
+        assert code == 2 and payload["error"]["code"] == "TODO_INVALID"
+        assert saved_state(world) == before
+
+
 def test_decision_update(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
     task = added(world, "--title", "普通")
     update = ("update", task["todo"]["id"])

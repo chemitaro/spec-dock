@@ -72,6 +72,16 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
         "check": ("open", "snoozed", "TODO_CONTENT_MISSING", "exit 0"),
     }.items():
         help_text = " ".join(run(console, "todo", leaf, "--help", cwd=consumer).split())
+        if leaf == "update":
+            for phrase in (
+                "--note alone",
+                "task or subtask",
+                "one history entry",
+                "without --note",
+                "--dry-run previews",
+                "without saving",
+            ):
+                assert phrase in help_text
         for term in terms:
             assert term in help_text, (leaf, term)
 
@@ -85,6 +95,20 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
         doc = data.decode()
         for term in ("--body-file", "--option", "--recommend", "--reason", "全置換", "TODO_CONTENT_MISSING", "snoozed"):
             assert term in doc, (path, term)
+        if not path.endswith("todo.md"):
+            prefix = "| C65 |" if path.endswith("reference_cli.md") else "- `todo update`"
+            update = next(line for line in doc.splitlines() if line.startswith(prefix))
+            for term in (
+                "親もサブタスクも",
+                "`--note` だけ",
+                "履歴に1件",
+                "未指定",
+                "unchanged",
+                "--dry-run",
+                "予定",
+                "保存しません",
+            ):
+                assert term in update, (path, term)
         if path.endswith("reference_cli.md"):
             for row, term in (("C62", "異なるキー"), ("C65", "全置換"), ("C70", "TODO_CONTENT_MISSING")):
                 assert term in next(line for line in doc.splitlines() if line.startswith(f"| {row} |"))
