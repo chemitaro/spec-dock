@@ -86,3 +86,11 @@ ID: "iss-00776"
 | `design.cue` | `f5278b79c4cafb2e7136e6def041b0378a48d8873e96767970434107b324146a` |
 | `plan.cue` | `5ca82e0136d38d4c5382b8ff021fe7512398de0b0aac6d867f2f2535092c4c19` |
 | 第1回のみの plan.cue | `7ac36a1ef6029e87b392f0f06da2d6ddaf5e8d77e311425d850eeaa2ade59d27` |
+
+## Phase B 実装記録
+
+固定3文書のSHA-256は第2回合格入力と一致。依頼に従い plan.cue の status は変更せず本欄で記録。Python は UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。全pytestは最終1回のみ。以下の配布試験は D-08 の4コマンド。初回 require_escalated は approval_policy=never で実行前に拒否。既に danger-full-access のため通常実行で sandbox 外、Chrome 専用プロファイル＋指定フラグ、CDP Browser.close。
+ 
+### S-01 完了 8fdcdf0d8
+
+開始94c0b90b3で make lint 0。git rebase --ff 708f15795bd7445365ca94444cdcbc71feb11eaa は fast-forward、clean。git diff --name-status 94c0b90b3..HEAD の22ファイルは版判定と試験（.workbench/implement/iss-00776/start.md）。工程表への変更なし。tests/browser/gantt.py・gantt.mjs に測定と写しを追加。D-08 測定関数なし exit 1 → 実装後0、make lint 0。基点 .workbench/gantt.mOezcM、wheel SHA-256 97b1eb45d28b917f336924f53605a81753f10277791930915306d855fe5a4101。base.log に全3回の値と機材、density.json とPNG、構造のDOM。1440×900、全体全展開、①②共通で537件＋集約54行、完全5行（Scope 4）6列、65854×7772px（縦×横）、軸39、印6体指揮5組。#59 直接3本はいずれも下出・上入、4曲がり。初期中央値221ms、展開113.8ms。新画面と比較はS-06。
