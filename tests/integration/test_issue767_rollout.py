@@ -20,7 +20,7 @@ from tests.integration.test_issue413_assets import uninitialized_worktree
 from tests.integration.test_issue748_distribution import Console, installed as installed
 from tests.integration.test_issue756_release_0_9_17 import CHANGED
 from tests.support.canonical_repo import add_worktree, clone, configure, git, isolate_user_state
-from tests.support.dashboard_site import register
+from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.support.legacy_contracts_g1 import chain_world, select_record
 from tests.unit.infra.test_issue767_docs import ASSETS_767
 
@@ -322,3 +322,268 @@ def test_unfinished_worker(
     assert can_continue(previous)
     assert record.read_bytes() == before[0]
     drill.audit()
+
+
+def verify_sample(root: Path, available: dict[str, Path], expected: Path, scratch: Path) -> str:
+    from tests.integration.test_issue434_workflow_sample import _run_step, _step_commands
+
+    commands = _step_commands()
+    scratch.mkdir()
+    stub = scratch / "pipx"
+    record = scratch / "request"
+    stub.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{record}"\n')
+    if not available:
+        with stub.open("a") as script:
+            script.write("exit 1\n")
+    stub.chmod(0o755)
+    path = f"{scratch}:/usr/bin:/bin"
+    install = _run_step(commands["Install SpecDock"], root, path)
+    action, spec = record.read_text().splitlines()
+    tag = "v" + (root / MARKER).read_text().strip()
+    assert action == "install" and spec == f"spec-dock @ git+https://github.com/chemitaro/spec-dock@{tag}"
+    cli = available.get(tag)
+    if cli is None:
+        assert install.returncode == 1
+        return "unavailable"
+    assert install.returncode == 0
+    if (
+        next((cli.parent / "wheels").glob("*.whl")).read_bytes()
+        != next((expected.parent / "wheels").glob("*.whl")).read_bytes()
+    ):
+        return "hold"
+    result = _run_step(commands["Check"], root, f"{cli}/bin:{path}")
+    assert result.returncode == 0, result.stdout
+    payload = json.loads(result.stdout)
+    data = payload["data"]["result"]
+    assert data["commit"] == git(root, "rev-parse", "HEAD")
+    assert data["valid"] and not payload["warnings"] and data["package_version"] == tag[1:]
+    return data["commit"]
+
+
+def test_wrong_tag(isolated: Path, installed: Path, previous: Path) -> None:
+    root = seed(isolated, installed, "candidate")
+    assert verify_sample(root, {}, installed, isolated / "absent") == "unavailable"
+    assert verify_sample(root, {"v0.9.17": previous}, installed, isolated / "wrong") == "hold"
+
+
+def external(
+    venv: Path, cwd: Path, root: Path, argv: tuple[str, ...], *, shim: bool, as_json: bool = True
+) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ, PATH=f"{venv}/bin:{os.environ['PATH']}", CI="true")
+    entry = cwd / "spec-dock/scripts/spec-dock" if shim else venv / "bin/spec-dock"
+    return subprocess.run(
+        [entry, "--project", root, *argv, *(["--json"] if as_json else [])],
+        env=env,
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def envelope(proc: subprocess.CompletedProcess[str], code: int) -> dict[str, Any]:
+    assert proc.returncode == code and not proc.stderr, (proc.stdout[:1200], proc.stderr)
+    payload = json.loads(proc.stdout)
+    assert payload["schema_version"] == "specdock.cli/v2" and payload["exit_code"] == code
+    return payload
+
+
+def authorize(drill: Exercise, phase: str, root: Path, argv: tuple[str, ...], basis: str) -> None:
+    for action in ("request", "assign", "execute"):
+        assert drill.issue(phase, root, action, argv, basis)
+
+
+def test_explicit_root_and_refusals(isolated: Path, installed: Path) -> None:
+    base = seed(isolated, installed, "base")
+    remote = clone(base, isolated / "origin.git", "--bare")
+    cwd = clone(remote, isolated / "cwd")
+    root = clone(remote, isolated / "target")
+    for checkout in (cwd, root):
+        code, linked = Console(installed, checkout)("canonical", "link", "--no-schedule")
+        assert code == 0, linked
+        git(checkout, "remote", "set-url", "origin", f"https://{NORMAL}.git")
+    write_snapshot(
+        isolated / "state/spec-dock",
+        sample(NORMAL),
+    )
+    hook = root / ".git/hooks/post-checkout"
+    hook.write_text('#!/bin/sh\ntouch "$HOME/hook"\n')
+    hook.chmod(0o755)
+    drill = Exercise()
+    basis = permission(NORMAL, [], "never-frozen", True)
+    read = ("active", "show", "--offline")
+    finish = ("work", "finish", "iss-00003", "--yes")
+    argv: tuple[str, ...]
+    for version, relation, reason, next_step in [
+        ("0.9.16", "checkout_older", None, "installation update"),
+        ("1.0.0", "package_older", None, "wheel"),
+        ("?", "undetermined", "invalid", "installation show"),
+    ]:
+        (root / MARKER).write_text(version + "\n")
+        before = snapshot(root), snapshot(cwd), git(root, "show-ref")
+        warning = "SPEC_DOCK_VERSION_UNVERIFIED" if reason else "SPEC_DOCK_VERSION_MISMATCH"
+        for shim in (False, True):
+            ok = envelope(external(installed, root, cwd, read, shim=shim), 0)
+            assert [w["code"] for w in ok["warnings"]] == ["GITHUB_SNAPSHOT_STALE"]
+            result = envelope(external(installed, cwd, root, read, shim=shim), 0)
+            assert [w for w in result["warnings"] if w["code"] != warning] == ok["warnings"]
+            (notice,) = [w for w in result["warnings"] if w["code"] == warning]
+            assert notice["code"] == warning and result["data"] == ok["data"]
+            assert notice["details"]["target"] == str(root)
+            assert notice["details"]["relation"] == relation and notice["details"]["reason"] == reason
+            assert next_step in notice["details"]["next_step"]
+            human = external(installed, cwd, root, read, shim=shim, as_json=False)
+            assert human.returncode == 0 and human.stderr.count(warning) == 1
+            assert notice["message"] in human.stderr
+            for argv in (finish, (*finish, "--dry-run")):
+                authorize(drill, version, root, argv, basis)
+                stopped = envelope(external(installed, cwd, root, argv, shim=shim), 3)
+                assert stopped["status"] == "failed" and not stopped["effects"]
+                assert stopped["error"]["code"] == warning and stopped["error"]["details"]["target"] == str(root)
+                assert stopped["error"]["details"]["relation"] == relation and stopped["recovery"]
+            authorize(drill, version, root, finish, basis)
+            text_stop = external(installed, cwd, root, finish, shim=shim, as_json=False)
+            assert text_stop.returncode == 3 and text_stop.stderr.count(warning) == 1
+            assert stopped["error"]["message"] in text_stop.stderr
+        if relation == "package_older":
+            for argv in (PLAN, ("installation", "update", "--yes", "--backup-dir", str(isolated / "reverse"))):
+                authorize(drill, version, root, argv, basis)
+                refused = envelope(external(installed, cwd, root, argv, shim=True), 3)
+                assert refused["error"]["details"]["relation"] == relation and not refused["effects"]
+            assert not (isolated / "reverse").exists()
+        assert before == (snapshot(root), snapshot(cwd), git(root, "show-ref"))
+    (root / MARKER).write_bytes(b"0.9.16\n")
+    for case in ("backup", "edit"):
+        backup = root / "inside" if case == "backup" else isolated / "external"
+        if case == "edit":
+            (root / "spec-dock/docs/README.md").write_bytes(b"private edit")
+        before = snapshot(root)
+        argv = ("installation", "update", "--yes", "--backup-dir", str(backup))
+        authorize(drill, case, root, argv, basis)
+        refused = envelope(external(installed, cwd, root, argv, shim=False), 3)
+        assert not refused["effects"] and not backup.exists() and before == snapshot(root)
+    assert not (isolated / "home/hook").exists() and not (isolated / "home/requests").exists()
+    drill.audit()
+
+
+def resume(root: Path, venv: Path, version: str, drill: Exercise, basis: str) -> None:
+    env = dict(os.environ, PATH=f"{venv}/bin:{os.environ['PATH']}")
+    assert shutil.which("spec-dock", path=env["PATH"]) == str(venv / "bin/spec-dock")
+    for command in ("spec-dock", "./spec-dock/scripts/spec-dock"):
+        output = subprocess.check_output([command, "--version", "--json"], cwd=root, env=env)
+        assert json.loads(output)["data"]["version"] == version
+    data = show(venv, root)
+    assert data["relation"] == "match" and data["version_file"] == data["package_version"] == version
+    assert counts(data) == {"current": 98}
+    authorize(drill, version, root, PLAN, basis)
+    plan = envelope(external(venv, root, root, PLAN, shim=True), 0)
+    assert plan["status"] == "planned" and not plan["effects"]
+    for key in ("planned_paths", "planned_retired_paths"):
+        assert not plan["data"]["result"].get(key)
+    read = envelope(external(venv, root, root, ("active", "show", "--offline"), shim=True), 0)
+    assert [w["code"] for w in read["warnings"]] == ["GITHUB_SNAPSHOT_STALE"]
+    create = ("branch", "create", "iss-00003", "--base", "HEAD", "--dry-run")
+    authorize(drill, version, root, create, basis)
+    result = envelope(external(venv, root, root, create, shim=True), 0)
+    assert result["status"] == "planned" and result["data"]["result"]["can_apply"]
+    assert not git(root, "branch", "--list", "iss-00003")
+
+
+@pytest.mark.parametrize("repository", [NORMAL, PAUSED])
+def test_delivery_and_revert(
+    isolated: Path, installed: Path, previous: Path, repository: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.support.fake_github import FakeGithub, install_fake_gh
+
+    candidate = seed(isolated, installed, "guide")
+    entries = ledger(candidate)
+    decision = entries[-1]["decision"] if repository == PAUSED else "never-frozen"
+    basis = permission(repository, entries, decision, True)
+    assert basis == ("released-shared" if repository == PAUSED else "owner-checked")
+    drill = Exercise()
+    source = seed(isolated, previous, "source")
+    remote = clone(source, isolated / "origin.git", "--bare")
+    main = clone(remote, isolated / "main")
+    other = clone(remote, isolated / "other")
+    frozen = clone(remote, isolated / "frozen")
+    code, link = Console(previous, main)("canonical", "link", "--no-schedule")
+    assert code == 0, link
+    git(main, "remote", "set-url", "origin", f"https://{repository}.git")
+    fake = FakeGithub(repository.split("/", 1)[1])
+    for kind, number, parent in (("initiative", 1, None), ("epic", 2, 1), ("issue", 3, 2)):
+        fake.scope(kind, number=number, parent=parent, title="Rollout")
+        (main / "spec-dock/.canonical/00000-00999" / f"{kind[:3] if kind == 'issue' else kind[:4]}-{number:05}").mkdir(
+            parents=True
+        )
+    install_fake_gh(isolated, monkeypatch, fake)
+    assert Console(previous, main)("scope", "show", "iss-00003")[0] == 0
+    update = add_worktree(main, isolated / "update", "upgrade")
+    before = snapshot(main)
+    untouched = snapshot(other), snapshot(frozen)
+    changes = set(CHANGED) | set(ASSETS_767)
+    shown = show(installed, update)
+    assert shown["relation"] == "checkout_older" and shown["version_file"] == "0.9.16"
+    assert counts(shown) == {"known-old": 9, "current": 89}
+    assert {r["path"] for r in shown["assets"] if r["classification"] == "known-old"} == changes
+    saved = {name: ((update / name).read_bytes(), (update / name).stat().st_mode) for name in changes}
+    backup = isolated / "preserved"
+    args = ("installation", "update", "--target", str(update))
+    steps = []
+    for flags in (("--dry-run",), ("--backup-dir", str(backup), "--yes")):
+        assert permission(repository, entries, decision, True) == basis
+        authorize(drill, "upgrade", update, (*args, *flags), basis)
+        result = envelope(external(installed, main, update, (*args, *flags), shim=False), 0)
+        steps.append([effect["target"] for effect in result["effects"][1:]])
+        assert steps[-1][-1] == MARKER and set(steps[-1]) == changes
+        if "--dry-run" in flags:
+            assert result["status"] == "planned" and not backup.exists()
+            assert not git(update, "status", "--porcelain")
+        else:
+            data = result["data"]["result"]
+            assert data["backup_verified"] and data["restore_verified"] and not data["retired_paths"]
+    assert steps[0] == steps[1]
+    for name, original in saved.items():
+        path = backup / "static" / name
+        assert (path.read_bytes(), path.stat().st_mode) == original
+    assert set(git(update, "diff", "--name-only").splitlines()) == changes
+    tags = {"v0.9.17": installed, "v0.9.16": previous}
+    print(repository, "wheel", wheel_id(installed, "0.9.17"), wheel_id(previous, "0.9.16"))
+    for phase, cli, version in (("forward", installed, "0.9.17"), ("rollback", previous, "0.9.16")):
+        assert permission(repository, entries, decision, True) == basis
+        commands = (
+            [("add", "--", *sorted(changes)), ("commit", "-qm", "upgrade")]
+            if phase == "forward"
+            else [("revert", "--no-edit", "HEAD")]
+        )
+        prior = snapshot(main)
+        for command in commands:
+            authorize(drill, phase, update, ("git", *command), basis)
+            git(update, *command)
+        assert set(git(update, "diff", "--name-only", "HEAD^", "HEAD").splitlines()) == changes
+        checked = verify_sample(update, tags, cli, isolated / phase)
+        assert checked == git(update, "rev-parse", "HEAD")
+        print(phase, checked, "exit 0")
+        assert snapshot(main) == prior
+        if phase == "forward":
+            assert prior == before
+        merge = ("merge", "--ff-only", checked)
+        authorize(drill, phase, main, ("git", *merge), basis)
+        git(main, *merge)
+        assert git(main, "rev-parse", "HEAD") == checked
+        resume(main, cli, version, drill, basis)
+        for held in (other, frozen):
+            code, observed = Console(installed, held)("installation", "show")
+            assert code == 0 and [w["code"] for w in observed["warnings"]] == ["SPEC_DOCK_VERSION_MISMATCH"]
+        assert untouched == (snapshot(other), snapshot(frozen))
+    assert git(main, "rev-parse", "HEAD^{tree}") == git(main, "rev-parse", f"{before[0]}^{{tree}}")
+    assert not git(main, "status", "--porcelain")
+    assert not git(update, "status", "--porcelain")
+    assert snapshot(main)[1] == before[1]
+    assert not (main / "spec-dock/.agent/work-target").exists()
+    for name, original in saved.items():
+        path = main / name
+        assert (path.read_bytes(), path.stat().st_mode) == original
+    assert counts(show(installed, main)) == {"known-old": 9, "current": 89}
+    drill.audit()
+    assert {event[1] for event in drill.events} == {main, update}
+    assert Counter(event[2] for event in drill.events) == {"request": 11, "assign": 11, "execute": 11}
