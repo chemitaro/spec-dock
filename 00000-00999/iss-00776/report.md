@@ -34,3 +34,55 @@ ID: "iss-00776"
 - review-run 0.3.3。以下のパスはこの worktree の `.workbench/spec-review/iss-00776/` 起点。通常 packet は上表のまま、8文書の SHA-256 と正本の内容を照合。Gemini 用は worktree 値を実体の絶対パスに訂正し、`gemini-packet.json` の実行時 SHA-256 は `0f806f3a1f054390c82b7cf0d2ba4eb2cf5f7b416b93e04eb736d99dcbebe713`。3文書のみ、決定原文・説明・報告は送信外。正本の自動保存で旧 preview が失効し、未送信を確認して再準備。canonical_head `f555ce471b70e388cacf5b818d10280b7777af53`、各 blob・ハッシュ・写しを照合後に1回送信。回答確定後に予約を解放した。
 - 主審 Claude Opus 5.5 high `round-1.json` は exit 10、P1 1件・P3 1件。P1 は未解消。構造の図は終了を破線で示す一方、工程表は次数で線種を変える。本人の決定と統括の適用範囲を区別し、init-00749 の線種一致の受入との優先関係、凡例の比較対象を次の仕様で明確にする必要がある。P3 は D-07 の別依頼の再撮影と要件の対応。
 - 追加 GPT-6.3 Astra high `secondary/round-1.json` は exit 0、P2 1件（同一枠で印が折り返す場合の指揮線の端点）。追加 Gemini 4 Neon `gemini/spec-01.json` は exit 0、指摘なし。全結果を同一 HEAD で再検証し、各 check と meta・latest の一致を確認。旧版の結果を新版の合格には用いない。
+
+### 2026-12-16 第14〜18回を反映した新系列の Phase A 合格
+
+**仕様審査合格。実装・実画面の合否は未確認。** ctx_cb62584ea4fc、追加指示 msg_68059630be97。開始時に turn_context の sandbox_policy.type = danger-full-access、approval_policy = never を確認。chemitaro/iss-00776、直接選択 iss-00776（epic-00751、init-00749）、基点・審査・終了時の HEAD は同じ 94c0b90b3cfea883533daebcb836e7beb2581bbe。Git は clean、基点との名前差分なし。GitHub・実装・試験ファイル・他の Scope は変更していない。
+
+- 第13回の情報入りの箱と次数別の点線を撤回。固定列、案A、親枠内の格子、22px、選択4種、行選択時だけの両方向の矢印、構造の図と同じ状態・効果・範囲・背景。次数は太さと色、終了は破線。旧系列の P1 は第16回の指定と現行 graph.css の照合により解消。第18回に従い上の「?」だけから凡例を開く。
+- 設計上、バーは行選択、空きセルは位置の照合とした。未定や集約によって右から上下に一度で結べない実辺も、代理のバーを使って検査する。格子、選択、経路全数と密集例、凡例は実 DOM・写しで照合する計画。33行と約13,024pxは資料の予測。配布試験は design.cue D-08、別依頼の再撮影は reshoot を参照。
+- 9要件・3失敗条件・8設計・6手順・10試験。spec-dock 0.9.17、cue v0.17.1 の scope check は両回 exit 0、errors・warnings・findings は空。共通の座標と試験を順に統合するため分割提案なし。本人への未決の問いなし。Phase B 冒頭で main（確認時 708f15795）を取り込み比較元を確定する。版の更新、導入、本人向け資料の再制作は別。Phase A の実装・製品試験・手動コミットなし。
+
+#### spec-review（review-run 0.3.3）
+
+パスはこの worktree の `.workbench/spec-review/iss-00776-v18/` 起点。旧系列の結果を流用していない。両回の通常2担当は review-run の自動切替で subscription（主審は circuit_open、追加は API 利用枠上限）。第2回は3担当とも --resume。有効な各結果を validate-review.py で再検証し、同一 HEAD、check・meta・latest、入力の SHA-256、作業ツリーの digest と Workbench の変更範囲を照合。
+
+| 回 | 担当 | 結果 | 判定 | P0/P1/P2/P3 |
+|---|---|---|---|---|
+| 1 | Opus 5.5 high | `round-1.json` | pass（exit 0） | 0/0/1/1 |
+| 1 | GPT-6.3 Astra high | `secondary/round-1.json` | fail（exit 10） | 0/1/0/0 |
+| 1 | Gemini 4 Neon | `gemini/spec-01.json` | pass（exit 0） | 0/0/0/0 |
+| 2 | Opus 5.5 high | `round-2.json` | pass（exit 0） | 0/0/1/1 |
+| 2 | GPT-6.3 Astra high | `secondary/round-2.json` | pass（exit 0） | 0/0/0/0 |
+| 2 | Gemini 4 Neon | `gemini/failed-runs/rr-0c6bef84af624f4cb1d5ab9515d6c8e8-spec-r2-google-4953e4df85e34ce3a9d533005c283fea.json` | 未取得（exit 20） | — |
+
+- 第1回の追加 GPT の P1 は採用。基点では全展開が親の個別印も開く。S-01・T-10 だけを直し、同じ全展開操作の直後と、個別印6体・指揮5組をそろえた状態の2条件で比較する。第2回で解消。根拠は review-response.md。主審の P2（代理バーを押したときの扱い）と P3（範囲変更時の選択解除が D-03 にあり R-03 に明記なし）は両回とも記録のみ。
+- Gemini は両回とも予約・診断後、preview の全入力と写しを照合して1回ずつ送信。第1回 canonical_head は 4b368b8b18410ccd9c4b84b9c336e94db4ecc75d、第2回は 139fdc8735dba3bb4094915a8e749b0d1ef24f51。各 git_blob とハッシュは第1回の .meta.json と第2回の failed-runs にある。対象は下記の正本3件。第2回は旧新計画の比較も照合。議論・資料札・説明・報告と他の審査の応答は送付外。各回答確定後に予約を解放。第2回は並行予約の競合で送信が通常2担当の終了後になった。担当・範囲の差し替えなし。
+- Gemini 第2回は送信後の照合で worktree_changed、recover でも exit 20、invalid・recoverable=false・pendingなし。正本 HEAD は 139fdc873 から 31bb2b8a3 へ進み、差分は init-00749/discussions/README.md と owner-answers-19.md（別件の資料作成）のみ。審査対象14件のハッシュと開発側 HEAD・digest は不変。未検証回答の指摘欄は空だが、有効な審査結果に数えない。再送なし。review-execution.md §1・§4 と依頼書に従い第2回の主審と通常追加の有効結果で判定。
+
+#### 入力の SHA-256
+
+第2回の合格入力は packet-2.json と gemini-packet-2.json。通常の14文書のうち決定原文と配置の札11件は両回同一。説明は scope check の対象で、審査 packet には含めない。
+
+| ファイル | SHA-256 |
+|---|---|
+| `packet.json` | `cee2a989aa1fc6e4b457eaefdc3c76e452655b529150e6a3fb4844522ccc64d0` |
+| `gemini-packet.json` | `0d683a66cd1e91f5ad55e53365d72cc8c15d3ceef0d36df44200979248d4364f` |
+| `packet-2.json` | `794fe5c4daeb13e34d476d3b0f90b7153bccb85c0f0a8ebb2d850d59c5341fc5` |
+| `gemini-packet-2.json` | `eee7dd915bc2b0de3e76b5f1abb249092a10284f9f518cf25687262d4efde5ff` |
+| `explanation.html` | `82e4e12c806d1f443f101d00037eb1960e7a92dbec97648e94927e7f158d4298` |
+| `owner-decision-05.md` | `edd452507995cf4e50a887e7d2e588416166096cb723777f091a24caa41357eb` |
+| `owner-decision-06.md` | `f89801aa17b1aed9ff2ab1c5175ba6c88e0bac4b06dccf7793dbdb2a3e13b49f` |
+| `owner-decision-08.md` | `510674dbe4e81e4308212d0b76728e64123cdf109d190705097dce74a0f5428e` |
+| `owner-decision-09.md` | `05f0327a8f0cba25770648dc56bc67fcaf836cdac83944a2f6e3eb5404578143` |
+| `owner-decision-13.md` | `dfe1b471345ced76cdb95bed9bd785743a394a3ad2058afdb48b73d62471acac` |
+| `owner-decision-14.md` | `069ded50c16a6d3a4c238a343919891c4412f223b6136801447c38ba4a2621b5` |
+| `owner-decision-16.md` | `958842d70e2223ede161e1d454cab812d18e00e4790fd4dfd23f8ffb06b35d54` |
+| `owner-decision-17.md` | `77959ef0e19c2f0bbf5eb74dec18a8a7322b13ad5a0c004ed113ca11357c228e` |
+| `owner-decision-18.md` | `51e4c68ec165c19e49662806545b11c77c9313f17a0d8fb29f245bb68a29bbcd` |
+| `owner-answers-15.md` | `b146904a2f2cfd8213981b48465f0836f2f796fd79d90fb2f9c62e2a31f158b1` |
+| `gantt-layout.md` | `7e34355cd1fc74485f798a86b151bc0500e3bac4f7f102ccbbc3faea8877b41a` |
+| `requirement.cue` | `90388105dbb129bf96e84acfcf06d38fb5aa342eb3edd3f7f9e892ffedfbf326` |
+| `design.cue` | `f5278b79c4cafb2e7136e6def041b0378a48d8873e96767970434107b324146a` |
+| `plan.cue` | `5ca82e0136d38d4c5382b8ff021fe7512398de0b0aac6d867f2f2535092c4c19` |
+| 第1回のみの plan.cue | `7ac36a1ef6029e87b392f0f06da2d6ddaf5e8d77e311425d850eeaa2ade59d27` |
