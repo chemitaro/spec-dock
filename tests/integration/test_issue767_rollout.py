@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -11,7 +12,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -23,6 +24,9 @@ from tests.support.canonical_repo import add_worktree, clone, configure, git, is
 from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.support.legacy_contracts_g1 import chain_world, select_record
 from tests.unit.infra.test_issue767_docs import ASSETS_767
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 MARKER = "spec-dock/system/spec-dock-version"
 NORMAL = "github.com/example/repo"
@@ -46,13 +50,44 @@ class Exercise:
             assert basis in {"owner-checked", "released-shared"}, (phase, root, action, argv)
 
 
-def test_detect_even_rejected_emissions(tmp_path: Path) -> None:
+@contextmanager
+def prohibited(drill: Exercise, phase: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Independently observe every launch during a hold, even if the CLI rejects it."""
+    start = len(drill.events)
+    launch = subprocess.Popen
+
+    def record(args: Any, *rest: Any, **kwargs: Any) -> Any:
+        argv = tuple(map(str, args))
+        if argv[1:2] == ("--project",) and Path(argv[0]).name == "spec-dock":
+            root = Path(argv[2])
+            if argv[3:] != ("installation", "show", "--json"):
+                drill.events.append((phase, root, "execute", argv, "on-hold"))
+        else:
+            drill.events.append((phase, Path(kwargs.get("cwd") or Path.cwd()), "execute", argv, "on-hold"))
+        return launch(args, *rest, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "Popen", record)
+        yield
+    if drill.events[start:]:
+        raise AssertionError(f"{phase}: prohibited {drill.events[start][2]} {drill.events[start:]}")
+
+
+@pytest.mark.parametrize("action", ["request", "assign", "execute"])
+def test_detect_stale_approval(tmp_path: Path, action: str, monkeypatch: pytest.MonkeyPatch) -> None:
     drill = Exercise()
-    for action in ("request", "assign", "execute"):
-        drill.events.append(("frozen", tmp_path, action, PLAN, "unconfirmed"))
-        with pytest.raises(AssertionError, match=action):
-            drill.audit()
-        drill.events.clear()
+    with pytest.raises(AssertionError, match=action), prohibited(drill, "frozen", monkeypatch):
+        assert drill.issue("before", tmp_path, action, PLAN, "owner-checked")
+
+
+def test_detect_unreported_console(isolated: Path, installed: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = seed(isolated, installed, "frozen")
+    drill = Exercise()
+    for argv in (PLAN, ("branch", "create", "iss-3", "--dry-run")):
+        with pytest.raises(AssertionError, match="execute"), prohibited(drill, "frozen", monkeypatch):
+            code, _ = Console(installed, root)(*argv)
+        assert (code == 0) == (argv == PLAN)
+        assert drill.events[-1][1] == root and drill.events[-1][3][3:-1] == argv
 
 
 def wheel_id(venv: Path, version: str) -> str:
@@ -164,6 +199,22 @@ def observe(venv: Path, root: Path, reported: dict[Path, str]) -> tuple[int | No
     return len(rows), table
 
 
+def classify(
+    table: dict[Path, Any], entries: list[dict[str, str]], approvals: dict[str, tuple[str, bool]]
+) -> tuple[set[Path], set[Path], set[Path]]:
+    held, unconfirmed, action = set(), set(), set()
+    for path, (repo, relation, _, assets) in table.items():
+        decision, shared = approvals.get(repo, (None, False))
+        basis = permission(repo, entries, decision, shared)
+        if basis == "frozen":
+            held.add(path)
+        if not repo or relation == "unreadable" or basis == "unconfirmed":
+            unconfirmed.add(path)
+        elif basis in {"owner-checked", "released-shared"} and (relation != "match" or assets != {"current": 98}):
+            action.add(path)
+    return held, unconfirmed, action
+
+
 def test_survey(isolated: Path, installed: Path, previous: Path) -> None:
     assert wheel_id(installed, "0.9.17") != wheel_id(previous, "0.9.16")
     state = isolated / "state/spec-dock"
@@ -210,12 +261,28 @@ def test_survey(isolated: Path, installed: Path, previous: Path) -> None:
     registrations, table = observe(installed, current, {reported: NORMAL, old: PAUSED})
     assert table == expected
     assert (registrations, len({row[0] for row in table.values()} - {None}), len(table)) == (9, 8, 11)
-    frozen = {r["repository"] for r in ledger(current)[:2]}
+    entries = ledger(current)[:2]
+    approvals = {r["repository"]: (r["decision"], True) for r in entries}
+    approvals.update({
+        NORMAL: ("never-frozen", True),
+        "github.com/example/future": ("never-frozen", True),
+        "github.com/example/invalid": ("never-frozen", True),
+        "github.com/example/missing": ("never-frozen", True),
+        "github.com/example/edited": ("never-frozen", True),
+    })
     older = {p for p, row in table.items() if row[1] == "checkout_older"}
-    held = {p for p, row in table.items() if row[0] in frozen}
-    unconfirmed = {p for p, row in table.items() if not row[0] or row[1] == "unreadable"}
-    action = {p for p, row in table.items() if row[3] != {"current": 98}} - held - unconfirmed
+    held, unconfirmed, action = classify(table, entries, approvals)
     assert (len(older), len(held), len(held & older), len(action), len(unconfirmed)) == (4, 4, 3, 5, 2)
+    assert action == {reported, *(isolated / name for name in ("future", "invalid", "missing", "edited"))}
+    assert held == {current, old, other, linked}
+    assert unconfirmed == {unknown, lost}
+    del approvals[NORMAL]
+    approvals["github.com/example/edited"] = ("never-frozen", False)
+    approvals["github.com/example/future"] = ("conflict", True)
+    held, unconfirmed, action = classify(table, entries, approvals)
+    assert held == {current, old, other, linked}
+    assert action == {isolated / "invalid", isolated / "missing"}
+    assert unconfirmed == {unknown, lost, reported, isolated / "edited", isolated / "future"}
     (state / "canonical-registry.json").write_text("{")
     assert observe(installed, current, {}) == (None, {})
     assert not (isolated / "home/requests").exists()
@@ -242,7 +309,7 @@ def snapshot(root: Path) -> tuple[Any, ...]:
     return git(root, "rev-parse", "HEAD"), git(root, "branch", "--show-current"), files
 
 
-def test_freeze_boundaries(isolated: Path, installed: Path, previous: Path) -> None:
+def test_freeze_boundaries(isolated: Path, installed: Path, previous: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     current = seed(isolated, installed, "current")
     old = seed(isolated, previous, "old")
     entries = ledger(current)
@@ -265,19 +332,20 @@ def test_freeze_boundaries(isolated: Path, installed: Path, previous: Path) -> N
             ("decision-only", entries[:2], entries[2]["decision"], True),
             ("unshared", entries, entries[2]["decision"], False),
         ]:
-            for path in copies:
-                assert show(installed, path)["relation"] == ("match" if root == current else "checkout_older")
-                for argv in (
-                    PLAN,
-                    ("installation", "update", "--yes"),
-                    ("installation", "uninstall", "--yes"),
-                    ("branch", "create", "iss-3", "--dry-run"),
-                    ("edit",),
-                    ("git", "merge"),
-                ):
-                    for action in ("request", "assign", "execute"):
-                        basis = permission(PAUSED, rows, decision, shared)
-                        assert not drill.issue(phase, path, action, argv, basis)
+            with prohibited(drill, phase, monkeypatch):
+                for path in copies:
+                    assert show(installed, path)["relation"] == ("match" if root == current else "checkout_older")
+                    for argv in (
+                        PLAN,
+                        ("installation", "update", "--yes"),
+                        ("installation", "uninstall", "--yes"),
+                        ("branch", "create", "iss-3", "--dry-run"),
+                        ("edit",),
+                        ("git", "merge"),
+                    ):
+                        for action in ("request", "assign", "execute"):
+                            basis = permission(PAUSED, rows, decision, shared)
+                            assert not drill.issue(phase, path, action, argv, basis)
         assert drill.events[start:] == []
         assert [snapshot(p) for p in copies] == before
         for action in ("request", "assign", "execute"):
