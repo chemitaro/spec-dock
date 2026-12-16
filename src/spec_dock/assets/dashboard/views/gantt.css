@@ -33,7 +33,6 @@
 .gt-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .gt-tray { position:relative; z-index:3; width:min(132px,calc(100% - var(--label))); margin-bottom:0; }
 .gt-tray .gt-marks { display:flex; max-width:100%; padding:2px 0; }
-.gt-tray .orca-marks { flex-wrap:wrap; min-width:0; }
 .gx .gt-frame { position:absolute; top:0; padding:0; pointer-events:none; border-radius:5px; }
 .gx .gt-frame.gx-ini { border-top-width:2px; }
 .gt-body { --rule:color-mix(in srgb,var(--ds-border-2) 22%,transparent); }
