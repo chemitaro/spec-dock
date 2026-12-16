@@ -45,8 +45,13 @@ window.measureGantt=async()=>{
   await measure("expand",()=>hit("[data-expand]"),expanded);
   check(!find(".gt-link"),"unselected");
   const row=n=>hit(`[data-number="${n}"]`);
+  const selectedAt=performance.now();
   await measure("select",()=>row(58),()=>picked(58) && find(".gt-link"));
+  await until(()=>find(".pn-body")&&!find(".pn-loading")&&!find("[data-detail-retry]"),"detail");
+  results.detail=Math.round((performance.now()-selectedAt)*10)/10;
+  checkLines();
   await measure("replace",()=>row(59),()=>picked(59) && find(".gt-prereq"));
+  checkLines();
   await measure("clear",()=>row(59),()=>!find(".gt-link")&&!find(".gt-prereq"));
   const scroll=find(".gt-scroll");
   await measure("vertical",()=>{scroll.scrollTop=scroll.scrollHeight;},()=>scroll.scrollTop+scroll.clientHeight===scroll.scrollHeight);
@@ -56,7 +61,9 @@ window.measureGantt=async()=>{
   await measure("withNews",()=>{
     row(58);window.news(false);row(59);row(60);
   },()=>picked(60)&&find(".gt-link")&&find('[data-number="58"] .gt-box').textContent.includes("0体稼働"));
+  checkLines();
   await measure("restore",()=>window.news(),()=>find('[data-number="58"] .gt-box').textContent.includes("1体稼働"));
+  checkLines();
   await measure("collapse",()=>hit("[data-collapse]"),()=>collapsed()&&!find(".gt-link"));
   await measure("now",()=>range("now"),collapsed);
   await measure("next",()=>range("next"),collapsed);
@@ -67,14 +74,13 @@ window.measureGantt=async()=>{
   await until(()=>find(".gt-history").textContent.includes("前回")&&commands()===1,"hold");
   window.news();
   await until(()=>!find(".gt-history").textContent&&commands()===1,"recover");
-  hit("[data-expand]");
-  await until(expanded,"restore all");
+  await measure("reexpand",()=>hit("[data-expand]"),expanded);
   row(59);
   await until(()=>picked(59)&&find(".gt-link"),"final");
   check(all(".gt-link").some(el=>el.dataset.pairs.includes("58→59")),"real endpoints");
   check(all(".gt-link path").every(el=>!el.getAttribute("d").includes("NaN")),"finite path");
   window.geometry();
-  console.debug(window.auditArrows());
+  checkLines();
   results.over50=gaps.filter(g=>g>50).length;
   results.longest=Math.round(Math.max(...gaps)*10)/10;
   return results;
@@ -138,6 +144,7 @@ window.checkScale=async uneven=>{
   await frame(); await frame();
   const marks=slot().querySelectorAll(".orca-mark");
   check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
+  check(find('.gx-cmd [data-child="waiting-5"]'),"wrapped command");
   checkLines();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
   window.news();
@@ -204,14 +211,16 @@ function densityMetrics(){
 }
 
 window.openMarks=async()=>{
+  const started=performance.now();
   for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
   await until(()=>commands()===5&&all(".gt-marks .orca-mark").length===6,"six individual marks");
   await frame();
-  return densityMetricsIfLarge();
-}
-function densityMetricsIfLarge(){
-  if(all(".gt-row[data-number]").length===537)return densityMetrics();
-}
+  if(all(".gt-row[data-number]").length===537){
+    const metrics=densityMetrics();
+    check(metrics.visible>5 && metrics.columns>6 && metrics.height<65854 && metrics.width<7772,"individual density");
+    return {...metrics,openMs:Math.round((performance.now()-started)*10)/10};
+  }
+};
 
 // Inspect rendered paths, including their inherited rotation, without consulting router data.
 window.auditArrows=(expected=null)=>{
@@ -255,4 +264,81 @@ window.auditArrows=(expected=null)=>{
     counts.right++;counts[down?"top":"bottom"]++;counts.one++;
   }
   return counts;
+};
+
+window.selectionAudit=mode=>{
+  const row=find('[data-number="34"]'), col=find('[data-column="3"]');
+  const hasRow=mode!=="column", hasCol=mode==="cell"||mode==="column", select=!hasCol;
+  const h=find(".gt-row-shade"),v=find(".gt-col-shade");
+  check(all(".gt-row-shade").length===Number(hasRow)&&all(".gt-col-shade").length===Number(hasCol),"bands "+mode);
+  check(all("[data-shaded]").length===Number(hasRow)+Number(hasCol),"headers");
+  const rect=el=>el.getBoundingClientRect(), near=(a,b)=>Math.abs(a-b)<1;
+  if(hasRow){
+    const track=rect(row.querySelector(".gt-track"));
+    check(row.querySelector("[data-shaded]") && h.dataset.rowKey===row.dataset.row &&
+      ["left","right","top","bottom"].every(k=>near(rect(h)[k],track[k])),"row coverage");
+  }
+  if(hasCol){
+    const body=rect(find(".gt-body"));
+    check(col.hasAttribute("data-shaded") && v.dataset.colKey==="3"&&near(rect(v).left,rect(col).left)&&
+      near(rect(v).right,rect(col).right)&&near(rect(v).top,body.top)&&near(rect(v).bottom,body.bottom),"column coverage");
+  }
+  check(!!picked(34)===select && !!find(".sd-pn.is-open")===select && !!find(".gt-prereq")===select,"exclusive selection");
+  check(all(".gt-link").length===(select?8:0),"selection edges");
+  return {mode,selected:picked(34)?.dataset.number,row:h&&rect(h).toJSON(),column:v&&rect(v).toJSON(),edges:all(".gt-link").length};
+};
+
+window.gridAudit=()=>{
+  const grid=find(".gt-grid"), frame=find(".gt-frame"), tick=find(".gt-tick"), track=find(".gt-row .gt-track");
+  const vertical=getComputedStyle(grid.querySelector("i")),horizontal=getComputedStyle(track,"::after");
+  check(+getComputedStyle(grid).zIndex>(parseInt(getComputedStyle(frame).zIndex)||0) &&
+    vertical.borderLeftStyle==="dashed" && vertical.borderLeftWidth==="1px" && horizontal.height==="1px" &&
+    vertical.borderLeftColor===horizontal.backgroundColor && vertical.borderLeftColor.includes("0.22"),"grid paint");
+  check(Math.abs(grid.children[1].getBoundingClientRect().left+1-tick.getBoundingClientRect().right)<1,"grid alignment");
+  return {vertical:vertical.borderLeftColor,horizontal:horizontal.backgroundColor};
+};
+
+window.negativeControls=()=>{
+  const line=find(".gt-link"), path=line.querySelector(".ln"), head=line.querySelector(".ah"), grid=find(".gt-grid");
+  const d=path.getAttribute("d"), old=head.getAttribute("d");
+  const controls=[
+    [()=>head.setAttribute("d",old.replace(/^M[-.\d]+ [-.\d]+/,"M0 0")),()=>head.setAttribute("d",old)],
+    [()=>path.setAttribute("d",d+" L0 0 L2 2"),()=>path.setAttribute("d",d)],
+    [()=>head.remove(),()=>line.append(head)],
+    [()=>path.style.strokeDasharray=line.classList.contains("is-done")?"none":"4 3",()=>path.style.removeProperty("stroke-dasharray")],
+    [()=>grid.style.zIndex="-1",()=>grid.style.removeProperty("z-index")],
+  ];
+  let failed=0;
+  for(const [breakIt,restore] of controls){
+    breakIt();
+    try { window.auditArrows(); window.gridAudit(); }
+    catch { failed++; }
+    finally { restore(); }
+    window.auditArrows(); window.gridAudit();
+  }
+  return failed;
+};
+
+// Decode the captured PNG in Chrome. Sample the painted grid, not just its declared colour.
+window.pixelAudit=async encoded=>{
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+  const bitmap=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+  const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext("2d");
+  ctx.drawImage(bitmap,0,0);
+  const rgb=(x,y)=>[...ctx.getImageData(Math.round(x),Math.round(y),1,1).data].slice(0,3);
+  const diff=(a,b)=>Math.max(...a.map((v,i)=>Math.abs(v-b[i])));
+  const r=find('[data-number="34"]').getBoundingClientRect();
+  const left=find('[data-column="3"]').getBoundingClientRect().left;
+  const y=r.top+5;
+  const cross=rgb(left+8,y),row=rgb(left+56,y),column=rgb(left+8,y-22),off=rgb(left+56,y-22);
+  check(diff(cross,row)>1&&diff(cross,column)>1&&diff(row,off)>1&&diff(column,off)>1,"intersection");
+  const samples=[];
+  for (const offset of [0,48]) {
+    const x=left+offset;
+    const v=Math.max(...Array.from({length:12},(_,i)=>diff(rgb(x-1,y+i),rgb(x-3,y+i))));
+    const h=diff(rgb(x+10,r.top-1),rgb(x+10,r.top-3));
+    check(v>1&&h>1,"grid pixels");
+    samples.push({v,h});
+  }
+  return {cross,row,column,off,samples};
 };
