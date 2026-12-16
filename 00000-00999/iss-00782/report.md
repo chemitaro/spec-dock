@@ -95,3 +95,42 @@ chemitaro/iss-00782。開始時の HEAD・clean・9件の仕様ハッシュ・im
 - 555f80f4fed78b85124fe81c3a449df9bda17231。uv run pytest tests/unit/domain tests/unit/application tests/unit/infra tests/cli_runtime -k todo は133件成功、make lint は全項目成功、各 exit 0。
 - uv run pytest tests/unit/cue tests/unit/commands tests/cli_runtime tests/unit/infra/test_issue436_docs.py tests/integration/test_cli_docs_vnext.py tests/integration/test_issue748_distribution.py は2799成功・2失敗・7 skip、exit 1。test_issue436_every_command の canonical handler 数を68→69、test_issue440_schema3_stops の該当数を80→81に修正し、失敗2件の個別試験は成功。上記に -rs を付けて再実行し2801成功・7 skip、exit 0。未導入の native fish だけが skip。候補 wheel で Bash・Zsh 実補完、fish 生成スクリプトの todo collect、--expect-revision、done/cancel の --expect-collection を別途確認し成功。ログは .workbench/implement/iss-00782/{extra,extra-green}.log。
 - 統括の採用連絡 msg_c94977c097b0 後も scope check iss-00782 --offline --json 成功。390 CSS px は採用済み。実装担当は仕様3件を編集していない。
+
+### 全試験と最終 HEAD
+
+- S-05 後の 555f80f4fed78b85124fe81c3a449df9bda17231 で uv run pytest を指定どおり1回実行。6622成功、1失敗、7 skip、exit 1（3477.34秒、.workbench/implement/iss-00782/full.log）。唯一の失敗は tests/unit/infra/test_issue511_docs_and_templates.py::test_the_readme_command_count_is_the_cli_catalog_leaf_count。静的更新3件以外のリポジトリ直下 README.md のリンク表示に旧件数84が残っていた。公開 leaf の件数照合に直接必要なためこの1行だけを85へ修正。uv run pytest tests/unit/infra/test_issue511_docs_and_templates.py は4件成功、make lint 成功（各 exit 0）。補正コミット 5ef1c8e87ead53c5929e7fc7b7ff6f9052c13def。配布する静的ファイル・実装は補正で変えていない。全試験の同一 HEAD 合格は未確認で、Phase C で必要。
+- chemitaro/iss-00782、最終 HEAD 5ef1c8e87ead53c5929e7fc7b7ff6f9052c13def、clean。基点からの変更ファイルは以下。仕様は Git 管理外。公開・マージ・実利用先の更新は実施せず。
+    README.md
+    spec-dock/docs/README.md
+    spec-dock/docs/cli-redesign-guide.html
+    spec-dock/docs/reference_cli.md
+    src/spec_dock/assets/dashboard/views/todos/logic.js
+    src/spec_dock/assets/spec_dock/docs/README.md
+    src/spec_dock/assets/spec_dock/docs/cli-redesign-guide.html
+    src/spec_dock/assets/spec_dock/docs/reference_cli.md
+    src/spec_dock/assets/static-inventory.json
+    src/spec_dock/cue/todo/v1/todo.cue
+    src/spec_dock/runtime/application/todo_aggregate.py
+    src/spec_dock/runtime/application/todo_check.py
+    src/spec_dock/runtime/application/todo_commands.py
+    src/spec_dock/runtime/application/todo_list.py
+    src/spec_dock/runtime/cli/catalog.py
+    src/spec_dock/runtime/commands/canonical_dispatch.py
+    src/spec_dock/runtime/domain/todo_model.py
+    src/spec_dock/runtime/domain/todo_record.py
+    src/spec_dock/runtime/infra/todo_store.py
+    src/spec_dock/runtime/presentation/todo_document.py
+    tests/cli_runtime/test_cli_vnext_contract.py
+    tests/cli_runtime/test_help_completion_vnext.py
+    tests/cli_runtime/test_issue436_every_command.py
+    tests/cli_runtime/test_issue440_g1_contract.py
+    tests/cli_runtime/test_issue440_schema3_stops.py
+    tests/cli_runtime/test_issue549_todo.py
+    tests/cli_runtime/test_issue550_todo_aggregate.py
+    tests/integration/test_cli_docs_vnext.py
+    tests/integration/test_issue748_distribution.py
+    tests/unit/application/test_todo_handoff.py
+    tests/unit/commands/test_issue765_routes.py
+    tests/unit/cue/test_todo_type_parity.py
+    tests/unit/domain/test_todo_record.py
+    tests/unit/infra/test_issue436_docs.py
