@@ -388,6 +388,23 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 - 実験の操作に各リポジトリの `installation update` は必須ではありません。0.9.16 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の8件です。そろえるには CLI 更新後に通常のチェックアウトで `spec-dock installation update --target <チェックアウト> --backup-dir <新しい外のディレクトリ> --yes` を実行し、差分を PR にまとめます。
 - 0.9.16 に戻すと、実験の操作や履歴の参照が使えなくなります。先に実験を止め、案と判断の記録を保全してください。配布資産を更新した場合は更新の PR を取り消すか退避先から8件すべてを復元し、0.9.16 の wheel を入れ直します。
 
+## 0.9.18 への更新
+
+作業を休止するコマンドが加わり、全85コマンドになりました。本体と作業ツリーの版が違うと、閲覧時に警告が出て、`work start` や `work finish` などの変更操作は止まります（#764・#765・#766）。共有の本体を替える前に、下の「版を切り替える前に」（#767）に沿って作業を区切り、凍結先や台帳を確認できない先は更新対象から外してください。
+
+- 工程表（#757・#758・#759・#774・#776・#779）。Dashboard で全 Initiative の作業順と依存を見渡せます。親の枠線は親自身の状態を色で示し、最後のバーの列で終わります。完了の◇とそのための余分な段をなくし、直下の達成率と閉じ待ちを左の固定列に移しました。
+- 判断の依頼（#786）。`decide` の作成時と判断材料や種類の更新時には、本文、2つ以上の選択肢、推奨する選択肢と理由が必要です。`todo check` は題だけの未完了の親 todo などに `TODO_CONTENT_MISSING` を警告します。警告だけなら終了値は0です。
+- メモ（#793）。`todo update --note` だけでも親やサブタスクの履歴にメモが1件残ります。
+- 休止（#795）。他の PC で作業していないことを確認し、`spec-dock work pause <ID> --yes` で直接選択と GitHub の `spec-dock:in-progress` ラベルを外します。Scope は開いたままで、ブランチも残ります。`active clear` 後でも休止でき、再開時は `work start <ID> --branch <既存名>` を使います。
+- 依存（#761・#796）。親子関係を含む新たな循環を拒否し、既存の循環は同期時や構造の図で知らせます。登録済みの `dependency add --dry-run` と未登録の `dependency remove --missing-ok --dry-run` は成功し、変更なしと表示します。予行の status は `planned`、JSON の `data.result.would_change` は変更なしなら false、変更予定なら true です。実行して変更がなければ `unchanged` です。
+- 常駐処理（#791）。macOS では自動保存と Dashboard の launchd 登録を保護するため、本人の HOME、plist の場所、既定または登録済みの状態ルートを確認します。確認できない環境では `LAUNCHD_CONTEXT_MISMATCH` で登録操作を止めます。pytest では実サービスの管理コマンドを遮断します。一時 HOME だけでは手動実行を隔離できません。
+
+0.9.17 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`.agents/skills/spec-dock-grill-with-docs/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の9件です。
+
+1. 独立した環境に検証済みの 0.9.18 の wheel を導入し、その CLI で `spec-dock installation show --project "$ROOT" --json` を確認します。許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` を実行し、変更予定を照合します。
+2. 外部の新しい退避先を指定し、`spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。差分を PR にまとめ、検査後に本体を切り替えます。各作業ツリーで `spec-dock --version` が 0.9.18、`installation show` の relation が `match`、再予行で変更なしと確かめてから再開します。
+3. 0.9.17 に戻すときは展開を止め、対象ごとに編集を保全し、退避先の `static/` と照合して更新の PR 全体を取り消します。9件すべての復元と検証済みの 0.9.17 の wheel を組み合わせて再検査します。旧 CLI の `installation update` で逆向きに更新しないでください。
+
 ## 新規導入
 
 ```sh
