@@ -2,20 +2,32 @@
   "schema": "specdock.todo/v1",
   "id": "t-vhzk",
   "title": "ほかの Mac から「VS Code で開く」を押し、Remote-SSH で worktree が開くか確かめる",
-  "kind": "check",
+  "kind": "decide",
   "status": "open",
   "created_at": "2026-12-04T20:04:47Z",
-  "updated_at": "2026-12-04T20:04:47Z",
+  "updated_at": "2026-12-16T07:19:51Z",
   "origin": {
     "by": "agent",
     "role": "task-owner"
   },
-  "body": "iss-00709（PR #710 でマージ済み）の受け入れのうち、ほかの端末からの確かめが残っています。SpecDock の次のリリースを入れてダッシュボードを起動し直した後、Tailscale でつながる別の Mac のブラウザーでダッシュボードを開き、worktree のある Issue の横の欄の「VS Code で開く」を押してください。前提：その Mac に VS Code と Remote-SSH 拡張があり、ホストに SSH で入れること。初回は接続先の OS（macOS）を聞かれます。開けたか、止まった画面の文言を返してください。",
-  "options": [],
-  "recommendation": null,
-  "reply_to": "Claude Code の会話",
+  "body": "1. 何を決めるか：ダッシュボードの「VS Code で開く」（Remote-SSH）を、ほかの Mac から確かめるか、今は確かめずに閉じるか。\n\n2. 背景と事実：SpecDock の iss-00709（PR #710、12/04 マージ、リリース済み）で、ダッシュボードの Issue の横から VS Code の Remote-SSH で worktree を開くボタンを足した。受け入れのうち、別の端末からの確認だけが残っている。確認にはほかの Mac（VS Code と Remote-SSH 拡張、このホストへの SSH）が要り、本人にしかできない。\n\n3. 選択肢ごとの影響：\n   - check（確かめる）：別の Mac のブラウザーでダッシュボードを開き、worktree のある Issue の「VS Code で開く」を押して、開けたか、止まった画面の文言を返す（10分）。不具合なら SpecDock の統括が直す。\n   - close（今は閉じる）：確かめずに閉じる。別の Mac から使うことになった時点で、不具合があれば報告として受ける。\n\n4. 分析と推奨：推奨は close。12日間使われておらず、ふだんこのホストで直接作業しているため、今の価値は小さい。使う場面が来たときに確かめれば足りる。\n\n5. 止まる仕事と進める仕事：止まる仕事はない。\n\n6. 期限と答えた後：期限は 12/23。答えたら CTO が閉じる（check のときは結果を SpecDock の統括に渡してから）。\n",
+  "options": [
+    {
+      "key": "check",
+      "text": "確かめる"
+    },
+    {
+      "key": "close",
+      "text": "今は閉じる"
+    }
+  ],
+  "recommendation": {
+    "key": "close",
+    "reason": "12日間使われず、ふだんこのホストで直接作業しているため。使う場面が来たら確かめれば足りる"
+  },
+  "reply_to": "CTO",
   "effort": "10m",
-  "due": "2026-12-05T00:04:47Z",
+  "due": "2026-12-23T14:59:59Z",
   "snooze_until": null,
   "scopes": {
     "related": [
@@ -36,6 +48,22 @@
       "target": null,
       "note": null,
       "fields": []
+    },
+    {
+      "at": "2026-12-16T07:19:51Z",
+      "by": "agent",
+      "role": "CTO",
+      "action": "updated",
+      "target": null,
+      "note": "棚卸し（12/16）：決定シートに書き直し、期限を更新",
+      "fields": [
+        "body",
+        "kind",
+        "due",
+        "reply_to",
+        "options",
+        "recommendation"
+      ]
     }
   ]
 }
