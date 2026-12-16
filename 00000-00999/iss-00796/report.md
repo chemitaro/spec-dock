@@ -41,3 +41,24 @@ review-run 0.4.1、spec、上記基点。以下の審査ファイルは .workben
 ## Residual Risks / Follow-ups
 
 初回実行が failed でも一部登録されたという報告は再現せず、原因未確定の別件。予行の効果検査は実行時には通らない。正本の自動保存・共有は未確認。後続では上記ハッシュと照合する。
+
+## Phase B 実装記録（2026-12-16）
+
+S-01 を chemitaro/iss-00796 の 39b4f5fd356a8246a78db3b16d610e70187ce19d にコミット。親は Phase A 基点、作者 chemitaro、作業ツリー clean。開始前と完了時に上記 CUE 3件の SHA-256 一致を確認。依頼に従い status を含め CUE は未変更。仕様との差なし。
+
+- 直接の辺の再読結果を成功した予行だけに would_change として返す。変更不要なら planned、効果なしでデータの後に案内を表示。実行・拒否・共通の効果検査は維持。初回 failed の報告は原因未確定の別件として残す。
+- C23/C24 と help を更新し、隔離した wheel の新規導入を検証後、旧値を照合して作業ツリーの同名文書を更新。配布元とバイト一致。iss-00782 と統合する場合は両方の内容を保ちハッシュを再計算する。
+- UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。ログは .workbench/implement/iss-00796/。全件は依頼どおり最後の1回のみとし、開始時は対象テストに限定した。
+
+| コマンド | 終了値と結果 |
+|---|---|
+| `uv run pytest tests/cli_runtime/test_issue440_g2_dependency.py` | 基点 0、15件合格 |
+| `uv run pytest tests/cli_runtime/test_issue440_g2_dependency.py -k preview_direct --tb=short` | 1、項目欠落3件と未登録 remove の終了3を再現。修正後 0、4件合格 |
+| `uv run pytest tests/unit/infra/test_provider_distribution.py -k wheel --tb=short` | 1、help の項目欠落。修正後 0、1件合格 |
+| `uv run pytest tests/cli_runtime/test_issue440_g2_dependency.py tests/cli_runtime/test_issue761_dependency.py tests/unit/infra/test_provider_distribution.py tests/integration/test_issue440_release_0_5_0.py::test_the_migration_notes_describe_0_5_0_and_the_dogfood_copy_matches` | 0、62件合格 |
+| `spec-dock scope check iss-00796` | 0、エラー・警告0。サービス管理コマンド3種を PATH 先頭で拒否 |
+| `make lint` | 0、ruff check・format・mypy 合格 |
+| `uv run pytest tests/` | 1、6,662件中6,654件合格、7件スキップ、1件失敗。full.log、full.exit |
+| `uv run pytest tests/unit/infra/test_issue767_docs.py tests/unit/infra/test_provider_distribution.py tests/integration/test_issue440_release_0_5_0.py::test_the_migration_notes_describe_0_5_0_and_the_dogfood_copy_matches` | 履歴順修正後 0、18件合格。recheck.log |
+
+全件の唯一の失敗は test_inventory_records_each_change_once。旧 SHA-256 を履歴の先頭に挿入したため既存順が崩れた。全件実行後は inventory の追加位置だけを末尾に修正し、既存検査を含む上記18件で確認した。候補 SHA の全件合格は未確認。レビュー・最終品質ゲート・PR・マージは統括担当。
