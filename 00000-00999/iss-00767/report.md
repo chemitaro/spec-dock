@@ -55,3 +55,9 @@ ID: "iss-00767"
 | iss-00767/requirement.cue | bcf1be28ba5b4d54aa1e66519516b9de225d5b74213c5b5d26f79ccb66aaea90 |
 | iss-00767/design.cue | 5cd4ad2c05947b75c90b14e23ac7fbedb851a902c017afcaf0542a0eec90b608 |
 | iss-00767/plan.cue | 143a38b0ab50dcc7dd50b0f679f7bff744264f8385c342854d69a0d1f93af4b1 |
+
+### S-02（impl、gpt-6.3-astra medium）
+
+- 確認根拠は統括返信 msg_b220254ec704「この worktree での提供側のコードと試験の変更、一時ディレクトリでの試験は、所管である統括がこの返信で確認した未凍結の先への作業として扱います」。凍結決定は generic-mona のみで、実台帳は未作成。実利用先・共有本体への適用なし。
+- 1f37fa21d10e69affb99b6c064a67c8a5bcab749。runtime/cli/catalog.py の7 leaf と tests/integration/test_issue767_distribution.py。以下共通で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。S-01 の start.md はなく、正本の記録を引き継いだ。全件の事前実行なし。
+- uv run pytest tests/integration/test_issue767_distribution.py -q は変更前に installation show の data.result がなく1 failed（1）、変更後1 passed（0）。同版の前版5資産・未知編集と実出力を追加。診断表の所在を canonical.md に修正し、単一 sync の非対応引数 --dry-run（2）を除き、単一停止3と空の登録同期0を検証。uv run pytest tests/integration/test_issue767_distribution.py tests/unit/commands/test_issue765_routes.py tests/unit/infra/test_issue436_docs.py は31 passed（0）。make lint は import 整理後に全項目合格（0）。
