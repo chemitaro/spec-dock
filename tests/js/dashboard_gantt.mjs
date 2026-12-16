@@ -181,6 +181,33 @@ await click('[data-group="epic-00002:done"]');
 assert.ok(!rows().includes(4) && !rows().includes(5));
 await click('[data-group="epic-00002:done"]');
 assert.equal(rows().length, 7);
+await show(examples.progress,"all");
+await click("[data-expand]");
+function checkProgress(number,fraction,closing=false) {
+  const label=root.querySelector(`[data-number="${number}"] .gt-name`);
+  assert.equal(label.querySelectorAll(".gt-ring").length,1);
+  assert.equal(label.querySelector(".gt-fraction").textContent,fraction);
+  assert.ok(label.getAttribute("aria-label").includes(fraction));
+  const [done,total]=fraction.split("/").map(Number);
+  assert.equal(label.querySelector(".gt-arc").getAttribute("stroke-dasharray"),`${total ? done/total : 0} 1`);
+  assert.equal(label.querySelectorAll(".gt-closing").length,Number(closing));
+  if (closing) assert.equal(label.querySelector(".gt-closing").textContent,"閉じ待ち");
+}
+checkProgress(10,"0/2");
+checkProgress(11,"1/2",true);
+checkProgress(14,"0/0");
+checkProgress(21,"1/2");
+checkProgress(30,"2/2",true);
+checkProgress(40,"0/1");
+checkProgress(41,"1/4");
+assert.equal(root.querySelectorAll(".gt-ring").length,14);
+assert.equal(root.querySelectorAll(".gt-closing").length,2);
+assert.equal(root.querySelectorAll(".gt-body .sbar").length,0);
+await click('[data-toggle="11"]');
+checkProgress(11,"1/2",true);
+await show(examples.progress,"next");
+await click("[data-expand]");
+checkProgress(41,"1/4");
 await show(examples.join);
 await click("[data-expand]");
 const lines = () => root.querySelectorAll(".gt-link");
@@ -530,7 +557,12 @@ assert.equal(root.querySelector(".gt-col-shade"),null);
 await click(`[data-column="${lastTick().dataset.column}"]`);
 await refresh({structure:band.structure,now:empty},"empty");
 assert.equal(root.querySelector(".gt-tick"),null);
+await refresh(examples.progress,"refetched");
+await click("[data-expand]");
+checkProgress(41,"1/4");
 await refresh(examples.join,"repopulated");
+await click("[data-expand]");
+checkProgress(2,"0/5");
 assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
 
 // Discarding a response while navigating must allow a retry on return.

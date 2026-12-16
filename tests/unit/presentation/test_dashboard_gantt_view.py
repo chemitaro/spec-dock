@@ -14,6 +14,7 @@ from tests.support.dashboard_gantt import (
     graph_next,
     graph_parents,
     large_observation,
+    progress_observation,
     sibling_observation,
 )
 from tests.unit.application.test_dashboard_http import _cycle_structure
@@ -37,6 +38,7 @@ def test_dashboard_gantt_view():
         for k, f in (
             ("band", band_observation),
             ("large", large_observation),
+            ("progress", progress_observation),
             ("next", graph_next),
             ("parents", graph_parents),
             ("siblings", sibling_observation),

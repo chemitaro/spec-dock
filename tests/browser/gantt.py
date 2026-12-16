@@ -18,7 +18,7 @@ import pytest
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, closed, node, snapshot
-from tests.support.dashboard_gantt import large_observation
+from tests.support.dashboard_gantt import large_observation, progress_observation
 from tests.support.dashboard_site import register, write_snapshot
 from tests.unit.application.test_dashboard_http import _cycle_structure
 
@@ -155,6 +155,56 @@ def check_bundle_focus(page):
     assert traced.get_attribute("data-route") == first.get_attribute("data-bundle")
 
 
+def check_progress(page, base, output, capture, width, theme):
+    name = f"progress-{width}-{theme}"
+    url = f"{base}/r/github.com/o/progress/"
+    page.goto(url)
+    page.wait_for_selector(".gx-fh")
+    page.mouse.move(0, 0)
+    page.evaluate("""()=>document.querySelector('.tools-pc [data-range="all"]').click()""")
+    page.wait_for_selector('.gx-fh[data-id="epic-00021"]')
+    reference = page.evaluate("window.graphMarks()")
+    capture(output / f"{name}-graph.png")
+    page.locator('.gx-fh[data-id="epic-00021"]').press("Space")
+    page.wait_for_selector('.gx-frame.is-sel[data-id="epic-00021"]')
+    capture(output / f"{name}-graph-selected.png")
+    page.goto(url + "gantt")
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    page.wait_for_selector('[data-number="22"]')
+    page.evaluate("window.progressReady()")
+    results = page.evaluate("window.progressAudit", reference)
+    assert len(results) == 14
+    for kind in ("init-", "epic-"):
+        assert {entry["st"] for key, entry in results.items() if key.startswith(kind)} == {
+            "ready",
+            "doing",
+            "blocked",
+            "unknown",
+            "done",
+        }
+    (output / f"{name}.json").write_text(json.dumps(results, ensure_ascii=False))
+    capture(output / f"{name}.png")
+    page.evaluate("window.progressInteractions", reference)
+    capture(output / f"{name}-selected.png")
+    page.keyboard.press("Escape")
+    page.wait_for_selector('[data-highlight="selected"]', state="detached")
+    page.wait_for_function(
+        """()=>getComputedStyle(document.querySelector('[data-number="21"] .gt-box')).opacity==="0.45" """
+    )
+    page.evaluate("window.progressAudit", reference)
+    page.evaluate("window.checkRange('next')")
+    page.locator("[data-expand]").click()
+    page.wait_for_selector('[data-number="41"]')
+    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "1/4"
+    page.evaluate("window.progressAudit", reference)
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    page.evaluate("window.progressReady()")
+    page.evaluate("window.progressAudit", reference)
+    capture(output / f"{name}-restored.png")
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []
@@ -195,6 +245,7 @@ def exercise(browser, base, output, state):
     for width, theme in [(w, t) for w in (1440, 390) for t in ("light", "dark")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
+        check_progress(page, base, output, capture, width, theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
         help_button = page.get_by_role("button", name="凡例", exact=True)
@@ -388,6 +439,7 @@ def main():
         for name, data in [
             ("r", large_observation()),
             ("colors", colors()),
+            ("progress", progress_observation()),
             ("crowd", congestion()),
             ("cycle", _cycle_structure()),
             ("pair", _cycle_structure(inherited=False)),

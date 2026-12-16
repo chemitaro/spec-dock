@@ -150,7 +150,14 @@ window.geometry = ()=>{
   const ticks=all(".gt-tick");
   for(const row of all(".gt-row[data-number]")) {
     const stage=Number(row.dataset.stage);
-
+    const border=row.querySelector(".gt-frame");
+    if(border){
+      const [left,right]=border.dataset.interval.split("-").map(Number);
+      const inset=row.dataset.kind==="epic" ? 2 : 0; // All Epics in these fixtures have an Initiative.
+      const r=border.getBoundingClientRect();
+      check(Math.abs(r.left-ticks[left-1].getBoundingClientRect().left-inset)<1 &&
+        Math.abs(r.right-ticks[right-1].getBoundingClientRect().right+inset)<1,"frame edges #"+row.dataset.number);
+    }
     check(Math.abs(center(row.querySelector(".gt-end"))-center(stage?ticks[stage-1]:ticks.at(-1)))<1,"off-center #"+row.dataset.number);
   }
 };
@@ -435,4 +442,93 @@ window.pixelAudit=async encoded=>{
     samples.push({v,h});
   }
   return {cross,row,column,off,samples};
+};
+
+// Compare the same Scope's rendered mark on the graph and on the Gantt chart.
+const mark = el=>({shape:el.innerHTML,color:getComputedStyle(el).color});
+window.graphMarks=()=>Object.fromEntries(all(".gx-fh[data-id]").map(el=>
+  [el.dataset.id,mark(el.querySelector(".st-ico"))]));
+
+window.progressAudit=reference=>{
+  const frames=all(".gt-frame"), results={};
+  check(frames.length>0 && !find(".gt-diamond") && !find(".gt-body").textContent.includes("◇"),"parent frames");
+  window.geometry();
+  const rect=el=>el.getBoundingClientRect();
+  for (const frame of frames) {
+    const {id,st}=frame.dataset, row=frame.closest(".gt-row");
+    const box=row.querySelector(".gt-box"), icon=mark(box.querySelector(".st-ico"));
+    const style=getComputedStyle(frame);
+    check(style.borderTopWidth===(id.startsWith("init-")?"2px":"1px"),"level "+id);
+    check(reference[id] && icon.shape===reference[id].shape && icon.color===reference[id].color,"graph mark "+id);
+    for(const side of ["Top","Bottom","Left","Right"]) {
+      check(style["border"+side+"Color"]===icon.color && parseFloat(style["border"+side+"Width"])>0,"border "+id+" "+side);
+    }
+    const label=rect(row.querySelector(".gt-label")), title=rect(row.querySelector(".gt-title"));
+    const meter=row.querySelector(".gt-progress"), ring=meter.querySelector(".gt-ring");
+    check(rect(ring).width===13 && rect(ring).height===13,"ring "+id);
+    let right=title.right;
+    for(const item of meter.children){
+      const r=rect(item);
+      check(r.left>=right && r.right<=label.right && r.top>=label.top && r.bottom<=label.bottom &&
+        r.width>0 && r.height>0 && item.scrollWidth<=item.clientWidth,"progress clipped "+id);
+      right=r.right;
+    }
+    results[id]={st,color:icon.color,frame:rect(frame).toJSON(),progress:rect(meter).toJSON(),text:meter.innerText};
+  }
+  check(!find(".gt-body .sbar") && all(".gt-ring").length===frames.length,"one ring per parent");
+  if(!find('[data-highlight="selected"]')) {
+    for(const row of all(".gt-row[data-number]")){
+      const faded=["21","22","23","32","33"].includes(row.dataset.number);
+      check(+getComputedStyle(row.querySelector(".gt-box")).opacity===(faded ? .45 : 1),"opacity "+row.dataset.number);
+    }
+  }
+  return results;
+};
+
+window.progressReady=async()=>{
+  await until(()=>find('[data-number="22"]') && find(".gt-staff")?.textContent && commands()===5 && !find(".gt-link"),"progress ready");
+  const scroll=find(".gt-scroll");
+  scroll.scrollTop=find('[data-number="10"]').getBoundingClientRect().top-find(".gt-axis").getBoundingClientRect().bottom+scroll.scrollTop;
+  await frame(); await frame();
+  window.gridAudit();
+};
+window.progressInteractions=async reference=>{
+  const audit=()=>window.progressAudit(reference);
+  const signature=()=>JSON.stringify(Object.values(audit()).map(r=>[r.st,r.text,r.frame.x,r.frame.width,r.frame.height]));
+  const expected=signature();
+  hit('[data-toggle="20"]');
+  await until(()=>!find('[data-number="21"]'),"fold done");
+  audit();
+  hit('[data-toggle="20"]');
+  await until(()=>find('[data-number="21"]'),"reopen done");
+  check(signature()===expected,"fold changed layout");
+  hit('[data-group="epic-00021:done"]');
+  await until(()=>!find('[data-number="22"]'),"group done");
+  check(getComputedStyle(find('[data-row="epic-00021:done"] .gt-box')).opacity==="0.45","aggregate opacity");
+  hit('[data-group="epic-00021:done"]');
+  await until(()=>find('[data-number="22"]'),"ungroup done");
+  const resize=find("[data-resize]");
+  for(let i=0;i<12;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
+  await frame();
+  check(find(".gt-label").getBoundingClientRect().width===216,"minimum label");
+  audit();
+  hit('[data-number="21"] .gt-name');
+  await until(()=>picked(21) && find(".gt-detail .sd-pn.is-open"),"select done");
+  const box=picked(21).querySelector(".gt-box");
+  await Promise.all(box.getAnimations().map(a=>a.finished));
+  check(getComputedStyle(box).opacity==="1" && getComputedStyle(box).outlineWidth==="3px","selection emphasis");
+  audit();
+  hit("[data-help]");
+  const help=find(".gt-help").textContent;
+  check(["状態色","上辺","薄く","直下","輪","閉じ待ち","表示列","計算段"].every(word=>help.includes(word)) &&
+    !/青い枠|色の割合/.test(help),"legend");
+  hit("[data-help]");
+  await Promise.all(find(".gt-detail .sd-pn").getAnimations().map(a=>a.finished));
+  hit("[data-locate]");
+  await frame(); await frame();
+  const rect=picked(21).querySelector(".gt-progress").getBoundingClientRect();
+  const panel=find(".gt-detail .sd-pn").getBoundingClientRect();
+  check(rect.top>=find(".gt-axis").getBoundingClientRect().bottom &&
+    (rect.right<=panel.left || rect.bottom<=panel.top),"selected progress covered");
+  check(picked(21) && find(".gt-info").textContent.includes("直下 残り0 完了1 取りやめ1 不明0"),"row details");
 };

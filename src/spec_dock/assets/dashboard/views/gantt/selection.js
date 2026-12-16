@@ -72,10 +72,13 @@ function description(chart, bundle) {
 export function paintSelection(root, chart, layout, n, detail) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
+  world.classList.toggle("gt-selected",!!n);
   const layer = world.querySelector(".gt-links"), info = root.querySelector(".gt-info");
   for (const el of world.querySelectorAll(".is-poff,.is-sel")) el.classList.remove("is-poff","is-sel");
   for (const el of world.querySelectorAll("[data-highlight]")) {
     el.removeAttribute("data-highlight");
+    const context = el.querySelector(".gt-context");
+    if (context) context.textContent = "";
     el.querySelector(".gt-note").textContent = "";
     el.querySelector(".gt-note").removeAttribute("title");
     el.querySelector(".gt-extra").innerHTML = "";
@@ -131,6 +134,14 @@ export function paintSelection(root, chart, layout, n, detail) {
     const note = el.querySelector(".gt-note");
     note.textContent = "◎大もと"+ids.length+" "+note.textContent;
     note.title = ids.join("、");
+  }
+  // The fixed label may elide annotations when narrowed.
+  for (const row of new Set([...highlights.keys(),...roots.keys()])) {
+    const el = elements.get(row.key), context = el.querySelector(".gt-context");
+    if (context) {
+      const note = el.querySelector(".gt-note");
+      context.textContent = note.textContent+" "+(note.title || "");
+    }
   }
   const routes = endpoints(chart,world,elements,bundles);
   const labels = routes.map(({bundle:b,key,reason})=>{

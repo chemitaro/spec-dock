@@ -1,6 +1,6 @@
 import { counts } from "./selection.js";
-import { descendants, tally, boxShell, frameShell, scopeMark } from "../graph/draw.js";
-import { sbar, humanCount, idleText } from "../graph/marks.js";
+import { descendants, boxShell, frameShell, scopeMark } from "../graph/draw.js";
+import { humanCount, idleText } from "../graph/marks.js";
 import { esc, STATES } from "../../core/ui.js";
 
 export function scale(max, width = () => 48) {
@@ -62,7 +62,7 @@ export function visible(chart, open) {
     owners.set(n.number, owner);
     n.children.forEach(k => hide(k, owner));
   }
-  function siblings(list, depth, key) {
+  function siblings(list, depth, key, faded = false) {
     const groups = new Map();
     for (const n of list) {
       const type = chart.range === "now" && n.cleanupCodes.length && !n.keep_visible ? "cleanup"
@@ -77,15 +77,15 @@ export function visible(chart, open) {
         if (members[0] !== n) continue;
         const toggle = key + ":" + type;
         const closed = open.has(toggle) === (type === "done");
-        const row = { key: toggle, depth, type, members, closed };
+        const row = { key: toggle, depth, type, members, closed, faded };
         rows.push(row);
         if (closed) for (const member of members) { hidden.add(member); hide(member, row); }
       }
       if (hidden.has(n)) continue;
-      const row = { key: n.id, n, depth };
+      const row = { key: n.id, n, depth, faded };
       rows.push(row);
       owners.set(n.number, row);
-      if (open.has(n.id)) siblings(n.children, depth + 1, n.id);
+      if (open.has(n.id)) siblings(n.children, depth + 1, n.id, faded || n.state === "done");
       else n.children.forEach(k => hide(k, row));
       row.bottom = rows.length-1;
     }
@@ -138,33 +138,45 @@ export function explanation(n,chart) {
     <br>${counts(n.incoming,"入")} ${counts(n.outgoing,"出")} ${details(n)}`;
 }
 
+function progress({counts,closing}) {
+  const done = counts.completed;
+  const total = done + counts.open + counts["not-planned"] + counts.unknown;
+  const fraction = done+"/"+total;
+  return {
+    label: ` 完了 ${fraction}${closing ? " 閉じ待ち" : ""}`,
+    html: `<span class="gt-progress"><svg class="gt-ring" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="6"></circle>
+      <circle class="gt-arc" cx="8" cy="8" r="6" pathLength="1" stroke-dasharray="${total ? done/total : 0} 1" transform="rotate(-90 8 8)"></circle>
+      </svg><span class="gt-fraction">${fraction}</span>${closing ? '<span class="gt-closing">閉じ待ち</span>' : ""}</span>`,
+  };
+}
+
 const short = n => n>999 ? "999+" : n;
 function rowHtml(row, chart, open) {
   if (row.heading) return `<h3 class="gt-heading">${row.heading}</h3>`;
   const { n, key, depth } = row, { axis, byId } = chart;
   const attrs = n?.id ? `data-number="${n.number}" data-stage="${n.col > chart.max ? "" : n.col}" tabindex="0"` : "";
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button>` : "";
-  const c = n?.summary?.counts, s = byId.get(n?.id), human = s && humanCount(s).count;
-  const title = n ? `<span class="gt-name" tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}">
+  const meter = n?.summary && progress(n.summary);
+  const s = byId.get(n?.id), human = s && humanCount(s).count;
+  const title = n ? `<span class="gt-name" ${n.id ? 'role="button"' : ""} tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}${meter?.label || ""}">
     <b>#${n.number}</b><span class="gt-title">${esc(n.title || n.kind)}</span>
-    ${c ? `<small>${c.completed}/${Object.values(c).reduce((a,b)=>a+b,0)}</small>` : ""}
+    ${meter?.html || ""}
     ${human ? `<small>人 ${human}</small>` : ""}
     <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
-  const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span></div>` : "";
+  const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span> <span class="gt-context"></span></div>` : "";
   const stage = n?.col ?? axis.max;
-  let frame = "", ratio = "";
+  let frame = "";
   if (n?.summary) {
     const a = n.first, z = n.col;
     const span = axis.interval(a,z), pad = 2*depth;
     frame = frameShell(s," gt-frame",`data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
-    const {cnt,total} = tally(chart,n.id);
-    ratio = sbar(cnt,total,28);
   }
   const contents = (s ? scopeMark(s,byId) : "") + (n?.diagnostics.length ? "<em>!</em>" : "")
-    + (n && !s ? "" : '<span class="gt-agents"></span>') + ratio;
+    + (n && !s ? "" : '<span class="gt-agents"></span>');
   const box = s ? boxShell(s," gt-box gt-end",`tabindex="0" role="button" aria-label="#${n.number} ${esc(n.title)}"`,contents)
     : `<div class="gt-box gt-end">${contents}</div>`;
-  return `<div class="gt-unit"><div class="gt-row" data-row="${esc(key)}" ${attrs} data-kind="${n?.kind || "group"}" data-st="${n?.state ?? "unknown"}">
+  return `<div class="gt-unit"><div class="gt-row${row.faded ? " gt-faded" : ""}" data-row="${esc(key)}" ${attrs} data-kind="${n?.kind || "group"}" data-st="${n?.state ?? "unknown"}">
     <div class="gt-label" style="padding-left:${3+depth*10}px">${toggle}${title}<strong class="gt-note"></strong>${tip}</div>
     <div class="gt-track">${frame}<div class="gt-extra"></div><span class="gt-anchor"></span>
     <div class="gt-cell" style="${spanStyle(axis.interval(stage,stage))}">${!n && !row.closed ? "" : box}</div></div></div>

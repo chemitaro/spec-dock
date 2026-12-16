@@ -21,7 +21,7 @@ function legend() {
     ${level===1 ? "直接" : "間接"}・${done ? "終了" : "待ち"}</span>`));
   return `<div class="gt-help" id="gt-help" role="region" aria-label="工程表の凡例" tabindex="0">
     ${states.join(" ")}　マージ待ち（${HL[3][2]}・${HL[4][2]}）
-    <p>青い枠は Initiative、細枠は Epic。色の割合は配下の内訳。完了数／直下の総数、← 入・→ 出は直接の依存数、人は止めているタスク数。</p>
+    <p>枠線は親自身の状態色。上辺が太い枠は Initiative、細い枠は Epic。完了した親の中は薄く表示。左の輪と数字は直下の完了数／総数（取りやめ・不明を含む）。「閉じ待ち」は配下が全件終了し、親はまだ開いている状態。← 入・→ 出は直接の依存数、人は止めているタスク数。</p>
     <p>数字は着手の順を示す表示列。親の完了だけの計算段は詰め、親のバーを配下の最終列に置きます。元の計算段は行情報に表示。未定は順序不明、! は診断。網掛けは行・列の照合、光の輪は選択、◎は大もと。前提は実線枠が直接、破線枠が間接。帯は最初の確定前提から本人まで。</p>
     ${lines.join(" ")}<p>矢印は先行から後続へ。集約した相手や順序未定の端は代理バーで表示。● 稼働、○ 待機、? 配置不明。黄色は親から子への指揮。</p></div>`;
 }
@@ -94,7 +94,7 @@ function mount(root, ctx) {
     button.focus({preventScroll:true});
   }
   function setWidth(value) {
-    root.style.setProperty("--preferred",Math.max(146,Math.min(value,root.clientWidth-96))+"px");
+    root.style.setProperty("--preferred",Math.max(216,Math.min(value,root.clientWidth-96))+"px");
     paint();
   }
   let drag;
