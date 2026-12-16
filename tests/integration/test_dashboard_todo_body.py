@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,6 +25,8 @@ from tests.unit.application.test_dashboard_todos import put
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from spec_dock.runtime.application.dashboard_http import Request, Response
 
 BROWSER = Path(__file__).resolve().parents[1] / "browser" / "todo-body.mjs"
 
@@ -47,7 +51,18 @@ def server(
     try:
         assert dashboard.app
         dashboard.app.now = lambda: NOW
+        handle = dashboard.app.handle
+        requests: list[Request] = []
+
+        def observe(request: Request) -> Response:
+            requests.append(request)
+            return handle(request)
+
+        monkeypatch.setattr(dashboard.app, "handle", observe)
         yield world, dashboard
+        assert all(r.method == "GET" or r.path.endswith("/seen") for r in requests)
+        assert all(not r.query for r in requests if r.path.startswith(("/vendor/", "/ds/", "/assets/", "/todo-body")))
+        assert not any(r.header("referer") for r in requests if "material" in r.query)
     finally:
         dashboard.stop()
 
@@ -148,7 +163,18 @@ def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:
 
 def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
-    good = f"http://127.0.0.1:{dashboard.port}/favicon.ico?material"
+    visits: list[tuple[str, str | None]] = []
+
+    class Material(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            visits.append((self.path, self.headers.get("Referer")))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b'<title>Test material</title><link rel="icon" href="data:,">')
+
+    material = ThreadingHTTPServer(("127.0.0.1", 0), Material)
+    good = f"http://127.0.0.1:{material.server_port}/document"
     tailscale = "https://host.example.ts.net/doc"
     bad = [
         "javascript:alert(1)",
@@ -165,12 +191,21 @@ def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
     body = [
         f"[開く]({good})",
         tailscale,
+        "www.example.invalid",
         f":::sources\n- [資料]({good})\n:::",
         f":::cards\n## 例 {{link={good}}}\n文\n:::",
     ]
     body.extend(f'[不許可]({url})\n\n:::cards\n## 例 {{href="{url}"}}\n内容\n:::' for url in bad)
     decision(world, "t-0001", "\n\n".join(body), links=[good, tailscale, *bad])
-    browser(dashboard, "materials", [good, tailscale])
+    with material:
+        thread = threading.Thread(target=material.serve_forever)
+        thread.start()
+        try:
+            browser(dashboard, "materials", [good, tailscale])
+            assert visits == [("/document", None)]
+        finally:
+            material.shutdown()
+            thread.join()
 
 
 def diagram(source: str, lang: str = "plantuml id=seq") -> str:
@@ -216,3 +251,46 @@ def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "ok"]
     decision(world, "t-0001", "\n\n".join(diagram(case) for case in cases))
     browser(dashboard, "recovery", cases)
+
+
+def test_untrusted_body(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    body = """<script>window.ran=true</script>
+
+<img src="https://example.invalid/auto" onerror="window.ran=true">
+
+:::note "題" onclick="window.ran=true"
+<iframe src="/api/v1/todos"></iframe>
+:::
+
+:::cards cols="4 onclick=bad"
+## 安全 {href="javascript:alert(1)"}
+![画像](https://example.invalid/bad)
+:::
+"""
+    decision(world, "t-0001", body)
+    before = files(world.catalog)
+    browser(dashboard, "untrusted", None)
+    assert files(world.catalog) == before
+
+
+def test_missing_parts(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    source = "残る文\n\n" + diagram("A -> B") + "\n\n" + diagram("B -> C")
+    decision(world, "t-0001", source)
+    before = files(world.catalog)
+    browser(dashboard, "missing", source)
+    assert files(world.catalog) == before
+
+
+def test_legacy_records(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    directory = world.catalog / "todos" / "2026-11"
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in ["human-minimal", "agent-checklist", "done-with-choice"]:
+        raw = (BROWSER.parents[1] / "fixtures" / "todo" / "valid" / f"{name}.json").read_bytes()
+        key = json.loads(raw)["id"]
+        (directory / f"{key}.json").write_bytes(raw)
+    before = files(world.catalog)
+    browser(dashboard, "legacy", None)
+    assert files(world.catalog) == before

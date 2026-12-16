@@ -17,6 +17,8 @@ function start(event) {
       if (
         typeof data !== "string" ||
         !window.marked ||
+        !getComputedStyle(document.documentElement).getPropertyValue("--ds-font-sans") ||
+        !getComputedStyle(document.documentElement).getPropertyValue("--todo-body-ready") ||
         [...document.querySelectorAll("link")].some((link) => !link.sheet)
       ) {
         throw Error("missing dependency");
@@ -82,7 +84,7 @@ function render(root, tokens) {
   for (const [index, t] of tokens.entries()) {
     switch (t.type) {
       case "link": {
-        const malformed = t.autolink && /\]\($/.test(tokens[index - 1]?.raw || "");
+        const malformed = /^www\./i.test(t.raw) || (t.autolink && /\]\($/.test(tokens[index - 1]?.raw || ""));
         const href = !malformed && !t.raw.includes("\\") && material(t.href);
         if (href && !root.closest("a")) render(link(root, href), t.tokens);
         else root.append(t.raw);
@@ -532,13 +534,49 @@ function safeSvg(markup) {
     }
     return out;
   }
+  // Resolve inherited presentation values on the detached, rebuilt tree.
+  function painted(node, paint) {
+    for (let at = node; at; at = at.parentElement) {
+      if (at.hasAttribute("opacity") && Number(at.getAttribute("opacity")) === 0) return false;
+    }
+    const inherited = (name, fallback) => node.closest("[" + name + "]")?.getAttribute(name) ?? fallback;
+    return (
+      inherited(paint, paint === "fill" ? "black" : "none").toLowerCase() !== "none" &&
+      Number(inherited(paint + "-opacity", 1)) > 0 &&
+      (paint !== "stroke" || Number(inherited("stroke-width", 1)) > 0)
+    );
+  }
+  function visibleShape(shape) {
+    const n = (key) => Number(shape.getAttribute(key));
+    switch (shape.localName) {
+      case "line":
+        return (n("x1") !== n("x2") || n("y1") !== n("y2")) && painted(shape, "stroke");
+      case "path":
+        if (!/[lhvcsqta]/i.test(shape.getAttribute("d") || "")) return false;
+        break;
+      case "polygon":
+      case "polyline":
+        if (!shape.hasAttribute("points")) return false;
+        break;
+      case "rect":
+        if (!n("width") || !n("height")) return false;
+        break;
+      case "circle":
+        if (!n("r")) return false;
+        break;
+      case "ellipse":
+        if (!n("rx") || !n("ry")) return false;
+        break;
+    }
+    return painted(shape, "stroke") || painted(shape, "fill");
+  }
   const svg = copy(root);
   if (
     !svg.hasAttribute("viewBox") ||
     !svg.hasAttribute("width") ||
     !svg.hasAttribute("height") ||
-    !svg.querySelector("text") ||
-    !svg.querySelector("line[stroke],path[d][stroke],rect[stroke],polygon[points]")
+    ![...svg.querySelectorAll("text")].some((t) => t.textContent.trim() && painted(t, "fill")) ||
+    ![...svg.querySelectorAll("line,path,rect,polygon,polyline,circle,ellipse")].some(visibleShape)
   )
     throw Error("empty");
   return svg;

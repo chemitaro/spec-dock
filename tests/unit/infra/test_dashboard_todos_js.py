@@ -212,3 +212,24 @@ def test_human_marks_on_issues_parents_and_cards(tmp_path: Path) -> None:
     assert "人 3" in out["cardEpic"] and "配下も" in out["cardEpic"]
     assert "sd-hm" not in out["cardNone"]
     assert out["missing"] == {"count": 0, "descendants": False}
+
+
+def test_isolated_body_has_no_html_sink_or_persistence_client() -> None:
+    for name in ("frame.js", "body.js"):
+        source = (VIEWS / "todos" / name).read_text()
+        for forbidden in (
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "document.write(",
+            "fetch(",
+            "XMLHttpRequest",
+            "sendBeacon",
+            "localStorage",
+            "sessionStorage",
+            "indexedDB",
+            "/api/",
+        ):
+            assert forbidden not in source
+    assert not (ASSETS / "todo-body.html").exists()
+    assert not (ASSETS.parent / "spec_dock" / "dashboard").exists()

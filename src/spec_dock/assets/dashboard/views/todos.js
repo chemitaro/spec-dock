@@ -193,17 +193,25 @@ function kv(rows) {
 
 // Kept identical in the classic sandbox script and the parent module (no shared script origin).
 function material(value) {
-  const decoded=value.replace(/&#(x[\da-f]+|\d+);|&amp;/gi,(_,n)=>{
-    if(!n) return "&";
-    const code=Number(n.replace(/^x/i,"0x"));
-    return code<=0x10ffff?String.fromCodePoint(code):"\0";
+  const decoded = value.replace(/&#(x[\da-f]+|\d+);|&amp;/gi, (_, n) => {
+    if (!n) return "&";
+    const code = Number(n.replace(/^x/i, "0x"));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : "\0";
   });
-  if(/[\s\x00-\x1f\x7f-\x9f\\]|&(?:#|[a-z]+;)/i.test(decoded) || !/^https?:\/\/[^/?#]+/i.test(decoded) ||
-      /^https?:\/\/[^/?#]*@/i.test(decoded)) return null;
+  if (
+    /[\s\x00-\x1f\x7f-\x9f\\]|&(?:#|[a-z]+;)/i.test(decoded) ||
+    !/^https?:\/\/[^/?#]+/i.test(decoded) ||
+    /^https?:\/\/[^/?#]*@/i.test(decoded)
+  )
+    return null;
   try {
-    const url=new URL(decoded);
-    return ["http:","https:"].includes(url.protocol)&&url.hostname&&!url.username&&!url.password?url.href:null;
-  } catch { return null; }
+    const url = new URL(decoded);
+    return ["http:", "https:"].includes(url.protocol) && url.hostname && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function materialLink(value) {

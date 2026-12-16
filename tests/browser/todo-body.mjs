@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(0, "utf8"));
+const profile = mkdtempSync(process.env.HOME + "/chrome-");
 const child = spawn(
   chrome,
   [
@@ -19,7 +20,7 @@ const child = spawn(
     "--disable-sync",
     "--disable-extensions",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-    "--user-data-dir=" + process.env.HOME + "/chrome-" + process.pid,
+    "--user-data-dir=" + profile,
     "--remote-debugging-port=0",
     "about:blank",
   ],
@@ -29,10 +30,7 @@ let endpoint;
 for (let i = 0; i < 200 && !endpoint; i++) {
   await sleep(50);
   try {
-    const [port, path] = readFileSync(
-      process.env.HOME + "/chrome-" + process.pid + "/DevToolsActivePort",
-      "utf8"
-    ).split("\n");
+    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
     endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
   } catch {}
 }
@@ -79,6 +77,7 @@ const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 async function setup(s, info) {
   if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
   await send("Page.enable", {}, s);
+  await send("Network.setCacheDisabled", { cacheDisabled: true }, s);
   await send("Fetch.enable", {}, s);
   await send("Runtime.addBinding", { name: "recordCsp" }, s);
   await send(
@@ -87,6 +86,9 @@ async function setup(s, info) {
       source: `if(${scenario === "recovery"} && location.pathname==="/todo-body"){
           const later=setTimeout;
           window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
+        }
+        if(${scenario === "untrusted"} && location.pathname==="/todo-body") {
+          addEventListener("message", event=>{if(!window.testPort) window.testPort=event.ports[0]});
         }
         const instantiate=WebAssembly.instantiate;
         window.wasmCalls=0;
@@ -100,9 +102,15 @@ async function setup(s, info) {
   await send("Runtime.runIfWaitingForDebugger", {}, s);
   if (info.targetId === target) page = s;
 }
+
+let missing = "";
 function intercept(p, s) {
   const { url, method } = p.request;
   requests.push([method, url]);
+  if (missing === "silent" && url === base + "/todo-body") return;
+  if (missing && url === base + missing)
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
+  if (s !== page && url.startsWith(base + "/api/")) errors.push("child API " + url);
   if (scenario === "recovery" && url.endsWith("/plantuml.js")) {
     const body = `export function renderToString(lines,ok,fail){
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
@@ -219,6 +227,25 @@ try {
     })()`)
     );
   }
+  if (scenario === "legacy") {
+    await go(path + "/t-7k3m");
+    await until("document.querySelector('.td-cover')?.innerText.includes('窓口に電話する')");
+    assert(!(await evaluate("!!document.querySelector('.td-body,.td-options')")));
+    await go(path + "/t-0000");
+    await until("document.querySelector('main')?.innerText.includes('どちら')", true);
+    assert(
+      await evaluate(
+        "document.querySelectorAll('.td-subtasks li').length===2&&document.querySelector('.td-tag').innerText.includes('spec')"
+      )
+    );
+    await go(path + "/t-abcd");
+    await until("document.querySelector('.td-history')?.children.length===2");
+    assert(
+      await evaluate(
+        "document.querySelector('.td-kv .sd-mono')?.textContent==='log.md'&&!document.querySelector('a[href$=md]')"
+      )
+    );
+  }
   if (scenario === "materials") {
     const [good, tail] = data;
     await go(path + "/t-0001");
@@ -228,15 +255,18 @@ try {
     assert.deepEqual(await evaluate(hrefs(".td-links a")), [good, tail]);
     assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, tail, good, good]);
     assert(!requests.some(([, url]) => url === good));
+
     await evaluate("document.querySelector('main a').click()", frame);
     let tab;
     for (let i = 0; i < 100 && !tab; i++) {
-      tab = (await send("Target.getTargets", {}, null)).targetInfos.find((t) => t.url === good);
+      tab = (await send("Target.getTargets", {}, null)).targetInfos.find(
+        (t) => t.url === good && t.title === "Test material"
+      );
       if (!tab) await sleep(50);
     }
     assert(tab);
     const { sessionId: s } = await send("Target.attachToTarget", { targetId: tab.targetId, flatten: true }, null);
-    assert(await evaluate('window.opener===null&&document.referrer===""', { s }));
+    assert(await evaluate('window.opener===null&&document.referrer===""&&document.title==="Test material"', { s }));
   }
   if (scenario === "components") {
     await go(path + "/t-0001");
@@ -330,6 +360,80 @@ try {
     );
     assert(!(await evaluate("document.querySelector('main b')!==null", frame)));
   }
+  if (scenario === "missing") {
+    for (const part of [
+      "/todo-body",
+      "/assets/views/todos/body.js",
+      "/assets/views/todos/body.css",
+      "/ds/ds.css",
+      "/ds/vendor/marked.umd.js",
+      "silent",
+      "/vendor/plantuml/1.2026.6/viz-global.js",
+      "/vendor/plantuml/1.2026.6/plantuml.js",
+    ]) {
+      missing = part;
+      console.log("inject", part);
+      await go(path + "/t-0001?case=" + encodeURIComponent(part));
+      if (part.startsWith("/vendor/")) {
+        await until("document.querySelectorAll('figure[data-status=failed] details[open]').length===2", true);
+        assert(await evaluate("document.querySelector('main').innerText.includes('残る文')", frame));
+      } else {
+        await until("document.querySelector('.td-body details[open]')&&!document.querySelector('.td-body iframe')");
+        assert.equal(await evaluate("document.querySelector('.td-body pre').textContent"), data);
+        assert(await evaluate("document.querySelector('.td-body').innerText.includes('表示できません')"));
+      }
+      assert(
+        await evaluate(
+          `document.querySelector('.td-cover').innerText.includes("開いている")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options+.sd-note").textContent.includes("<b>安全")`
+        )
+      );
+    }
+  }
+  if (scenario === "untrusted") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('.ds-card')", true);
+    assert(
+      await evaluate(
+        `!window.ran&&!document.querySelector("main script,main img,main a,main iframe,main [onclick],main [style]")`,
+        frame
+      )
+    );
+    await until("!!document.querySelector('.td-body iframe')?.height");
+    const height = await evaluate("document.querySelector('.td-body iframe').height");
+    await evaluate(
+      `[0,-1,Infinity,NaN,{type:'save',url:'/api/v1/todos'},'ready'].forEach(x=>testPort.postMessage(x))`,
+      frame
+    );
+    await sleep(80);
+    assert.equal(await evaluate("document.querySelector('.td-body iframe').height"), height);
+    const bad = await evaluate(
+      `(()=>{
+      const head='<svg xmlns="http://www.w3.org/2000/svg" width="50" height="60" viewBox="0 0 50 60">';
+      const line='<path style="stroke:#123456;stroke-width:2;fill:none;unknown:1" d="M1 2 L40 30"/>';
+      const safe=head+'<text x="1" y="12">題</text>'+line+'</svg>';
+      const node=safeSvg(safe);
+      if(node.querySelector("[style],[unknown]")||node.querySelector("path").getAttribute("stroke-width")!=="2") throw Error("style");
+      return [
+        ...['<script/>','<image/>','<use/>','<foreignObject/>','<a/>','<animate/>','<g xmlns="urn:bad"/>','<g onload="x"/>','<g href="x"/>','<g style="fill:url(x)"/>'].map(x=>safe.replace('</svg>',x+'</svg>')),
+        '<!DOCTYPE svg>'+safe,'<?x foo?>'+safe,safe.replace('M1 2','M1e999 2'),safe.replace('stroke:#123456','stroke:none'),
+        safe.replace('<path','<path opacity="0"'),safe.replace('<text','<text fill="none"'),safe.replace('width="50"','width="0"')
+      ].filter(xml=>{try{safeSvg(xml);return true}catch{return false}});
+    })()`,
+      frame
+    );
+    assert.deepEqual(bad, []);
+    assert(
+      await evaluate(`(async()=>{
+      const f=document.querySelector(".td-body iframe"),h=f.height;
+      const c=new MessageChannel();let answered=false;
+      c.port1.onmessage=()=>answered=true;
+      f.contentWindow.postMessage("todo-body","*",[c.port2]);
+      for(const payload of [1,-1,Infinity,NaN,{type:"save",url:"/api/v1/todos"}]) window.postMessage(payload,"*");
+      await new Promise(r=>setTimeout(r,100));
+      return !answered&&h===f.height&&!window.ran;
+    })()`)
+    );
+  }
   if (scenario === "recovery") {
     await go(path + "/t-0001");
     await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
@@ -411,13 +515,21 @@ try {
       assert(requests.some(([, url]) => url === base + "/vendor/plantuml/1.2026.6/" + file));
     assert(
       violations.every(
-        ([rule, uri, source]) => rule === "style-src-attr" && uri === "inline" && source?.endsWith("/plantuml.js")
+        ([rule, uri, source]) =>
+          rule === "style-src-attr" && uri === "inline" && source === base + "/vendor/plantuml/1.2026.6/plantuml.js"
       )
     );
   }
   assert.deepEqual(errors, []);
-  if (!["diagrams", "narrow", "recovery"].includes(scenario)) assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery"].includes(scenario))
+  if (scenario === "narrow")
+    assert(
+      violations.every(
+        ([rule, uri, source]) =>
+          rule === "style-src-attr" && uri === "inline" && source === base + "/vendor/plantuml/1.2026.6/plantuml.js"
+      )
+    );
+  else if (scenario !== "diagrams") assert.deepEqual(violations, []);
+  if (!["diagrams", "narrow", "recovery", "missing"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
@@ -428,4 +540,5 @@ try {
   await send("Browser.close", {}, null).catch(() => {});
   endpoint.close();
   await exit;
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
 }
