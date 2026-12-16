@@ -1,0 +1,57 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-sq50",
+  "title": "SpecDock 0.9.18 を共有の道具として入れてよいか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-16T22:06:56Z",
+  "updated_at": "2026-12-16T22:06:56Z",
+  "origin": {
+    "by": "human",
+    "role": null
+  },
+  "body": "## 何を決めるか\nSpecDock 0.9.18 を、共有の道具として入れてよいか。\n\n## 前提\n- 0.9.18 は main にマージ済み（PR #806）。CI はすべて合格。最終品質ゲートは1回目で指摘なし。全テストは 6717 件合格、7 件はスキップ。\n- 中身（6件）：\n  - 工程表の見た目（枠を状態の色にする、菱形をなくす、左の列に進み具合を出す）\n  - decide の todo に本文・選択肢・推奨を必須にする\n  - テストが実際の launchd の job を触れないようにする（12/16 に2回起きた事故の再発防止）\n  - note だけの todo 更新を履歴に残す\n  - 新しいコマンド work pause\n  - 登録済みの依存に dependency add --dry-run を使っても失敗しない\n- 統括が、隔離した環境で候補の wheel を確かめた。版は 0.9.18 と出て、新しいコマンドもあった。実際の canonical-sync の job には影響がなかった。\n\n## 目的\n直した不具合（PM-taikyohiyou から報告の3件と、launchd の事故の防止）を、実際に使う道具に届ける。\n\n## 選択肢\n- install：今すぐ入れる。(1) 共有の道具を 0.9.18 に入れ替える（uv tool install）。(2) 登録済みの各 repository で installation update を行う。\n- after-gantt：工程表を先に直したいときに選ぶ（t-p3er で fix-first を選んだとき）。直しが終わるまで待ち、その版で入れる。\n- hold：今は入れない。\n\n## 推奨とその分析\n**install** を推奨する。\n- 不具合の直しと launchd の事故の防止は、待つほど損をする。\n- 工程表の5点は見た目の直しで、0.9.19 でも直せる。t-p3er の推奨も「このまま出す」。\n- 戻すときは、0.9.17 の wheel を入れ直すだけ。\n\n## 答えた後に起きること\nCTO が SpecDock の統括に伝え、統括が (1) と (2) を行って結果を報告する。t-p3er で fix-first を選んだときは after-gantt として扱う。\n",
+  "options": [
+    {
+      "key": "install",
+      "text": "今すぐ入れる（推奨）"
+    },
+    {
+      "key": "after-gantt",
+      "text": "工程表を直してから入れる"
+    },
+    {
+      "key": "hold",
+      "text": "今は入れない"
+    }
+  ],
+  "recommendation": {
+    "key": "install",
+    "reason": "不具合の直しと事故の防止を早く届けたい。工程表の5点は0.9.19でも直せる。戻すのも簡単"
+  },
+  "reply_to": "orca_session_id:81259c1a-a141-4044-baa6-616f1155f0f5",
+  "effort": "3m",
+  "due": "2026-12-19T14:59:59Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [
+    "https://github.com/chemitaro/spec-dock/pull/806"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-16T22:06:56Z",
+      "by": "human",
+      "role": null,
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
