@@ -22,6 +22,7 @@ from spec_dock.runtime.domain.canonical_structure import (
     parse_scope_id,
 )
 from spec_dock.runtime.domain.selectors import ScopeIdSelector, parse_scope_selector
+from spec_dock.runtime.infra.github_structure import GITHUB_EFFECT_UNKNOWN, GithubStructureError
 from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.start_lock import StartLock
 from spec_dock.runtime.infra.work_target_store import SelectionRemovalUnknown, WorkTargetStore
@@ -45,13 +46,23 @@ def _live(session: WriteSession, scope_id: str) -> IssueFacts:
     return issue
 
 
+def _remove_mark(session: WriteSession, number: int) -> None:
+    try:
+        session.client.remove_label(number, IN_PROGRESS_LABEL)
+    except UnicodeDecodeError as error:
+        raise GithubStructureError(
+            GITHUB_EFFECT_UNKNOWN, "Could not decode the label removal response", uncertain=True
+        ) from error
+
+
 def _confirm_unmarked(session: WriteSession, scope_id: str, issue: IssueFacts) -> None:
     if IN_PROGRESS_LABEL in issue.labels:
         raise ValueError("GitHub still reports the in-progress label")
     reflection = session.service.reflect_writes([UpsertIssue(issue)], command=session.command)
     node = reflection.snapshot.find(scope_id) if reflection.snapshot else None
     if (
-        reflection.skipped
+        not session.service.store.persisted
+        or reflection.skipped
         or node is None
         or node.state != "open"
         or node.in_progress
@@ -125,7 +136,7 @@ def pause_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 session.write(
                     "github.issue.label",
                     target.id,
-                    lambda: session.client.remove_label(issue.number, IN_PROGRESS_LABEL),
+                    lambda: _remove_mark(session, issue.number),
                 )
                 issue = _live(session, target.id)
             else:

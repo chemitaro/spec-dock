@@ -179,7 +179,27 @@ def test_failed_delete(world: WriteWorld, lost: bool, exit_code: int, status: st
     assert world.run("active", "show")[1]["data"]["selection"]["scope_id"] == "iss-00003"
 
 
-@pytest.mark.parametrize("case", ["before", "after", "skipped", "missing", "denied", "link"])
+def test_unreadable_delete_response(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.infra.github_structure import GithubStructureClient
+
+    world.select("iss-00003", 3)
+    world.edit(lambda fake: fake.issue(3).labels.append(MARK))
+    remove_label = GithubStructureClient.remove_label
+
+    def truncated_response(client, number, name):
+        remove_label(client, number, name)
+        b"\xe3".decode("utf-8")
+
+    monkeypatch.setattr(GithubStructureClient, "remove_label", truncated_response)
+    code, result = world.write("work", "pause", "iss-3")
+    assert (code, result["status"]) == (6, "partial"), result
+    assert [effect["status"] for effect in result["effects"]] == ["unknown", "not_attempted"]
+    assert result["recovery"]["instructions"]
+    assert len(world.writes()) == 1 and MARK not in world.fake().issue(3).labels
+    assert world.run("active", "show")[1]["data"]["selection"]["scope_id"] == "iss-00003"
+
+
+@pytest.mark.parametrize("case", ["before", "after", "skipped", "missing", "memory", "denied", "link"])
 def test_races_and_incomplete_effects(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     from spec_dock.runtime.infra.github_snapshot import Reflection, StructureSnapshotService
     from spec_dock.runtime.infra.github_structure import GithubStructureClient
@@ -205,6 +225,17 @@ def test_races_and_incomplete_effects(world: WriteWorld, monkeypatch: pytest.Mon
             return Reflection(service.store.load()[0], tuple(changes)) if case == "skipped" else Reflection(None, ())
 
         monkeypatch.setattr(StructureSnapshotService, "reflect_writes", fail_reflection)
+    elif case == "memory":
+        from spec_dock.runtime.infra import github_snapshot
+
+        write_json = github_snapshot._write_json
+
+        def disk_full(descriptor, name, data):
+            if name == github_snapshot.SNAPSHOT_FILE and MARK not in world.fake().issue(3).labels:
+                raise OSError("disk full")
+            write_json(descriptor, name, data)
+
+        monkeypatch.setattr(github_snapshot, "_write_json", disk_full)
     elif case == "denied":
 
         def deny(store, handle):
