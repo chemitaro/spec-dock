@@ -18,7 +18,7 @@ import pytest
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, closed, node, snapshot
-from tests.support.dashboard_gantt import large_observation
+from tests.support.dashboard_gantt import large_observation, progress_observation
 from tests.support.dashboard_site import register, write_snapshot
 from tests.unit.application.test_dashboard_http import _cycle_structure
 
@@ -93,6 +93,8 @@ def congestion():
         node(83, "issue", parent=80, blocked_by=(82,)),
         node(84, "epic", parent=1),
         node(85, "issue", parent=84, blocked_by=(81,)),
+        node(87, "epic", parent=1),
+        node(86, "issue", parent=87, blocked_by=(82,)),
     )
 
 
@@ -101,6 +103,18 @@ def closed_cycle():
 
     data = snapshot(closed(6, "initiative"), closed(7, "initiative"))
     return apply_changes(data, [AddBlockedBy(6, 7), AddBlockedBy(7, 6)], at=data.fetched_at, command="fixture")
+
+
+def use_alternating_widths(page):
+    page.locator("a.tab:visible").first.click()
+    page.wait_for_selector(".gx-box")
+    page.evaluate("""async () => {
+        const view = (await import("/assets/views/gantt.js")).default;
+        const render = view.render;
+        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
+    }""")
+    page.locator('a.tab:visible[href$="/gantt"]').click()
+    page.wait_for_selector(".gt-world")
 
 
 def check_selection(page, output, capture):
@@ -155,6 +169,56 @@ def check_bundle_focus(page):
     assert traced.get_attribute("data-route") == first.get_attribute("data-bundle")
 
 
+def check_progress(page, base, output, capture, width, theme):
+    name = f"progress-{width}-{theme}"
+    url = f"{base}/r/github.com/o/progress/"
+    page.goto(url)
+    page.wait_for_selector(".gx-fh")
+    page.mouse.move(0, 0)
+    page.evaluate("""()=>document.querySelector('.tools-pc [data-range="all"]').click()""")
+    page.wait_for_selector('.gx-fh[data-id="epic-00021"]')
+    reference = page.evaluate("window.graphMarks()")
+    capture(output / f"{name}-graph.png")
+    page.locator('.gx-fh[data-id="epic-00021"]').press("Space")
+    page.wait_for_selector('.gx-frame.is-sel[data-id="epic-00021"]')
+    capture(output / f"{name}-graph-selected.png")
+    page.goto(url + "gantt")
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    page.wait_for_selector('[data-number="22"]')
+    page.evaluate("window.progressReady()")
+    results = page.evaluate("window.progressAudit", reference)
+    assert len(results) == 14
+    for kind in ("init-", "epic-"):
+        assert {entry["st"] for key, entry in results.items() if key.startswith(kind)} == {
+            "ready",
+            "doing",
+            "blocked",
+            "unknown",
+            "done",
+        }
+    (output / f"{name}.json").write_text(json.dumps(results, ensure_ascii=False))
+    capture(output / f"{name}.png")
+    page.evaluate("window.progressInteractions", reference)
+    capture(output / f"{name}-selected.png")
+    page.keyboard.press("Escape")
+    page.wait_for_selector('[data-highlight="selected"]', state="detached")
+    page.wait_for_function(
+        """()=>getComputedStyle(document.querySelector('[data-number="21"] .gt-box')).opacity==="0.45" """
+    )
+    page.evaluate("window.progressAudit", reference)
+    page.evaluate("window.checkRange('next')")
+    page.locator("[data-expand]").click()
+    page.wait_for_selector('[data-number="41"]')
+    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "1/4"
+    page.evaluate("window.progressAudit", reference)
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    page.evaluate("window.progressReady()")
+    page.evaluate("window.progressAudit", reference)
+    capture(output / f"{name}-restored.png")
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []
@@ -195,6 +259,7 @@ def exercise(browser, base, output, state):
     for width, theme in [(w, t) for w in (1440, 390) for t in ("light", "dark")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
+        check_progress(page, base, output, capture, width, theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
         help_button = page.get_by_role("button", name="凡例", exact=True)
@@ -215,6 +280,10 @@ def exercise(browser, base, output, state):
             page.wait_for_selector('[data-range="all"][aria-checked="true"]', state="attached")
             page.wait_for_selector(".gt-world")
         page.evaluate("window.checkColors()")
+        for phase in ("expanded", "folded", "reopened"):
+            page.evaluate("window.checkFold", phase)
+            capture(output / f"endpoints-{phase}-{width}-{theme}.png")
+        page.evaluate("window.restoreColors()")
         page.evaluate("window.gridAudit()")
         capture(output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
@@ -258,15 +327,7 @@ def exercise(browser, base, output, state):
     page.evaluate("window.checkViewport()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     uniform = page.evaluate("window.checkScale(false)")
-    page.locator("a.tab:visible").first.click()
-    page.wait_for_selector(".gx-box")
-    page.evaluate("""async () => {
-        const view = (await import("/assets/views/gantt.js")).default;
-        const render = view.render;
-        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
-    }""")
-    page.locator('a.tab:visible[href$="/gantt"]').click()
-    page.wait_for_selector(".gt-world")
+    use_alternating_widths(page)
     assert page.evaluate("window.checkScale(true)") == uniform
     page.goto(f"{base}/r/github.com/o/cycle/gantt")
     page.wait_for_selector('[data-code="DEPENDENCY_CYCLE"]')
@@ -321,6 +382,14 @@ def exercise(browser, base, output, state):
         page.locator(f'[data-number="{number}"]').evaluate('el=>el.scrollIntoView({block:"center"})')
         capture(output / f"crowd-{number}.png")
         (output / f"crowd-{number}.json").write_text(json.dumps(routes))
+        if number == 85:
+            page.locator('[data-toggle="80"]').click()
+            page.wait_for_selector('[data-number="80"] .gt-anchor [data-proxy="1"]')
+            assert page.locator(".gt-pair").count() == 0
+            page.evaluate("window.auditArrows", pairs)
+            capture(output / "crowd-proxy.png")
+            page.locator('[data-toggle="80"]').click()
+            page.wait_for_selector('[data-number="81"]')
         if number in (34, 77):
             page.locator(".gt-relations summary").click()
             check_bundle_focus(page)
@@ -332,6 +401,9 @@ def exercise(browser, base, output, state):
                 )
                 capture(output / f"focus-{number}-{index}.png")
             page.locator(".gt-relations summary").click()
+    page.evaluate("window.checkProxyColumn(48)")
+    use_alternating_widths(page)
+    page.evaluate("window.checkProxyColumn(72)")
     response = page.request.get(f"{base}/api/v1/r/github.com/o/r/gantt?range=all")
     assert response.ok
     edges = response.json()["gantt"]["edges"]
@@ -376,6 +448,7 @@ def main():
         for name, data in [
             ("r", large_observation()),
             ("colors", colors()),
+            ("progress", progress_observation()),
             ("crowd", congestion()),
             ("cycle", _cycle_structure()),
             ("pair", _cycle_structure(inherited=False)),
