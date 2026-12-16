@@ -48,8 +48,8 @@ window.measureGantt=async()=>{
   await measure("replace",()=>row(59),()=>picked(59) && find(".gt-prereq"));
   await measure("clear",()=>row(59),()=>!find(".gt-link")&&!find(".gt-prereq"));
   const scroll=find(".gt-scroll");
-  await measure("vertical",()=>{scroll.scrollTop=3800;},()=>scroll.scrollTop===3800);
-  await measure("horizontal",()=>{scroll.scrollLeft=800;},()=>scroll.scrollLeft===800);
+  await measure("vertical",()=>{scroll.scrollTop=scroll.scrollHeight;},()=>scroll.scrollTop+scroll.clientHeight===scroll.scrollHeight);
+  await measure("horizontal",()=>{scroll.scrollLeft=scroll.scrollWidth;},()=>scroll.scrollLeft+scroll.clientWidth===scroll.scrollWidth);
   check(Math.abs(find(".gt-label").getBoundingClientRect().left-scroll.getBoundingClientRect().left)<2,"sticky");
   scroll.scrollTo(0,0);
   await measure("withNews",()=>{
@@ -183,3 +183,24 @@ window.checkColors=async()=>{
   find('[data-number="58"]').scrollIntoView({block:"center"});
   await frame();
 };
+
+window.density=async()=>{
+  await until(()=>commands()===1,"initial commands");
+  await window.checkRange("all");
+  hit("[data-expand]");
+  await until(()=>commands()===5 && all(".gt-marks .orca-mark").length===6,"individual marks");
+  return densityMetrics();
+};
+function densityMetrics(){
+  const scroll=find(".gt-scroll"), rect=el=>el.getBoundingClientRect();
+  const {left,top}=rect(scroll), x=rect(find(".gt-axis .gt-label")).right, y=rect(find(".gt-axis")).bottom;
+  const rows=all(".gt-row"), scopes=all(".gt-row[data-number]");
+  check(scopes.length===537 && new Set(scopes.map(el=>el.dataset.number)).size===537,"unique scopes");
+  check(!scroll.scrollLeft&&!scroll.scrollTop&&!find("[data-highlight]"),"origin");
+  const visible=rows.filter(el=>rect(el).top>=y&&rect(el).bottom<=top+scroll.clientHeight);
+  const ticks=all(".gt-tick").filter(el=>rect(el).left>=x&&rect(el).right<=left+scroll.clientWidth);
+  return {rows:rows.length,scopes:scopes.length,groups:rows.length-scopes.length,
+    visible:visible.length,visibleScopes:visible.filter(el=>el.dataset.number).length,columns:ticks.length,
+    height:scroll.scrollHeight,width:scroll.scrollWidth,axis:rect(find(".gt-axis")).height,
+    body:rows.reduce((v,r)=>v+rect(r).height,0),marks:all(".gt-marks .orca-mark").length,commands:commands()};
+}

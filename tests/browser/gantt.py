@@ -95,20 +95,21 @@ def exercise(browser, base, output, state):
         browser.version,
         flush=True,
     )
-    for width, theme in [(1440, "light"), (390, "dark")]:
+    for width, theme in [(w, t) for w in (1440, 390) for t in ("light", "dark")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
         page.evaluate("window.checkColors()")
-        page.screenshot(path=output / f"colors-{width}.png")
+        page.screenshot(path=output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
         page.wait_for_selector(".gx-box")
-        page.screenshot(path=output / f"reference-{width}.png")
+        (output / f"reference-{width}-{theme}.html").write_text(page.content())
+        page.screenshot(path=output / f"reference-{width}-{theme}.png")
         for repo, count in [("pair", 2), ("cycle", 5), ("hidden", 2), ("empty", 0)]:
             for embed in ("", "?embed=1"):
                 page.goto(f"{base}/r/github.com/o/{repo}/gantt{embed}")
-                page.wait_for_selector("[data-range]")
+                page.wait_for_selector("[data-range]", state="attached")
                 for span in ("now", "next", "all"):
                     page.evaluate("span=>window.checkRange(span)", span)
                     notices = page.locator('#notices [data-code="DEPENDENCY_CYCLE"]')
@@ -129,10 +130,10 @@ def exercise(browser, base, output, state):
                         assert "対象なし" in page.locator("#view").inner_text()
                 if repo == "cycle" and not embed:
                     page.evaluate("window.expandCycle()")
-                    page.screenshot(path=output / f"cycle-{width}.png")
+                    page.screenshot(path=output / f"cycle-{width}-{theme}.png")
                     page.locator("a.tab:visible").first.click()
                     page.wait_for_selector('[data-view="graph"]')
-                    page.screenshot(path=output / f"graph-{width}.png")
+                    page.screenshot(path=output / f"graph-{width}-{theme}.png")
                     page.go_back()
                     page.wait_for_selector(".gt-world")
                     page.go_forward()
@@ -159,6 +160,11 @@ def exercise(browser, base, output, state):
     assert not errors
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(color_scheme="light")
+    page.goto(f"{base}/r/github.com/o/r/gantt")
+    density = page.evaluate("window.density()")
+    print("density", density, flush=True)
+    page.screenshot(path=output / "density.png")
+    (output / "density.json").write_text(json.dumps(density))
     values: dict[str, list[float]] = {}
     for run in range(3):
         page.goto(f"{base}/r/github.com/o/r/gantt")
@@ -166,6 +172,12 @@ def exercise(browser, base, output, state):
         print(json.dumps(result), flush=True)
         for key, value in result.items():
             values.setdefault(key, []).append(value)
+        print(
+            "routes",
+            page.locator(".gt-link").evaluate_all(
+                """els=>els.map(el=>[el.dataset.pairs,el.querySelector("path").getAttribute("d")])"""
+            ),
+        )
         page.screenshot(path=output / f"large-{run}.png")
     print("median/max", json.dumps({k: [statistics.median(v), max(v)] for k, v in values.items()}), flush=True)
     assert not errors, errors
