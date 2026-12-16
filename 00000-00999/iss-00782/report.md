@@ -89,3 +89,9 @@ chemitaro/iss-00782。開始時の HEAD・clean・9件の仕様ハッシュ・im
 ## 統括による変更（2026-12-16、本人の t-5cwq の答え）
 
 本人が t-5cwq で iphone（出先で iPhone でも見えるようにする）を選んだ（CTO の status msg_221a78dec1fd）。スマホの幅の要件の「仮置き・未採用」を「採用」に直し、未決の問い（questions）から外した。要件・受け入れの中身は変えていないので、仕様の審査はやり直していない。plan.cue の mobile の戻し方は記録として残した。
+
+### S-05 の結果
+
+- 555f80f4fed78b85124fe81c3a449df9bda17231。uv run pytest tests/unit/domain tests/unit/application tests/unit/infra tests/cli_runtime -k todo は133件成功、make lint は全項目成功、各 exit 0。
+- uv run pytest tests/unit/cue tests/unit/commands tests/cli_runtime tests/unit/infra/test_issue436_docs.py tests/integration/test_cli_docs_vnext.py tests/integration/test_issue748_distribution.py は2799成功・2失敗・7 skip、exit 1。test_issue436_every_command の canonical handler 数を68→69、test_issue440_schema3_stops の該当数を80→81に修正し、失敗2件の個別試験は成功。上記に -rs を付けて再実行し2801成功・7 skip、exit 0。未導入の native fish だけが skip。候補 wheel で Bash・Zsh 実補完、fish 生成スクリプトの todo collect、--expect-revision、done/cancel の --expect-collection を別途確認し成功。ログは .workbench/implement/iss-00782/{extra,extra-green}.log。
+- 統括の採用連絡 msg_c94977c097b0 後も scope check iss-00782 --offline --json 成功。390 CSS px は採用済み。実装担当は仕様3件を編集していない。
