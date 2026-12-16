@@ -3,9 +3,9 @@
   "id": "t-vhzk",
   "title": "ほかの Mac から「VS Code で開く」を押し、Remote-SSH で worktree が開くか確かめる",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-04T20:04:47Z",
-  "updated_at": "2026-12-16T07:19:51Z",
+  "updated_at": "2026-12-16T07:29:46Z",
   "origin": {
     "by": "agent",
     "role": "task-owner"
@@ -38,7 +38,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-16T07:29:46Z",
+    "by": "agent",
+    "role": "CTO",
+    "choice": "check",
+    "note": "本人の回答（2026-12-16、CTOのチャットで）：別のMacから「VS Code で開く」が適切に動作することを確認済み。iss-00709の受け入れの残りを満たした。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-04T20:04:47Z",
@@ -64,6 +71,15 @@
         "options",
         "recommendation"
       ]
+    },
+    {
+      "at": "2026-12-16T07:29:46Z",
+      "by": "agent",
+      "role": "CTO",
+      "action": "done",
+      "target": null,
+      "note": "本人の回答（2026-12-16、CTOのチャットで）：別のMacから「VS Code で開く」が適切に動作することを確認済み。iss-00709の受け入れの残りを満たした。",
+      "fields": []
     }
   ]
 }
