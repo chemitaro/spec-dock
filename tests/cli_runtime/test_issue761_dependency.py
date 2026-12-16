@@ -96,6 +96,7 @@ def test_duplicate_preview_and_partial_repair_of_existing_cycles(world: WriteWor
     args = ("--from", "iss-5", "--to", "iss-4")
     code, planned = world.run("dependency", "add", *args, "--dry-run")
     assert (code, planned["status"]) == (0, "planned")
+    assert planned["data"]["result"]["would_change"] is False and planned["effects"] == []
     assert world.run("dependency", "add", *args)[1]["status"] == "unchanged"
     assert not world.writes()
     assert world.run("dependency", "remove", *args)[0] == 0

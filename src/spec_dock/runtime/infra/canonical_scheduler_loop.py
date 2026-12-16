@@ -163,6 +163,9 @@ class LoopScheduler:
         self.state_root = state_root
         self.spawn = spawn
 
+    def preflight(self, spec: SchedulerSpec) -> None:
+        del spec
+
     def needs_change(self, spec: SchedulerSpec) -> bool:
         del spec
         return not runner_running(self.state_root)

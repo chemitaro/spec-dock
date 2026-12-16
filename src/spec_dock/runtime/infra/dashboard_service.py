@@ -9,9 +9,7 @@ package's version again, so a running server can see an upgrade.
 from __future__ import annotations
 
 from importlib.metadata import PackageNotFoundError, version
-import plistlib
 import shlex
-import subprocess
 import time
 from typing import TYPE_CHECKING, Literal
 
@@ -32,10 +30,12 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     SchedulerObservation,
     write_atomic,
 )
+from spec_dock.runtime.infra.service_guard import DEFAULT_RUNNER, blocked, read_plist
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+    import subprocess
 
     from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec
     from spec_dock.runtime.infra.runtime_environment import RuntimeEnvironment
@@ -57,7 +57,7 @@ class DashboardLaunchdService(LaunchdScheduler):
         *,
         agents_dir: Path,
         uid: int | None = None,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         super().__init__(agents_dir=agents_dir, label=DASHBOARD_LAUNCHD_LABEL, uid=uid, runner=runner, sleep=sleep)
@@ -70,10 +70,7 @@ class DashboardLaunchdService(LaunchdScheduler):
         return dashboard_launchd_plist(_dashboard(spec), label=self.label)
 
     def recorded_settings(self) -> ServiceSettings | None:
-        try:
-            arguments = plistlib.loads(self.plist.read_bytes()).get("ProgramArguments")
-        except (OSError, ValueError, plistlib.InvalidFileException):
-            return None
+        arguments = read_plist(self.plist).get("ProgramArguments")
         return service_settings(arguments) if isinstance(arguments, list) else None
 
 
@@ -84,7 +81,7 @@ class DashboardSystemdService(SystemdScheduler):
         self,
         *,
         unit_dir: Path,
-        runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+        runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
     ) -> None:
         # One unit and no timer: `timer` names the service so inherited lookups never reach a timer file.
         super().__init__(
@@ -104,6 +101,8 @@ class DashboardSystemdService(SystemdScheduler):
         return dashboard_systemd_unit(_dashboard(spec)).encode()
 
     def needs_change(self, spec: SchedulerSpec) -> bool:
+        if blocked(self.runner):
+            return True
         try:
             if self.path.read_bytes() != self._unit(spec):
                 return True
@@ -112,6 +111,7 @@ class DashboardSystemdService(SystemdScheduler):
         return self._active() is False
 
     def ensure(self, spec: SchedulerSpec) -> EnsureOutcome:
+        self.preflight(spec)
         existed = self.path.exists()
         was_active = self._active()
         changed = write_atomic(self.path, self._unit(spec))
@@ -124,10 +124,12 @@ class DashboardSystemdService(SystemdScheduler):
         return "updated" if existed else "created"
 
     def kick(self, spec: SchedulerSpec) -> None:
+        self.preflight(spec)
         del spec
         self._systemctl("restart", self.service, check=True)
 
     def remove(self, spec: SchedulerSpec) -> bool:
+        self.preflight(spec)
         del spec
         existed = self.path.exists()
         disabled = self._systemctl("disable", "--now", self.service)

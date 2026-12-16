@@ -155,3 +155,129 @@ def test_readonly_previews_preserve_readiness_and_leave_all_inputs_unchanged(
     if command[1] == "check":
         assert payload["data"]["result"]["ready"] is False
     assert tree_digest(world.main) == before and world.writes() == [] and world.changesets() == []
+
+
+@pytest.mark.parametrize(
+    ("action", "present", "would_change", "notice"),
+    [
+        ("add", False, True, ""),
+        ("add", True, False, "登録済み・変更なし"),
+        ("remove", True, True, ""),
+        ("remove", False, False, "未登録・変更なし"),
+    ],
+)
+def test_preview_direct_dependency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+    present: bool,
+    would_change: bool,
+    notice: str,
+) -> None:
+    world = _world(tmp_path, monkeypatch, capsys)
+    if present:
+        world.edit(lambda fake: fake.block(2, by=4))
+    before = _catalog(world)
+    declared = ["epic-00004"] if present else []
+    args = ["dependency", action, "--from", "epic-2", "--to", "epic-4", "--dry-run"]
+    if action == "remove" and not present:
+        args.append("--missing-ok")
+
+    def check_state() -> None:
+        assert world.fake().issue(2).blocked_by == ([["example/repo", 4]] if present else [])
+        code, listing = world.run("dependency", "list", "epic-2", "--view", "declared")
+        assert code == 0 and listing["data"]["result"]["declared"] == declared
+        assert world.writes() == [] and _catalog(world) == before
+
+    for _ in range(2):
+        code, payload = world.run(*args)
+        assert (code, payload["status"], payload["error"]) == (0, "planned", None), payload
+        data = payload["data"]["result"]
+        assert data["scope_id"] == "epic-00002" and data["declared"] == declared
+        assert data["can_apply"] is True and data["changed"] is False
+        assert data["would_change"] is would_change
+        effect = {"kind": "dependency-edge", "status": "planned", "target": "epic-00002->epic-00004"}
+        assert payload["effects"] == ([effect] if would_change else [])
+        check_state()
+
+    assert main(["--project", str(world.main), *args]) == 0
+    output = capsys.readouterr().out.splitlines()
+    assert output[0] == f"spec-dock: planned (dependency {action})"
+    assert [line for line in output if "変更なし" in line] == ([notice] if notice else [])
+    check_state()
+
+
+@pytest.mark.parametrize(
+    ("action", "present", "changed", "saved"),
+    [
+        ("add", False, True, True),
+        ("add", True, False, True),
+        ("remove", True, True, False),
+        ("remove", False, False, False),
+    ],
+)
+def test_execute_direct_dependency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+    present: bool,
+    changed: bool,
+    saved: bool,
+) -> None:
+    world = _world(tmp_path, monkeypatch, capsys)
+    if present:
+        world.edit(lambda fake: fake.block(2, by=4))
+    options = ["--missing-ok"] if action == "remove" and not present else []
+    code, payload = world.run("dependency", action, "--from", "epic-2", "--to", "epic-4", *options)
+    status = "succeeded" if changed else "unchanged"
+    assert (code, payload["status"], payload["error"]) == (0, status, None)
+    data = payload["data"]["result"]
+    assert data["changed"] is changed and "would_change" not in data
+    assert payload["effects"] == [{"kind": "dependency-edge", "status": status, "target": "epic-00002->epic-00004"}]
+    assert len(world.writes()) == int(changed)
+    assert world.fake().issue(2).blocked_by == ([["example/repo", 4]] if saved else [])
+
+
+@pytest.mark.parametrize(
+    ("action", "exit_code", "error"), [("remove", 4, "SCOPE_NOT_FOUND"), ("add", 3, "PRECONDITION_FAILED")]
+)
+def test_rejected_dependency_has_no_change_forecast(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    action: str,
+    exit_code: int,
+    error: str,
+) -> None:
+    world = _world(tmp_path, monkeypatch, capsys)
+    if action == "add":
+        world.edit(lambda fake: fake.block(4, by=2))
+    for options in (("--dry-run",), ()):
+        code, payload = world.run("dependency", action, "--from", "epic-2", "--to", "epic-4", *options)
+        assert (code, payload["status"], payload["error"]["code"], payload["effects"]) == (
+            exit_code,
+            "failed",
+            error,
+            [],
+        )
+        if action == "add":
+            assert "DEPENDENCY_CYCLE" in payload["error"]["message"]
+        assert "would_change" not in payload["data"].get("result", {})
+        assert world.writes() == [] and world.fake().issue(2).blocked_by == []
+        assert world.fake().issue(4).blocked_by == ([["example/repo", 2]] if action == "add" else [])
+
+
+def test_inherited_dependency_can_still_be_declared_directly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    world = _world(tmp_path, monkeypatch, capsys)
+    world.edit(lambda fake: fake.block(2, by=4))
+    code, payload = world.run("dependency", "add", "--from", "iss-3", "--to", "epic-4", "--dry-run")
+    assert (code, payload["status"]) == (0, "planned")
+    data = payload["data"]["result"]
+    assert data["declared"] == [] and data["effective"] == ["epic-00004"]
+    assert data["would_change"] is True and world.writes() == []

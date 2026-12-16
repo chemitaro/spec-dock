@@ -231,6 +231,11 @@ _GITHUB_RECOVERY: Final[Mapping[str, str]] = {
 GITHUB_UNAVAILABLE_RECOVERY: Final = _GITHUB_RECOVERY[GITHUB_UNAVAILABLE]
 
 
+def launchd_context_error(error: Exception) -> CanonicalCommandError:
+    step = "Retry outside pytest with your account HOME and the default or previously registered state root."
+    return CanonicalCommandError("LAUNCHD_CONTEXT_MISMATCH", str(error), recovery=(step,), details={"next_step": step})
+
+
 class CanonicalCommandError(Exception):
     """A canonical command stopped before writing; dispatch renders it with its next step."""
 
