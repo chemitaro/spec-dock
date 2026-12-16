@@ -16,25 +16,24 @@ export function scale(max, width = () => 48) {
 
 export function prepare(chart, open, width) {
   const roots = [], loose = [], outside = [];
-  let max = 0;
-  for (const n of chart.nodes) {
-    n.children = [];
-    if (n.stage) max = Math.max(max, n.stage);
-  }
+  for (const n of chart.nodes) n.children = [];
   for (const n of chart.nodes) {
     if (!n.id) outside.push(n);
     else if (n.parent) chart.byNumber.get(n.parent).children.push(n);
     else (n.kind === "initiative" ? roots : loose).push(n);
   }
+  // Only leaves in this range consume columns. Folding changes rows, never the axis.
+  const stages = new Set(chart.nodes.filter(n => n.id && !n.children.length && n.stage).map(n => n.stage));
+  const columns = new Map([...stages].sort((a,b) => a-b).map((stage,i) => [stage,i+1]));
+  const max = columns.size;
   const compare = (a,b) => (a.stage ?? Infinity) - (b.stage ?? Infinity)
     || (a.start ?? Infinity) - (b.start ?? Infinity) || a.number - b.number;
   function visit(n) {
     n.children.forEach(visit);
     n.children.sort(compare);
-    const positions = [n.stage,...n.children.flatMap(k=>[k.first,k.last])].filter(Boolean);
-    n.first = positions.length ? Math.min(...positions) : null;
-    n.last = positions.length ? Math.max(...positions) : null;
-    n.unplaced = !n.stage || n.children.some(k=>k.unplaced);
+    const leaf = columns.get(n.stage) ?? max+1;
+    n.first = n.children.length ? Math.min(...n.children.map(k => k.first)) : leaf;
+    n.col = n.children.length ? Math.max(...n.children.map(k => k.col)) : leaf;
     if (n.kind === "issue") {
       n.start = n.end = n.stage;
       n.unknown = Number(!n.stage);
@@ -53,7 +52,7 @@ export function prepare(chart, open, width) {
     if (!kids.has(s.parent_id)) kids.set(s.parent_id,[]);
     kids.get(s.parent_id).push(s);
   }
-  Object.assign(chart, { roots, loose, outside, desc:descendants({kids}), max, axis:scale(max+1,width) });
+  Object.assign(chart, { roots, loose, outside, desc:descendants({kids}), columns, max, axis:scale(max+1,width) });
 }
 
 // Every real endpoint has exactly one visible owner, including recursively hidden groups.
@@ -131,10 +130,11 @@ export function explanation(n,chart) {
   const identity = `#${n.number} ${esc(n.title)} · ${esc(n.kind)} ${esc(n.id || "")}`;
   if (!n.id) return `<div>${status}</div>${identity} ${diagnosis.join(" ")}`;
   const s = chart.byId.get(n.id), human = humanCount(s).count;
-  const work = n.summary ? `作業 ${n.start ? n.start+"〜"+n.end : "なし"} ${n.unknown ? "判明分・未定"+n.unknown+"件" : ""} 完了位置 ${n.stage ?? "未定"}` : "";
+  const column = n.col > chart.max ? "未定" : n.col;
+  const work = n.summary ? `作業 ${n.start ? chart.columns.get(n.start)+"〜"+chart.columns.get(n.end) : "なし"} ${n.unknown ? "判明分・未定"+n.unknown+"件" : ""} 計算段・完了位置 ${n.stage ?? "未定"}` : `計算段 ${n.stage ?? "未定"}`;
   return `${identity}<br>${esc(STATES[n.state].label)} · ${status} ${diagnosis.join(" ")}
     ${esc(idleText(s,chart.byId))} PR ${esc(s.pr?.state || s.merge || "—")} 後続 ${s.downstream ?? 0} 人 ${human}
-    <br>着手の順 ${n.stage ?? "未定"} ${summary(n)} ${work}
+    <br>表示列 ${column} ${summary(n)} ${work}
     <br>${counts(n.incoming,"入")} ${counts(n.outgoing,"出")} ${details(n)}`;
 }
 
@@ -142,7 +142,7 @@ const short = n => n>999 ? "999+" : n;
 function rowHtml(row, chart, open) {
   if (row.heading) return `<h3 class="gt-heading">${row.heading}</h3>`;
   const { n, key, depth } = row, { axis, byId } = chart;
-  const attrs = n?.id ? `data-number="${n.number}" data-stage="${n.stage ?? ""}" tabindex="0"` : "";
+  const attrs = n?.id ? `data-number="${n.number}" data-stage="${n.col > chart.max ? "" : n.col}" tabindex="0"` : "";
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button>` : "";
   const c = n?.summary?.counts, s = byId.get(n?.id), human = s && humanCount(s).count;
   const title = n ? `<span class="gt-name" tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}">
@@ -151,10 +151,10 @@ function rowHtml(row, chart, open) {
     ${human ? `<small>人 ${human}</small>` : ""}
     <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
   const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span></div>` : "";
-  const stage = n?.stage || axis.max;
+  const stage = n?.col ?? axis.max;
   let frame = "", ratio = "";
   if (n?.summary) {
-    const a = n.first || axis.max, z = n.unplaced ? axis.max : n.last;
+    const a = n.first, z = n.col;
     const span = axis.interval(a,z), pad = 2*depth;
     frame = frameShell(s," gt-frame",`data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
     const {cnt,total} = tally(chart,n.id);

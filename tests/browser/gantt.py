@@ -215,6 +215,10 @@ def exercise(browser, base, output, state):
             page.wait_for_selector('[data-range="all"][aria-checked="true"]', state="attached")
             page.wait_for_selector(".gt-world")
         page.evaluate("window.checkColors()")
+        for phase in ("expanded", "folded", "reopened"):
+            page.evaluate("window.checkFold", phase)
+            capture(output / f"endpoints-{phase}-{width}-{theme}.png")
+        page.evaluate("window.restoreColors()")
         page.evaluate("window.gridAudit()")
         capture(output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
@@ -321,6 +325,14 @@ def exercise(browser, base, output, state):
         page.locator(f'[data-number="{number}"]').evaluate('el=>el.scrollIntoView({block:"center"})')
         capture(output / f"crowd-{number}.png")
         (output / f"crowd-{number}.json").write_text(json.dumps(routes))
+        if number == 85:
+            page.locator('[data-toggle="80"]').click()
+            page.wait_for_selector('[data-number="80"] .gt-anchor [data-proxy="1"]')
+            assert page.locator(".gt-pair").count() == 0
+            page.evaluate("window.auditArrows", pairs)
+            capture(output / "crowd-proxy.png")
+            page.locator('[data-toggle="80"]').click()
+            page.wait_for_selector('[data-number="81"]')
         if number in (34, 77):
             page.locator(".gt-relations summary").click()
             check_bundle_focus(page)

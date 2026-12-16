@@ -150,8 +150,8 @@ window.geometry = ()=>{
   const ticks=all(".gt-tick");
   for(const row of all(".gt-row[data-number]")) {
     const stage=Number(row.dataset.stage);
-    if(!stage)continue;
-    check(Math.abs(center(row.querySelector(".gt-end"))-center(ticks[stage-1]))<1,"off-center #"+row.dataset.number);
+
+    check(Math.abs(center(row.querySelector(".gt-end"))-center(stage?ticks[stage-1]:ticks.at(-1)))<1,"off-center #"+row.dataset.number);
   }
 };
 // Compare painted SVG endpoints in screen coordinates with independently measured DOM boxes.
@@ -179,8 +179,10 @@ function checkLines(folded=false,expected=null) {
 function checkFrames(folded=false) {
   const ticks=all(".gt-tick").map(el=>el.getBoundingClientRect());
   const row=n=>find(`[data-number="${n}"]`);
-  for(const [n,last,end,depth] of [[1,219,3,0],[4,folded?4:59,2,1],[22,219,3,1]]){
-    const rect=row(n).querySelector(".gt-frame").getBoundingClientRect();
+  for(const [n,last,end,depth] of [[1,219,3,0],[4,folded?4:59,1,1],[22,219,3,1]]){
+    const box=row(n).querySelector(".gt-frame");
+    check(ticks.length===3 && box.dataset.interval==="1-"+end,"interval #"+n);
+    const rect=box.getBoundingClientRect();
     const bottom=row(last).closest(".gt-unit").getBoundingClientRect().bottom;
     const near=(a,b)=>Math.abs(a-b)<1;
     check(near(rect.top,row(n).getBoundingClientRect().top) && near(rect.bottom,bottom-depth) &&
@@ -238,15 +240,29 @@ window.checkColors=async()=>{
   }
   hit('[data-number="218"]');
   await until(()=>all(".gt-link").length===2,"mixed");
-  check(all(".gt-link.is-done").length===1,"single dashed");
-  hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2 && find(".gt-hidden"),"folded");
-  check(find(".gt-link.is-done") && find(".gt-link.is-wait"),"separate finished and waiting");
+};
+window.checkFold=async phase=>{
+  const folded=phase==="folded";
+  if(phase!=="expanded") hit('[data-toggle="4"]');
+  await until(()=>all(".gt-link").length===2 && all(".gt-pair").length===(folded?2:0),phase);
   await frame(); await frame();
-  checkLines(true);
-  checkFrames(true);
-  hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2&&!find(".gt-hidden"),"expand again");
+  check(find('.gt-link.is-wait[data-pairs="58→218"]') && find('.gt-link.is-done[data-pairs="59→218"]'),"mixed edges");
+  check(all(".gt-hidden").length===(folded?4:0),"proxy count");
+  window.geometry();
+  checkLines(folded,["58→218","59→218"]);
+  checkFrames(folded);
+  if(folded) {
+    hit(".gt-relations summary");
+    for(const button of all("[data-bundle]")){
+      button.click();
+      await frame();
+      const pair=find(`[data-pair="${button.dataset.bundle}"]`);
+      check(pair.querySelectorAll(".gt-traced").length===2 && find(".gt-link.gt-traced").dataset.route===button.dataset.bundle,"pair focus");
+    }
+    hit(".gt-relations summary");
+  }
+};
+window.restoreColors=async()=>{
   const button = find('[data-agents="58"]');
   button.focus();
   button.click();
@@ -279,7 +295,10 @@ function densityMetrics(){
   check(!scroll.scrollLeft&&!scroll.scrollTop&&!find("[data-highlight]"),"origin");
   const visible=rows.filter(el=>rect(el).top>=y&&rect(el).bottom<=top+scroll.clientHeight);
   const ticks=all(".gt-tick").slice(0,-1).filter(el=>rect(el).left>=x&&rect(el).right<=left+scroll.clientWidth);
-  return {rows:rows.length,scopes:scopes.length,groups:rows.length-scopes.length,
+  const totalColumns=all(".gt-tick").length-1;
+  check(all(".gt-tick").every(t=>rect(t).width===48),"column width");
+  check(ticks.length>=Math.min(23,totalColumns),"fewer complete columns");
+  return {totalColumns,rows:rows.length,scopes:scopes.length,groups:rows.length-scopes.length,
     visible:visible.length,visibleScopes:visible.filter(el=>el.dataset.number).length,columns:ticks.length,
     height:scroll.scrollHeight,width:scroll.scrollWidth,axis:rect(find(".gt-axis")).height,
     body:rows.reduce((v,r)=>v+rect(r).height,0),marks:all(".gt-marks .orca-mark").length,commands:commands()};
