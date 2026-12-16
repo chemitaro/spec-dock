@@ -432,3 +432,35 @@ def sibling_observation():
         node(5, "issue", parent=4),
         node(6, "epic", parent=1),
     )
+
+
+def progress_observation():
+    """Both levels in each state, with cancellation, unknown and empty denominators."""
+    return snapshot(
+        node(10, "initiative"),
+        node(11, "epic", parent=10, title="閉じ待ちの長い題名" * 6),
+        closed(12, "issue", parent=11),
+        closed(13, "issue", parent=11, reason="not_planned"),
+        node(14, "epic", parent=10),
+        closed(20, "initiative"),
+        closed(21, "epic", parent=20),
+        closed(22, "issue", parent=21),
+        closed(23, "issue", parent=21, reason="not_planned"),
+        node(30, "initiative"),
+        closed(31, "epic", parent=30),
+        closed(32, "issue", parent=31),
+        closed(33, "issue", parent=31),
+        closed(34, "epic", parent=30),
+        node(40, "initiative"),
+        node(41, "epic", parent=40),
+        node(42, "issue", parent=41, in_progress=True),
+        closed(43, "issue", parent=41),
+        closed(44, "issue", parent=41, reason="not_planned"),
+        node(45, "issue", parent=41, state="closed"),
+        node(50, "initiative", blocked_by=(10,)),
+        node(51, "epic", parent=50, blocked_by=(11,)),
+        node(52, "issue", parent=51),
+        node(60, "initiative", blocked_by=(999,)),
+        node(61, "epic", parent=60, blocked_by=(999,)),
+        node(62, "issue", parent=61),
+    )

@@ -33,6 +33,8 @@ spec-dock canonical status --structure   # 上に加えて、Scope のディレ�
 - `canonical link` はクローンごとに1回で足ります。何度実行しても同じ結果です。`spec-dock worktree create` と `spec-dock work start` で作ったworktreeには、自動でリンクを置きます。`git worktree add` で作ったworktreeと新しいクローンでは、`canonical link` を1回実行します。
 - `canonical link` が書くもの：カタログのworktree（lock 付き）、`.git/info/exclude` の無視の3行、`.git/config` の取得の対象（`git remote set-branches --add origin spec-dock/canonical`）、手元のブランチ `spec-dock/canonical` の付け替え（`update-ref`）、リンク、状態の置き場の登録簿と基準、定期の実行（macOS は launchd、systemd の Linux はユーザーのタイマー、ほかは常駐のプロセス）。
 - `canonical link --no-schedule` は、登録簿に載せず、定期の実行も作りません（予行演習で使う）。基準は記録します。登録済みのカタログに `--no-schedule` を付けても登録は外れません。外すのは `canonical remove` です。
+- macOS では一時の `HOME` に変えても、同じ利用者の launchd ジョブを操作できます。再現には隔離したクローンと `canonical link --no-schedule` を使い、サービス管理コマンドは記録用の偽物に差し替えてください。pytest の外でも実ジョブの操作は避けてください。
+- `LAUNCHD_CONTEXT_MISMATCH`（終了3）が出たら、OS に登録された本人の HOME、通常の `~/Library/LaunchAgents` とその plist、既定の `~/.local/state/spec-dock` に戻してやり直してください。独自の `XDG_STATE_HOME` は、そのジョブの plist に同じ状態の置き場が記録済みの場合だけ使えます。
 - `canonical status` の項目：`catalog`、`link`、`exclude`、`access`、`tools`、`sync`、`changes`、`format`、`git`、`snapshot`、`structure`。問題ごとに `next_step` を示します。読むだけなので、問題があっても終了コード0です。
 - `structure` の形は `{status: ok / problem / unavailable, next_step, snapshot, anomalies: [{code, severity, message, details}]}` です（最初の版の `misplaced` は `anomalies` に置き換わりました）。`--structure` を付けたときだけ埋まります（`SCOPE_DIRECTORY_MISSING`、`SCOPE_ISSUE_MISSING`、`SCOPE_KIND_CHANGED`、`SCOPE_DIRECTORY_MISPLACED`）。
 - 取り外しは `spec-dock canonical remove --yes`（このクローンのリンク、カタログ、除外、登録を外す。未保存か未pushがあれば止まる。ブランチは消さない）。破壊的な操作なので、対象と結果を明示して指示します。

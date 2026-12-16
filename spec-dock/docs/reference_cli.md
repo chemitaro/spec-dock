@@ -113,6 +113,12 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 
 ARTIFACT_SCOPEの@rootはArtifact所有者だけで、Scope作成/Startの対象ではありません。通常操作はworkspaceの版4の新writer宣言を検証します。help/version/completion、raw doctor、installation、canonical check、canonical unregisterは各leafの限定的なcontextを使います。
 
+## macOS の常駐ジョブの保護
+
+`canonical link`（予行を含む）、最後のジョブを消す `canonical remove`、`dashboard service install` と `uninstall` は、本人の HOME と正規の `~/Library/LaunchAgents`、既定の状態の置き場か同じジョブに記録済みの置き場を確認します。plist 自体のリンクや新しい独自の置き場は使えません。`LAUNCHD_CONTEXT_MISMATCH`（終了3）なら本人の HOME と従来の設定に戻して再実行します。`work start` などの後続リンクでは警告になり、本体の成功と選択は残ります。
+
+一時 HOME では launchd を隔離できません。再現には隔離したクローンと `canonical link --no-schedule` を使います。pytest では実サービス管理コマンドを照会も含めて遮断します。子プロセスにも試験環境を継承し、手動再現では管理コマンドを記録用の偽物に差し替えてください。
+
 ## 依存の循環を調べて解消する
 
 構造の図の上部に「依存が循環しています」と出たら、そのリポジトリで次の順に確かめます。図で隠れている行、完了・取りやめの Scope も対象です。

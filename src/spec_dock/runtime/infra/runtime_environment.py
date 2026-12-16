@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final, Literal, cast
 
 from spec_dock.runtime.domain.canonical_layout import git_supported, parse_git_version
 from spec_dock.runtime.infra.git_cli import sanitized_git_environment
+from spec_dock.runtime.infra.service_guard import DEFAULT_RUNNER, blocked
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -119,7 +120,7 @@ def detect_service_manager(
     environment: RuntimeEnvironment,
     *,
     root: Path = Path("/"),
-    runner: Callable[..., subprocess.CompletedProcess[bytes]] = subprocess.run,
+    runner: Callable[..., subprocess.CompletedProcess[bytes]] = DEFAULT_RUNNER,
     sleep: Callable[[float], None] | None = None,
     timeout: float = 10.0,
 ) -> RuntimeEnvironment:
@@ -128,7 +129,7 @@ def detect_service_manager(
     `systemctl --user is-system-running` counts when it prints running or degraded; "Failed to connect to
     bus" (seen right after a VM boots) is retried once a second, five times at most.
     """
-    if environment.system != "linux":
+    if environment.system != "linux" or blocked(runner):
         return environment
     import getpass
     import time
