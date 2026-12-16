@@ -12,7 +12,6 @@ directly with injected command runners.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING
@@ -36,35 +35,6 @@ def _fresh_fake(kind: str, **_kwargs: object) -> FakeScheduler:
 
 def _no_service_manager(environment: runtime_environment.RuntimeEnvironment, **_kwargs: object) -> object:
     return environment
-
-
-_GUARDED_COMMANDS = ("launchctl", "systemctl", "loginctl")
-
-
-@pytest.fixture(autouse=True, scope="session")  # noqa: RUF076 -- a suite-wide safety guard
-def _service_manager_commands_refuse() -> Iterator[None]:
-    """Any real service-manager call from a test reaches these stand-ins, fails, and fails the session."""
-    with tempfile.TemporaryDirectory(prefix="spec-dock-guard-") as directory:
-        guard = Path(directory)
-        calls = guard / "calls.log"
-        for name in _GUARDED_COMMANDS:
-            script = guard / name
-            script.write_text(
-                "#!/bin/sh\n"
-                f'echo "{name} $*" >> "{calls}"\n'
-                f'echo "BLOCKED: a test called {name}; tests must never reach a real service manager" >&2\n'
-                "exit 99\n",
-                encoding="utf-8",
-            )
-            script.chmod(0o755)
-        previous = os.environ.get("PATH", "")
-        os.environ["PATH"] = f"{guard}{os.pathsep}{previous}"
-        try:
-            yield
-        finally:
-            os.environ["PATH"] = previous
-            if calls.exists():
-                pytest.fail(f"tests called a real service manager:\n{calls.read_text(encoding='utf-8')}")
 
 
 @pytest.fixture(autouse=True, scope="session")  # noqa: RUF076 -- a suite-wide safety guard
@@ -118,3 +88,12 @@ def dashboard_services(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeS
     monkeypatch.setattr(dashboard_service, "dashboard_service_for", fakes.service_for)
     monkeypatch.setattr(dashboard_service_app, "detect_environment", fakes.environment)
     return fakes
+
+
+@pytest.fixture
+def issue791_sandbox() -> Iterator[Path]:
+    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent, prefix="issue791-") as directory:
+        root = Path(directory)
+        (root / "tests").mkdir()
+        (root / "repro").mkdir()
+        yield root

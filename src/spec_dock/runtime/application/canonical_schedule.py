@@ -28,6 +28,8 @@ from spec_dock.runtime.application.canonical_errors import (
     SCHEDULER_FAILED_RECOVERY,
     STATE_UNREADABLE_NEXT_STEP,
     SYNC_LOG_NEXT_STEP,
+    CanonicalCommandError,
+    launchd_context_error,
 )
 from spec_dock.runtime.domain.canonical_layout import git_supported
 from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec, recorded_head, restart_line, select_scheduler
@@ -49,6 +51,7 @@ from spec_dock.runtime.infra.canonical_state import (
     read_catalog_state,
     update_catalog_state,
 )
+from spec_dock.runtime.infra.service_guard import LaunchdContextMismatch
 from spec_dock.runtime.infra.state_root import resolve_state_root
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect
 
@@ -145,6 +148,17 @@ def _schedule_wanted(state_root: Path, catalog: str, *, schedule: bool, follow_u
     return state is None or state.schedule != "none"
 
 
+def check_job(scheduler: Scheduler, spec: SchedulerSpec) -> None:
+    try:
+        scheduler.preflight(spec)
+    except LaunchdContextMismatch as error:
+        raise launchd_context_error(error) from error
+    except canonical_scheduling.SchedulerError as error:
+        raise CanonicalCommandError(
+            CANONICAL_SCHEDULER_FAILED, str(error), recovery=(SCHEDULER_FAILED_RECOVERY,)
+        ) from error
+
+
 def plan_schedule(
     layout: CatalogLayout,
     environment: RuntimeEnvironment,
@@ -208,6 +222,10 @@ def plan_schedule(
         environment.home or Path.home(),
         _gh_dir(scheduler, state_root, environment, git_dir),
     )
+    check_job(scheduler, spec)
+    if registry.scheduler is not None and registry.scheduler != plan.kind:
+        old = canonical_scheduling.scheduler_for(registry.scheduler, state_root=state_root, environment=environment)
+        check_job(old, spec)
     plan.spec = spec
     plan.scheduler_change = scheduler.needs_change(spec) or (registry.scheduler not in (None, plan.kind))
     plan.scheduler_paths = scheduler.write_paths(spec)

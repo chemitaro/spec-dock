@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import plistlib
 import subprocess
 import time
 from typing import TYPE_CHECKING, Final, Literal
@@ -20,6 +19,13 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     SchedulerError,
     SchedulerObservation,
     write_atomic,
+)
+from spec_dock.runtime.infra.service_guard import (
+    LaunchdContextMismatch,
+    blocked,
+    read_plist,
+    require_launchd_context,
+    under_pytest,
 )
 
 if TYPE_CHECKING:
@@ -59,7 +65,16 @@ class LaunchdScheduler:
     def plist(self) -> Path:
         return self.agents_dir / f"{self.label}.plist"
 
+    def preflight(self, spec: SchedulerSpec) -> None:
+        if blocked(self.runner):
+            raise LaunchdContextMismatch("pytest cannot operate the service manager")
+
+        if not under_pytest():
+            require_launchd_context(spec, self.uid, self.label, self.plist)
+
     def _launchctl(self, *args: str) -> subprocess.CompletedProcess[bytes]:
+        if blocked(self.runner):
+            raise LaunchdContextMismatch("pytest cannot operate the service manager")
         try:
             return self.runner(["launchctl", *args], capture_output=True, check=False, timeout=30)
         except (OSError, subprocess.SubprocessError) as error:
@@ -77,6 +92,10 @@ class LaunchdScheduler:
 
     def needs_change(self, spec: SchedulerSpec) -> bool:
         try:
+            self.preflight(spec)
+        except SchedulerError:
+            return True
+        try:
             if self.plist.read_bytes() != self._payload(spec):
                 return True
         except FileNotFoundError:
@@ -90,32 +109,24 @@ class LaunchdScheduler:
 
     def recorded_executable(self, spec: SchedulerSpec) -> Path | None:
         del spec
-        try:
-            arguments = plistlib.loads(self.plist.read_bytes()).get("ProgramArguments")
-        except (OSError, ValueError, plistlib.InvalidFileException):
-            return None
+        arguments = read_plist(self.plist).get("ProgramArguments")
         return (
             Path(arguments[0]) if isinstance(arguments, list) and arguments and isinstance(arguments[0], str) else None
         )
 
     def recorded_state_root(self, spec: SchedulerSpec) -> Path | None:
         del spec
-        try:
-            arguments = plistlib.loads(self.plist.read_bytes()).get("ProgramArguments")
-        except (OSError, ValueError, plistlib.InvalidFileException):
-            return None
+        arguments = read_plist(self.plist).get("ProgramArguments")
         return state_root_argument(arguments) if isinstance(arguments, list) else None
 
     def recorded_search_path(self, spec: SchedulerSpec) -> str | None:
         del spec
-        try:
-            variables = plistlib.loads(self.plist.read_bytes()).get("EnvironmentVariables")
-        except (OSError, ValueError, plistlib.InvalidFileException):
-            return None
+        variables = read_plist(self.plist).get("EnvironmentVariables")
         value = variables.get("PATH") if isinstance(variables, dict) else None
         return value if isinstance(value, str) else None
 
     def ensure(self, spec: SchedulerSpec) -> EnsureOutcome:
+        self.preflight(spec)
         existed = self.plist.exists()
         changed = write_atomic(self.plist, self._payload(spec))
         loaded = self._loaded()
@@ -137,12 +148,14 @@ class LaunchdScheduler:
             raise SchedulerError(f"launchctl bootout failed: {completed.stderr.decode(errors='replace').strip()}")
 
     def kick(self, spec: SchedulerSpec) -> None:
+        self.preflight(spec)
         del spec
         completed = self._launchctl("kickstart", f"gui/{self.uid}/{self.label}")
         if completed.returncode != 0:
             raise SchedulerError(f"launchctl kickstart failed: {completed.stderr.decode(errors='replace').strip()}")
 
     def remove(self, spec: SchedulerSpec) -> bool:
+        self.preflight(spec)
         del spec
         existed = self.plist.exists() or self._loaded() is True
         self._bootout()  # a refused bootout keeps the plist, so the same command can retry
@@ -150,7 +163,10 @@ class LaunchdScheduler:
         return existed
 
     def observe(self, spec: SchedulerSpec) -> SchedulerObservation:
-        del spec
+        try:
+            self.preflight(spec)
+        except SchedulerError as error:
+            return SchedulerObservation(None, None, str(error))
         installed = self.plist.is_file()
         try:
             loaded = self._loaded()

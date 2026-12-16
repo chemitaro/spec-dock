@@ -20,6 +20,7 @@ from spec_dock.runtime.infra.canonical_scheduling import (
     SchedulerObservation,
     write_atomic,
 )
+from spec_dock.runtime.infra.service_guard import blocked
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -49,7 +50,14 @@ class SystemdScheduler:
         self.timer = timer
         self.runner = runner
 
+    def preflight(self, spec: SchedulerSpec) -> None:
+        del spec
+        if blocked(self.runner):
+            raise SchedulerError("pytest cannot operate the service manager")
+
     def _systemctl(self, *args: str, check: bool = False) -> subprocess.CompletedProcess[bytes]:
+        if blocked(self.runner):
+            raise SchedulerError("pytest cannot operate the service manager")
         try:
             completed = self.runner(["systemctl", "--user", *args], capture_output=True, check=False, timeout=30)
         except (OSError, subprocess.SubprocessError) as error:
@@ -70,6 +78,8 @@ class SystemdScheduler:
         return (self.unit_dir / self.service, service.encode()), (self.unit_dir / self.timer, timer.encode())
 
     def needs_change(self, spec: SchedulerSpec) -> bool:
+        if blocked(self.runner):
+            return True
         for path, payload in self._files(spec):
             try:
                 if path.read_bytes() != payload:
@@ -129,6 +139,7 @@ class SystemdScheduler:
         return None
 
     def ensure(self, spec: SchedulerSpec) -> EnsureOutcome:
+        self.preflight(spec)
         existed = (self.unit_dir / self.service).exists()
         changed = False
         for path, payload in self._files(spec):
@@ -140,10 +151,12 @@ class SystemdScheduler:
         return "updated" if existed else "created"
 
     def kick(self, spec: SchedulerSpec) -> None:
+        self.preflight(spec)
         del spec
         self._systemctl("start", "--no-block", self.service, check=True)
 
     def remove(self, spec: SchedulerSpec) -> bool:
+        self.preflight(spec)
         paths = [path for path, _payload in self._files(spec)]
         existed = any(path.exists() for path in paths)
         disabled = self._systemctl("disable", "--now", self.timer)
