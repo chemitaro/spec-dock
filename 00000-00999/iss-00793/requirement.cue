@@ -1,48 +1,26 @@
 package spec
 
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
-assurance: {
-	level:  "standard"
-	reason: "利用先（退去費用）で見つかった不具合。実態と表示のずれを直す"
-}
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+assurance: {level: "standard", reason: "利用先（退去費用）で見つかった不具合。実態と表示のずれを直す"}
+purpose: "進捗や待ち理由を、題名や状態を変えずに記録できるようにする。"
+background: "2026-12-16 の統括依頼と discussions/origin.md。0.9.17 では todo update に --note だけを渡すと終了0でもメモが消える。"
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {
+		title: "更新を許された親とサブタスクに、メモだけでも履歴を1件追加する"
+		acceptance: [
+			"todo update ID --note メモ --json は終了0、上位 status と todo の effect は succeeded。data.result.todo と保存した親 JSON が一致する。既存履歴を保ち、末尾に note 原文、実行者 by・role、fields=[]、親なら action=updated・target=null、子なら action=subtask_updated・target=子の完全な ID を残す。",
+			"親の updated_at と子指定時の対象子の updated_at は末尾の at と同じ実行時刻。前回より後の秒なら進む。同じ秒でも同文でも実行ごとに1件。ほかの欄（状態、解決記録、兄弟、未知欄を含む）は変えない。",
+			"同値の欄を併記しても同様。実際に欄が変わるときは従来の1件にメモと変更欄名だけを記録する。--note の明示は空文字・空白だけでも文字列のまま扱う。未指定で欄の差がなければ終了0、unchanged、保存なし。",
+		]
+	}
+	"R-02": {
+		title: "保存前に結果を確認でき、案内と挙動が一致する"
+		acceptance: [
+			"同じ有効入力に --dry-run を付けると終了0、上位 status と todo の effect は planned。data.result.todo に同じ規則で履歴・時刻を反映し、ファイルも同期用 changeset も増減・変更しない。",
+			"todo update --help、配布する spec-dock スキルと reference_cli.md の C65 は、親・子のメモだけの追記、変更なしとの違い、dry-run の予定と非保存を説明する。",
+		]
+	}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
-failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
-}
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
+failures: "F-01": {title: "メモを添えても既存の検査を免除しない", text: "子への --body や、不完全な decide に同じ --kind decide を指定した場合は、通常・dry-run とも終了2、error.code=TODO_INVALID。保存・履歴の追記なし。"}
+excludes: ["他コマンドや回答の仕様変更、過去のメモの復元、利用先への適用、版更新（0.9.18 に間に合わなければ 0.9.19）"]
+questions: []
