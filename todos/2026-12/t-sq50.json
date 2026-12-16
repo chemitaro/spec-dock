@@ -3,9 +3,9 @@
   "id": "t-sq50",
   "title": "SpecDock 0.9.18 を共有の道具として入れてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-16T22:06:56Z",
-  "updated_at": "2026-12-16T22:06:56Z",
+  "updated_at": "2026-12-16T23:55:04Z",
   "origin": {
     "by": "human",
     "role": null
@@ -42,7 +42,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-16T23:55:04Z",
+    "by": "human",
+    "role": null,
+    "choice": "install",
+    "note": "12/17 本人がチャットで導入を指示。各環境の統括に、マージまで進めるよう通達する",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-16T22:06:56Z",
@@ -51,6 +58,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-16T23:55:04Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "12/17 本人がチャットで導入を指示。各環境の統括に、マージまで進めるよう通達する",
       "fields": []
     }
   ]
