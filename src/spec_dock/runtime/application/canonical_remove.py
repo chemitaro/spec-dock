@@ -30,6 +30,7 @@ from spec_dock.runtime.application.canonical_errors import (
     UNSAVED_CHANGES_RECOVERY,
     CanonicalCommandError,
 )
+from spec_dock.runtime.application.canonical_schedule import check_job
 from spec_dock.runtime.domain.canonical_layout import EXCLUDE_LINES, LINK_RELATIVE, link_state
 from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec
 from spec_dock.runtime.domain.canonical_sync_state import SyncRegistry
@@ -249,6 +250,7 @@ def _steps(
         scheduler = canonical_scheduling.scheduler_for(kind, state_root=root, environment=environment)
         spec = SchedulerSpec(Path("/"), root, Path("/"), environment.home or Path.home())
         if canonical_scheduling.foreign_state_root(scheduler, root, spec.home) is None:  # never another root's job
+            check_job(scheduler, spec)
             steps.append(
                 _Step("canonical.scheduler", kind, lambda: scheduler.remove(spec), scheduler.write_paths(spec))
             )
