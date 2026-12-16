@@ -1,6 +1,6 @@
 # CLI参照（Current）
 
-通常packageの外部 `spec-dock` が公開84 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
+通常packageの外部 `spec-dock` が公開85 leafの入口です。正確な文法は `spec-dock help COMMAND` または `spec-dock COMMAND --help` で確認します。通常Scope TARGETとGitHub取込用REFは別の文法です。曖昧な対象は副作用前に拒否します。
 
 | 用途 | 入力 | 境界 |
 |---|---|---|
@@ -104,6 +104,9 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C82 | `experiment request` | `ID --stdin [--yes]` | 同じcloneの普通のチェックアウトから、統括が通常の依頼に添える実験の条件（頭の項目、七欄、統括の確認）の一版を、標準入力のJSONで固定します。実験の作成の前でも固定でき、予約も作成もしません。版は1から1つずつ増やし、同じ版を上書きしません。七欄がそろっても許可にはならず、結果は常に`execution_authorized: false`で、今は提案で止めます。 | このcloneの非公開の履歴に1行 |
 | C83 | `experiment record` | `ID --stdin [--yes]` | 最新の依頼の版に対する判断を1件、標準入力のJSONで追記します。測定の判断（`measurement`）は登録済みで`ready`の実験と一致する依頼だけ、停止の判断（`stop`）は履歴にある依頼に未照合のまま結び付けます。判断は許可にならず、実験を始めません。 | このcloneの非公開の履歴に1行 |
 | C84 | `experiment history` | `ID [--ref H]` | その実験IDの履歴を保存の順に、または行のsha256がHの1件（判断ならその依頼を先に）を返します。実験を消した後も読めます。過去に入力された値で、今の実験との一致や許可を示しません。 | 読取りのみ |
+| C85 | `work pause` | `ID (--yes または --dry-run)` | open の Initiative・Epic・Issue の作業中ラベルだけを外し、一致する選択を解除します。担当者・ブランチ・仕様を保ち、保存や同期を要求しません。dry-run は予定だけを示します。 | GitHub の spec-dock:in-progress、選択、active link |
+
+`active clear` はこの作業ツリーの選択だけを解除し、GitHub に作業中の印を残します。途中で休むときは、開始・終了処理が終わり、他の PC で作業していないことを確かめてから `spec-dock work pause iss-3 --yes` を実行します。選択が空でも使えます。別の Scope を選択中か、同じ clone の他の worktree で対象を選択中なら停止します。再開には `spec-dock work start iss-3 --branch iss-00003` のように既存のブランチを指定します。完了するときは `work finish` で仕様の保存を確認して閉じます。休止に失敗したら自動で再送せず、GitHub、`spec-dock scope show iss-3 --json`、各 worktree の `spec-dock active show --json` を照合します。
 
 実験（C75〜C79）のエラー：知らないIDは`EXPERIMENT_NOT_FOUND`（4）、不正・重複・不整合・保全が要る・競合は`EXPERIMENT_BLOCKED`（3）、I/OとGitの障害は`EXPERIMENT_IO_FAILED`（5）。一部を変えてから止まれば同じコードで`partial`（6）。実験の中では5つとも`CANONICAL_EXPERIMENT_CHECKOUT`（3）です。
 
@@ -270,7 +273,7 @@ Scope の横の欄の「Open（VS Code で開く）」を押すと、使える�
 | `independent` | `canonical sync --registered`（`--loop` を含む）、`canonical unregister`、`pr link`、`pr gate`、`todo list --all-repositories`、`todo list --repository`、`todo show`（完全な参照）、`dashboard list`、`dashboard serve`、`dashboard service install`、`dashboard service status`、`dashboard service uninstall`、`dashboard summary`、`dashboard hide`、`dashboard show`（名前を指定） | 作業ツリーの版を読まず、既存の個別の保護だけが効きます。登録先の版の差でサービスを止めず、配布物だけでは再起動しません。 |
 | `settings` | `todo settings` | 対象を解決できたときだけ警告します。対象のない利用者の設定は続きます。 |
 | `read` | `scope list`、`scope show`、`scope check`、`scope render`、`active show`、`branch show`、`canonical status`、`dependency list`、`dependency check`、`artifact list`、`artifact show`、`experiment list`、`experiment show`、`experiment compare`、`experiment diff`、`experiment history`、`worktree list`、`worktree show`、`workspace sync`、`workspace validate`、`workspace doctor`、`dashboard summary`、`dashboard hide`、`dashboard show`（名前を省略）、`todo list`、`todo show`（この checkout の記録）、`todo check` | 警告を1回加えて続けます。 |
-| `change` | `scope create initiative`、`scope create epic`、`scope create issue`、`scope import github initiative`、`scope import github epic`、`scope import github issue`、`scope edit`、`scope move`、`scope close`、`scope reopen`、`scope delete`、`active set`、`active clear`、`work start`、`work finish`、`branch create`、`branch switch`、`dependency add`、`dependency remove`、`artifact create`、`artifact import file`、`experiment create`、`experiment adopt`、`experiment remove`、`experiment request`、`experiment record`、`worktree create`、`worktree bootstrap`、`worktree remove`、`canonical link`、`canonical sync`（単独）、`canonical accept`、`canonical restore`、`canonical resume`、`canonical remove`、`todo add`、`todo update`、`todo done`、`todo snooze`、`todo cancel`、`todo reopen` | 入口（`source`）では実行の前に止まり、GitHub への要求、Git の変更、選択・正本・同期の状態の書込み、hook はありません。二つ目の対象は下の位置で止まります。 |
+| `change` | `scope create initiative`、`scope create epic`、`scope create issue`、`scope import github initiative`、`scope import github epic`、`scope import github issue`、`scope edit`、`scope move`、`scope close`、`scope reopen`、`scope delete`、`active set`、`active clear`、`work start`、`work pause`、`work finish`、`branch create`、`branch switch`、`dependency add`、`dependency remove`、`artifact create`、`artifact import file`、`experiment create`、`experiment adopt`、`experiment remove`、`experiment request`、`experiment record`、`worktree create`、`worktree bootstrap`、`worktree remove`、`canonical link`、`canonical sync`（単独）、`canonical accept`、`canonical restore`、`canonical resume`、`canonical remove`、`todo add`、`todo update`、`todo done`、`todo snooze`、`todo cancel`、`todo reopen` | 入口（`source`）では実行の前に止まり、GitHub への要求、Git の変更、選択・正本・同期の状態の書込み、hook はありません。二つ目の対象は下の位置で止まります。 |
 
 止まる位置（`details.location`）：
 
