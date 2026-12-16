@@ -79,7 +79,24 @@ export function placements(data, summary, layout) {
     buckets.get(key).push(...list);
     if (s.id !== id) outside.set(key,(outside.get(key)||0)+list.reduce((sum,w)=>sum+w.agents.length,0));
   }
-  return { structure, summary:local, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
+  return { structure, summary:local, byScope, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
+}
+
+// The shared panel also asks current() for a fresh context on each notification.
+export function panelContext(ctx, layout) {
+  if (!ctx?.orca) return ctx;
+  const reader = ctx.orca;
+  const orca = Object.create(reader);
+  let cached;
+  orca.forScope = (data,id) => {
+    if (reader.status() !== "ok") return [];
+    const summary = reader.summary();
+    if (!cached || cached.data !== data || cached.summary !== summary) {
+      cached = {data,summary,byScope:placements(data,summary,layout)?.byScope};
+    }
+    return cached.byScope?.get(id)?.filter(w=>valid(w.id)) ?? [];
+  };
+  return {...ctx,orca,current:()=>panelContext(ctx.current(),layout)};
 }
 
 export function paintAgents(root, ctx, layout, open) {
@@ -92,26 +109,32 @@ export function paintAgents(root, ctx, layout, open) {
     status === "ok" ? "配置の対応情報を取得できません" : "Orca 接続不能";
   for (const slot of root.querySelectorAll(".gt-agents")) {
     const key = slot.closest("[data-row]").dataset.row;
-    if (!state) { slot.dataset.content = ""; slot.textContent = "配置不明"; continue; }
-    const agents = (state.buckets.get(key) || []).flatMap(w => w.agents);
-    const extra = state.outside.get(key);
-    const count = state.unknown.has(key) && !agents.length ? "配置不明" :
-      (state.unknown.has(key) ? "一部不明・確認分 " : "") + `配置${agents.length}体・${agents.filter(a=>a.mark === "working").length}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
-    const n = Number(slot.closest("[data-row]").dataset.number);
-    const issue = layout.owners.get(n)?.n?.kind === "issue";
-    const expanded = layout.owners.get(n)?.n != null && open.has(key);
-    const html = (issue && agents.length ? `<button data-agents="${n}" aria-expanded="${expanded}">${count} ${expanded ? "−" : "＋"}</button>` : count)
-      + (expanded && agents.length ? `<div class="gt-marks sd-orca" data-orca-scope="${esc(key)}" data-orca-max="all"></div>` : "");
+    const unit = slot.closest(".gt-unit"), tray = unit.querySelector(".gt-tray");
+    const agents = (state?.buckets.get(key) || []).flatMap(w => w.agents);
+    const extra = state?.outside.get(key), unknown = !state || state.unknown.has(key);
+    const working = agents.filter(a=>a.mark === "working").length;
+    const count = unknown && !agents.length ? "配置不明" :
+      (unknown ? "一部不明・確認分 " : "") + `配置${agents.length}体・${working}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
+    const text = unit.querySelector(".gt-staff");
+    if (text) text.textContent = count + " " + agents.map(a=>a.name || a.id).join("、");
+    const expanded = agents.length && open.has(key);
+    const icon = (working ? "●" : "") + (working<agents.length ? "○" : "") + (unknown ? "?" : "");
+    const n = slot.closest("[data-row]").dataset.number;
+    const html = `<span class="gt-sr">${count}</span>` + (agents.length ?
+      `<button data-agents="${esc(n || key)}" data-owner="${esc(key)}" aria-label="${count}" title="${count}" aria-expanded="${expanded}">${icon}</button>` : icon);
     if (slot.dataset.content !== html) {
       const focused = slot.contains(document.activeElement);
       slot.innerHTML = html;
       slot.dataset.content = html;
       if (focused) (slot.querySelector("button") ?? slot.closest("[data-row]")).focus({preventScroll:true});
     }
+    if (expanded && !tray.querySelector(".gt-marks"))
+      tray.innerHTML = `<div class="gt-marks sd-orca" data-orca-scope="${esc(key)}" data-orca-max="all"></div>`;
+    if (!expanded && tray.querySelector(".gt-marks")) tray.replaceChildren();
   }
   if (state) {
     const orca = {status:()=>"ok",marks:()=>reader.marks(),forScope:(_,key)=>state.buckets.get(key) || []};
-    paintOrcaMarks(root,{orca},ctx.data);
+    paintOrcaMarks(root.querySelector(".gt-world"),{orca},ctx.data);
     for (const el of root.querySelectorAll(".gt-marks")) {
       if (!markIds(el)?.length) label.textContent = "一部の印を表示できません";
     }

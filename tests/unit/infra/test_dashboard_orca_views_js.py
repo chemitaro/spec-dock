@@ -124,7 +124,10 @@ def test_graph_boxes_and_frames_put_the_agents_on_a_row_of_their_own() -> None: 
     assert "orcaSlot(s.id, 2)" not in box and "orcaSlot(s.id, 3)" not in box
     # the row of agents follows the other marks, in every box
     assert box.count(AGENTS_ROW) == 1
-    assert box.index("marks +") < box.index(AGENTS_ROW) < box.index("`</div>`")
+    assert box.index("return boxShell(") < box.index("marks +") < box.index(AGENTS_ROW)
+    assert box.rstrip().endswith(AGENTS_ROW + "`\n  );")
+    shell = draw[draw.index("export const boxShell") : draw.index("export const frameShell")]
+    assert shell.rstrip().endswith(" ${attrs}>${content}</div>`;")
     frame = _function(draw, "frameHtml")
     head = frame[frame.index("const head") : frame.index("const meta")]
     # the frame's row of agents is the heading's last child, so that taps, the double click and dimming keep working

@@ -46,14 +46,22 @@ export function paintCommands(root, ctx, layout, live, motion) {
   const height = items.length ? bandRowHeight(items,{lead,width})+32 : 0;
   spacer.style.height = String(height)+"px";
   const origin = world.getBoundingClientRect(), spots = new Map();
-  for (const n of nodes) {
+  for (const n of byKey.values()) {
     const el = elements.get(n.id);
     const r = measure(el.querySelector(".gt-box"), origin);
     Object.assign(n,{x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h});
-    const slot = el.querySelector(".gt-marks");
+    const slot = el.closest(".gt-unit").querySelector(".gt-marks");
     if (!slot || held) continue;
     const ids = markIds(slot), marks = [...slot.querySelectorAll(".orca-mark")];
-    if (ids?.length === marks.length) spots.set(n,marks.map((m,i)=>({id:ids[i],...measure(m,origin)})));
+    if (ids?.length !== marks.length) continue;
+    // A wrapped mark has its own upper edge, independent of its row and neighbours.
+    marks.forEach((m,i)=>{
+      const r = measure(m,origin), id = ids[i];
+      const node = {id,type:"box",x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h};
+      nodes.push(node);
+      spots.set(node,[{id,...r}]);
+      places.set(id,{kind:"mark",node});
+    });
   }
   const top = spacer.getBoundingClientRect().top-origin.top+18;
   const model = commandModel({pairs,places,layout:{nodes,width:origin.width,height:origin.height},

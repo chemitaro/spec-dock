@@ -1,6 +1,8 @@
 """Run as python -m tests.browser.gantt in an isolated wheel installation. See README."""
 
+import base64
 from dataclasses import replace
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 import json
@@ -48,6 +50,8 @@ class Marks(BaseHTTPRequestHandler):
     def do_GET(self):
         css = self.path.endswith(".css")
         body = (HERE / ("marks.css" if css else "marks.mjs")).read_bytes()
+        if self.path.startswith("/embed/open-button.js"):
+            body = b"// isolated open button"
         self.send_response(200)
         self.send_header("Content-Type", "text/css" if css else "text/javascript")
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -71,6 +75,27 @@ def colors():
     )
 
 
+def congestion():
+    return snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        *(node(n, "issue", parent=2, blocked_by=(n - 1,) if n > 10 else ()) for n in range(10, 17)),
+        node(3, "epic", parent=1),
+        *((closed if n % 2 else node)(n, "issue", parent=3) for n in range(30, 34)),
+        node(34, "issue", parent=3, blocked_by=(30, 31, 32, 33)),
+        *(node(n, "issue", parent=3, blocked_by=(34,)) for n in range(35, 39)),
+        node(5, "epic", parent=1),
+        *(node(n, "issue", parent=5) for n in range(70, 77)),
+        node(77, "issue", parent=5, blocked_by=tuple(range(70, 77))),
+        node(80, "epic", parent=1),
+        node(81, "issue", parent=80),
+        node(82, "issue", parent=80, blocked_by=(81,)),
+        node(83, "issue", parent=80, blocked_by=(82,)),
+        node(84, "epic", parent=1),
+        node(85, "issue", parent=84, blocked_by=(81,)),
+    )
+
+
 def closed_cycle():
     from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
 
@@ -78,9 +103,81 @@ def closed_cycle():
     return apply_changes(data, [AddBlockedBy(6, 7), AddBlockedBy(7, 6)], at=data.fetched_at, command="fixture")
 
 
+def check_selection(page, output, capture):
+    row = page.locator('[data-number="34"]')
+    row.scroll_into_view_if_needed()
+    for mode in ("row", "column", "cell", "bar"):
+        if mode == "row":
+            row.locator(".gt-name").click()
+        if mode == "column":
+            page.locator('[data-column="3"]').click()
+        if mode == "cell":
+            row.locator(".gt-track").click(position={"x": 120, "y": 10})
+        if mode == "bar":
+            row.locator(".gt-box").click()
+        page.evaluate("async()=>{for(let i=0;i<3;i++)await new Promise(requestAnimationFrame)}")
+        if mode in ("row", "bar"):
+            page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        result = page.evaluate("mode=>window.selectionAudit(mode)", mode)
+        png = capture(output / f"selection-{mode}.png")
+        if mode == "cell":
+            result["pixels"] = page.evaluate("window.pixelAudit", base64.b64encode(png).decode())
+        (output / f"selection-{mode}.json").write_text(json.dumps(result))
+    page.locator(".pn-close").click()
+    assert row.get_attribute("data-highlight") == "selected"
+    row.locator(".gt-name").press("Space")
+    page.wait_for_selector(".gt-link", state="detached")
+    row.locator(".gt-name").press("Enter")
+    page.wait_for_selector(".gt-link")
+    page.locator("[data-help]").click()
+    page.keyboard.press("Escape")
+    assert row.get_attribute("data-highlight") == "selected"
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".gt-link", state="detached")
+    row.locator(".gt-track").click(position={"x": 120, "y": 10})
+    page.wait_for_selector(".gt-col-shade")
+    page.keyboard.press("Escape")
+    page.wait_for_selector(".gt-col-shade", state="detached")
+
+
+def check_bundle_focus(page):
+    buttons = page.locator("[data-bundle]")
+    first, other = buttons.nth(0), buttons.nth(1)
+    page.mouse.move(0, 0)
+    first.focus()
+    traced = page.locator(".gt-link.gt-traced:last-child")
+    # A stationary pointer can enter another button when focus scrolls the list.
+    other.dispatch_event("pointerover")
+    assert traced.get_attribute("data-route") == first.get_attribute("data-bundle"), "focus lost on scroll"
+    other.hover()
+    assert traced.get_attribute("data-route") == other.get_attribute("data-bundle")
+    page.mouse.move(0, 0)
+    assert traced.get_attribute("data-route") == first.get_attribute("data-bundle")
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    errors = []
+    errors: list[str] = []
+
+    def capture(path):
+        png = page.screenshot(path=path)
+        state = page.evaluate("""()=>({
+          route:location.pathname,range:document.querySelector('[data-range][aria-pressed="true"]')?.dataset.range,
+          theme:matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light",scale:devicePixelRatio,
+          width:innerWidth,height:innerHeight,scroll:[document.querySelector(".gt-scroll")?.scrollLeft,
+            document.querySelector(".gt-scroll")?.scrollTop],
+          open:[...document.querySelectorAll('[data-toggle][aria-expanded="true"]')].map(el=>el.dataset.toggle),
+          marks:document.querySelectorAll(".gt-marks .orca-mark").length,
+          selected:document.querySelector('[data-highlight="selected"]')?.dataset.number,
+          row:document.querySelector(".gt-row-shade")?.dataset.rowKey,
+          col:document.querySelector(".gt-col-shade")?.dataset.colKey,
+          arrows:document.querySelectorAll(".gt-link").length,
+          commands:new Set([...document.querySelectorAll(".gx-cmd [data-id]")].map(el=>el.dataset.id)).size
+        })""")
+        state.update(json.loads((output / "run.json").read_text()), chrome=browser.version, errors=list(errors))
+        path.with_suffix(".state.json").write_text(json.dumps(state))
+        return png
+
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.on("response", lambda r: errors.append(f"{r.status} {r.url}") if r.status >= 400 else None)
     page.set_default_timeout(10000)
@@ -95,20 +192,39 @@ def exercise(browser, base, output, state):
         browser.version,
         flush=True,
     )
-    for width, theme in [(1440, "light"), (390, "dark")]:
+    for width, theme in [(w, t) for w in (1440, 390) for t in ("light", "dark")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
+        help_button = page.get_by_role("button", name="凡例", exact=True)
+        assert help_button.count() == 1 and help_button.inner_text() == "?"
+        for step in ("closed", "open", "escape"):
+            if step == "open":
+                help_button.click()
+            if step == "escape":
+                page.keyboard.press("Escape")
+                assert help_button.evaluate("el=>el===document.activeElement")
+            assert help_button.get_attribute("aria-expanded") == str(step == "open").lower()
+            assert page.locator(".gt-help:visible .gt-sample").count() == (4 if step == "open" else 0)
+            capture(output / f"legend-{step}-{width}-{theme}.png")
+            (output / f"legend-{step}-{width}-{theme}.html").write_text(page.content())
+        if width == 390:
+            page.locator('[data-act="view"]').click()
+            page.locator('[role="menuitemradio"][data-range="all"]').click()
+            page.wait_for_selector('[data-range="all"][aria-checked="true"]', state="attached")
+            page.wait_for_selector(".gt-world")
         page.evaluate("window.checkColors()")
-        page.screenshot(path=output / f"colors-{width}.png")
+        page.evaluate("window.gridAudit()")
+        capture(output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
         page.wait_for_selector(".gx-box")
-        page.screenshot(path=output / f"reference-{width}.png")
+        (output / f"reference-{width}-{theme}.html").write_text(page.content())
+        capture(output / f"reference-{width}-{theme}.png")
         for repo, count in [("pair", 2), ("cycle", 5), ("hidden", 2), ("empty", 0)]:
             for embed in ("", "?embed=1"):
                 page.goto(f"{base}/r/github.com/o/{repo}/gantt{embed}")
-                page.wait_for_selector("[data-range]")
+                page.wait_for_selector("[data-range]", state="attached")
                 for span in ("now", "next", "all"):
                     page.evaluate("span=>window.checkRange(span)", span)
                     notices = page.locator('#notices [data-code="DEPENDENCY_CYCLE"]')
@@ -120,7 +236,7 @@ def exercise(browser, base, output, state):
                             assert "対象なし" in page.locator("#view").inner_text()
                         if repo in ("pair", "cycle"):
                             page.locator("[data-expand]").click()
-                            page.locator('[data-number="8"]').click()
+                            page.locator('[data-number="8"] .gt-name').click()
                             page.wait_for_selector('[data-number="8"][data-highlight="selected"]')
                             assert notices.count() == 1 and notices.inner_text() == text
                             page.locator("[data-collapse]").click()
@@ -129,14 +245,17 @@ def exercise(browser, base, output, state):
                         assert "対象なし" in page.locator("#view").inner_text()
                 if repo == "cycle" and not embed:
                     page.evaluate("window.expandCycle()")
-                    page.screenshot(path=output / f"cycle-{width}.png")
+                    capture(output / f"cycle-{width}-{theme}.png")
                     page.locator("a.tab:visible").first.click()
                     page.wait_for_selector('[data-view="graph"]')
-                    page.screenshot(path=output / f"graph-{width}.png")
+                    capture(output / f"graph-{width}-{theme}.png")
                     page.go_back()
                     page.wait_for_selector(".gt-world")
                     page.go_forward()
                     page.wait_for_selector('[data-view="graph"]')
+    page.goto(f"{base}/r/github.com/o/r/gantt")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkViewport()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     uniform = page.evaluate("window.checkScale(false)")
     page.locator("a.tab:visible").first.click()
@@ -144,7 +263,7 @@ def exercise(browser, base, output, state):
     page.evaluate("""async () => {
         const view = (await import("/assets/views/gantt.js")).default;
         const render = view.render;
-        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 170 : 260});
+        view.render = (root, ctx) => render(root, {...ctx, stageWidth: i => i % 2 ? 48 : 72});
     }""")
     page.locator('a.tab:visible[href$="/gantt"]').click()
     page.wait_for_selector(".gt-world")
@@ -159,14 +278,75 @@ def exercise(browser, base, output, state):
     assert not errors
     page.set_viewport_size({"width": 1440, "height": 900})
     page.emulate_media(color_scheme="light")
+    page.goto(f"{base}/r/github.com/o/r/gantt")
+    density = page.evaluate("window.density()")
+    print("density", density, flush=True)
+    capture(output / "density.png")
+    (output / "density.json").write_text(json.dumps(density))
+    marks = page.evaluate("openMarks()")
+    print("with marks", marks, flush=True)
+    capture(output / "individual.png")
+    (output / "individual.json").write_text(json.dumps(marks))
+    page.goto(f"{base}/r/github.com/o/crowd/gantt")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    check_selection(page, output, capture)
+    page.emulate_media(color_scheme="dark")
+    row = page.locator('[data-number="34"]')
+    row.locator(".gt-track").click(position={"x": 120, "y": 10})
+    page.wait_for_selector(".gt-col-shade")
+    png = capture(output / "selection-dark.png")
+    dark = page.evaluate("window.pixelAudit", base64.b64encode(png).decode())
+    (output / "selection-dark.json").write_text(json.dumps(dark))
+    page.keyboard.press("Escape")
+    page.emulate_media(color_scheme="light")
+    for number, pairs in [
+        (85, ["81→85"]),
+        (13, [f"{n}→{n + 1}" for n in range(10, 17 - 1)]),
+        (34, [f"{n}→34" for n in range(30, 34)] + [f"34→{n}" for n in range(35, 39)]),
+        (77, [f"{n}→77" for n in range(70, 77)]),
+    ]:
+        page.locator(f'[data-number="{number}"] .gt-name').click()
+        page.wait_for_selector(f'[data-number="{number}"][data-highlight="selected"]')
+        page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        assert not page.locator("[data-detail-retry]").count()
+        page.evaluate("async()=>{for(let i=0;i<2;i++)await new Promise(requestAnimationFrame)}")
+        routes = page.evaluate("pairs=>window.auditArrows(pairs)", pairs)
+        if number == 85:
+            assert routes["bottom"] == 1
+        print("crowd", number, routes, flush=True)
+        if number == 34:
+            assert page.evaluate("window.negativeControls()") == 5
+        page.locator(f'[data-number="{number}"]').evaluate('el=>el.scrollIntoView({block:"center"})')
+        capture(output / f"crowd-{number}.png")
+        (output / f"crowd-{number}.json").write_text(json.dumps(routes))
+        if number in (34, 77):
+            page.locator(".gt-relations summary").click()
+            check_bundle_focus(page)
+            for index, button in enumerate(page.locator("[data-bundle]").all()):
+                button.focus()
+                assert page.locator(".gt-link.gt-traced").count() == 1
+                assert page.locator(".gt-link:last-child").get_attribute("data-route") == button.get_attribute(
+                    "data-bundle"
+                )
+                capture(output / f"focus-{number}-{index}.png")
+            page.locator(".gt-relations summary").click()
+    response = page.request.get(f"{base}/api/v1/r/github.com/o/r/gantt?range=all")
+    assert response.ok
+    edges = response.json()["gantt"]["edges"]
+    assert len(edges) == 985
     values: dict[str, list[float]] = {}
     for run in range(3):
         page.goto(f"{base}/r/github.com/o/r/gantt")
-        result = page.evaluate("window.measureGantt()")
+        result = page.evaluate("window.measureGantt", edges)
         print(json.dumps(result), flush=True)
         for key, value in result.items():
             values.setdefault(key, []).append(value)
-        page.screenshot(path=output / f"large-{run}.png")
+        routes = page.evaluate("window.auditArrows()")
+        print("large routes", routes, flush=True)
+        (output / f"large-{run}.json").write_text(json.dumps(routes))
+        capture(output / f"large-{run}.png")
     print("median/max", json.dumps({k: [statistics.median(v), max(v)] for k, v in values.items()}), flush=True)
     assert not errors, errors
 
@@ -174,6 +354,19 @@ def exercise(browser, base, output, state):
 def main():
     assert Path(spec_dock.__file__).is_relative_to(Path(sys.prefix)) and "site-packages" in spec_dock.__file__
     output = Path(sys.argv[1]).resolve()
+    source = HERE.parents[1] / "src/spec_dock/assets/dashboard"
+    installed = Path(spec_dock.__file__).parent / "assets/dashboard"
+    for file in source.rglob("*"):
+        if file.is_file() and file.suffix in (".js", ".css"):
+            assert file.read_bytes() == (installed / file.relative_to(source)).read_bytes(), file
+    wheel = next((output / "dist").glob("*.whl"))
+    meta = {
+        "head": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "wheel": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+        "python": platform.python_version(),
+        "os": platform.platform(),
+    }
+    (output / "run.json").write_text(json.dumps(meta))
     with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
         root = Path(folder)
         isolate_user_state(patch, root)
@@ -183,6 +376,7 @@ def main():
         for name, data in [
             ("r", large_observation()),
             ("colors", colors()),
+            ("crowd", congestion()),
             ("cycle", _cycle_structure()),
             ("pair", _cycle_structure(inherited=False)),
             ("empty", snapshot()),

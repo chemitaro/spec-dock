@@ -18,7 +18,7 @@ export function watchWorktreeSummary(origin,{onDocument,onError}) {
     worktrees:[4,22,58,59,218,219].map((n,i)=>({
       id:"w"+n,project:{id:"p"},path:"/example/"+n,branch:"branch-"+n,
       agents:[{id:"a"+n,mark:i%2 || !active?"idle":"working",parent:i?{id:i<4?"a4":"a22"}:null},
-        ...Array.from({length:n===58 ? extra : 0},(_,j)=>({id:"waiting-"+j,mark:"idle"}))],
+        ...Array.from({length:n===58 ? extra : 0},(_,j)=>({id:"waiting-"+j,mark:"idle",parent:{id:"a58"}}))],
     })),
   });
   window.offline=onError;
