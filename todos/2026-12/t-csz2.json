@@ -3,9 +3,9 @@
   "id": "t-csz2",
   "title": "仕様の自動保存のジョブが外付けボリュームを読めない：macOS の許可を与えるか、ログインし直すか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-16T10:27:50Z",
-  "updated_at": "2026-12-16T10:27:50Z",
+  "updated_at": "2026-12-16T10:33:08Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -36,7 +36,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-16T10:33:08Z",
+    "by": "human",
+    "role": null,
+    "choice": "a",
+    "note": "本人が外付けの SSD へのアクセスを手動で承認（CTO 経由）。10:32Z の定期実行で14件とも ok、終了値0を確認。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-16T10:27:50Z",
@@ -45,6 +52,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-16T10:33:08Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "本人が外付けの SSD へのアクセスを手動で承認（CTO 経由）。10:32Z の定期実行で14件とも ok、終了値0を確認。",
       "fields": []
     }
   ]
