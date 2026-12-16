@@ -14,6 +14,15 @@ ID: "iss-00767"
 
 ## Verification
 
+### S-01（docs、claude-opus-5-5 medium、2026-12-16）
+
+- コミット f428aef9e7b1841c7f1e3f1ec059bf3859f7edbf（親 708f15795bd7445365ca94444cdcbc71feb11eaa）。変えた資産は D-01 の5つ（reference_cli.md、migration.md、canonical.md、両スキル）、inventory の対応5行、dogfood の投影5ファイル。投影は隔離した新規導入から写した。
+- Red：新しい tests/unit/infra/test_issue767_docs.py は、変更前に 10 failed、2 passed（exit 1）。基点の5資産と inventory の5行は tests/fixtures/issue767/ に置き、SHA-256 を試験の中に別に固定した。
+- Green：plan の S-01 の command（UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest tests/unit/infra/test_issue767_docs.py tests/unit/infra/test_issue436_docs.py tests/unit/infra/test_issue551_todo_rules.py tests/unit/infra/test_provider_distribution.py tests/integration/test_issue756_release_0_9_17.py tests/integration/test_issue761_distribution.py）は 38 passed（exit 0）。関連の tests/unit/infra 全体は 946 passed（exit 0）。5資産か inventory を参照する integration・cli_runtime の42ファイルと新しい試験は 353 passed（exit 0）。make lint は ruff check、ruff format、mypy とも合格（exit 0）。全 uv run pytest は流していない（最後の担当が流す）。
+- inventory：5行とも sha256 を実バイトに合わせ、直前の値を known_old_sha256 の末尾に一度だけ足した。path、source、mode、init_only と過去の値は変えていない。
+- 仕様審査の P2（台帳の置き場と配布済み discussions 規則の不整合）：仕様と rules を変えずに、配布文書の中で解消した。migration.md の新しい手順と spec-dock スキルに「discussions/rules.md の『日常の作業で新しいファイルを作らない』はこの台帳に当てはまらない。台帳は本人の決定で置き場を決めた運用の記録で、作るのと追記は所管の GM・PM だけ」と書いた。
+- 仕様との差はない。plan.cue の status は、Phase A で固定した SHA-256 を保つため書き換えていない。
+
 ## Residual Risks / Follow-ups
 
 ## レビュー記録
