@@ -543,6 +543,7 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 
 - `spec-dock canonical check [--commit REV]` は、コードのツリーのコミットに仕様のパス、`.canonical` の下のパス、`.meta.json` がなく、版4の宣言、配布資産、無視の3行、版のファイルがそろうかを確かめます。ネットワークと GitHub のトークンなしで動き、問題はパスと次の1手付きで終了コード7です。
 - ワークフローの見本は `spec-dock/docs/ci/spec-dock-check.yml` です。`spec-dock/system/spec-dock-version` の版のタグ（`v0.5.0` など）の SpecDock を入れて `canonical check` を実行します。版のタグは 0.3.0 から作るので、見本は 0.3.0 以降の配布資産で使います（0.2.4 の版のファイルのままでは入れる段階で失敗します）。
+- 版のずれは、検査するコミットの版印が既知の旧版だけなら `SPEC_DOCK_VERSION_MISMATCH` の警告で終了コード0、配布資産の違反（`STATIC_ASSET_INVALID` など）は `CANONICAL_CHECK_FAILED` で終了コード7です。見るのはコミットだけで、未コミットの差は結果を変えません。見本は版印のタグの本体で検査するので、共有の最新版との差は検査しません。タグがなければ検査の前の導入の失敗（未検査）、タグの内容が版と対応しなければ保留とし、どちらも切替の合格にはしません（[導入・移行・保全](migration.md#static資産の更新削除)）。
 - 検査は PR をきっかけに動き、結果を PR に表示します。人は通過を確かめてからマージします。
 
 ## CI の費用と、見本の合わせ方
@@ -582,7 +583,9 @@ adopt を実行すると、排他の中で実験、正本、記録、候補、�
 | `CANONICAL_CHECK_FAILED` | 7 | 失敗ごとに示したパスを、既定のブランチから外す（下の `canonical check` の失敗の種類） |
 | `SPEC_PATH_TRACKED`、`CATALOG_PATH_TRACKED`、`SCOPE_METADATA_TRACKED` | 7（`canonical check` の失敗） | 示したパスを、コードのブランチから外すPRを作る |
 | `WORKSPACE_NOT_MIGRATED`、`WORKSPACE_DECLARATION_INVALID` | 7（同上） | 宣言を版4の正しい形にする（移行の `cut` のブランチを使う） |
-| `STATIC_ASSET_INVALID`、`SPEC_DOCK_VERSION_MISMATCH` | 7（同上） | `spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
+| `STATIC_ASSET_INVALID` | 7（同上） | 凍結・未確認でない許可された対象だけ、`spec-dock installation update` で配布資産を上げる。知らない中身は手でマージする |
+| `SPEC_DOCK_VERSION_MISMATCH` | 警告（`canonical check` で既知の旧版だけなら終了コード0。閲覧と `installation show`）／3（通常の変更の入口。`effects` は空）／6（partial。操作を始めた後に止まった） | 本体と版印の版がずれている。`details.next_step` と `installation show` で照合し、凍結の台帳と切替の手順（[導入・移行・保全](migration.md#static資産の更新削除)）に従う。案内は更新の許可ではない。版印だけを直さない |
+| `SPEC_DOCK_VERSION_UNVERIFIED` | 警告（閲覧と `installation show`）／3（通常の変更の入口）／6（partial） | 版を判定できない（`reason`）。示した実体と権限、本体を確かめ、`spec-dock installation show --target <root> --json` で照合する。欠損の補充は対象と許可を確かめてから |
 | `IGNORE_RULES_MISSING` | 7（同上） | `spec-dock installation update`（`.gitignore` が配布物のとき）か、無視の3行を手で足す |
 | `CANONICAL_IGNORE_RULES_MISSING` | 警告 | 無視の3行（`/.canonical/`、`/initiatives`、`!/initiatives/`）を足す（`spec-dock installation update` か `spec-dock canonical link`） |
 | `CANONICAL_TOOL_SETTING_MISSING`、`CANONICAL_TOOL_SETTING_UNKNOWN` | 警告 | 上の「ツールの設定」の1行を足す。判定できないときは設定を自分で確かめる |
