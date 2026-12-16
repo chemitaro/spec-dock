@@ -52,7 +52,6 @@
 .gt-row[data-highlight="indirect"] .gt-box { outline:2px dashed var(--ds-accent); }
 .gt-note { color:var(--ds-accent); font-size:11px; }
 .gt-prereq { position:absolute; bottom:4px; height:6px; background:var(--ds-accent); border-radius:3px; }
-.gt-hidden { position:absolute; top:10px; left:15px; color:var(--ds-accent); }
 .gt-orca { color:var(--ds-warn); margin-right:12px; }
 .gt-world .gt-overlay { inset:0; pointer-events:none; overflow:visible; z-index:auto; }
 .gt-world .gt-overlay .gx-world { width:100%; height:100%; }
@@ -88,3 +87,13 @@
   .gt-detail:has(.is-open) { width:0; }
   .gt-detail .sd-pn { position:absolute; max-height:55%; }
 }
+.gt-bundle { display:block; cursor:pointer; text-align:left; color:inherit; background:var(--ds-bg-2); }
+.gt-bundle:hover,.gt-bundle:focus { color:var(--ds-accent); outline:1px solid currentColor; }
+.gt-exceptions { margin-left:var(--label); }
+.gt-pair { padding:6px; border-top:1px solid var(--ds-border); color:var(--ds-muted); }
+.gt-pair div { min-height:26px; }
+.gt-pair div+div { margin-left:80px; }
+.gt-hidden { display:inline-block; width:20px; height:12px; border:1px dashed var(--ds-accent); background:var(--ds-accent-soft); border-radius:3px; vertical-align:middle; }
+.gt-anchor .gt-hidden { position:absolute; top:5px; z-index:3; }
+.gt-links.gt-tracing .gt-link:not(.gt-traced) { opacity:.12; }
+.gt-world .gt-traced:not(.gt-link) { outline:2px solid var(--ds-accent); }

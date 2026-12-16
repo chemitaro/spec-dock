@@ -143,19 +143,21 @@ assert.equal(root.querySelector(".gt-row-shade")?.dataset.rowKey,"iss-00006");
 assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,"2");
 assert.equal(lines().length,0);
 await click('[data-number="6"]');
-assert.equal(lines().length, 3);
+assert.equal(lines().length, 5);
+assert.equal(root.querySelectorAll(".gt-link.is-p1 .ah").length,3);
+assert.equal(root.querySelectorAll(".gt-link.is-p2 .ln").length,2);
 assert.match(requests.at(-1).url,/scopes\/iss-00006/);
 await answer({...examples.join.structure,scope:{id:"iss-00006",number:6},revision:"stale"});
 assert.ok(root.querySelector("[data-detail-retry]"));
-assert.equal(lines().length,3);
+assert.equal(lines().length,5);
 await click("[data-detail-retry]");
 const lateDetail=requests.at(-1);
 assert.match(root.textContent, /直接2・間接1・合計3/);
 assert.equal(root.querySelector(".gt-prereq").dataset.interval, "1-3");
-assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["4→6","5→6","6→7"]);
+assert.deepEqual(lines().map(l => l.dataset.pairs).sort(), ["3→4","3→5","4→6","5→6","6→7"]);
 root.querySelector('[data-number="4"]').dispatch("keydown", {key:"Enter"});
 await tick();
-assert.equal(lines().length,2);
+assert.equal(lines().length,3);
 lateDetail.reject(Error("late"));
 await tick();
 assert.equal(root.querySelector("[data-detail-retry]"),null);
@@ -192,11 +194,11 @@ await show(examples.fold, "all");
 await click("[data-expand]");
 await click('[data-number="6"]');
 assert.equal(lines().length,3);
-assert.ok(lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.ok(lines().some(el=>el.classList.contains("is-done")));
 await click('[data-toggle="2"]');
-assert.equal(lines().length,2);
-assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6,4→6","6→7"]);
-assert.ok(!lines().some(el=>el.querySelector("[stroke-dasharray]")));
+assert.equal(lines().length,3);
+assert.deepEqual(lines().map(l=>l.dataset.pairs).sort(),["3→6","4→6","6→7"]);
+assert.ok(lines().some(el=>el.classList.contains("is-done")));
 assert.equal(root.querySelectorAll(".gt-hidden").length,1);
 await click('[data-number="6"]');
 assert.equal(root.querySelectorAll(".gt-hidden").length,0);
@@ -372,11 +374,27 @@ for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643
     for (let p=n.parent;p;p=chart.byNumber.get(p).parent) open.add(chart.byNumber.get(p).id);
     const layout = visible(chart,open);
     const result = selection(chart,layout,n);
-    for (const [direction,end] of [["入","to"],["出","from"]]) {
-      const actual = result.bundles.filter(b=>b.direction===direction).flatMap(b=>b.edges.map(key)).sort();
-      assert.deepEqual(actual,wire.edges.filter(e=>e[end]===n.number).map(key).sort());
+    const expected = new Set();
+    for (const [end,other] of [["from","to"],["to","from"]]) {
+      const seen = new Set([n.number]);
+      let previous;
+      do {
+        previous=seen.size;
+        for (const edge of wire.edges) if (seen.has(edge[end])) {
+          seen.add(edge[other]);
+          expected.add(edge);
+        }
+      } while (seen.size!==previous);
+      assert.deepEqual((end==="from" ? n.outgoing : n.incoming).map(key).sort(),
+        wire.edges.filter(e=>e[end]===n.number).map(key).sort());
     }
-    for (const kind of ["direct","indirect"]) {
+    assert.deepEqual(result.bundles.flatMap(b=>b.edges.map(key)).sort(),[...expected].map(key).sort());
+    for (const b of result.bundles) for (const e of b.edges) {
+      assert.equal(b.direct,e.from===n.number || e.to===n.number);
+      const source=chart.byNumber.get(e.from);
+      assert.equal(b.done,source.state==="done" || source.lifecycle==="closed");
+    }
+    for (const kind of ["direct","indirect","childrenOfPrerequisites"]) {
       assert.deepEqual([...result.highlights.values()].flatMap(h=>h[kind]).sort(),[...f[kind]].sort());
     }
   }
@@ -401,7 +419,7 @@ render();
 await answer(revision(examples.join.now,"three"));
 previous.reject(Error("late"));
 await tick();
-assert.equal(lines().length,3);
+assert.equal(lines().length,5);
 ctx.data=revision(band.structure,"four");
 render();
 await answer(revision(band.now,"four"));

@@ -2,7 +2,7 @@ import { createMotion } from "./graph/command_view.js";
 import { paintCommands } from "./gantt/commands.js";
 import { createOrcaWatch } from "./_shared/orca_marks.js";
 import { paintAgents } from "./gantt/agents.js";
-import { indexEdges, paintSelection } from "./gantt/selection.js";
+import { indexEdges, paintSelection, traceRoute } from "./gantt/selection.js";
 import { prepare, visible, table, sizeFrames } from "./gantt/rows.js";
 import { createScopePanel } from "./_shared/panel.js";
 import { gantt, scope } from "../core/api.js";
@@ -235,7 +235,9 @@ function mount(root, ctx) {
   }
   function click(event) {
     if (!current()) return;
+    if (event.target.closest(".gt-hidden")) return;
     const button = event.target.closest("button");
+    if (button?.hasAttribute("data-bundle")) return traceRoute(root,button,true);
     if (button?.hasAttribute("data-help")) return toggleHelp();
     if (button?.hasAttribute("data-detail-retry") && selected) { resetDetail(); return loadDetail(); }
     if (event.target.closest(".gt-detail")) return;
@@ -284,7 +286,11 @@ function mount(root, ctx) {
       root.querySelector(`[data-${attr}="${b[attr]}"]`)?.focus({preventScroll:true});
     }
   }
-  const handles = {pointerdown:startDrag,pointermove:move,lostpointercapture:endDrag};
+  function trace(event) {
+    const button = event.target.closest("[data-bundle]");
+    if (button) traceRoute(root,event.type==="focusout" || event.type==="pointerout" ? null : button);
+  }
+  const handles = {focusin:trace,focusout:trace,pointerover:trace,pointerout:trace,pointerdown:startDrag,pointermove:move,lostpointercapture:endDrag};
   for (const [name,fn] of Object.entries(handles)) root.addEventListener(name,fn);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);

@@ -21,6 +21,7 @@ window.expandCycle=async()=>{
   await frame();
   hit('[data-number="6"]');
   await until(()=>picked(6) && find(".gt-link"),"cycle selection");
+  window.auditArrows();
   check(!find(".gt-label img"),"unsafe title");
 };
 const gaps=[];
@@ -73,6 +74,7 @@ window.measureGantt=async()=>{
   check(all(".gt-link").some(el=>el.dataset.pairs.includes("58→59")),"real endpoints");
   check(all(".gt-link path").every(el=>!el.getAttribute("d").includes("NaN")),"finite path");
   window.geometry();
+  console.debug(window.auditArrows());
   results.over50=gaps.filter(g=>g>50).length;
   results.longest=Math.round(Math.max(...gaps)*10)/10;
   return results;
@@ -93,16 +95,7 @@ function checkLines(folded=false) {
   const center = r=>(r.left+r.right)/2;
   const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
   const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
-  for (const line of all(".gt-link")) {
-    const path = line.querySelector("path");
-    const pair = line.dataset.pairs.split(",")[0].split("→");
-    pair.forEach((id,i)=>{
-      const r = rect(find(`[data-number="${id}"] .gt-end`) || find(".gt-hidden"));
-      const p = point(path,i);
-      near(p.x,center(r),"dependency x #"+id);
-      near(p.y,Math.abs(p.y-r.top)<1 ? r.top : r.bottom,"dependency y #"+id);
-    });
-  }
+  window.auditArrows();
   const paths = all(".gx-cmd .cl-glow");
   check(paths.length>0,"command geometry");
   for (const path of paths) {
@@ -164,14 +157,14 @@ window.checkColors=async()=>{
   }
   hit('[data-number="218"]');
   await until(()=>all(".gt-link").length===2,"mixed");
-  check(all(".gt-link [stroke-dasharray]").length===1,"single dashed");
+  check(all(".gt-link.is-done").length===1,"single dashed");
   hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===1,"folded");
-  check(!find(".gt-link [stroke-dasharray]") && find(".gt-hidden"),"mixed solid");
+  await until(()=>all(".gt-link").length===2 && find(".gt-hidden"),"folded");
+  check(find(".gt-link.is-done") && find(".gt-link.is-wait"),"separate finished and waiting");
   await frame(); await frame();
   checkLines(true);
   hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2,"expand again");
+  await until(()=>all(".gt-link").length===2&&!find(".gt-hidden"),"expand again");
   const button = find('[data-agents="58"]');
   button.focus();
   button.click();
@@ -219,3 +212,47 @@ window.openMarks=async()=>{
 function densityMetricsIfLarge(){
   if(all(".gt-row[data-number]").length===537)return densityMetrics();
 }
+
+// Inspect rendered paths, including their inherited rotation, without consulting router data.
+window.auditArrows=(expected=null)=>{
+  const lines=all(".gt-links > g"), pairs=lines.flatMap(el=>el.dataset.pairs.split(","));
+  check(lines.length>0 && lines.length===all(".gt-link").length,"missing arrows");
+  if(expected) check(pairs.sort().join()===expected.slice().sort().join(),"wrong edges "+pairs);
+  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs};
+  const near=(a,b)=>Math.abs(a-b)<1;
+  for(const line of lines){
+    const path=line.querySelector(".ln"), head=line.querySelector(".ah"), label=line.dataset.pairs;
+    check(path&&head&&line.querySelectorAll("path").length===2,"arrowhead "+label);
+    const point=(el,d)=>el.getPointAtLength(d).matrixTransform(el.getScreenCTM());
+    const a=point(path,0), z=point(head,0), end=point(path,path.getTotalLength());
+    const down=z.y>a.y, sign=down?1:-1;
+    const [from,to]=label.split(",")[0].split("→");
+    const box=(id,side)=>find(`[data-proxy="${line.dataset.route}-${side}"]`) ||
+      find(`[data-number="${id}"] .gt-end`) || all(".gt-anchor .gt-hidden").find(el=>{
+        const r=el.getBoundingClientRect();
+        return side==="from"?near(r.right,a.x)&&a.y>r.top&&a.y<r.bottom:z.x>r.left&&z.x<r.right&&near(down?r.top:r.bottom,z.y);
+      });
+    const source=box(from,"from")?.getBoundingClientRect(), target=box(to,"to")?.getBoundingClientRect();
+    check(source&&target&&near(a.x,source.right)&&a.y>source.top&&a.y<source.bottom,"right exit "+label);
+    check(z.x>a.x && z.x>target.left&&z.x<target.right&&near(z.y,down?target.top:target.bottom),"entry "+label);
+    const wing=point(head,Math.hypot(7,4)), other=point(head,Math.hypot(7,4)+8);
+    check(near(end.x,z.x)&&near((z.y-end.y)*sign,6)&&near((z.y-wing.y)*sign,7)&&
+      near(wing.y,other.y)&&near(Math.abs(wing.x-other.x),8)&&near((wing.x+other.x)/2,z.x),"triangle "+label);
+    const d=path.getAttribute("d");
+    check(/^M[-.\d ]+L[-.\d ]+(A[-.\d ]+)?L[-.\d ]+$/.test(d),"turns "+label);
+    let angle=0, prev=a;
+    const length=path.getTotalLength();
+    for(let j=1;j<=40;j++){
+      const next=point(path,length*j/40), dx=next.x-prev.x, dy=(next.y-prev.y)*sign;
+      const slope=Math.atan2(dy,dx);
+      check(dx>-.05&&dy>-.05&&slope>=angle-.05,"backtracking "+label);
+      angle=slope;prev=next;
+    }
+    const style=getComputedStyle(path);
+    check(style.strokeWidth===(line.classList.contains("is-p1")?"3px":"2px") &&
+      style.strokeDasharray===(line.classList.contains("is-done")?"4px, 3px":"none")&&
+      style.stroke===getComputedStyle(head).fill,"line style "+label);
+    counts.right++;counts[down?"top":"bottom"]++;counts.one++;
+  }
+  return counts;
+};

@@ -73,6 +73,27 @@ def colors():
     )
 
 
+def congestion():
+    return snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        *(node(n, "issue", parent=2, blocked_by=(n - 1,) if n > 10 else ()) for n in range(10, 17)),
+        node(3, "epic", parent=1),
+        *((closed if n % 2 else node)(n, "issue", parent=3) for n in range(30, 34)),
+        node(34, "issue", parent=3, blocked_by=(30, 31, 32, 33)),
+        *(node(n, "issue", parent=3, blocked_by=(34,)) for n in range(35, 39)),
+        node(5, "epic", parent=1),
+        *(node(n, "issue", parent=5) for n in range(70, 77)),
+        node(77, "issue", parent=5, blocked_by=tuple(range(70, 77))),
+        node(80, "epic", parent=1),
+        node(81, "issue", parent=80),
+        node(82, "issue", parent=80, blocked_by=(81,)),
+        node(83, "issue", parent=80, blocked_by=(82,)),
+        node(84, "epic", parent=1),
+        node(85, "issue", parent=84, blocked_by=(81,)),
+    )
+
+
 def closed_cycle():
     from spec_dock.runtime.domain.canonical_structure import AddBlockedBy, apply_changes
 
@@ -187,6 +208,28 @@ def exercise(browser, base, output, state):
     print("with marks", marks, flush=True)
     page.screenshot(path=output / "individual.png")
     (output / "individual.json").write_text(json.dumps(marks))
+    page.goto(f"{base}/r/github.com/o/crowd/gantt")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    for number, pairs in [
+        (85, ["81→85"]),
+        (13, [f"{n}→{n + 1}" for n in range(10, 17 - 1)]),
+        (34, [f"{n}→34" for n in range(30, 34)] + [f"34→{n}" for n in range(35, 39)]),
+        (77, [f"{n}→77" for n in range(70, 77)]),
+    ]:
+        page.locator(f'[data-number="{number}"] .gt-name').click()
+        page.wait_for_selector(f'[data-number="{number}"][data-highlight="selected"]')
+        page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        assert not page.locator("[data-detail-retry]").count()
+        page.evaluate("async()=>{for(let i=0;i<2;i++)await new Promise(requestAnimationFrame)}")
+        routes = page.evaluate("pairs=>window.auditArrows(pairs)", pairs)
+        if number == 85:
+            assert routes["bottom"] == 1
+        print("crowd", number, routes, flush=True)
+        page.locator(f'[data-number="{number}"]').evaluate('el=>el.scrollIntoView({block:"center"})')
+        page.screenshot(path=output / f"crowd-{number}.png")
+        (output / f"crowd-{number}.json").write_text(json.dumps(routes))
     values: dict[str, list[float]] = {}
     for run in range(3):
         page.goto(f"{base}/r/github.com/o/r/gantt")
@@ -217,6 +260,7 @@ def main():
         for name, data in [
             ("r", large_observation()),
             ("colors", colors()),
+            ("crowd", congestion()),
             ("cycle", _cycle_structure()),
             ("pair", _cycle_structure(inherited=False)),
             ("empty", snapshot()),
