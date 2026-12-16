@@ -93,3 +93,10 @@ ID: "iss-00767"
 
 - 両先とも更新前は候補0.9.17対0.9.16、checkout_older、current 89 / known-old 9。外部 preserved/static に9点の旧バイト・モード一致、計画と実績の末尾は版印。更新後は0.9.17同士、復旧後は0.9.16同士で各 match、current 98、再計画 planned で effects 空、退役残なし。PATH と shim の版、閲覧、branch create --dry-run 成功を照合。復旧時は元の Git tree と9点のバイト・モード一致、候補からは再び89/9。実環境は変更していない。
 - 部分停止は #764 test_interrupted_order と #766 test_changed_after_checkout で確認。終了6で保全済み・退役前後の効果と残差、checkout 成功と未実施の選択を照合し、再送しない。提供側 SHA は #434、指定 commit と作業中の差分の逆転は #765 で確認。常駐と登録同期は #765 の隔離例で判定した。
+
+### T-10 と引き渡し
+
+- S-04 後の clean HEAD f4429dc77fae60c228df4f2cfb6d82b73b8942ca で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest を1回実行。Python 3.11.10、6,640件収集、6,633 passed、7 skipped、終了0、3,870.33秒。ログ .workbench/implement/iss-00767/full.log（末尾に終了値を付記、SHA-256 314d85a31931c106704713bd3b2a1ef282f8eb3c2b998579cd92f9c98f952eea）。7件は tests/cli_runtime/test_help_completion_vnext.py の native fish 補完。fish がなく未実施。bash と zsh は実行。#764〜767 の試験に skip なし。
+- R-01 / F-01、F-02 は #764 versions・marker・installation の比較、読取競合、保全と順序、T-01〜03、06〜07。R-02〜04 / F-03、F-04 は #765 routes・reads・guidance の全経路、既存失敗・HTML と #766 admission・commit・switch・worktrees の主対象、固定先、hook、remove、部分結果、T-02、05〜07、09。R-05 / F-05 は #765 resident と #691、T-02〜03、09。R-06 / F-05 は #434 と #765 commit、T-07〜09。R-07 / F-06 は T-01、03〜05、07、09。実サービス、実際のタグ、製品展開は対象外。
+- 固定した3仕様の SHA-256 に変化なし。S-02〜04 の Git 差分は3ファイル、git diff --check 合格。今回の範囲は提供側 help と隔離試験。凍結を判定する製品ロジックは追加していない。全件の事前基準は未取得。Phase C の審査・最終品質ゲートと公開作業は統括へ引き渡す。
+- 記録後、全件実行の pytest 一時領域から本件の演習用 root、両試験モジュールの候補 wheel・旧 wheel と専用 venv を片付けた。
