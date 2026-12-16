@@ -102,3 +102,7 @@ views/gantt.js・css、graph/draw.js・router.js、tests/js/dashboard_gantt.mjs�
 ### S-03 完了 51cd8be61
 
 views/gantt.js・css、gantt/{rows,agents,commands}.js、tests/js/dashboard_gantt.mjs・browser/gantt.{mjs,py}。同じ単体で親枠なし、全展開時に個別印1体（期待0）各1 → 1 passed 0。終了と待ちが同居した集約先の指揮は個別展開後に確認。uv run pytest -q tests/unit/presentation -k dashboard は724 passed、make lint、D-08 は各0（.workbench/gantt.sjilpD、途中で試験関数の公開漏れとセレクタを修正）。1440×900で①32行（Scope 29）23列13024×2288、②30行（Scope 27）23列13144×2288。各指揮5組。591×22＋軸22、②印120。依存の経路はまだ旧方式。
+
+### S-04 完了 3c991182d
+
+views/gantt.js・css、gantt/{rows,agents,selection}.js、tests/js/dashboard_gantt.mjs・browser/gantt.py。単体で列帯なし、詳細GETなし各1 → 1 passed 0。uv run pytest -q tests/unit/presentation tests/integration -k dashboard 745 passed、make lint 0。D-08 は古い行中央クリック、狭幅で詳細が操作を覆う問題、模擬 open-button.js の応答を修正し1→0（.workbench/gantt.vDkU9l）。P3 は D-03 に従い範囲切替時に解除。版違いと遅着は破棄、再試行を表示。
