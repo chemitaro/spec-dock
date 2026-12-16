@@ -399,3 +399,23 @@ def test_a_checkout_without_origin_still_works_with_a_null_ref(world: WriteWorld
     assert result["ref"] is None and result["repository"] is None
     code, payload = todo(world, "list")
     assert code == 0 and payload["data"]["result"]["repositories"][0]["repository"] is None
+
+
+def test_check_answer_privacy(world: WriteWorld, clock: Clock) -> None:
+    result = added(world, "--title", "問")
+    path = world.catalog / result["path"]
+    record = result["todo"]
+    record["status"] = "answered"
+    event = dict(record["history"][0], action="answered", note="private-answer")
+    record["history"].append(event)
+    path.write_text(json.dumps(record))
+    code, payload = todo(world, "check")
+    assert code == 0 and payload["data"]["result"]["cue"]["status"] == "checked"
+    for note in ("private-answer\0", ["private-answer"], "\ud800"):
+        event["note"] = note
+        path.write_text(json.dumps(record))
+        code, payload = todo(world, "check")
+        assert code == 7 and "private-answer" not in json.dumps(payload)
+        assert payload["data"]["result"]["errors"][0]["file"] == result["path"]
+    path.write_bytes(b"\xff")
+    assert todo(world, "check")[0] == 7

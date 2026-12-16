@@ -58,6 +58,13 @@ def encode(record: dict[str, object]) -> bytes:
     return (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
+def decode(payload: bytes) -> object:
+    document: object = json.loads(payload.decode("utf-8"))
+    # Escaped lone surrogates survive json.loads but cannot be passed to CUE or the renderer.
+    json.dumps(document, ensure_ascii=False).encode("utf-8")
+    return document
+
+
 class TodoStore:
     def __init__(self, catalog: Path) -> None:
         self.catalog = catalog
@@ -102,7 +109,7 @@ class TodoStore:
         for path in scan.records:
             try:
                 snapshot = read_regular_file(path)
-                document = json.loads(snapshot.payload.decode("utf-8"))
+                document = decode(snapshot.payload)
             except (OSError, ValueError) as error:
                 invalid.append((path, f"cannot be read as JSON: {error}"))
                 continue

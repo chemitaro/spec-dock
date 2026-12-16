@@ -29,10 +29,13 @@ TIMESTAMP_PATTERN: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9
 TITLE_MAX: Final = 200
 ID_ATTEMPTS: Final = 20
 KINDS: Final = ("decide", "check", "operate", "act", "todo", "checklist")
-STATUSES: Final = ("open", "snoozed", "done", "cancelled")
+STATUSES: Final = ("open", "answered", "snoozed", "done", "cancelled")
 CLOSED: Final = frozenset({"done", "cancelled"})
 SUBTASK_STATUSES: Final = ("open", "done", "cancelled")
+COLLECTION_ID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+ANSWER_ACTIONS: Final = ("answered", "answer_edited", "answer_collected")
 ACTIONS: Final = (
+    *ANSWER_ACTIONS,
     "added",
     "updated",
     "done",
@@ -249,7 +252,7 @@ def validate(record: Mapping[str, object]) -> tuple[Problem, ...]:
         if not isinstance(recommendation, dict):
             check.add("recommendation", "must be an object or null")
         else:
-            if keys is None or recommendation.get("key") not in keys:
+            if keys is None or not isinstance(recommendation.get("key"), str) or recommendation["key"] not in keys:
                 check.add("recommendation.key", "must be the key of one of the options")
             if not _text(recommendation.get("reason")):
                 check.add("recommendation.reason", "must be a non-blank string")
@@ -275,6 +278,7 @@ def validate(record: Mapping[str, object]) -> tuple[Problem, ...]:
     if isinstance(status, str) and status in STATUSES:
         _resolution(check, "resolution", record.get("resolution"), status=status, keys=keys)
     _history(check, record.get("history"))
+    answer_info(record, check)
     return tuple(check.problems)
 
 
@@ -349,6 +353,70 @@ def _history(check: _Checker, value: object) -> None:
         fields_value = item.get("fields")
         if not isinstance(fields_value, list) or not all(isinstance(name, str) for name in fields_value):
             check.add(f"{path}.fields", "must be a list of strings")
+
+
+def valid_answer(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> dict[str, object]:
+    """Replay only answer events, preserving the position in the full history."""
+    history = record.get("history")
+    index = None
+    receipt = None
+    seen: set[str] = set()
+    pending = False
+    for position, event in enumerate(history if isinstance(history, list) else []):
+        if not isinstance(event, dict) or event.get("action") not in ANSWER_ACTIONS:
+            continue
+        action = event["action"]
+        collecting = action == "answer_collected"
+        if check is not None:
+            path = f"history.{position}"
+            if pending == (action == "answered"):
+                check.add(f"{path}.action", "unexpected answer event")
+            for key, expected in (
+                ("by", "agent" if collecting else "human"),
+                ("role", None),
+                ("target", None),
+                ("fields", []),
+            ):
+                if event.get(key) != expected:
+                    check.add(f"{path}.{key}", "invalid answer event field")
+            if collecting:
+                if event.get("note") is not None:
+                    check.add(f"{path}.note", "must be null")
+                value = event.get("collection_id")
+                if not isinstance(value, str) or not COLLECTION_ID.fullmatch(value) or value in seen:
+                    check.add(f"{path}.collection_id", "must be a unique lowercase UUIDv4")
+                else:
+                    seen.add(value)
+            else:
+                if not valid_answer(event.get("note")):
+                    check.add(f"{path}.note", "must be nonblank UTF-8 text without NUL")
+                if "collection_id" in event:
+                    check.add(f"{path}.collection_id", "only for collection")
+        pending = not collecting
+        if collecting:
+            receipt = event.get("collection_id")
+        else:
+            index = position
+    if check is not None:
+        if pending != (record.get("status") == "answered"):
+            check.add("status", "must agree with answer history")
+        if index is not None and (record.get("snooze_until") is not None or record.get("status") == "snoozed"):
+            check.add("snooze_until", "cannot snooze after an answer")
+    return {
+        "answer_state": "pending" if pending else "none" if index is None else "collected",
+        "answer_index": index,
+        "collection_id": receipt,
+    }
 
 
 def agent_missing(record: Mapping[str, object]) -> tuple[str, ...]:

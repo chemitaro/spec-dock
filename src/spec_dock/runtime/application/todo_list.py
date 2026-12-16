@@ -7,7 +7,6 @@ reading of the other records.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 import re
 from typing import TYPE_CHECKING
 
@@ -18,6 +17,7 @@ from spec_dock.runtime.application.todo_common import open_repository, todo_hand
 from spec_dock.runtime.domain.todo_model import Filters, count_limits, matches, order, tally
 from spec_dock.runtime.domain.todo_record import SCHEMA, TodoError, normalize_id, parent_id, validate
 from spec_dock.runtime.infra.file_publication import read_regular_file
+from spec_dock.runtime.infra.todo_store import decode
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, OperationResult
 from spec_dock.runtime.presentation.todo_document import list_item, repository_row, todo_list_document, todo_view
@@ -160,7 +160,7 @@ def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     relative = store.relative(path)
     try:
         snapshot = read_regular_file(path)
-        record = json.loads(snapshot.payload.decode("utf-8"))
+        record = decode(snapshot.payload)
     except (OSError, ValueError) as error:
         raise _record_invalid(relative, f"cannot be read as JSON: {error}") from error
     if not isinstance(record, dict):

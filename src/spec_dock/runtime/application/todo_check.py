@@ -210,9 +210,9 @@ def _cue_check(
         return "failed", tool.version
     for name, items in sorted(failures.items()):
         for item in items:
-            errors.append(_error("TODO_CUE_INVALID", name, item["field"], str(item["message"]), "cue"))
+            errors.append(_error("TODO_CUE_INVALID", name, item["field"], "does not satisfy the todo schema", "cue"))
     if unmatched:
-        warnings.append(_cue_failed("; ".join(unmatched), CHECK_NEXT_STEP))
+        warnings.append(_cue_failed("unrecognized CUE diagnostic", CHECK_NEXT_STEP))
         return "failed", tool.version
     return "checked", tool.version
 

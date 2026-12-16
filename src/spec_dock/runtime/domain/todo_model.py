@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 import re
 from typing import TYPE_CHECKING, Final
 
-from spec_dock.runtime.domain.todo_record import CLOSED, TodoError, open_subtasks
+from spec_dock.runtime.domain.todo_record import CLOSED, TodoError, answer_info, open_subtasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -115,6 +115,7 @@ def derived(record: Mapping[str, object], now: datetime) -> dict[str, object]:
     subtasks = record.get("subtasks") if isinstance(record.get("subtasks"), list) else []
     remaining = open_subtasks(record)
     return {
+        **answer_info(record),
         "effective_status": status,
         "overdue": overdue,
         "due_soon": status == "open" and not overdue and due is not None and due - now <= DUE_SOON,
