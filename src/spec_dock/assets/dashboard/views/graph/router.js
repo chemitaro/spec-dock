@@ -545,12 +545,16 @@ function pathD(P) {
 }
 const WID = c => (/is-p1/.test(c) ? 3 : /is-p2/.test(c) ? 2 : /is-done/.test(c) ? 1.2 : 1.6);
 const RANK = c => (/is-p1/.test(c) ? 3 : /is-p2/.test(c) ? 2 : /is-off/.test(c) ? 0 : 1);
+export function edgePaths(P) {
+  const z = P[P.length - 1];
+  return `<path class="ln" d="${pathD(P)}"/><path class="ah" d="M${f1(z.x)} ${f1(z.y)} l${-C.AH} ${-C.AH / 2 - .5} v${C.AH + 1}z"/>`;
+}
+
 export function svg(G, routes, classes) {
   const ord = routes.map((rt, i) => i).sort((i, j) => RANK(classes[i]) - RANK(classes[j]));
   let lines = "", cuts = "", tops = "";
   ord.forEach(i => {
-    const P = routes[i].pts, z = P[P.length - 1];
-    lines += `<g class="e ${classes[i]}"><path class="ln" d="${pathD(P)}"/><path class="ah" d="M${f1(z.x)} ${f1(z.y)} l${-C.AH} ${-C.AH / 2 - .5} v${C.AH + 1}z"/></g>`;
+    lines += `<g class="e ${classes[i]}">${edgePaths(routes[i].pts)}</g>`;
   });
   // 交差：強調の強いほう、同じなら水平の線を上にする
   const segL = [];

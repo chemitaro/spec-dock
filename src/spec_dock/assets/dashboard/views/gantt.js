@@ -6,11 +6,29 @@ import { indexEdges, paintSelection } from "./gantt/selection.js";
 import { prepare, visible, table } from "./gantt/rows.js";
 import { gantt } from "../core/api.js";
 import { esc } from "../core/ui.js";
-import { RANGES } from "./graph/draw.js";
+import { bindViewMenu } from "./graph/view_menu.js";
+import { edgePaths } from "./graph/router.js";
+import { stateIcon, STATES } from "../core/ui.js";
+import { HL, rangesHtml, viewMenuHtml } from "./graph/draw.js";
 import { accept, available } from "./gantt/data.js";
+
+function legend() {
+  const states = ["ready","doing","blocked","unknown","done"].map(st =>
+    `<span data-st="${st}">${stateIcon(st,false)} ${STATES[st].label}</span>`);
+  const lines = [1,2].flatMap(level => [false,true].map(done =>
+    `<span><svg class="gx-edges gt-sample" width="52" height="14"><g class="e is-p${level} ${done ? "is-done" : "is-wait"}">${edgePaths([{x:1,y:7},{x:50,y:7}])}</g></svg>
+    ${level===1 ? "直接" : "間接"}・${done ? "終了" : "待ち"}</span>`));
+  return `<div class="gt-help" id="gt-help" role="region" aria-label="工程表の凡例" tabindex="0">
+    ${states.join(" ")}　マージ待ち（${HL[3][2]}・${HL[4][2]}）
+    <p>青い枠は Initiative、細枠は Epic。色の割合は配下の内訳。完了数／直下の総数、← 入・→ 出は直接の依存数、人は止めているタスク数。</p>
+    <p>数字は着手の順。未定は順序不明、! は診断。網掛けは行・列の照合、光の輪は選択、◎は大もと。前提は実線枠が直接、破線枠が間接。帯は最初の確定前提から本人まで。</p>
+    ${lines.join(" ")}<p>矢印は先行から後続へ。集約した相手や順序未定の端は代理バーで表示。● 稼働、○ 待機、? 配置不明。黄色は親から子への指揮。</p></div>`;
+}
 
 let screen;
 function mount(root, ctx) {
+  const menu = bindViewMenu(root);
+  let help = false;
   const open = new Set();
   const motion = createMotion(root);
   let layout, selected, frame;
@@ -44,7 +62,15 @@ function mount(root, ctx) {
     row.focus({preventScroll:true});
     paint();
   }
+  function toggleHelp() {
+    help = !help;
+    const button = root.querySelector("[data-help]");
+    button.setAttribute("aria-expanded",String(help));
+    root.querySelector(".gt-explanation").innerHTML = help ? legend() : "";
+    button.focus({preventScroll:true});
+  }
   function keydown(event) {
+    if (event.key === "Escape" && help) return toggleHelp();
     if (!chart || !current()) return;
     if (event.key === "Escape") { selected = null; paint(); }
     else if (event.target.hasAttribute("data-number") && ["Enter"," "].includes(event.key)) {
@@ -62,16 +88,18 @@ function mount(root, ctx) {
   function draw() {
     const focus = document.activeElement;
     const focusRange = focus && root.contains(focus) && focus.dataset?.range;
-    const tabs = RANGES.map(([key, label, , hint]) =>
-      `<button data-range="${key}" title="${hint}" aria-pressed="${key === range}">${label}</button>`).join("");
+    const tabs = rangesHtml(range) + viewMenuHtml({range,open:menu.isOpen(),id:"gt-menu"});
     const age = chart && (chart.snapshot.stale || chart.notices.some(n => n.code === "SNAPSHOT_STALE"));
     const scroll = root.querySelector(".gt-scroll");
     dirty = true;
     layout = chart && visible(chart, open);
     const tools = chart?.nodes.length ? '<button data-expand>全展開</button><button data-collapse>折り畳む</button>' : "";
-    root.innerHTML = `<div class="gt-tools">${tabs}${tools}${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}</div>`
-      + (chart ? (chart.nodes.length ? '<div class="gt-legend"><span class="gt-orca"></span><strong class="gt-history"></strong> 直接枠 ━　間接枠 ┄　前提帯 ▰　依存 →　指揮 黄</div><div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
+    root.innerHTML = `<div class="gx gt-tools">${tools}<span class="gt-orca"></span><strong class="gt-history"></strong>${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}<div class="gx-tools">${tabs}</div>
+      <button data-help aria-controls="gt-help" aria-label="凡例" aria-expanded="${help}">?</button></div>
+      <div class="gx gt-explanation">${help ? legend() : ""}</div>`
+      + (chart ? (chart.nodes.length ? '<div class="gt-info" aria-live="polite"></div>' + table(chart, open, layout) : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
+    menu.restore();
     resize?.disconnect();
     if (chart) {
       if (selected) {
@@ -113,6 +141,7 @@ function mount(root, ctx) {
   function click(event) {
     if (!current()) return;
     const button = event.target.closest("button");
+    if (button?.hasAttribute("data-help")) return toggleHelp();
     const row = event.target.closest("[data-number]");
     if (chart && row && !button && !event.target.closest("details")) select(row);
     else if (button?.hasAttribute("data-retry")) request();
@@ -165,6 +194,7 @@ function mount(root, ctx) {
       } else draw();
     },
     dispose() {
+      menu.dispose();
       watch.stop();
       motion.stop();
       token = null;

@@ -100,6 +100,22 @@ def exercise(browser, base, output, state):
         page.emulate_media(color_scheme=theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
+        help_button = page.get_by_role("button", name="凡例", exact=True)
+        assert help_button.count() == 1 and help_button.inner_text() == "?"
+        for step in ("closed", "open", "escape"):
+            if step == "open":
+                help_button.click()
+            if step == "escape":
+                page.keyboard.press("Escape")
+                assert help_button.evaluate("el=>el===document.activeElement")
+            assert help_button.get_attribute("aria-expanded") == str(step == "open").lower()
+            assert page.locator(".gt-help:visible .gt-sample").count() == (4 if step == "open" else 0)
+            page.screenshot(path=output / f"legend-{step}-{width}-{theme}.png")
+        if width == 390:
+            page.locator('[data-act="view"]').click()
+            page.locator('[role="menuitemradio"][data-range="all"]').click()
+            page.wait_for_selector('[data-range="all"][aria-checked="true"]', state="attached")
+            page.wait_for_selector(".gt-world")
         page.evaluate("window.checkColors()")
         page.screenshot(path=output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()

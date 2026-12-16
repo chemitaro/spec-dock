@@ -67,6 +67,12 @@ function maxOpenStage(V, parentId) {
 const clnMark = (s, cleanup) =>
   cleanup.has(s.id) ? `<span class="cln" title="片付けの候補：${esc(cleanup.get(s.id).text)}" role="img" aria-label="片付けの候補">${ic("box")}</span>` : "";
 
+export const scopeMark = (s, byId) => M.stateMark(s, byId, { motion: true });
+export const boxShell = (s, classes, attrs, content) =>
+  `<div class="gx-box${classes}" data-id="${esc(s.id)}" data-st="${s.state}" ${attrs}>${content}</div>`;
+export const frameShell = (s, classes, attrs, content) =>
+  `<section class="gx-frame ${s.kind === "initiative" ? "gx-ini" : "gx-epic"}${classes}" data-id="${esc(s.id)}" data-st="${s.state}" ${attrs}>${content}</section>`;
+
 export function boxHtml(V, s, n) {
   const { cleanup, range } = V;
   const of = s.state !== "done" ? maxOpenStage(V, s.parent_id) : 1;
@@ -82,15 +88,13 @@ export function boxHtml(V, s, n) {
   } else {
     marks = `<div class="gx-marks">${M.asMark(s.assurance)}${cln}${M.prMark(s.pr)}${M.wtMark(s.state === "doing" ? s.branch : null)}${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`;
   }
-  return (
-    `<div class="gx-box${frame ? " is-frame" : ""}" data-id="${esc(s.id)}" data-st="${s.state}" role="button" tabindex="0" aria-label="${esc(label)}" style="${pos(n)}">` +
+  return boxShell(s, frame ? " is-frame" : "", `role="button" tabindex="0" aria-label="${esc(label)}" style="${pos(n)}"`,
     M.chgMark(s.change) +
     `<span class="rt" title="大もとの待ち先：ここが進めば、選んだ箱へ続く待ちがほどける" role="img" aria-label="大もとの待ち先">${ic("target")}大もと</span>` +
-    `<div class="gx-r1">${M.stateMark(s, V.ix.byId, { motion: true })}<span class="gx-id">${esc(s.id)}</span><span class="gx-no">#${s.number}</span>${stg}</div>` +
+    `<div class="gx-r1">${scopeMark(s, V.ix.byId)}<span class="gx-id">${esc(s.id)}</span><span class="gx-no">#${s.number}</span>${stg}</div>` +
     `<div class="gx-ttl${frame ? " is-one" : ""}" title="${esc(s.title)}">${esc(s.title)}</div>` +
     marks +
-    `<div class="gx-agents">${orcaSlot(s.id, "all")}</div>` +
-    `</div>`
+    `<div class="gx-agents">${orcaSlot(s.id, "all")}</div>`
   );
 }
 
@@ -99,20 +103,18 @@ export function frameHtml(V, s, n) {
   const { cnt, total } = tally(V, s.id);
   const ini = s.kind === "initiative";
   const head =
-    `<div class="gx-fh" data-id="${esc(s.id)}" role="button" tabindex="0" aria-label="${esc(`${s.id} ${s.title}。${STATES[s.state]?.label ?? s.state}`)}">${M.stateMark(s, V.ix.byId, { motion: true })}` +
+    `<div class="gx-fh" data-id="${esc(s.id)}" role="button" tabindex="0" aria-label="${esc(`${s.id} ${s.title}。${STATES[s.state]?.label ?? s.state}`)}">${scopeMark(s, V.ix.byId)}` +
     (ini ? `<span class="gx-kicker">Initiative</span>` : "") +
     `<span class="ds-docid">${esc(s.id)}</span><span class="gx-fttl" title="${esc(s.title)}">${esc(s.title)}</span>${M.wtMark(s.state === "doing" ? s.branch : null)}<div class="gx-agents">${orcaSlot(s.id, "all")}</div></div>`;
   const meta =
     `<div class="gx-fm">${M.sbar(cnt, total, ini ? 150 : 84)}${M.frac(cnt, total)}${M.counts(cnt)}${M.asMark(s.assurance)}` +
     (range === "next" ? "" : clnMark(s, cleanup)) +
     `${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`;
-  return (
-    `<section class="gx-frame ${ini ? "gx-ini" : "gx-epic"}${n.compact ? " is-compact" : ""}" data-id="${esc(s.id)}" data-st="${s.state}" style="${pos(n)}">` +
+  return frameShell(s, n.compact ? " is-compact" : "", `style="${pos(n)}"`,
     M.chgMark(s.change) +
     `<span class="rt" title="大もとの待ち先" role="img" aria-label="大もとの待ち先">${ic("target")}大もと</span>` +
     head +
-    meta +
-    `</section>`
+    meta
   );
 }
 

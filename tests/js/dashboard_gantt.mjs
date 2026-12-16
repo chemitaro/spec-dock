@@ -36,6 +36,13 @@ requests[0].resolve(json(band.now));
 requests[1].reject(new Error("late"));
 await tick();
 assert.match(root.textContent, /対象なし/);
+assert.equal(root.querySelector("[data-help]")?.textContent,"?");
+assert.equal(root.querySelectorAll(".gt-legend").length,0);
+await click("[data-help]");
+assert.equal(root.querySelectorAll(".gt-sample").length,4);
+root.dispatch("keydown",{key:"Escape"});
+assert.equal(root.querySelector("[data-help]").getAttribute("aria-expanded"),"false");
+assert.equal(root.querySelectorAll("[data-act=\"range\"]").length,6);
 for (const bad of [null, { ...band.now, notices:[null] }, { ...band.now, revision: "old" }, band.next, ...[
   c => c.nodes.push({id:null,kind:"missing",number:999,title:"",parent:null,stage:null,lifecycle:"missing",diagnostics:[],state:'x" data-extra="bad'}),
   c => c.nodes.push(c.nodes[0]), c => c.nodes[0].id = "bad", c => c.nodes[0].readiness.in_progress = 1,
