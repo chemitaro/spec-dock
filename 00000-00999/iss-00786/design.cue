@@ -19,7 +19,7 @@ design: {
 	"D-03": {
 		title: "配布元を更新する"
 		satisfies: ["R-04"]
-		text: "runtime/cli/catalog.py と assets/spec_dock/docs/{reference_cli,todo}.md、assets/install_root/.agents/skills/spec-dock/SKILL.md を更新。判断シートの本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書くよう案内。静的資産は static-inventory.json に旧ハッシュを残して新ハッシュを登録する。"
+		text: "runtime/cli/catalog.py と assets/spec_dock/docs/{reference_cli,todo}.md、assets/install_root/.agents/skills/spec-dock/SKILL.md を更新。判断シートの本文には決めること、背景と根拠、各案の影響、分析と推奨理由、止まる仕事と続ける仕事、期限と回答後の担当・行動を書くよう案内。静的資産は static-inventory.json に旧ハッシュを残して新ハッシュを登録する。S-02 の静的資産の反映工程は AC7 の追跡対象3点に限る。配布元を先に直し、候補 wheel で隔離した新規利用先に配置して検証後、そこから同じ相対パスに反映する。既存環境での installation update や他の投影・実行状態の変更は行わない。"
 	}
 }
 risks: ["iss-00782 と重なるため、モデルの差分は候補検査と不足判定に限定する。todo_store、v1 の Python/CUE 読取条件、表示モデルは変えない。後続統合時に同じ CLI 例を再確認する。"]

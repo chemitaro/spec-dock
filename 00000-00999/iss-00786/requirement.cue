@@ -23,7 +23,7 @@ requirements: {
 	}
 	"R-04": {
 		title: "配布される説明と実際の挙動をそろえる"
-		acceptance: ["AC7 新規の隔離先で add、update、check の help と reference_cli.md（C62、C65、C70）、todo.md、配布 spec-dock スキルの該当説明が必須条件・更新範囲・警告と一致する。"]
+		acceptance: ["AC7 新規の隔離先で add、update、check の help と reference_cli.md（C62、C65、C70）、todo.md、配布 spec-dock スキルの該当説明が必須条件・更新範囲・警告と一致する。開発ブランチの追跡対象3ファイル（spec-dock/docs/reference_cli.md、spec-dock/docs/todo.md、.agents/skills/spec-dock/SKILL.md）は隔離先と同一バイトにする。"]
 	}
 }
 failures: {
