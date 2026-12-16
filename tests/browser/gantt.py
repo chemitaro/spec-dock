@@ -140,6 +140,21 @@ def check_selection(page, output, capture):
     page.wait_for_selector(".gt-col-shade", state="detached")
 
 
+def check_bundle_focus(page):
+    buttons = page.locator("[data-bundle]")
+    first, other = buttons.nth(0), buttons.nth(1)
+    page.mouse.move(0, 0)
+    first.focus()
+    traced = page.locator(".gt-link.gt-traced:last-child")
+    # A stationary pointer can enter another button when focus scrolls the list.
+    other.dispatch_event("pointerover")
+    assert traced.get_attribute("data-route") == first.get_attribute("data-bundle"), "focus lost on scroll"
+    other.hover()
+    assert traced.get_attribute("data-route") == other.get_attribute("data-bundle")
+    page.mouse.move(0, 0)
+    assert traced.get_attribute("data-route") == first.get_attribute("data-bundle")
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []
@@ -308,6 +323,7 @@ def exercise(browser, base, output, state):
         (output / f"crowd-{number}.json").write_text(json.dumps(routes))
         if number in (34, 77):
             page.locator(".gt-relations summary").click()
+            check_bundle_focus(page)
             for index, button in enumerate(page.locator("[data-bundle]").all()):
                 button.focus()
                 assert page.locator(".gt-link.gt-traced").count() == 1

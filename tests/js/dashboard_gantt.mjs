@@ -469,6 +469,12 @@ await click(`[data-column="${oldUnknown}"]`);
 await refresh(examples.counts,"shorter");
 assert.equal(root.querySelector(".gt-col-shade"),null);
 
+await click(`[data-column="${lastTick().dataset.column}"]`);
+await refresh({structure:band.structure,now:empty},"empty");
+assert.equal(root.querySelector(".gt-tick"),null);
+await refresh(examples.join,"repopulated");
+assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
+
 // Discarding a response while navigating must allow a retry on return.
 await show(examples.join);
 await click("[data-expand]");

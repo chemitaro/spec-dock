@@ -50,9 +50,14 @@ window.checkViewport=async()=>{
   await until(()=>picked(row.dataset.number) && find("[data-locate]"),"row picked");
   const visible=el=>{
     const rect=el.getBoundingClientRect();
+    const sheet=find(".gt-detail .sd-pn.is-open");
+    const bottom=scroll().getBoundingClientRect().bottom;
+    check(sheet && rect.top>=find(".gt-axis").getBoundingClientRect().bottom &&
+      rect.bottom<=Math.min(bottom,sheet.getBoundingClientRect().top),"detail covers target");
     check(rect.left>=find(".gt-axis .gt-label").getBoundingClientRect().right &&
       rect.right<=scroll().getBoundingClientRect().right,"sticky label covers target");
   };
+  await Promise.all(find(".gt-detail .sd-pn").getAnimations().map(animation=>animation.finished));
   hit("[data-locate]");
   await frame();
   visible(row.querySelector(".gt-box"));
@@ -62,6 +67,12 @@ window.checkViewport=async()=>{
   const endpoints=all(".gt-traced:not(.gt-link)");
   check(endpoints.length===2,"traced endpoints");
   visible(endpoints.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left)[0]);
+  const last=all(".gt-row[data-number]").at(-1);
+  last.querySelector(".gt-name").click();
+  await until(()=>picked(last.dataset.number) && find("[data-locate]"),"last row picked");
+  hit("[data-locate]");
+  await frame();
+  visible(last.querySelector(".gt-box"));
 };
 // Traverse the response in each direction independently of the display and bundling code.
 function expectedPairs(edges, number) {

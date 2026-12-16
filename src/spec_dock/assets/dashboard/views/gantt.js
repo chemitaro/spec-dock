@@ -197,7 +197,7 @@ function mount(root, ctx) {
     menu.restore();
     resize?.disconnect();
     if (chart) {
-      if (pick && ((pick.key && !layout.rows.some(r=>r.key===pick.key)) || (typeof pick.col === "number" && pick.col > chart.max))) pick = null;
+      if (pick && (!chart.nodes.length || (pick.key && !layout.rows.some(r=>r.key===pick.key)) || (typeof pick.col === "number" && pick.col > chart.max))) pick = null;
       if (selected) {
         const n = layout.owners.get(selected.number)?.n;
         selected = n?.id === selected.id ? n : null;
@@ -300,9 +300,16 @@ function mount(root, ctx) {
   }
   function trace(event) {
     const button = event.target.closest("[data-bundle]");
-    if (button) traceRoute(root,event.type==="focusout" || event.type==="pointerout" ? null : button);
+    if (!button) return;
+    const focus = document.activeElement?.closest?.("[data-bundle]");
+    // Scrolling the list to a focused button can fire pointerover without mouse movement.
+    if (event.type==="pointerover" && focus) return;
+    if (event.type==="pointermove" && root.querySelector(".gt-link.gt-traced")?.dataset.route===button.dataset.bundle) return;
+    if (event.type==="pointerout") return traceRoute(root,focus);
+    if (event.type==="focusout") return traceRoute(root,root.querySelector("[data-bundle]:hover"));
+    traceRoute(root,button);
   }
-  const handles = {focusin:trace,focusout:trace,pointerover:trace,pointerout:trace,pointerdown:startDrag,pointermove:move,lostpointercapture:endDrag};
+  const handles = {focusin:trace,focusout:trace,pointerover:trace,pointerout:trace,pointerdown:startDrag,pointermove:event=>{ move(event); trace(event); },lostpointercapture:endDrag};
   for (const [name,fn] of Object.entries(handles)) root.addEventListener(name,fn);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
