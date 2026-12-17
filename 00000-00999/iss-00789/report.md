@@ -71,3 +71,9 @@ Gemini は9件の CUE に限定。explanation.html と owner-decision-01.md は�
 - shots/list-a-1440x900.png　90b10dfe5208fa99d1113a65b4e4400fd851df0edcc1fe3d00a9698c0dbd3585
 - shots/list-a-390-full.png　55b0412839488be9bb1fa9fd96624f8b21c40c4e4e1dd1b9eef9f01c9e59da4c
 - shots/list-a-390.png　1f91b8cf6c7edb8a322bca842140a1dd91c76f798b5283ebc37aeb500fab622c
+
+## Phase B 実装 2026-12-17
+
+chemitaro/iss-00789、基点 8fa924ce41fea3faaa64f200ae96da312c14591a clean、3件のハッシュ一致。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。U は uv run pytest tests/unit/application tests/unit/infra -k 'dashboard or todo'、I は uv run pytest tests/integration -k todo。ログ・写しは作業ツリーの .workbench/implement/iss-00789/{logs,shots}。基点 make lint 合格。全件は統括指定で最後の1回のみ。
+
+- S-01　uv run pytest -q tests/unit/application/test_dashboard_todos.py -k decision_data は既存 GET で2件合格。uv run pytest -q tests/unit/infra/test_dashboard_todos_js.py -k turns は集計関数なしで1件失敗（exit 1）→ U 414件合格、make lint 合格（各 exit 0）。未確定の親は2段の外で警告し候補から除外。
