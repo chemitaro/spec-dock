@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
@@ -102,7 +102,8 @@ async function setup(s, info) {
   await send(
     "Page.addScriptToEvaluateOnNewDocument",
     {
-      source: `if(${scenario === "recovery"} && location.pathname==="/todo-body"){
+      source: `if (${["next", "turns", "decision", "old"].includes(scenario)}) Date.now=()=>Date.parse("2026-11-04T12:00:00Z");
+        if(${scenario === "recovery"} && location.pathname==="/todo-body"){
           const later=setTimeout;
           window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
         }
@@ -247,22 +248,217 @@ async function go(url) {
   await send("Page.navigate", { url: base + url });
   await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
 }
+async function viewport(width) {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 900, deviceScaleFactor: 1, mobile: width === 390 });
+}
+async function capture(name) {
+  assert(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+  if (!process.env.TODO_SHOTS) return;
+  const { data } = await send("Page.captureScreenshot");
+  writeFileSync(process.env.TODO_SHOTS + "/" + name + ".png", Buffer.from(data, "base64"));
+  writeFileSync(process.env.TODO_SHOTS + "/" + name + ".json", JSON.stringify({
+    requests, dom: await evaluate("document.querySelector('.td-page').outerHTML"),
+    boxes: await evaluate("Array.from(document.querySelectorAll('.td-card,.td-due,.td-options li,.td-counts>div'), e=>e.getBoundingClientRect().toJSON())")
+  }));
+}
 try {
   target = (await send("Target.createTarget", { url: "about:blank" })).targetId;
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "partial") {
+    await go("/todos");
+    await until("document.querySelector('[data-code=todos-unreadable]') && document.querySelector('[data-code=todos-invalid]')");
+    assert.equal(await evaluate("document.querySelector('.td-counts b').innerText"), "2");
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-card'), a=>a.dataset.id)"), ["t-0001", "t-0002"]);
+    await go("/todos?repo=github.com%2Fexample%2Fsecond");
+    await until("document.querySelector('[data-code=todos-unreadable]')");
+    assert(!await evaluate("!!document.querySelector('.td-counts,.td-turn,.td-card')"));
+  }
+  if (scenario === "next") {
+    await viewport(390);
+    const second = path.replace("/repo/", "/second/");
+    const click = async (selector) => evaluate(`document.querySelector("${selector}").click()`);
+    const arrived = async (title) => {
+      await until(`document.querySelector(".td-cover h1")?.textContent==="${title}"`);
+      assert(await evaluate(`(()=>{
+        const page=document.querySelector(".td-page");
+        return !page.querySelector(".td-card,form,button") &&
+          ["todo-answer","todo-answer-dock"].every(key=>page.innerHTML.split("<!-- "+key+" -->").length===2)
+          && page.lastChild.nodeType===8 && page.lastChild.data.trim()==="todo-answer-dock";
+      })()`), "detail must have both answer slots and no controls");
+    };
+    const destination = async (selector, url) =>
+      until(`document.querySelector("${selector}")?.getAttribute("href")===${JSON.stringify(url)}`);
+    await go("/todos?tag=nav&kind=todo&ignored=x");
+    await until("document.querySelectorAll('a.td-card').length===2");
+    await click(".td-card");
+    await arrived("最初");
+    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), "/todos?tag=nav&kind=todo");
+    await destination(".td-next", second+"/t-0001");
+    await capture("next-390");
+    await click(".td-next");
+    await arrived("次の同じID");
+    await evaluate("history.back()");
+    await arrived("最初");
+    await destination(".sd-back", "/todos?tag=nav&kind=todo");
+    await destination(".td-next", second+"/t-0001");
+    await click(".td-next");
+    await arrived("次の同じID");
+    await destination(".td-next", path+"/t-0001");
+    await click(".td-next");
+    await arrived("最初");
+    await click(".sd-back");
+    await until("location.pathname==='/todos' && document.querySelectorAll('.td-card').length===2");
+    await go("/todos?repo=github.com%2Fexample%2Frepo&tag=nav&kind=todo&closed=1");
+    await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
+    await click(".td-card");
+    await arrived("最初");
+    await destination(".sd-back", "/todos?repo=github.com%2Fexample%2Frepo&tag=nav&kind=todo&closed=1");
+    assert.equal(await evaluate("history.state"), null);
+    await go(path+"?tag=single");
+    await until("document.querySelector('.td-card')");
+    await click(".td-card");
+    await arrived("別タグ");
+    await destination(".sd-back", path+"?tag=single");
+    await until("performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/todos?status=all')).length>=2");
+    assert(!await evaluate("!!document.querySelector('.td-next')"));
+    await evaluate("document.querySelector('.sd-back').click()");
+    await until("document.querySelector('.td-card')");
+    await evaluate("document.querySelector('.td-tags [aria-pressed=true]').click()");
+    await until("document.querySelectorAll('.td-card').length===2");
+    await evaluate("history.go(-2)");
+    await arrived("別タグ");
+    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), path+"?tag=single");
+    await go(path+"?tag=nav");
+    await until("document.querySelector('.td-card')");
+    await click(".td-card");
+    await arrived("最初");
+    await destination(".sd-back", path+"?tag=nav");
+    await click(".sd-back");
+    await until("document.querySelector('.td-tags [aria-pressed=true]')");
+    await click(".td-tags [aria-pressed=true]");
+    await until("document.querySelectorAll('.td-card').length===2");
+    await click("[data-id=t-0001]");
+    await arrived("最初");
+    await destination(".sd-back", path);
+    await destination(".td-next", path+"/t-0002");
+    await evaluate("history.go(-3)");
+    await destination(".sd-back", path+"?tag=nav");
+    await until("!document.querySelector('.td-next')");
+    await go(path+"/T-0001");
+    await arrived("最初");
+    await until("document.querySelector('.td-next')");
+    assert.equal(await evaluate("document.querySelector('.td-next').getAttribute('href')"), path+"/t-0002");
+    await go(path+"/t-0001?embed=1");
+    await destination(".sd-back", path+"?embed=1");
+    await destination(".td-next", path+"/t-0002?embed=1");
+    await send("Page.addScriptToEvaluateOnNewDocument", {source: `
+      const schedule = window.setInterval;
+      window.polls = [];
+      window.setInterval = (fn, ms, ...args) => ms === 5000 ? polls.push(fn) : schedule(fn, ms, ...args);
+    `});
+    await go(path+"/t-0001");
+    await arrived("最初");
+    await destination(".sd-back", path);
+    await destination(".td-next", path+"/t-0002");
+    assert(await evaluate(`(async()=>{
+      const jobs=[], native=fetch;
+      window.fetch=(url,...rest)=>url.endsWith("/todos?status=all") ? new Promise(resolve=>jobs.push(resolve)) : native(url,...rest);
+      const refresh=()=>document.dispatchEvent(new Event("visibilitychange"));
+      const finish=async (i,ids,repositories=[])=>{
+        jobs[i](ids ? {ok:true,json:async()=>({repositories,items:ids.map(id=>({repository:"github.com/example/repo",todo:{id,status:"open"},derived:{effective_status:"open"}}))})} : {ok:false,status:503,json:async()=>({})});
+        await new Promise(resolve=>setTimeout(resolve,0));
+      };
+      const link=()=>document.querySelector(".td-next");
+      refresh(); refresh();
+      await finish(1,["t-0003"]); await finish(0,["t-0004"]);
+      if (!link()?.href.endsWith("/t-0003")) return false;
+      refresh(); await finish(2,null);
+      if (link()) return false;
+      refresh(); await finish(3,[]);
+      if (link()) return false;
+      refresh(); await finish(4,["t-0005"]);
+      if (!link()?.href.endsWith("/t-0005")) return false;
+      for (const poll of polls) poll();
+      for (const poll of polls) poll();
+      await finish(5,["t-0006"]);
+      if (!link()?.href.endsWith("/t-0006")) throw Error("slow response discarded: "+link()?.href);
+      refresh(); await finish(6,["t-0005"]);
+      for (const row of [{status:"unreadable"}, {invalid_files:["bad"]}, {conflict_copies:["copy"]}]) {
+        refresh(); await finish(jobs.length-1,["t-0005"],[row]);
+        if (link()) throw Error("partial response left a next link");
+        refresh(); await finish(jobs.length-1,["t-0005"]);
+        if (!link()) throw Error("next link did not recover");
+      }
+      const {default: view} = await import("/assets/views/todos.js");
+      const before = jobs.length;
+      for (const poll of polls) poll();
+      if (jobs.length !== before + 1) throw Error("expected one slow list request");
+      for (const revision of [101, 102, 103]) {
+        view.render(document.querySelector("#view"), {
+          repository: "github.com/example/repo", data: {revision},
+          route: {todo: "t-0001", path: location.pathname, params: new URLSearchParams()},
+          href: path => path,
+        });
+      }
+      if (jobs.length !== before + 1) throw Error("revision started extra requests: " + (jobs.length - before - 1));
+      await finish(before, ["t-0007"]);
+      return link()?.href.endsWith("/t-0007");
+    })()`));
+    await click(".td-next");
+    await until("document.querySelector('.td-page')?.innerText.includes('ありません') && document.querySelector('.sd-back')");
+  }
+  if (scenario === "turns") {
+    for (const width of [1440, 390]) {
+      await viewport(width);
+      await go(width === 390 ? path : "/todos");
+      await until("document.querySelector('.td-card')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-counts b'),e=>e.innerText)"), ["6","2","4","3"]);
+      assert(await evaluate(`(()=>{
+        const text=document.querySelector('.td-page').innerText;
+        const cells=Array.from(document.querySelectorAll('.td-counts>div'),e=>e.getBoundingClientRect());
+        const rows=[...document.querySelectorAll('a.td-card')];
+        const box=(row,sel)=>row.querySelector(sel).getBoundingClientRect();
+        const due=rows.map(row=>box(row,'.td-due'));
+        return rows.length===9 && cells[0].top===cells[1].top && (cells[0].top===cells[2].top)===(${width}===1440)
+          && text.includes('推奨 b（案乙）') && text.includes('本文なし（題だけ）') && !/非表示|開いている/.test(text)
+          && rows[6].innerText.includes('回答の訂正') && !rows[6].innerText.includes('あと')
+          && rows[8].innerText.includes('回答の回収') && box(rows[0],'.td-card__meta').top>=box(rows[0],'.td-card__ttl').bottom
+          && (${width}===390 ? due[0].top>=box(rows[0],'.td-card__meta').bottom : due.every(r=>Math.abs(r.right-due[0].right)<1));
+      })()`));
+      await capture("list-a-" + width);
+      await evaluate("document.querySelector('.td-tags a').click()");
+      await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
+    }
+    await go(path+"?closed=1");
+    await until("document.querySelector('[data-id=t-0011]')");
+    for (const id of ["t-0010","t-0011"]) {
+      const text = await evaluate(`document.querySelector('[data-id=${id}]').innerText`);
+      const time = new Date("2026-11-04T10:01:00Z");
+      const clock = [time.getHours(), time.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+      assert.match(text, new RegExp("回答の回収 .*" + clock + " agent"));
+    }
+    assert(!requests.some(([,url])=>url.includes("/todos/t-")));
+    assert(requests.some(([,url])=>url.endsWith("/api/v1/todos?status=all")));
+    assert(requests.some(([,url])=>url.endsWith(path+"?status=all")));
+  }
   if (scenario === "old") {
     for (const url of ["/todos", path]) {
+      const width = url === path ? 390 : 1440;
+      await viewport(width);
       await go(url);
-      await until(`document.querySelector('.td-card')?.innerText.includes('開いている')`);
+      await until(`document.querySelector('.td-card')?.innerText.includes('未回答')`);
       await evaluate("document.querySelector('.td-card').click()");
       await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
       assert(
         await evaluate(
-          `document.querySelector('.td-cover').innerText.includes('開いている')&&!document.querySelector('.td-body,iframe,.td-options,form')`
+          `document.querySelector('.td-cover').innerText.includes('未回答')&&!document.querySelector('.td-body,iframe,.td-options,form')`
         )
       );
+      assert(await evaluate("document.querySelector('.td-decision').innerText==='この問いには本文・選択肢・推奨がありません。'"));
+      await capture("detail-old-" + width);
     }
     await go(path + "?closed=1");
     await until("document.querySelector('[data-id=t-0002]')?.innerText.includes('完了')");
@@ -408,6 +604,8 @@ try {
   }
   if (scenario === "decision") {
     for (const numbered of [false, true]) {
+      const width = numbered ? 390 : 1440;
+      await viewport(width);
       await go(path + (numbered ? "/t-0002" : "/t-0001"));
       await until("document.querySelector('main')?.textContent.includes('期限')", true);
       const selector = numbered ? "main>ol>li" : "main>h2";
@@ -433,11 +631,27 @@ try {
         return group.querySelector(".td-body").compareDocumentPosition(list)&4 &&
           list.firstChild.innerText.includes("案乙") && list.lastChild.innerText.includes("推奨") &&
           getComputedStyle(list.firstChild).backgroundColor!==getComputedStyle(list.lastChild).backgroundColor &&
-          list.nextElementSibling.textContent.includes("<b>安全") && group.lastChild.nodeType===8 &&
+          getComputedStyle(list.firstChild).borderTopWidth==="1px" &&
+          getComputedStyle(list.lastChild).borderTopWidth==="2px" &&
+          getComputedStyle(list.lastChild).borderColor===getComputedStyle(document.querySelector(".td-cover")).borderTopColor &&
+          list.lastChild.textContent.includes("理由") && list.lastChild.textContent.includes("<b>安全") &&
+          group.textContent.split("<b>安全").length===2 && !list.lastChild.querySelector(".td-reason b b") && group.lastChild.nodeType===8 &&
           group.nextElementSibling.matches(".td-kv");
       })()`)
       );
+      await capture("detail-a-" + width);
+      await evaluate("document.querySelector('.td-options').scrollIntoView({block:'center'})");
+      await capture("options-" + width);
     }
+    await go(path + "/t-0003");
+    await until("document.querySelector('.td-options')");
+    assert(await evaluate(`document.querySelector(".td-options li:first-child").innerText.includes("選んだ")
+      && !document.querySelector(".td-options li:last-child").innerText.includes("選んだ")
+      && !document.querySelector(".td-body")`));
+    await go(path + "/t-0004");
+    await until("document.querySelector('.td-options')");
+    assert(await evaluate(`!document.querySelector(".td-options [data-recommended='1'],.td-reason,.td-body")
+      && !document.querySelector(".td-decision").innerText.includes("ありません")`));
   }
   if (scenario === "plain") {
     const [id, text] = data;
@@ -478,7 +692,7 @@ try {
       }
       assert(
         await evaluate(
-          `document.querySelector('.td-cover').innerText.includes("開いている")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options+.sd-note").textContent.includes("<b>安全")`
+          `document.querySelector('.td-cover').innerText.includes("未回答")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options .td-reason").textContent.includes("<b>安全")`
         )
       );
     }
@@ -602,6 +816,12 @@ try {
       JSON.stringify(measured)
     );
     assert(await evaluate("document.querySelector('main').innerText.endsWith('末尾')", frame));
+    for (const width of [390, 1440]) {
+      await viewport(width);
+      await until("document.querySelector('.td-reason')?.textContent.length>175");
+      assert(await evaluate("document.querySelector('.td-reason').scrollWidth<=document.querySelector('.td-reason').clientWidth"));
+      await capture("long-" + width);
+    }
   }
   if (scenario === "diagrams") {
     await go(path + "/t-0001");

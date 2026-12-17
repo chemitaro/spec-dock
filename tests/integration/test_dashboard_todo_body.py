@@ -15,7 +15,9 @@ import pytest
 
 from spec_dock.runtime.application import todo_common
 from spec_dock.runtime.domain.orca_web import OrcaWebSettings
+from spec_dock.runtime.domain.todo_record import transition
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
+from spec_dock.runtime.infra.todo_store import encode
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.cli_runtime.test_issue549_todo import Clock, added, todo
 from tests.support.canonical_writes import WriteWorld
@@ -137,7 +139,16 @@ def test_decision(server: tuple[WriteWorld, DashboardServer]) -> None:
         parts = [f"{str(i) + '.' if numbered else '##'} {topic}" for i, topic in enumerate(topics, 1)]
         parts[2] += "\n\n   - 甲\n   - 乙"
         decision(world, "t-0002" if numbered else "t-0001", "\n\n".join(parts))
+    options = [{"key": "b", "text": "案乙"}, {"key": "a", "text": "案甲"}]
+    path = put(world.catalog, "t-0003", options=options, recommendation={"key": "a", "reason": "理由"})
+    record = transition(
+        json.loads(path.read_bytes()), "done", now="2026-11-04T10:00:00Z", by="human", role=None, choice="b"
+    )
+    path.write_bytes(encode(record))
+    put(world.catalog, "t-0004", options=options)
+    before = files(world.catalog)
     browser(dashboard, "decision", topics)
+    assert files(world.catalog) == before
 
 
 def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:
@@ -290,6 +301,7 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         body=body,
         status="done",
         options=[{"key": long, "text": long}],
+        recommendation={"key": long, "reason": long},
         resolution={
             "at": "2026-11-04T11:00:00Z",
             "by": "human",
@@ -352,3 +364,69 @@ def test_legacy_records(server: tuple[WriteWorld, DashboardServer]) -> None:
     before = files(world.catalog)
     browser(dashboard, "legacy", None)
     assert files(world.catalog) == before
+
+
+def test_turn_list(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    for i in range(1, 12):
+        due = {1: "2026-11-03T20:00:00Z", 2: "2026-11-04T11:00:00Z", 3: "2026-11-04T18:00:00Z"}
+        blocks = [f"iss-{i:05d}"] if i <= 4 else []
+        if i == 2:
+            blocks.append("iss-00005")
+        path = put(
+            world.catalog,
+            f"t-{i:04d}",
+            title="方針を決める" if i != 6 else "長い題" + "x" * 197,
+            due=due.get(i, "2026-11-04T11:00:00Z" if i > 6 else "2026-11-20T00:00:00Z"),
+            scopes={"blocks": blocks, "related": []},
+            tags=["demo"] if i == 1 else [],
+            options=[{"key": "a", "text": "案甲"}, {"key": "b", "text": "案乙"}] if i == 1 else [],
+            recommendation={"key": "b", "reason": "理由非表示"} if i == 1 else None,
+        )
+        if i > 6:
+            record = json.loads(path.read_bytes())
+            for index, action in enumerate(["answer", "collect" if i >= 9 else "answer"]):
+                record = transition(
+                    record, action, now=f"2026-11-04T10:0{index}:00Z", by="human", role=None, note="回答非表示"
+                )
+            if i >= 10:
+                record = transition(
+                    record,
+                    "done" if i == 10 else "cancel",
+                    now="2026-11-04T10:03:00Z",
+                    by="agent",
+                    role=None,
+                    note="確認済み",
+                    expect_collection=record["history"][-1]["collection_id"],
+                )
+            path.write_bytes(encode(record))
+    before = files(world.catalog)
+    browser(dashboard, "turns", None)
+    assert files(world.catalog) == before
+
+
+def test_next_unanswered(server: tuple[WriteWorld, DashboardServer], tmp_path: Path) -> None:
+    world, dashboard = server
+    other = tmp_path / "other" / "spec-dock" / ".canonical"
+    register(dashboard.state_root, "github.com/example/second", other)
+    write_snapshot(dashboard.state_root, sample("github.com/example/second"))
+    put(world.catalog, "t-0001", title="最初", tags=["nav"], due="2026-11-03T10:00:00Z")
+    put(world.catalog, "t-0002", title="別タグ", tags=["single"])
+    put(other, "t-0001", title="次の同じID", tags=["nav"])
+    before = files(world.catalog), files(other)
+    browser(dashboard, "next", None)
+    assert before == (files(world.catalog), files(other))
+
+
+def test_partial_todo_list(server: tuple[WriteWorld, DashboardServer], tmp_path: Path) -> None:
+    world, dashboard = server
+    other = tmp_path / "other" / "spec-dock" / ".canonical"
+    register(dashboard.state_root, "github.com/example/second", other)
+    write_snapshot(dashboard.state_root, sample("github.com/example/second"))
+    (other / "todos").write_text("not a directory")
+    put(world.catalog, "t-0001", due="2026-11-03T10:00:00Z")
+    put(world.catalog, "t-0002")
+    put(world.catalog, "t-0003").write_text("[]")
+    before = files(world.catalog), files(other)
+    browser(dashboard, "partial", None)
+    assert before == (files(world.catalog), files(other))
