@@ -1,23 +1,12 @@
 package spec
 
-// 設計（Issue）。型 specdock/v1。
-
-// 設計目標、今の状態と、この Issue の後の状態（任意）。
-// goals: ["..."]
-// current: "..."
-// target:  "..."
-
-// 設計の単位（責務、interface、data など）。番号（D-01、…）をキーにする。
-// title と satisfies（満たす要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、それを満たす設計が要る。
+current: "main 8fa924ce4。application/dashboard_http.py:237–250 はPOSTがseenだけ。dashboard_site.py:181–263,313–346 は登録をキーでまとめ、読めない時は前回値を使う。domain/dashboard_visibility.py:62–75 の印または設定で隠す。infra/dashboard_store.py:98–130 にCLIの排他と原子的更新がある。"
 design: {
-	// "D-01": {
-	// 	title:     "〜の部品"
-	// 	text:      "責務と interface"
-	// 	satisfies: ["R-01"]
-	// }
+	"D-01": {title: "公開範囲を設定専用にする", satisfies: ["R-01", "R-03", "F-01"], text: "統括判断 msg_c34c9f6488d5。許可Host（Tailscale含む）の利用者は非表示名も閲覧・変更できる。これはアクセス権の追加区分を持たない。application/dashboard_http.py、assets/dashboard/core/route.js、app.js に /settings と専用ビューを追加。単独（top===self、embed指定なし）のみ歯車と取得、埋込指定は拒否し設定シェルはframe-ancestors none。GET /api/v1/settings/repositories は許可Hostと専用ヘッダー（D-02）を必須、Originがあれば同一のみ。no-store、CORS不許可。画面判定は認証に使わない。"}
+	"D-02": {title: "784と同じ入口で拒否する", satisfies: ["R-02", "F-01"], text: "784のマージ後、infra/dashboard_server.py の _Handler._dispatch と DashboardHttp で生の origin-form の POST /api/v1/settings/repositories だけ受理。query・fragment・別表記・余分な区切りを拒否。辞書化・本文前に単一の許可Host（port込み、不一致421）、単一Originが http:// とHostの連結と完全一致、単一 X-SpecDock-Dashboard: 1、単一 application/json（charset=utf-8のみ任意）を強制、後三者違反403。重複は大小無視。Transfer-Encodingなし、単一ASCII十進Content-Length必須、65536 bytes超413、時間制限・短読拒否・未読時切断。厳密UTF-8 JSON object で repository（正規host/owner/name）、hidden（真偽）、revision（小文字16進64桁）のみ。重複キー・不正Unicode・余分な欄等400。GET/HEADで更新なし。他POSTの拒否とseen・回答を維持。"}
+	"D-03": {title: "表示判定と保存", satisfies: ["R-01", "R-02", "F-01"], text: "DashboardSite の登録を新しく読み、設定GETは repositories 配列に repository、hidden、mark、locked、固定理由、revision だけを返す。名前順、設定で隠れた行は末尾。判別不能な登録は名前なしの操作不可行。既知キーは1行、複数cloneは曖昧と示し変更不可。設定の優先順位は resolve_config、無効・不一致・設定非表示は印併存でも鍵。revision はキーごとの登録対応・設定判定・現在の印（hidden_at含む）の確定的なSHA256。POSTでは同じ dashboard_store の directory_lock 内で登録・設定・印を退避なしで再読し照合。未知404、曖昧・鍵・版違い409、読取不能・排他失敗503。検査前の値や入力パスは使わない。CLIと共通のロック内更新関数を抽出し再入せず $XDG_STATE_HOME/spec-dock/dashboard/repositories.json だけを同形式で原子的に更新。同値は無変更、他キー保持。登録・設定の独立更新との分散トランザクションは保証せず、設定優先を再読で確認。"}
+	"D-04": {title: "再取得で確定する", satisfies: ["R-01", "R-02", "R-03", "F-01"], text: "成功は200で対象の最新設定行。公開前拒否は無変更、置換以降の例外・再確認不能は503、応答喪失も結果不明。内部パス・原文・例外を応答やログに出さない。views/settings.js と core/api.js で行ごとに送信中の連打を止め、成功後も設定と一覧を再取得。失敗時は自動再送せず再読まで操作を止める。GET失敗も空表扱いしない。表示はtextContent等。通常の /api/v1/repositories に同じ観測で設定由来込みの非表示既知キー数 hidden_count のみ追加。古い応答や不明時は件数リンクを出さない。core/topbar.js、app.css、819の購読に接続。次回成功取得（別ブラウザーは再読込・復帰・一覧監視）で古い項目・タスクと構造を外し dashboard_nesting の新parentを使用。単独の開き直しは既存404、localStorageに印を複製せず、818〜820の除外と手動順は保持。"}
 }
 
-// 移行・互換性、リスク（任意）。
-// compatibility: "..."
-// risks: ["..."]
+compatibility: "変更元は src/spec_dock/。epic-00781 を優先し、789・784 のマージ前は人のタスク本体に触らない。epic-00809（811〜814）の工程表と assets/dashboard の app.js、app.css、core/、HTTP 経路、配布資産・ブラウザー試験の重なりを着手前と統合時に照合。個別工程表の経路・表示・検索を保つ。横断工程表は統括判断（msg_c34c9f6488d5）で後続が819の共有口から同じ集合と820の順を読む。"
+
