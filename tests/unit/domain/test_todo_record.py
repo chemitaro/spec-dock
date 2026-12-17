@@ -212,3 +212,65 @@ def test_reopen_keeps_the_earlier_answer_in_history() -> None:
     entry = reopened["history"][-1]  # type: ignore[index]
     assert entry["action"] == "reopened" and entry["resolution"]["choice"] == "a"  # type: ignore[index]
     assert entry["resolution"]["record"] == "log.md" and validate(reopened) == ()  # type: ignore[index]
+
+
+def test_answer_handoff() -> None:
+    from typing import Any
+
+    def change(record: dict[str, Any], action: str, by: str = "agent", **kwargs: Any) -> dict[str, Any]:
+        before = copy.deepcopy(record)
+        try:
+            return transition(record, action, by=by, role=None, now=NOW, **kwargs)
+        finally:
+            assert before == record
+
+    def reject(record: dict[str, Any], action: str, code: str = "TODO_ANSWER_STATE", **kwargs: Any) -> None:
+        with pytest.raises(TodoError) as error:
+            change(record, action, **kwargs)
+        assert error.value.code == code
+
+    for kind in todo_record.KINDS:
+        for seed in [human(), agent_decide()] if kind != "todo" else [human()]:
+            seed["kind"] = kind
+            assert change(seed, "answer", note="甲")["status"] == "answered"
+    for invalid in ("", "　", "\x00", "\ud800", None):
+        reject(human(), "answer", "TODO_INVALID", note=invalid)
+    reject(human(status="snoozed", snooze_until=LATER), "answer", note="甲")
+    reject(human(), "collect")
+    original = change(human(status="snoozed", snooze_until=NOW, extra=42), "subtask_add", title="child")
+    child = "t-7k3m.1"
+    reject(original, "answer", "TODO_INVALID", target=child, note="甲")
+    pending = change(original, "answer", note=" 甲\n🙂 ")
+    assert pending["snooze_until"] is None and pending["extra"] == 42
+    pending = change(pending, "answer", note=" 甲\n🙂 ")
+    assert [x["action"] for x in pending["history"]][-2:] == ["answered", "answer_edited"]
+    assert pending["history"][-1]["note"] == " 甲\n🙂 "
+    for action in ("update", "reopen", "done", "cancel", "snooze", "subtask_add"):
+        reject(pending, action)
+        reject(pending, action, target=child)
+    first = change(pending, "collect")
+    old = first["history"][-1]["collection_id"]
+    reject(original, "done", "TODO_INVALID", expect_collection=old)
+    reject(first, "done", "TODO_INVALID", target=child, expect_collection=old)
+    reject(first, "snooze", until=LATER)
+    for field in ("title", "body", "kind", "options", "recommendation"):
+        reject(first, "update", changes={field: "new"})
+    edited = change(first, "update", changes={"tags": ["new"]})
+    edited = change(edited, "update", target=child, title="edited")
+    edited = change(edited, "subtask_add", title="next")
+    edited = change(edited, "done", target=child)
+    again = change(edited, "answer", note="丙")
+    reject(again, "done", expect_collection=old, include_subtasks=True)
+    second = change(again, "collect")
+    latest = second["history"][-1]["collection_id"]
+    assert latest != old
+    for action in ("done", "cancel"):
+        for stale in (None, old):
+            reject(second, action, "TODO_ANSWER_STALE", expect_collection=stale, include_subtasks=True)
+        reject(second, action, "TODO_SUBTASKS_OPEN", expect_collection=latest, note="reason")
+        closed = change(second, action, expect_collection=latest, include_subtasks=True, note="reason")
+        reject(closed, "answer", note="more")
+        assert change(change(closed, "reopen"), "answer", note="more")["history"][-1]["action"] == "answered"
+    reject(second, "done", "TODO_INVALID", by="human", expect_collection=latest)
+    reject(second, "done", "TODO_INVALID", choice="invalid", expect_collection=latest)
+    reject(second, "cancel", "TODO_INVALID", expect_collection=latest)

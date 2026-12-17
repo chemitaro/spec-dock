@@ -14,6 +14,7 @@ from datetime import datetime
 import re
 import secrets
 from typing import TYPE_CHECKING, Final
+from uuid import uuid4
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -29,10 +30,13 @@ TIMESTAMP_PATTERN: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9
 TITLE_MAX: Final = 200
 ID_ATTEMPTS: Final = 20
 KINDS: Final = ("decide", "check", "operate", "act", "todo", "checklist")
-STATUSES: Final = ("open", "snoozed", "done", "cancelled")
+STATUSES: Final = ("open", "answered", "snoozed", "done", "cancelled")
 CLOSED: Final = frozenset({"done", "cancelled"})
 SUBTASK_STATUSES: Final = ("open", "done", "cancelled")
+COLLECTION_ID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+ANSWER_ACTIONS: Final = ("answered", "answer_edited", "answer_collected")
 ACTIONS: Final = (
+    *ANSWER_ACTIONS,
     "added",
     "updated",
     "done",
@@ -276,6 +280,7 @@ def validate(record: Mapping[str, object]) -> tuple[Problem, ...]:
     if isinstance(status, str) and status in STATUSES:
         _resolution(check, "resolution", record.get("resolution"), status=status, keys=keys)
     _history(check, record.get("history"))
+    answer_info(record, check)
     return tuple(check.problems)
 
 
@@ -350,6 +355,70 @@ def _history(check: _Checker, value: object) -> None:
         fields_value = item.get("fields")
         if not isinstance(fields_value, list) or not all(isinstance(name, str) for name in fields_value):
             check.add(f"{path}.fields", "must be a list of strings")
+
+
+def valid_answer(value: object) -> bool:
+    if not isinstance(value, str) or not value.strip() or "\0" in value:
+        return False
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> dict[str, object]:
+    """Replay only answer events, preserving the position in the full history."""
+    history = record.get("history")
+    index = None
+    receipt = None
+    seen: set[str] = set()
+    pending = False
+    for position, event in enumerate(history if isinstance(history, list) else []):
+        if not isinstance(event, dict) or event.get("action") not in ANSWER_ACTIONS:
+            continue
+        action = event["action"]
+        collecting = action == "answer_collected"
+        if check is not None:
+            path = f"history.{position}"
+            if pending == (action == "answered"):
+                check.add(f"{path}.action", "unexpected answer event")
+            for key, expected in (
+                ("by", "agent" if collecting else "human"),
+                ("role", None),
+                ("target", None),
+                ("fields", []),
+            ):
+                if event.get(key) != expected:
+                    check.add(f"{path}.{key}", "invalid answer event field")
+            if collecting:
+                if event.get("note") is not None:
+                    check.add(f"{path}.note", "must be null")
+                value = event.get("collection_id")
+                if not isinstance(value, str) or not COLLECTION_ID.fullmatch(value) or value in seen:
+                    check.add(f"{path}.collection_id", "must be a unique lowercase UUIDv4")
+                else:
+                    seen.add(value)
+            else:
+                if not valid_answer(event.get("note")):
+                    check.add(f"{path}.note", "must be nonblank UTF-8 text without NUL")
+                if "collection_id" in event:
+                    check.add(f"{path}.collection_id", "only for collection")
+        pending = not collecting
+        if collecting:
+            receipt = event.get("collection_id")
+        else:
+            index = position
+    if check is not None:
+        if pending != (record.get("status") == "answered"):
+            check.add("status", "must agree with answer history")
+        if index is not None and (record.get("snooze_until") is not None or record.get("status") == "snoozed"):
+            check.add("snooze_until", "cannot snooze after an answer")
+    return {
+        "answer_state": "pending" if pending else "none" if index is None else "collected",
+        "answer_index": index,
+        "collection_id": receipt,
+    }
 
 
 def agent_missing(record: Mapping[str, object]) -> tuple[str, ...]:
@@ -565,19 +634,70 @@ def transition(
     until: str | None = None,
     due: str | None = None,
     include_subtasks: bool = False,
+    expect_collection: str | None = None,
     title: str | None = None,
     changes: Mapping[str, object] | None = None,
     check_decision: bool = False,
 ) -> dict[str, object]:
     """The record after one change, checked with `validate`; the input is never changed.
 
-    `action` is done, cancel, snooze, reopen, update or subtask_add. `target` names a subtask
+    `action` is answer, collect, done, cancel, snooze, reopen, update or subtask_add. `target` names a subtask
     (`t-xxxx.N`) for done, cancel, reopen and update; None means the task itself.
     """
     result = copy.deepcopy(dict(record))
     todo_id = str(result.get("id"))
     history = result.setdefault("history", [])
     assert isinstance(history, list)
+    child = target is not None and target != todo_id
+    state = answer_info(record)
+    pending = state["answer_state"] == "pending"
+    collected = state["answer_state"] == "collected"
+    status = result.get("status")
+
+    def blocked() -> TodoError:
+        return TodoError(
+            "TODO_ANSWER_STATE",
+            "this change is not allowed in the current answer state",
+            next_step=f"spec-dock todo show {todo_id}",
+        )
+
+    if expect_collection is not None and (
+        not COLLECTION_ID.fullmatch(expect_collection)
+        or child
+        or action not in ("done", "cancel")
+        or state["answer_state"] == "none"
+    ):
+        raise TodoError(
+            "TODO_INVALID", "--expect-collection requires a parent with answers and a lowercase UUIDv4", exit_code=2
+        )
+    if action in ("answer", "collect"):
+        if child:
+            raise TodoError("TODO_INVALID", "only a parent can receive an answer", exit_code=2)
+        if action == "answer":
+            if not valid_answer(note):
+                raise TodoError("TODO_INVALID", "answer must be nonblank UTF-8 text without NUL", exit_code=2)
+            if not pending and status != "open" and not (status == "snoozed" and str(record["snooze_until"]) <= now):
+                raise blocked()
+            history.append(
+                _history_entry("answer_edited" if pending else "answered", now=now, by="human", role=None, note=note)
+            )
+            result["status"] = "answered"
+        else:
+            if not pending:
+                raise blocked()
+            entry = _history_entry("answer_collected", now=now, by="agent", role=None)
+            entry["collection_id"] = str(uuid4())
+            history.append(entry)
+            result["status"] = "open"
+        result.update(updated_at=now, resolution=None, snooze_until=None)
+        require_valid(result)
+        return result
+    if pending or (collected and action == "snooze"):
+        raise blocked()
+    if collected and not child and action == "update":
+        for key in ("title", "body", "kind", "options", "recommendation"):
+            if changes and key in changes and changes[key] != record.get(key):
+                raise blocked()
     if target is not None and target != todo_id:
         if choice is not None or include_subtasks:
             raise TodoError(
@@ -604,6 +724,18 @@ def transition(
     if action in ("done", "cancel"):
         if status in CLOSED:
             raise _state_error(todo_id, status, "closed again")
+        if collected:
+            if expect_collection != state["collection_id"]:
+                raise TodoError(
+                    "TODO_ANSWER_STALE",
+                    "verify the latest collection before closing",
+                    next_step=f"spec-dock todo show {todo_id}",
+                )
+            if action == "done" and by != "agent":
+                raise TodoError("TODO_INVALID", "use --by agent after collection", exit_code=2)
+            options = record.get("options")
+            if choice is not None and isinstance(options, list) and not any(item["key"] == choice for item in options):
+                raise TodoError("TODO_INVALID", "unknown --choice", exit_code=2)
         closing = "done" if action == "done" else "cancelled"
         if action == "cancel" and not _text(note):
             raise TodoError(
@@ -618,7 +750,11 @@ def transition(
                 "TODO_SUBTASKS_OPEN",
                 f"{todo_id} still has {len(remaining)} open subtasks",
                 details={"open_subtasks": [item["id"] for item in remaining]},
-                next_step=f"Close the subtasks first, or run spec-dock todo {action} {todo_id} --include-subtasks.",
+                next_step=(
+                    f"Verify the applied answer and close the subtasks first. spec-dock todo show {todo_id}"
+                    if collected
+                    else f"Close the subtasks first, or run spec-dock todo {action} {todo_id} --include-subtasks."
+                ),
             )
         for item in remaining:
             item["status"] = closing

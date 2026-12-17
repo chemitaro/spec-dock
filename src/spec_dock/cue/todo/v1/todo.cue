@@ -60,10 +60,26 @@ import (
 	at!:     #Time
 	by!:     #By
 	role!:   string | null
-	action!: "added" | "updated" | "done" | "snoozed" | "cancelled" | "reopened" | "subtask_added" | "subtask_done" | "subtask_cancelled" | "subtask_reopened" | "subtask_updated"
+	action!: "added" | "updated" | "done" | "snoozed" | "cancelled" | "reopened" | "subtask_added" | "subtask_done" | "subtask_cancelled" | "subtask_reopened" | "subtask_updated" | "answered" | "answer_edited" | "answer_collected"
 	target!: string | null
 	note!:   string | null
 	fields!: [...string]
+	if action == "answered" || action == "answer_edited" || action == "answer_collected" {
+		at!:     !~"^0000-"
+		role!:   null
+		target!: null
+		fields!: []
+		if action == "answer_collected" {
+			by!:            "agent"
+			note!:          null
+			collection_id!: string & =~"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+		}
+		if action != "answer_collected" {
+			by!:            "human"
+			note!:          string & !~"\u0000" & =~"[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+			collection_id?: string & !~"(?s)^"
+		}
+	}
 	...
 }
 
@@ -72,7 +88,7 @@ import (
 	id!:         string & =~"^t-[0-9a-hjkmnp-tv-z]{4}$"
 	title!:      #Title
 	kind!:       "decide" | "check" | "operate" | "act" | "todo" | "checklist"
-	status!:     "open" | "snoozed" | "done" | "cancelled"
+	status!:     "open" | "answered" | "snoozed" | "done" | "cancelled"
 	created_at!: #Time
 	updated_at!: #Time
 	origin!: {
@@ -102,6 +118,21 @@ import (
 	resolution!: null | #Resolution
 	history!: [...#History]
 
+	_codes: {answered: "A", answer_edited: "E", answer_collected: "C"}
+	_events: strings.Join([for h in history if list.Contains(["answered", "answer_edited", "answer_collected"], h.action) {_codes[h.action]}], "") & =~"^(AE*C)*(AE*)?$"
+	_receipts: [for h in history if h.action == "answer_collected" {h.collection_id}] & list.UniqueItems()
+	if _events != "" {
+		snooze_until!: null
+		status:        !="snoozed"
+	}
+	if status == "answered" {
+		resolution!: null
+		_events:     =~"[AE]$"
+	}
+	if status != "answered" {
+		_events: !~"[AE]$"
+	}
+
 	_optionKeys: [for o in options {o.key}] & list.UniqueItems()
 	_subtaskIDs: [for s in subtasks {s.id}] & list.UniqueItems()
 	_subtaskParent: {for i, s in subtasks {"\(i)": strings.HasPrefix(s.id, id+".") & true}}
@@ -121,19 +152,19 @@ import (
 		}
 	}
 	if status == "snoozed" {
-		snooze_until: #Time
+		snooze_until!: #Time
 	}
 	if status == "open" || status == "snoozed" {
-		resolution: null
+		resolution!: null
 	}
 	if status == "done" || status == "cancelled" {
-		resolution: #Resolution
+		resolution!: #Resolution
 		if resolution.choice != null {
 			_choiceKnown: list.Contains(_optionKeys, resolution.choice) & true
 		}
 	}
 	if status == "cancelled" {
-		resolution: note: #Text
+		resolution!: note: #Text
 	}
 	...
 }

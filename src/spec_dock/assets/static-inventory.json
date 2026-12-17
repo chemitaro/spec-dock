@@ -114,7 +114,7 @@
     {
       "path": "spec-dock/docs/README.md",
       "source": "spec_dock/docs/README.md",
-      "sha256": "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00",
+      "sha256": "cf1fdf07ec3687d1156aae7d41552065162949f45e61d7073a74b4acfa2e2690",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -137,7 +137,8 @@
         "21361fd77abdf57b6a9d78f835c46586eacd46423c8f46ad65a062274b621ce2",
         "58319a92bb42a56d36307992303b75c3488204a801a7a387e4569e621f87c88f",
         "cb6e781a938b949c010556353a1e13a6624e85b37b19388f9974619a7699e2ee",
-        "08f8a67cef4bc738ad18fcc5c846eb71bc9589d3a755ca8361a65b12d8d66631"
+        "08f8a67cef4bc738ad18fcc5c846eb71bc9589d3a755ca8361a65b12d8d66631",
+        "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00"
       ]
     },
     {
@@ -317,7 +318,7 @@
     {
       "path": "spec-dock/docs/cli-redesign-guide.html",
       "source": "spec_dock/docs/cli-redesign-guide.html",
-      "sha256": "bef5d4052fffc559b0b3d28bb4751eb980758dcdf33d5c8849b74988292be621",
+      "sha256": "365c084cc675e844f8eec6cb4921ed4c81e8ec1e8940e39a340610a8207ab998",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -344,7 +345,9 @@
         "2c3d8110eba6932934f9ae3c9f1b1211003837739fc93544b543310c082a3fd5",
         "e9e510f440ce41fa8e749adfef0d27cfd9734570dca9d85b3121603bb17c5351",
         "0564c7d40cfa45560972f306edfe3cbcdec40a4d84d4f88ff2a9152f5239396f",
-        "beb737addd854b4649289767f80c31732672f76df3fc9388f9e14f00c2fb2a6e"
+        "beb737addd854b4649289767f80c31732672f76df3fc9388f9e14f00c2fb2a6e",
+        "bef5d4052fffc559b0b3d28bb4751eb980758dcdf33d5c8849b74988292be621",
+        "18008f001dcbdd6f4ee82d00ff1eb078c5ccdf3321a2419ed42555afacd6be07"
       ]
     },
     {
@@ -463,7 +466,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "d6225b13cd5cc18df1bf2c9b4315136014ef0027311bca7264bdd6d2fe6ac768",
+      "sha256": "fbbbbe5cf0e61936c084d6702c010e6559c56bce46eb861ac7dee72077beb8b2",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -518,7 +521,11 @@
         "7b007b2d1cf1f0ccaf4b76cd757bb665fcdf78cc573dbd1d44c74b29a1398351",
         "4951711d1d742c617db91954beea65d06c231b9def0d54f7d4fa8b4e41a813d8",
         "4743b4fdfea3df8a856e6bb9b2fbcf4c3e2d4dd715138ba984fc6ac3017a9e74",
-        "9871522f8d8410dc9d9a9175ec75ae16bab43c7b0e271415507c79d9880e0345"
+        "9871522f8d8410dc9d9a9175ec75ae16bab43c7b0e271415507c79d9880e0345",
+        "d6225b13cd5cc18df1bf2c9b4315136014ef0027311bca7264bdd6d2fe6ac768",
+        "3c5c0f29f3c4091b1840aa6059a3108dd71aa7d4cca6584c17967822a6000239",
+        "1661dc69a1f1e1a38e55630b5de264fa8332bf1b7f520b0cbf5fd80032c6acbf",
+        "f45ed7472fe4af2c75d6a54780b33055398e3e87b788151336a455f601ab398b"
       ]
     },
     {

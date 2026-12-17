@@ -24,6 +24,9 @@ export const KIND_WORDS = {
 export const STATUS_WORDS = { open: "開いている", snoozed: "延期中", done: "完了", cancelled: "取り消し" };
 export const ACTION_WORDS = {
   added: "登録",
+  answered: "回答",
+  answer_edited: "回答の訂正",
+  answer_collected: "回答の回収",
   updated: "更新",
   done: "完了",
   snoozed: "延期",

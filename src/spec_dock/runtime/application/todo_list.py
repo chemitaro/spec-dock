@@ -7,7 +7,7 @@ reading of the other records.
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
+from hashlib import sha256
 import re
 from typing import TYPE_CHECKING
 
@@ -18,6 +18,7 @@ from spec_dock.runtime.application.todo_common import open_repository, todo_hand
 from spec_dock.runtime.domain.todo_model import Filters, count_limits, matches, order, tally
 from spec_dock.runtime.domain.todo_record import SCHEMA, TodoError, normalize_id, parent_id, validate
 from spec_dock.runtime.infra.file_publication import read_regular_file
+from spec_dock.runtime.infra.todo_store import decode
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, OperationResult
 from spec_dock.runtime.presentation.todo_document import list_item, repository_row, todo_list_document, todo_view
@@ -45,12 +46,16 @@ class Classified:
     warnings: tuple[Diagnostic, ...]
 
 
+def _placed(path: Path, record: dict[str, object]) -> bool:
+    return record.get("id") == path.stem and str(record["created_at"])[:7] == path.parent.name
+
+
 def classify(store: TodoStore, read: ReadAll) -> Classified:
     """Valid v1 records, and the files that are not (each reported once, pointing to `todo check`)."""
     valid: list[StoredRecord] = []
     invalid: list[str] = [store.relative(path) for path, _reason in read.invalid]
     for item in read.records:
-        if item.record.get("schema") == SCHEMA and not validate(item.record):
+        if item.record.get("schema") == SCHEMA and not validate(item.record) and _placed(item.path, item.record):
             valid.append(item)
         else:
             invalid.append(store.relative(item.path))
@@ -118,6 +123,7 @@ def counts_of(records: list[dict[str, object]], settings: Effective, now: dateti
     """A row's `counts`: the parent-task tally and the agent tasks against their limit (epic-00547 D-09, D-13)."""
     return {
         **tally(records, now),
+        "answered": sum(record.get("status") == "answered" for record in records),
         "agent_parents": {
             "count": count_limits(records).agent_parents,
             "limit": settings.value("parent_limit"),
@@ -154,13 +160,18 @@ class LoadedRecord:
     record: dict[str, object]
 
 
+def todo_revision(store: TodoStore, repository: GithubRepository | None, path: Path, payload: bytes) -> str:
+    parts = (repository.key if repository else "", str(store.catalog.resolve()), store.relative(path))
+    return sha256(b"\0".join([*(part.encode() for part in parts), payload])).hexdigest()
+
+
 def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     """The valid v1 record of a task or of a subtask's parent; anything else stops before a write."""
     path = store.find(todo_id)
     relative = store.relative(path)
     try:
         snapshot = read_regular_file(path)
-        record = json.loads(snapshot.payload.decode("utf-8"))
+        record = decode(snapshot.payload)
     except (OSError, ValueError) as error:
         raise _record_invalid(relative, f"cannot be read as JSON: {error}") from error
     if not isinstance(record, dict):
@@ -175,6 +186,10 @@ def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
     problems = validate(record)
     if problems:
         raise _record_invalid(relative, "; ".join(f"{item.field} {item.message}" for item in problems))
+    if not _placed(path, record):
+        raise TodoError(
+            "TODO_RECORD_MISPLACED", "task ID or creation month differs from its path", next_step=CHECK_STEP
+        )
     return LoadedRecord(path, snapshot, record)
 
 
@@ -229,7 +244,12 @@ def show_from_store(
             next_step=f"spec-dock todo show {parent_id(todo_id)}",
         )
     warnings = (*warnings, *record_conflicts(store, todo_id))
-    view = todo_view(loaded.record, now=now, repository=repository, path=store.relative(loaded.path), warnings=warnings)
-    if view["derived"]["parent_closable"]:  # type: ignore[index]
-        view["next_step"] = f"spec-dock todo done {parent_id(todo_id)}"
+    view = todo_view(
+        loaded.record,
+        now=now,
+        repository=repository,
+        path=store.relative(loaded.path),
+        warnings=warnings,
+        revision=todo_revision(store, repository, loaded.path, loaded.snapshot.payload),
+    )
     return view, warnings
