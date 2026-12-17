@@ -9,9 +9,8 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
-  applyFilters,
+  turns,
   dueWords,
-  groupItems,
   kindsOf,
   localTime,
   repoName,
@@ -36,15 +35,14 @@ const S = {
   mounted: null, // {root, ctx}
 };
 
-const statusOf = (options) => (options.closed ? "all" : "open");
 
 function keyOf(ctx) {
-  return `${ctx.repository || "*"}|${statusOf(todoOptions(ctx.route.params))}|${ctx.route.todo || ""}`;
+  return `${ctx.repository || "*"}|${ctx.route.todo || ""}`;
 }
 
 async function load(ctx, request) {
   const repo = ctx.repository;
-  const status = statusOf(todoOptions(ctx.route.params));
+  const status = "all";
   try {
     const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : repo ? await api.repositoryTodos(repo, status) : await api.todos(status);
     if (S.request !== request) return;
@@ -160,8 +158,7 @@ function listView(ctx) {
   const doc = S.doc;
   const options = todoOptions(ctx.route.params);
   const all = doc.items || [];
-  const shown = applyFilters(all, options);
-  const groups = groupItems(shown);
+  const { groups, unanswered: shown } = turns(doc, options);
   const overdue = shown.filter((item) => item.derived?.overdue).length;
   const open = shown.filter((item) => item.todo?.status === "open" || item.todo?.status === "snoozed").length;
   const heading = ctx.repository ? "人のタスク" : "人のタスク（すべてのリポジトリ）";

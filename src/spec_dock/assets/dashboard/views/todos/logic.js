@@ -6,10 +6,13 @@ import { esc } from "../../core/ui.js";
 export const GROUPS = [
   ["overdue", "期限切れ", "期限を過ぎた。先に片付ける"],
   ["soon", "期限が近い", "24時間以内に期限が来る"],
-  ["blocking", "止めている", "これが終わるまで進められない Scope がある"],
+  ["blocking", "仕事を止めている", "これが終わるまで進められない Scope がある"],
   ["later", "あとで", "期限に余裕がある"],
+  ["pending", "回答済み・回収待ち", ""],
+  ["collected", "回収済み・対応中", ""],
   ["snoozed", "延期中", "延期の終わりまで隠している"],
   ["closed", "閉じた", "完了か取り消し（新しい順）"],
+  ["unknown", "状態を確認できません", "回答順の対象外"],
 ];
 
 export const KIND_WORDS = {
@@ -40,12 +43,20 @@ export const ACTION_WORDS = {
   subtask_updated: "サブタスクの更新",
 };
 
-// The group of one list item, from the server's derived states (the same rule as todo_model._group).
+// The group of one list item, from the server's derived states.
 export function groupOf(item) {
   const status = item?.todo?.status;
   const view = item?.derived || {};
   if (status === "done" || status === "cancelled") return "closed";
   if (view.effective_status === "snoozed") return "snoozed";
+  let answer = view.answer_state;
+  if (answer === undefined && !item.todo?.history?.some(
+    (entry) => ["answered", "answer_edited", "answer_collected"].includes(entry.action),
+  )) answer = "none";
+  if (status === "answered" && view.effective_status === "answered" && answer === "pending") return "pending";
+  if (!["open", "snoozed"].includes(status) || view.effective_status !== "open") return "unknown";
+  if (answer === "collected") return "collected";
+  if (answer !== "none") return "unknown";
   if (view.overdue) return "overdue";
   if (view.due_soon) return "soon";
   if (view.blocking) return "blocking";
@@ -57,6 +68,34 @@ export function groupItems(items) {
   const found = new Map(GROUPS.map(([key]) => [key, []]));
   for (const item of items || []) found.get(groupOf(item)).push(item);
   return GROUPS.filter(([key]) => found.get(key).length).map(([key, label, note]) => ({ key, label, note, items: found.get(key) }));
+}
+
+const humanGroups = new Set(["overdue", "soon", "blocking", "later"]);
+
+export function turns(doc, options) {
+  const groups = groupItems(applyFilters(doc.items, options))
+    .filter(({ key }) => options.closed || !["closed", "snoozed"].includes(key));
+  const human = groups.filter(({ key }) => humanGroups.has(key));
+  const agent = groups.filter(({ key }) => key === "pending" || key === "collected");
+  const other = groups.filter((group) => !human.includes(group) && !agent.includes(group));
+  const unanswered = human.flatMap((group) => group.items);
+  const scopes = new Set();
+  const counts = { overdue: 0, soon: 0, blocking: 0, scopes: 0, longest: "" };
+  let earliest = Infinity;
+  for (const { repository, todo, derived } of unanswered) {
+    if (derived.overdue) {
+      counts.overdue++;
+      const due = Date.parse(todo.due);
+      if (Number.isFinite(due)) earliest = Math.min(earliest, due);
+    }
+    if (derived.due_soon) counts.soon++;
+    if (derived.blocking) counts.blocking++;
+    for (const id of todo.scopes?.blocks || []) scopes.add(JSON.stringify([repository, id]));
+  }
+  counts.scopes = scopes.size;
+  const elapsed = Date.parse(doc.generated_at) - earliest;
+  if (elapsed > 0) counts.longest = span(elapsed);
+  return { groups, human, agent, other, unanswered, counts };
 }
 
 // Filters in the query string (Epic R-17): repo, tag, kind and closed=1 (snoozed and closed tasks too).
