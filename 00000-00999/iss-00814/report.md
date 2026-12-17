@@ -84,3 +84,14 @@ Gemini の確認記録 `gemini/previews/122f9a72854667c2e437ddff128a8e1b/manifes
 
 - 対象 exit 1（#10）、単体 exit 1（#41の観測を照合し期待値を訂正）→0。異常な全件の受理で単体 exit 1→0。輪の寸法で単体 exit 1→0。96/1/1/1/1、親異常、範囲外と空の追加後も単体 exit 0。
 - wheel exit 1（旧1/4）、exit 1（固定列に隠れた追跡端点）。末列の scroll-margin を修正。対象22件 exit 0、wheel exit 0（.workbench/gantt.jgsjak、s1-check-{uv,sh}.log）。明暗・1440/390、透明枠、帯の内高14px・混色72%、円、実端・代理、模擬通知、537件を検証。
+
+S-01 コミット 03562e4fdaaf7fc11d512228b229e4bfcec06b58。
+
+### S-02
+
+コミット 3a80f293549e3668e11419440306269c2601c51c。固定列上限を440pxに変更。狭幅と手動縮小時は分数と札などを省き、読み上げと説明に残す。ポインターは帯上の段を記憶、キーは末列。凡例も変更。813は data-row・owners・各ノードの col・axis.center、.gt-band の上辺を利用できる。依存の .gt-end、.gt-anchor と専用操作は維持。
+
+- 単体 exit 1（可変幅の第2列を押して第4列）→0。対象22件 exit 0。wheel exit 1（旧既定320px）。追加ブラウザー試験で初期描画待ち、詳細内のフォーカス、タッチ時の専用ボタンと固定見出し、描画をまたいだ矩形取得を順に修正（s2-check-sh.log、s2-wheel2〜6.log 各 exit 1）。折り畳み中は第1列を押し、末列は展開して配置ボタンを子行に移してから押す。390×844 の tap と1440×900の click、Enter、Space、名前で詳細、Esc 後のフォーカスを検査。s2-wheel7.log exit 0。
+- 3等分の累積が14.001pxになる反例で単体 exit 1→0。空列の前後補完と縁幅の検査を加え、単体 exit 1→0。SVGの縁は Initiative 1.5px、Epic 1px。内部14px。3件の人工例で残っていた focus の参照を除去（対象 exit 1→0）。終了と取りやめを含む2/3、実HTTPの#41で全体4件からこれから1件、円は3/4不変を確認。
+- 最終の対象22件 exit 0、wheel exit 0（.workbench/s2-final2-{uv,sh}.log、.workbench/gantt.GPZglw）。band-{1440,390}-{light,dark}.png、progress-*.json、density.json、large-*.json ほか。明暗・5状態18%・固定列440/216・行22・列48・幅可変・代理位置・開閉・詳細・実辺数が合格。既定幅は残り幅で完全表示できる全列を確認し、旧23列の比較は手動312pxで維持。画面例外・検査対象のはみ出し・増高なし。HTTPの試験ログにはページ遷移時のサーバー側 BrokenPipeError がある。画面側の検査は合格。
+- make lint exit 0（.workbench/final-lint.log）。CUE、配布文書、dogfood、APIは変更なし。改名・移動なし。iss-00812 との統合時は gantt.css、gantt.js、gantt/commands.js とブラウザー試験を再照合する。Phase C、PR、マージは統括担当。
