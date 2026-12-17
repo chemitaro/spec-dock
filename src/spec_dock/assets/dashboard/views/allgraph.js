@@ -1493,6 +1493,7 @@ function renderPanel() {
   }
   // Agent memory is keyed by Scope ID within one repository, even after hide().
   if (A.panelRepo !== A.sel.repo) {
+    A.pn.hide(); // Direct mark switches skip the closed state that clears panel parameters.
     memoryFor(mem, null);
     A.panelRepo = A.sel.repo;
   }

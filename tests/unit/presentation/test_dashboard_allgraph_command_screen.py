@@ -217,6 +217,24 @@ RUNS: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "repository-gutter",
+        "scope": {"id": "iss-00002"},
+        "orca": {
+            "summary": summary(
+                wt("wt-c2", "/w/c-2", "iss-00002", [ag("c-own")], PROJ["c"]),
+                wt("wt-a2", "/w/a-2", "iss-00002", [ag("a-own")], PROJ["a"]),
+            ),
+        },
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .sd-orca'},
+            {"tap": '[data-repo="github.com/o/a"] [data-id="iss-00002"] .sd-orca'},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .sd-orca'},
+        ],
+    },
+    {
         "name": "phone-mark",
         "scope": {"id": "iss-00002"},
         "width": 390,
@@ -727,3 +745,12 @@ def test_repository_agent_does_not_follow_the_same_id_to_another_repo(runs: dict
     assert not selected["panel"]["open"]
     assert opened["panel"]["open"]
     assert "agent=" not in opened["panel"]["detailHref"]
+
+
+def test_direct_gutter_switch_keeps_the_agent_of_each_repository(runs: dict[str, Any]) -> None:
+    _, marked, same, other, back = runs["repository-gutter"]
+    for shot, agent in ((marked, "c-own"), (same, "c-own"), (other, "a-own"), (back, "c-own")):
+        panel = shot["panel"]
+        assert panel["open"] and panel["bodyTab"] == "agents"
+        assert f"agent={agent}" in panel["detailHref"]
+        assert f"id={agent}" in panel["iframe"]["src"]
