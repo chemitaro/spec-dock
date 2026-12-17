@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import errno
 import os
 from pathlib import Path
 import secrets
 import shlex
+import stat
 import sys
 import tempfile
 from typing import TYPE_CHECKING
@@ -126,7 +128,13 @@ def update_static_assets(
     inventory = worktree_list(git.root, timeout=namespace.timeout)
     if not inventory or any(item.inventory_error is not None for item in inventory):
         raise ValueError("native Git worktree inventory is incomplete")
-    backup = _backup_destination(namespace.backup_dir, context, tuple(item.path for item in inventory))
+    roots = tuple(item.path for item in inventory)
+    destination = None
+    if uninstall:
+        backup = _backup_destination(namespace.backup_dir, context, roots)
+    else:
+        destination = update_backup_destination(namespace.backup_dir, context, roots)
+        backup = destination.path if destination else None
     if not changed and not retired:
         if not uninstall:
             _verify_marker(git.root, inputs[VERSION_FILE])
@@ -153,6 +161,8 @@ def update_static_assets(
             raise ValueError("installation worktree identity or Git state changed")
         if worktree_list(git.root, timeout=namespace.timeout) != inventory:
             raise ValueError("native Git worktree inventory changed during static update")
+        if destination is not None:
+            destination.verify()
         if verified is not None:
             verified.verify()
         for name, snapshot in inputs.items():
@@ -195,7 +205,10 @@ def update_static_assets(
             finally:
                 os.close(descriptor)
             verified = create_verified_backup(
-                backup, (BackupTree(captured, Path("static"), tree_digest(captured)),), verify=verify
+                backup,
+                (BackupTree(captured, Path("static"), tree_digest(captured)),),
+                verify=verify,
+                expected_parent=destination.parent_identity if destination else None,
             )
     except MigrationBackupIncomplete as error:
         data.update({"backup_verified": error.backup_verified, "restore_verified": error.restore_verified})
@@ -377,6 +390,92 @@ def _read_static_file(path: Path) -> FileSnapshot:
         if error.errno in (errno.ELOOP, errno.ENOTDIR):
             raise ValueError(f"static resource must be an unredirected regular file: {path}") from error
         raise
+
+
+def _identity(info: os.stat_result) -> tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+@dataclass(frozen=True)
+class UpdateBackup:
+    path: Path
+    parent_identity: tuple[int, int]
+    protected: tuple[Path, ...]
+    root_identities: tuple[tuple[int, int], ...]
+
+    def verify(self) -> None:
+        identities = _check_external(self.path, self.protected)
+        if identities != self.root_identities:
+            raise ValueError("protected root changed during backup")
+        try:
+            descriptor = open_guarded_directory(self.path.parent)
+            try:
+                if _identity(os.fstat(descriptor)) != self.parent_identity:
+                    raise ValueError("backup parent changed")
+            finally:
+                os.close(descriptor)
+        except (OSError, RuntimeError) as error:
+            raise ValueError("backup parent changed") from error
+
+
+def _overlap(path: Path, root: Path) -> bool:
+    return path.is_relative_to(root) or root.is_relative_to(path)
+
+
+def _check_external(path: Path, roots: tuple[Path, ...]) -> tuple[tuple[int, int], ...]:
+    try:
+        ancestors = {_identity(parent.stat()) for parent in path.parents}
+    except (OSError, RuntimeError) as error:
+        raise ValueError("backup parent unavailable") from error
+    identities = []
+    for root in roots:
+        try:
+            resolved = root.resolve(strict=True)
+            info = resolved.stat()
+            if not stat.S_ISDIR(info.st_mode) or _identity(root.stat()) != _identity(info):
+                raise ValueError("invalid protected directory")
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ValueError(f"cannot verify protected root {root}") from error
+        if _overlap(path, resolved) or _identity(info) in ancestors:
+            raise ValueError("backup overlaps a protected area")
+        identities.append(_identity(info))
+    return tuple(identities)
+
+
+def update_backup_destination(
+    value: str | None, context: ProjectContext, roots: tuple[Path, ...]
+) -> UpdateBackup | None:
+    if value is None:
+        return None
+    requested = Path(value)
+    if not requested.is_absolute() or ".." in requested.parts or not requested.name:
+        raise ValueError("invalid backup path")
+    try:
+        package = Path(__file__).resolve(strict=True).parents[2]
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f"cannot verify protected root {Path(__file__).parents[2]}") from error
+    protected = (*roots, context.root, context.common_dir, Path(sys.prefix), package)
+    if any(_overlap(requested, root) for root in protected):
+        raise ValueError("backup overlaps a protected area")
+    try:
+        parent = requested.parent.resolve(strict=True)
+        descriptor = open_guarded_directory(parent)
+        try:
+            identity = _identity(os.fstat(descriptor))
+            if identity != _identity(requested.parent.stat()):
+                raise ValueError("backup parent changed")
+            try:
+                os.lstat(requested.name, dir_fd=descriptor)
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError("backup destination already exists")
+        finally:
+            os.close(descriptor)
+    except (OSError, RuntimeError) as error:
+        raise ValueError("backup parent unavailable") from error
+    path = parent / requested.name
+    return UpdateBackup(path, identity, protected, _check_external(path, protected))
 
 
 def _backup_destination(value: str | None, context: ProjectContext, roots: tuple[Path, ...]) -> Path | None:

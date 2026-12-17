@@ -50,20 +50,40 @@ class MigrationBackupIncomplete(RuntimeError):
 
 
 def create_verified_backup(
-    backup: Path, sources: tuple[BackupTree, ...], *, verify: Callable[[], None]
+    backup: Path,
+    sources: tuple[BackupTree, ...],
+    *,
+    verify: Callable[[], None],
+    expected_parent: tuple[int, int] | None = None,
 ) -> VerifiedBackup:
     """Create a new external directory; never overwrite or restore into live data."""
-    parent = open_guarded_directory(backup.parent)
+    try:
+        parent = open_guarded_directory(backup.parent)
+    except (OSError, RuntimeError) as error:
+        if expected_parent is None:
+            raise
+        raise ValueError("backup parent changed") from error
     descriptor: int | None = None
     claimed = False
     backup_verified = False
     restore_verified = False
     try:
+        if expected_parent is not None:
+            try:
+                observed = os.fstat(parent)
+            except OSError as error:
+                raise ValueError("backup parent unavailable") from error
+            if (observed.st_dev, observed.st_ino) != expected_parent:
+                raise ValueError("backup parent changed")
         verify()
         try:
             os.mkdir(backup.name, mode=0o700, dir_fd=parent)
         except FileExistsError as error:
             raise ValueError("backup destination appeared before creation") from error
+        except OSError as error:
+            if expected_parent is None:
+                raise
+            raise ValueError("backup directory cannot be created") from error
         claimed = True
         descriptor = os.open(backup.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         verify_backup_root(backup, descriptor)

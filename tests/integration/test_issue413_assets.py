@@ -918,10 +918,8 @@ def test_update_checks_backup_location_and_confirmation_before_any_effect(
     elif guard == "existing":
         backup.write_bytes(b"private existing backup\n")
     elif guard == "symlink-parent":
-        outside = tmp_path / "outside"
-        outside.mkdir()
         redirected = tmp_path / "redirected"
-        redirected.symlink_to(outside, target_is_directory=True)
+        redirected.symlink_to(target, target_is_directory=True)
         backup = redirected / "backup"
     arguments = ["installation", "update", "--target", str(target), "--backup-dir", str(backup), "--json"]
     if guard != "confirmation":
