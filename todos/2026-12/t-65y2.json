@@ -3,9 +3,9 @@
   "id": "t-65y2",
   "title": "構造の図：外のエージェントの統括の線（F1）は、どう崩れていたか",
   "kind": "check",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-17T02:20:52Z",
-  "updated_at": "2026-12-17T02:20:52Z",
+  "updated_at": "2026-12-17T15:46:38Z",
   "origin": {
     "by": "human",
     "role": null
@@ -43,7 +43,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T15:46:38Z",
+    "by": "human",
+    "role": null,
+    "choice": null,
+    "note": "本人の回答（12-18）：今は線が正しく表示されている。PCの過負荷でうまく描画されていなかったと思われる。F1（iss-00815）は再現しないとして扱う。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-17T02:20:52Z",
@@ -52,6 +59,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T15:46:38Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "本人の回答（12-18）：今は線が正しく表示されている。PCの過負荷でうまく描画されていなかったと思われる。F1（iss-00815）は再現しないとして扱う。",
       "fields": []
     }
   ]
