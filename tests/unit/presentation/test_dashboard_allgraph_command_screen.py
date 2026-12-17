@@ -205,6 +205,51 @@ RUNS: list[dict[str, Any]] = [
         "steps": [{"summary": CROSS}, {"summary": FLAT}],
     },
     {
+        "name": "repository-agent",
+        "scope": {"id": "iss-00002"},
+        "orca": {"summary": CROSS},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+            {"tap": '[data-repo="github.com/o/a"] .gx-box[data-id="iss-00002"]'},
+            {"tap": '[data-repo="github.com/o/a"] .gx-box[data-id="iss-00002"]'},
+        ],
+    },
+    {
+        "name": "repository-gutter",
+        "scope": {"id": "iss-00002"},
+        "orca": {
+            "summary": summary(
+                wt("wt-c2", "/w/c-2", "iss-00002", [ag("c-own")], PROJ["c"]),
+                wt("wt-a2", "/w/a-2", "iss-00002", [ag("a-own")], PROJ["a"]),
+            ),
+        },
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .sd-orca'},
+            {"tap": '[data-repo="github.com/o/a"] [data-id="iss-00002"] .sd-orca'},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .sd-orca'},
+        ],
+    },
+    {
+        "name": "phone-mark",
+        "scope": {"id": "iss-00002"},
+        "width": 390,
+        "height": 844,
+        "orca": {"summary": CROSS},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"tap": '[data-repo="github.com/o/c"] .gx-box[data-id="iss-00002"]'},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+            {"key": "Escape"},
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+        ],
+    },
+    {
         "name": "cross",
         "orca": {"summary": FLAT},
         "repos": REPOS,
@@ -683,3 +728,29 @@ def test_a_reader_without_command_summary_drops_the_lines_at_once(runs: dict[str
     assert holdless[0]["layers"] == ["gx-cmd", "gx-cmd-top", "gx-band"]
     assert holdless[1]["layers"] == [] and holdless[1]["bandItems"] == []
     assert holdless[2]["layers"] == holdless[0]["layers"]
+
+
+def test_phone_mark_opens_an_already_selected_scope(runs: dict[str, Any]) -> None:
+    _, selected, opened, closed, reopened = runs["phone-mark"]
+    for shot in (selected, opened, closed, reopened):
+        assert shot["selected"] == ["iss-00002"]
+    assert not selected["panel"]["open"] and not closed["panel"]["open"]
+    for shot in (opened, reopened):
+        assert shot["panel"]["open"] and shot["panel"]["bodyTab"] == "agents"
+
+
+def test_repository_agent_does_not_follow_the_same_id_to_another_repo(runs: dict[str, Any]) -> None:
+    _, marked, selected, opened = runs["repository-agent"]
+    assert "c-own" in marked["panel"]["detailHref"]
+    assert not selected["panel"]["open"]
+    assert opened["panel"]["open"]
+    assert "agent=" not in opened["panel"]["detailHref"]
+
+
+def test_direct_gutter_switch_keeps_the_agent_of_each_repository(runs: dict[str, Any]) -> None:
+    _, marked, same, other, back = runs["repository-gutter"]
+    for shot, agent in ((marked, "c-own"), (same, "c-own"), (other, "a-own"), (back, "c-own")):
+        panel = shot["panel"]
+        assert panel["open"] and panel["bodyTab"] == "agents"
+        assert f"agent={agent}" in panel["detailHref"]
+        assert f"id={agent}" in panel["iframe"]["src"]

@@ -472,16 +472,30 @@ RUNS: list[dict[str, Any]] = [
         "width": 390,
         "height": 844,
         "steps": [
-            {"tap": '.gx-box[data-id="iss-00024"]'},  # 1
-            {"grab": True},  # 2
-            {"sheet": {"on": ".panel .pn-cover", "dy": -300}},  # 3
-            {"sheet": {"on": ".panel .pn-cover", "dy": -800}},  # 4
+            {"tap": '.gx-box[data-id="iss-00024"]'},
+            {"tap": '.gx-box[data-id="iss-00024"]'},
+            {"grab": True},  # 3
+            {"sheet": {"on": ".panel .pn-cover", "dy": -300}},  # 4
+            {"sheet": {"on": ".panel .pn-cover", "dy": -800}},  # 5
         ],
     },
     {
         "name": "sheet-pc",
         "orca": {"summary": FIVE},
         "steps": [{"tap": BAND}, {"grab": True}, {"sheet": {"on": ".panel .pn-head b", "dy": -800}}],
+    },
+    {
+        "name": "phone-mark",
+        "scope": {"id": "iss-00021"},
+        "width": 390,
+        "height": 844,
+        "orca": {"summary": FIVE},
+        "steps": [
+            {"tap": '.gx-box[data-id="iss-00021"]'},
+            {"tap": '[data-orca-scope="iss-00021"] [data-agent-id="a-own21"]'},
+            {"key": "Escape"},
+            {"tap": '[data-orca-scope="iss-00021"] [data-agent-id="a-own21"]'},
+        ],
     },
     {
         "name": "mark",
@@ -1084,8 +1098,9 @@ def test_the_cleanup_panel_moves_on_a_phone_like_the_scope_panel(runs: dict[str,
 def test_the_scope_panel_still_moves_on_a_phone(runs: dict[str, list[dict[str, Any]]]) -> None:
     """iss-00650 R-02: the Scope panel's sheet is what it was."""
     scope = runs["sheet-scope"]
-    assert [_sheet(scope[i]) for i in (1, 2, 3)] == [(True, "half", HALF), (True, "full", FULL), (True, "half", HALF)]
-    assert not scope[4]["panel"]["open"] and scope[4]["selected"] == []
+    assert not scope[1]["panel"]["open"] and scope[1]["selected"] == ["iss-00024"]
+    assert [_sheet(scope[i]) for i in (2, 3, 4)] == [(True, "half", HALF), (True, "full", FULL), (True, "half", HALF)]
+    assert not scope[5]["panel"]["open"] and scope[5]["selected"] == ["iss-00024"]
 
 
 def test_the_wide_panel_does_not_move(runs: dict[str, list[dict[str, Any]]]) -> None:
@@ -1126,3 +1141,12 @@ def test_a_reader_without_command_summary_drops_the_lines_at_once(runs: dict[str
     off = holdless[1]
     assert off["layers"] == _plain(off["layers"]) and off["cmd"] is None and off["band"] is None
     assert holdless[2]["band"] is not None and holdless[2]["lines"].keys() == holdless[0]["lines"].keys()
+
+
+def test_phone_mark_opens_an_already_selected_scope(runs: dict[str, Any]) -> None:
+    _, selected, opened, closed, reopened = runs["phone-mark"]
+    for shot in (selected, opened, closed, reopened):
+        assert shot["selected"] == ["iss-00021"]
+    assert not selected["panel"]["open"] and not closed["panel"]["open"]
+    for shot in (opened, reopened):
+        assert shot["panel"]["open"] and shot["panel"]["bodyTab"] == "agents"

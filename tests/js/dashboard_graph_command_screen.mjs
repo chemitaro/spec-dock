@@ -24,7 +24,10 @@ import { installMotion } from "./fake_motion.mjs";
 
 const [assets, requestPath] = process.argv.slice(2);
 const request = JSON.parse(readFileSync(requestPath, "utf8"));
-const page = install({ fetch: async () => json({ error: { message: "not found" } }, 404) });
+let scope;
+const page = install({ fetch: async url => scope && url.endsWith("/scopes/" + scope.id)
+  ? json({scope, details:{}})
+  : json({ error: { message: "not found" } }, 404) });
 const motion = installMotion(page);
 // the page's clock moves with the motion's clock too: wheels an advance apart are not one stroke (iss-00655 D-02)
 const realNow = performance.now.bind(performance);
@@ -267,6 +270,7 @@ if (request.legend) {
   out.legend = { plain: html(true), off: html(true, { cmd: false }), on: html(true, { cmd: true }), closed: html(false), closedOn: html(false, { cmd: true }) };
 }
 for (const run of request.runs || []) {
+  scope = run.scope;
   globalThis.innerWidth = run.width ?? 1440;
   globalThis.innerHeight = run.height ?? 900;
   styled = !!run.styled;

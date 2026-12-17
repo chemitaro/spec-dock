@@ -98,7 +98,9 @@ for (const run of request.runs) {
   await settle();
   const shots = [snap(root)];
   for (const s of run.steps || []) {
-    await step(root, s, orca);
+    // The historical close step returned to the unselected drawing. Background now does that in one press.
+    const clear = s.click === '[data-pn-act="close"]';
+    await step(root, clear ? {tap: ".gx-view"} : s, orca);
     shots.push(snap(root));
   }
   graph.dispose();

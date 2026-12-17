@@ -23,6 +23,8 @@ import * as CV from "./graph/command_view.js";
 import { bindViewInput } from "./graph/view_input.js";
 import { bindViewMenu } from "./graph/view_menu.js";
 import { splitNotices } from "./allgraph/notices.js";
+import { memoryFor } from "./_shared/agents_logic.js";
+import { mem } from "./_shared/agents_tab.js";
 import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";
 import { createOrcaWatch, markAgentAt, markIds, paintOrcaMarks } from "./_shared/orca_marks.js";
 import { slotWorktree } from "./_shared/orca_logic.js";
@@ -48,6 +50,7 @@ const LINES = {
 const A = {
   range: "next",
   hl: null, // the state chip pressed
+  detailOpen: false,
   sel: null, // {repo, id}
   path: null, // {upDirect, downDirect, related, roots, doc} of the selection
   token: 0,
@@ -55,6 +58,7 @@ const A = {
   docRevision: null,
   cleanup: false, // the panel shows a repository's cleanup list: {repo, list}
   pn: null,
+  panelRepo: null,
   legend: false,
   s: 1,
   tx: 0,
@@ -436,7 +440,12 @@ function closePanel() {
   else if (A.cleanup) {
     A.cleanup = false;
     renderPanel();
-  } else select(null);
+  } else if (A.detailOpen) {
+    const restore = A.el.panel.contains(document.activeElement);
+    A.detailOpen = false;
+    renderPanel();
+    if (restore) refocus(A.sel);
+  }
 }
 
 function closeAgentPanel() {
@@ -570,7 +579,7 @@ function mount(root) {
     onSelect: (id) => {
       if (!A.sel) return;
       const repo = A.sel.repo;
-      select(repo, id);
+      select(repo, id, true);
       centerOn(repo, id);
     },
     onClose: closePanel, // the close button and the phone sheet pulled down (iss-00650 D-03)
@@ -633,6 +642,7 @@ function dispose() {
   A.ctx = null;
   A.moved = false;
   A.sel = null;
+  A.detailOpen = false;
   A.path = null;
   A.hl = null;
   A.cleanup = false;
@@ -656,6 +666,7 @@ function dispose() {
   orcaWatch.stop();
   A.pn?.destroy();
   A.pn = null;
+  A.panelRepo = null;
 }
 
 function stopGesture(event) {
@@ -870,6 +881,7 @@ function render(root, ctx) {
   window.specdockCmdAudit = cmdAudit;
   window.specdockAllGraphStats = stats;
   window.specdockArrangeAudit = arrangeAudit;
+  if (A.sel && !items().some((it) => it.repository === A.sel.repo)) select(null);
   if (!items().length) {
     showEmpty(EMPTY);
     return;
@@ -1338,7 +1350,16 @@ function paint() {
   for (const b of A.el.next.querySelectorAll("[data-hl]")) b.setAttribute("aria-pressed", String(!selected && A.hl === b.dataset.hl));
 }
 
-async function select(repo, id) {
+async function select(repo, id, open = false) {
+  if (id && A.sel?.repo === repo && A.sel.id === id) {
+    if (!A.detailOpen) {
+      A.detailOpen = true;
+      renderPanel();
+      if (isPhone()) keepAbovePanel(repo, id);
+    }
+    return;
+  }
+  A.detailOpen = open;
   A.anim?.finish();
   A.token++;
   A.sel = repo && id ? { repo, id } : null;
@@ -1353,7 +1374,7 @@ async function select(repo, id) {
   if (A.light && A.sel) syncRepo(repo); // iss-00696 D-05: the selection is drawn before it is painted or brought into view
   paint();
   renderPanel();
-  if (A.sel && isPhone()) keepAbovePanel(repo, id);
+  if (open && isPhone()) keepAbovePanel(repo, id);
   if (!A.sel || !A.ctx) return;
   await loadSelected(repo, id, { keep: false });
 }
@@ -1465,10 +1486,16 @@ function renderPanel() {
   }
   const r = A.sel ? R.get(A.sel.repo) : null;
   const s = r?.ix?.byId.get(A.sel.id);
-  if (!s) {
+  if (!s || !A.detailOpen) {
     A.pn.hide();
     delete A.el.gx.dataset.panel;
     return;
+  }
+  // Agent memory is keyed by Scope ID within one repository, even after hide().
+  if (A.panelRepo !== A.sel.repo) {
+    A.pn.hide(); // Direct mark switches skip the closed state that clears panel parameters.
+    memoryFor(mem, null);
+    A.panelRepo = A.sel.repo;
   }
   A.pn.show({ ctx: repoCtx(A.sel.repo), scope: s, doc: A.path?.doc ?? null, docState: A.docState, byId: r.ix.byId });
   A.el.gx.dataset.panel = "open";
@@ -1481,11 +1508,6 @@ const hitOf = (target) => {
   const frame = target.closest?.("[data-repo]");
   return hit && frame ? { repo: frame.dataset.repo, id: hit.dataset.id } : null;
 };
-
-function goDetail(repo, id) {
-  const s = R.get(repo)?.ix?.byId.get(id);
-  if (s) A.ctx.navigate(s.path);
-}
 
 function onClick(event) {
   const t = event.target;
@@ -1523,6 +1545,7 @@ function onClick(event) {
     if (A.sel) {
       A.token++;
       A.sel = null;
+      A.detailOpen = false;
       A.path = null;
       A.docState = "loading";
       renderPanel();
@@ -1532,7 +1555,7 @@ function onClick(event) {
   }
   const go = t.closest("[data-goto]");
   if (go) {
-    select(go.dataset.gotoRepo, go.dataset.goto);
+    select(go.dataset.gotoRepo, go.dataset.goto, true);
     centerOn(go.dataset.gotoRepo, go.dataset.goto);
   }
 }
@@ -1540,7 +1563,13 @@ function onClick(event) {
 function onKey(event) {
   if (!A.el) return;
   if (event.key === "Escape") {
+    if (event.target?.closest?.(".sd-search")) return; // The search handles its own Escape.
     if (A.menu?.isOpen()) return; // the menu's own Esc (graph/view_menu.js) closes it
+    if (A.legend) {
+      A.legend = false;
+      renderLegend();
+      return;
+    }
     if (A.wtPanel) {
       closeWtPanel();
       return;
@@ -1556,7 +1585,8 @@ function onKey(event) {
     if (A.cleanup) {
       A.cleanup = false;
       renderPanel();
-    } else if (A.sel) select(null);
+    } else if (A.detailOpen) closePanel();
+    else if (A.sel) select(null);
     else if (A.hl) {
       A.hl = null;
       paint();
@@ -1580,8 +1610,7 @@ function onKey(event) {
     event.preventDefault();
     const hit = hitOf(target);
     if (!hit) return;
-    if (event.key === "Enter" && A.sel?.repo === hit.repo && A.sel.id === hit.id) goDetail(hit.repo, hit.id);
-    else select(hit.repo, hit.id);
+    if (!event.repeat) select(hit.repo, hit.id);
   }
 }
 
@@ -1666,6 +1695,7 @@ function onTap(target) {
     const all = D.cleanupMap(R.get(repo).structure);
     A.token++;
     A.sel = null;
+    A.detailOpen = false;
     A.path = null;
     A.cmdSel = null;
     A.agentPanel = null;
@@ -1687,10 +1717,9 @@ function onTap(target) {
     }
     return;
   }
-  const same = A.sel?.repo === hit.repo && A.sel.id === hit.id;
   const slot = target.closest(".sd-orca"); // iss-00621 D-03: the agents' tab opens on the pressed agent
   if (slot) {
-    if (!same) select(hit.repo, hit.id);
+    select(hit.repo, hit.id, true);
     A.pn?.openAgent(markAgentAt(slot, target));
     A.cmdSel = markAgentAt(slot, target); // its lines stand out (iss-00616 R-06)
     paintCmdSel();
@@ -1700,11 +1729,7 @@ function onTap(target) {
     A.cmdSel = null;
     paintCmdSel();
   }
-  if (isPhone() && same) {
-    goDetail(hit.repo, hit.id);
-    return;
-  }
-  if (!same) select(hit.repo, hit.id);
+  select(hit.repo, hit.id);
 }
 
 // --- Zoom and pan (the structure graph's formulas on the composed world) -----------------------------------------
@@ -1915,11 +1940,6 @@ function bindView() {
     zoomAt,
     zoomCenter,
     fit,
-  });
-  v.addEventListener("dblclick", (e) => {
-    if (isPhone()) return;
-    const hit = hitOf(e.target);
-    if (hit) goDetail(hit.repo, hit.id);
   });
 }
 

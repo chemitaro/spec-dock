@@ -31,6 +31,7 @@ const page = install({
     if (!m) return json({ error: { message: "not found" } }, 404);
     const [, key, op] = m;
     const doc = run.docs[key];
+    if (run.scope && m[3] === run.scope.id) return json({scope:run.scope, details:{}});
     if (op === "revision") return json({ revision: doc?.revision ?? null });
     if (op === "structure") return doc ? json(doc) : json({ error: { message: "not found" } }, 404);
     return json({ error: { message: "not found" } }, 404);
@@ -141,6 +142,7 @@ function snap(root) {
     selected: world.querySelectorAll(".is-sel").map((el) => el.dataset.id),
     panel: {
       open: panel.classList.contains("is-open"),
+      detailHref: panel.querySelector("a.is-primary")?.getAttribute("href") ?? null,
       agent: panel.dataset.cmdAgent ?? null,
       iframe: iframe ? { id: idOf(iframe), src: iframe.getAttribute("src") } : null,
       tab: panel.querySelector('[aria-selected="true"]')?.dataset?.pnTab ?? null,

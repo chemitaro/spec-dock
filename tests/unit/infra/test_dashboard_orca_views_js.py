@@ -238,10 +238,10 @@ def test_pressing_a_mark_opens_the_agents_tab_on_its_agent() -> None:  # iss-006
     tap = _function(graph, "onTap")
     assert 'const slot = target.closest(".sd-orca");' in tap
     assert "V.pn?.openAgent(markAgentAt(slot, target));" in tap
-    assert tap.index("select(id)") < tap.index("openAgent")
+    assert tap.index("select(id, true)") < tap.index("openAgent")
     allgraph = _function((VIEWS / "allgraph.js").read_text(), "onTap")
     assert 'const slot = target.closest(".sd-orca");' in allgraph
-    assert "if (!same) select(hit.repo, hit.id);\n    A.pn?.openAgent(markAgentAt(slot, target));" in allgraph
+    assert "select(hit.repo, hit.id, true);\n    A.pn?.openAgent(markAgentAt(slot, target));" in allgraph
     board = _function((VIEWS / "board.js").read_text(), "onCardClick")
     assert 'const slot = event.target.closest(".sd-orca");' in board
     assert "if (slot) B.pn?.openAgent(markAgentAt(slot, event.target));" in board
@@ -262,18 +262,18 @@ def test_pressing_a_mark_opens_the_agents_tab_on_its_agent() -> None:  # iss-006
 
 def test_a_mark_on_a_selected_box_opens_the_agents_tab_on_a_phone_too() -> None:  # iss-00602 T-01, iss-00621 T-06
     for name, select, call in (
-        ("graph.js", "if (V.sel !== id) select(id);", "V.pn?.openAgent(markAgentAt(slot, target));"),
-        ("allgraph.js", "if (!same) select(hit.repo, hit.id);", "A.pn?.openAgent(markAgentAt(slot, target));"),
+        ("graph.js", "select(id, true);", "V.pn?.openAgent(markAgentAt(slot, target));"),
+        ("allgraph.js", "select(hit.repo, hit.id, true);", "A.pn?.openAgent(markAgentAt(slot, target));"),
     ):
         tap = _function((VIEWS / name).read_text(), "onTap")
         mark = tap.index("if (slot) {")
-        second = tap.index("if (isPhone() && ")
-        assert mark < second  # the mark is read before a phone's second tap opens the detail screen
+        ordinary = select.replace(", true", "")
+        assert mark < tap.index(ordinary)  # the mark takes priority over an ordinary press on every screen
         branch = tap[mark : tap.index("\n  }\n", mark)]
         assert select in branch
         assert branch.index(select) < branch.index(call)
         assert branch.rstrip().endswith("return;")
-        assert tap[second:].index("goDetail(") < tap[second:].index("return;")
+        assert "goDetail(" not in tap and "isPhone()" not in tap
 
 
 @needs_node

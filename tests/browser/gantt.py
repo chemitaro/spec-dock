@@ -75,6 +75,17 @@ def colors():
     )
 
 
+def chain(name):
+    return snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        node(3, "issue", parent=2, title="A"),
+        node(4, "issue", parent=2, title=f"B-{name}", blocked_by=(3,)),
+        node(5, "issue", parent=2, title="C", blocked_by=(4,)),
+        node(6, "issue", parent=2, title="D"),
+    )
+
+
 def congestion():
     return snapshot(
         node(1, "initiative"),
@@ -130,16 +141,24 @@ def check_selection(page, output, capture):
         if mode == "bar":
             row.locator(".gt-box").click()
         page.evaluate("async()=>{for(let i=0;i<3;i++)await new Promise(requestAnimationFrame)}")
-        if mode in ("row", "bar"):
-            page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        if mode == "cell":
+            row.locator(".gt-track").click(position={"x": 120, "y": 10})
         result = page.evaluate("mode=>window.selectionAudit(mode)", mode)
         png = capture(output / f"selection-{mode}.png")
         if mode == "cell":
             result["pixels"] = page.evaluate("window.pixelAudit", base64.b64encode(png).decode())
         (output / f"selection-{mode}.json").write_text(json.dumps(result))
+    row.locator(".gt-name").click()
+    page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+    capture(output / "selection-detail.png")
     page.locator(".pn-close").click()
+    assert row.locator(".gt-box").evaluate("el=>el===document.activeElement")
     assert row.get_attribute("data-highlight") == "selected"
-    row.locator(".gt-name").press("Space")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".sd-pn.is-open")
+    page.keyboard.press("Escape")
+    assert row.get_attribute("data-highlight") == "selected"
+    page.keyboard.press("Escape")
     page.wait_for_selector(".gt-link", state="detached")
     row.locator(".gt-name").press("Enter")
     page.wait_for_selector(".gt-link")
@@ -202,6 +221,7 @@ def check_progress(page, base, output, capture, width, theme):
     page.evaluate("window.progressInteractions", reference)
     capture(output / f"{name}-selected.png")
     page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
     page.wait_for_selector('[data-highlight="selected"]', state="detached")
     page.wait_for_function(
         """()=>getComputedStyle(document.querySelector('[data-number="21"] .gt-box')).opacity==="0.45" """
@@ -217,6 +237,299 @@ def check_progress(page, base, output, capture, width, theme):
     page.evaluate("window.progressReady()")
     page.evaluate("window.progressAudit", reference)
     capture(output / f"{name}-restored.png")
+
+
+def check_inputs(browser, base, output, width, view, state):
+    touch = width == 390
+    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page.set_default_timeout(5000)
+    page.add_init_script(path=HERE / "gantt.mjs")
+    gantt = view == "gantt"
+    cross = view == "allgraph"
+    if cross:
+        listing = page.request.get(f"{base}/api/v1/repositories").json()
+        listing["repositories"] = [
+            r for r in listing["repositories"] if r["repository"] in ("github.com/o/alpha", "github.com/o/beta")
+        ]
+        page.route("**/api/v1/repositories", lambda route: route.fulfill(json=listing))
+    url = f"{base}/graph" if cross else f"{base}/r/github.com/o/alpha/" + ("gantt" if gantt else "")
+    page.goto(url)
+    area = page.locator('[data-repo="github.com/o/alpha"].ax-repo') if cross else page
+    if gantt:
+        page.locator("[data-expand]").click()
+        box = page.locator('[data-number="4"] .gt-box')
+        other = page.locator('[data-number="6"] .gt-box')
+        selected = page.locator('[data-highlight="selected"]')
+    else:
+        box = area.locator('.gx-box[data-id="iss-00004"]')
+        other = area.locator('.gx-box[data-id="iss-00006"]')
+        selected = page.locator(".gx-world .is-sel")
+        if cross:
+            page.wait_for_selector('.ax-repo[data-repo="github.com/o/beta"] .gx-box')
+    panel = page.locator(".sd-pn.is-open")
+    key = page.keyboard.press
+    activate = box.tap if touch else box.click
+    prefix = f"{view}-{width}"
+
+    def observe(label, opened):
+        page.evaluate("()=>new Promise(requestAnimationFrame)")
+        assert page.url == url
+        assert selected.count() == 1
+        if gantt:
+            assert selected.get_attribute("data-number") == "4"
+        else:
+            assert box.evaluate("el=>el.classList.contains('is-sel')")
+            assert page.locator(".gx[data-panel=open]").count() == int(opened)
+        assert panel.count() == int(opened)
+        if opened:
+            assert panel.is_visible() and "B-alpha" in panel.inner_text()
+            assert "iss-00004" in panel.locator("a[data-nav].is-primary").get_attribute("href")
+        else:
+            page.wait_for_function("""()=>[...document.querySelectorAll(".sd-pn")].every(el=>{
+                const r=el.getBoundingClientRect(), view=document.querySelector("#view").getBoundingClientRect();
+                return !r.width || r.left>=view.right || r.top>=view.bottom;
+            })""")
+        data = page.evaluate("window.inputState")
+        (output / f"{prefix}-{label}.json").write_text(json.dumps(data, ensure_ascii=False))
+
+    box.focus()
+    assert not selected.count()
+    pending = []
+    page.route("**/scopes/iss-00004*", lambda route: pending.append(route))
+    with page.expect_request("**/scopes/iss-00004*"):
+        activate()
+    if gantt:
+        page.wait_for_selector(".gt-link")
+        assert page.locator(".gt-link").count() == 2
+        assert page.locator('[data-number="6"].is-poff').count() == 1
+    observe("pending", False)
+    activate()
+    observe("loading", True)
+    assert panel.locator(".pn-loading").count() and len(pending) == 1
+    page.locator(".pn-close").click()
+    assert box.evaluate("el=>el===document.activeElement")
+    with page.expect_response("**/scopes/iss-00004*"):
+        pending.pop().continue_()
+    page.evaluate("async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}")
+    if not gantt:
+        area.locator(".gx-edges .is-p1").first.wait_for(state="attached")
+        assert area.locator(".gx-edges .is-p1").count() == 2
+        assert other.evaluate("el=>el.classList.contains('is-poff')")
+    observe("closed", False)
+    page.screenshot(path=output / f"{prefix}-selected.png")
+    if not cross and not touch:
+        search = page.locator(".sd-search input")
+        search.fill("B-alpha")
+        page.wait_for_selector(".sd-search__list:not([hidden])")
+        key("Escape")
+        assert search.get_attribute("aria-expanded") == "false"
+        observe("search-closed", False)
+        box.focus()
+    if touch:
+        menu = page.locator('[data-act="view"]')
+        menu.click()
+        key("Escape")
+        assert menu.get_attribute("aria-expanded") == "false"
+        observe("menu", False)
+        box.focus()
+    if not gantt:
+        legend = page.locator('[data-act="legend"]')
+        legend.click()
+        key("Escape")
+        assert legend.get_attribute("aria-expanded") == "false"
+        observe("legend", False)
+        box.focus()
+    key("Enter")
+    page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+    observe("detail", True)
+    assert not pending
+    page.screenshot(path=output / f"{prefix}-detail.png")
+    box.press("Space")
+    observe("third", True)
+    panel.locator(".pn-close").evaluate("el=>el.focus({preventScroll:true})")
+    if touch:
+        panel.evaluate("async el=>Promise.all(el.getAnimations().map(a=>a.finished))")
+        grab = panel.locator(".pn-grab").bounding_box()
+        x, y = grab["x"] + grab["width"] / 2, grab["y"] + grab["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, 900, steps=8)
+        page.mouse.up()
+    else:
+        key("Escape")
+    page.wait_for_selector(".sd-pn.is-open", state="detached")
+    assert box.evaluate("el=>el===document.activeElement")
+    key("Enter")
+    observe("reopened", True)
+    page.unroute("**/scopes/iss-00004*")
+    if cross:
+        beta = page.locator('.ax-repo[data-repo="github.com/o/beta"]')
+        twin = beta.locator('.gx-box[data-id="iss-00004"]')
+        twin.press("Enter")
+        beta.locator(".gx-edges .is-p1").first.wait_for(state="attached")
+        assert not panel.count() and not area.locator(".gx-edges .is-p1").count()
+        assert twin.evaluate("el=>el.classList.contains('is-sel')")
+        twin.press("Space")
+        assert "B-beta" in panel.inner_text() and "B-alpha" not in panel.inner_text()
+        assert "/o/beta/scopes/iss-00004" in panel.locator("a[data-nav].is-primary").get_attribute("href")
+        page.screenshot(path=output / f"{prefix}-beta.png")
+    other.press("Space")
+    if gantt:
+        page.wait_for_selector('[data-number="6"][data-highlight="selected"]')
+        page.wait_for_selector(".gt-link", state="detached")
+    else:
+        assert other.evaluate("el=>el.classList.contains('is-sel')")
+    assert not panel.count()
+    key("Escape")
+    for button in ("Enter", "Space"):
+        box.focus()
+        page.keyboard.down(button)
+        page.keyboard.down(button)
+        page.keyboard.up(button)
+        observe(button, False)
+        key(button)
+        observe(button + "-open", True)
+        key("Escape")
+        key("Escape")
+        selected.wait_for(state="detached")
+    if not touch:
+        box.scroll_into_view_if_needed()
+        rect = box.bounding_box()
+        x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
+        page.mouse.click(x, y)
+        page.evaluate("async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}")
+        page.mouse.click(x, y, click_count=2)
+        observe("rapid", True)
+        key("Escape")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 15, y, steps=4)
+        page.mouse.up()
+        observe("drag", False)
+        page.locator(".gt-scroll" if gantt else ".gx-view").click(position={"x": 5, "y": 420})
+        selected.wait_for(state="detached")
+    if touch:
+        box.press("Enter")
+        rect = box.bounding_box()
+        x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
+        cdp = page.context.new_cdp_session(page)
+        for kind, points in [
+            ("touchStart", [(x, y)]),
+            ("touchCancel", []),
+            ("touchStart", [(x, y), (x + 24, y)]),
+            ("touchMove", [(x - 10, y), (x + 34, y)]),
+            ("touchEnd", []),
+            ("touchStart", [(x, y)]),
+            ("touchMove", [(x, y + 60)]),
+            ("touchEnd", []),
+        ]:
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": a, "y": b} for a, b in points]})
+        observe("gestures", False)
+        key("Escape")
+        selected.wait_for(state="detached")
+    page.route("**/scopes/iss-00004*", lambda route: route.fulfill(status=503, body="{}"))
+    with page.expect_response("**/scopes/iss-00004*"):
+        box.press("Enter")
+    observe("failure", False)
+    box.press("Space")
+    page.wait_for_selector('[data-code="panel-doc-failed"]')
+    page.unroute("**/scopes/iss-00004*")
+    if gantt:
+        page.locator("[data-detail-retry]").press("Enter")
+        page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        assert not page.locator("[data-detail-retry]").count()
+        key("Escape")
+        observe("retry-closed", False)
+        assert box.evaluate("el=>el===document.activeElement")
+        key("Enter")
+        observe("retry-reopened", True)
+        page.locator("[data-collapse]").click()
+    else:
+        heading = area.locator('.gx-fh[data-id="epic-00002"]')
+        heading.press("Space")
+        assert not panel.count()
+        heading.press("Enter")
+        panel.locator(".pn-close").click()
+        assert heading.evaluate("el=>el===document.activeElement")
+        key("Escape")
+    assert not selected.count() and not panel.count()
+
+    if gantt:
+        page.locator("[data-expand]").click()
+    # The old answer may arrive after another selection, release or disposal.
+    pattern = "**/scopes/iss-00004*"
+    page.route(pattern, lambda route: pending.append(route))
+    for action in ("replace", "clear"):
+        with page.expect_request(pattern):
+            box.press("Enter")
+        box.press("Space")
+        if action == "replace":
+            other.press("Enter")
+        else:
+            key("Escape")
+            key("Escape")
+        with page.expect_response(pattern):
+            pending.pop().continue_()
+        page.evaluate("async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}")
+        assert not panel.count()
+        if action == "replace":
+            assert selected.get_attribute("data-number" if gantt else "data-id") == ("6" if gantt else "iss-00006")
+            key("Escape")
+        else:
+            assert not selected.count()
+    page.unroute(pattern)
+
+    def refresh(data):
+        write_snapshot(state, replace(data, repository="github.com/o/alpha"))
+        page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
+
+    with page.expect_response(pattern):
+        box.press("Enter")
+    with page.expect_response(pattern):
+        refresh(chain("new"))
+    assert not panel.count()
+    box.press("Space")
+    panel.get_by_text("B-new", exact=True).first.wait_for()
+    with page.expect_response(pattern):
+        refresh(chain("newer"))
+    panel.get_by_text("B-newer", exact=True).first.wait_for()
+    if gantt:
+        key("Escape")
+        assert not panel.count() and selected.count() == 1
+        key("Escape")
+        selected.wait_for(state="detached")
+        with page.expect_response(pattern):
+            box.press("Enter")
+        box.press("Enter")
+        panel.wait_for()
+    refresh(snapshot(node(1, "initiative"), node(2, "epic", parent=1), node(6, "issue", parent=2)))
+    box.wait_for(state="detached")
+    panel.wait_for(state="detached")
+    refresh(chain("alpha"))
+    box.wait_for()
+    assert not selected.count() and not panel.count()
+    page.route(pattern, lambda route: pending.append(route))
+    with page.expect_request(pattern):
+        box.press("Enter")
+    box.press("Space")
+    path = "/" if cross else "/r/github.com/o/alpha/board"
+    page.evaluate("""path=>{history.pushState(null,"",path);dispatchEvent(new PopStateEvent("popstate"))}""", path)
+    box.wait_for(state="detached")
+    with page.expect_response(pattern):
+        pending.pop().continue_()
+    page.go_back()
+    if gantt:
+        page.locator("[data-expand]").click()
+    box.wait_for()
+    assert not selected.count() and not panel.count()
+    page.unroute(pattern)
+    box.press("Space")
+    box.press("Enter")
+    if cross:
+        page.unroute("**/api/v1/repositories")
+    panel.locator("a[data-nav].is-primary").click()
+    page.wait_for_url("**/r/github.com/o/alpha/scopes/iss-00004*")
+    page.close()
 
 
 def exercise(browser, base, output, state):
@@ -285,6 +598,13 @@ def exercise(browser, base, output, state):
             capture(output / f"endpoints-{phase}-{width}-{theme}.png")
         page.evaluate("window.restoreColors()")
         page.evaluate("window.gridAudit()")
+        for number in (4, 219):
+            target = page.locator(f'[data-number="{number}"] .gt-box')
+            target.press("Enter")
+            page.wait_for_selector(".gt-col-shade")
+            target.evaluate("window.checkBar")
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".gt-col-shade", state="detached")
         capture(output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
         page.wait_for_selector(".gx-box")
@@ -370,6 +690,8 @@ def exercise(browser, base, output, state):
     ]:
         page.locator(f'[data-number="{number}"] .gt-name').click()
         page.wait_for_selector(f'[data-number="{number}"][data-highlight="selected"]')
+        assert not page.locator(".sd-pn.is-open").count()
+        page.locator(f'[data-number="{number}"] .gt-name').click()
         page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
         assert not page.locator("[data-detail-retry]").count()
         page.evaluate("async()=>{for(let i=0;i<2;i++)await new Promise(requestAnimationFrame)}")
@@ -446,6 +768,8 @@ def main():
         patch.setattr(dashboard_http, "read_structure_facts", facts)
         state = root / "state"
         for name, data in [
+            ("alpha", chain("alpha")),
+            ("beta", chain("beta")),
             ("r", large_observation()),
             ("colors", colors()),
             ("progress", progress_observation()),
@@ -480,6 +804,9 @@ def main():
                     )
                     cdp = browser.new_browser_cdp_session()
                     try:
+                        for view in ("graph", "allgraph", "gantt"):
+                            for width in (1440, 390):
+                                check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width, view, state)
                         exercise(browser, f"http://127.0.0.1:{server.port}", output, state)
                     finally:
                         cdp.send("Browser.close")

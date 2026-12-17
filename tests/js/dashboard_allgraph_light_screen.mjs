@@ -304,6 +304,7 @@ for (const r of request.runs || []) {
   for (const s of run.steps || []) {
     const shot = {};
     await step(root, s, orca, shot);
+    if (s.again) await step(root, s, orca, shot);
     shots.push({ ...snap(root), edge: shot.edge ?? null });
   }
   allgraph.dispose();
