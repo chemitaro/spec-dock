@@ -105,7 +105,7 @@ async function setup(s, info) {
       source: `if (${["next", "turns", "decision", "old"].includes(scenario)}) Date.now=()=>Date.parse("2026-11-04T12:00:00Z");
         if(${scenario === "recovery"} && location.pathname==="/todo-body"){
           const later=setTimeout;
-          window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
+          window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000&&window.fakeRenderer?60:ms,...args);
         }
         if(${scenario === "untrusted"} && location.pathname==="/todo-body") {
           // Some Chrome builds check inline handlers even in detached SVG documents.
@@ -161,7 +161,8 @@ function intercept(p, s) {
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
   if (s !== page && url.startsWith(base + "/api/")) errors.push("child API " + url);
   if (scenario === "recovery" && url.endsWith("/plantuml.js")) {
-    const body = `export function renderToString(lines,ok,fail){
+    const body = `window.fakeRenderer=true;
+    export function renderToString(lines,ok,fail){
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
       switch(lines[1]) {
         case "invisible": return ok(svg.replace(/ style="[^"]+"/,""));
