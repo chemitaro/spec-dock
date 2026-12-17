@@ -77,3 +77,5 @@ Gemini は9件の CUE に限定。explanation.html と owner-decision-01.md は�
 chemitaro/iss-00789、基点 8fa924ce41fea3faaa64f200ae96da312c14591a clean、3件のハッシュ一致。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。U は uv run pytest tests/unit/application tests/unit/infra -k 'dashboard or todo'、I は uv run pytest tests/integration -k todo。ログ・写しは作業ツリーの .workbench/implement/iss-00789/{logs,shots}。基点 make lint 合格。全件は統括指定で最後の1回のみ。
 
 - S-01　uv run pytest -q tests/unit/application/test_dashboard_todos.py -k decision_data は既存 GET で2件合格。uv run pytest -q tests/unit/infra/test_dashboard_todos_js.py -k turns は集計関数なしで1件失敗（exit 1）→ U 414件合格、make lint 合格（各 exit 0）。未確定の親は2段の外で警告し候補から除外。
+- S-01 commit a978a20ef1ea2e9f3b16f6d1d78fc202fdae0498。
+- S-02　uv run pytest -q tests/integration/test_dashboard_todo_body.py -k turn_list は帯が空で失敗（exit 1）→1件合格（exit 0）。fixture の期限と題の上限を修正。実 GET で回答・訂正・回収も検証。U は escape 検査1件失敗後に修正し414件、I 13件合格。make lint は import 順を修正後合格（各最終 exit 0）。list-a-{390,1440}.png と同名 JSON に DOM・通信・座標。件数6/2/4/3、24時間以内1、最長超過16時間、5 Scope、回収待ち2・対応中1。回収待ちは絶対時刻で期限を示し残り時間の誤表示を回避。ホストの approval policy never が require_escalated を拒否したため、既に danger-full-access の通常実行で隔離 Chrome を使用。
