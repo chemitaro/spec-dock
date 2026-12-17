@@ -36,3 +36,11 @@ Gemini 4 Neon は未取得。review-run 0.5.0 の queue register / gate を使�
 - requirement.cue `aefbd03a818bfc260c71f4c856baaf5ce1fd0ebdbfc4e5c0f75f609caa5d5713`
 - design.cue `f287ddcb607b7ffd6f22b9a1a0d158aa6eb44257aa4ba5cc6749a562d7370a65`
 - plan.cue `2d354354ab5d382944cfa0cb764a9b36cff1100a5cc6cd22e736ea34426c1799`
+
+## Phase B 実装（2026-12-18）
+
+Phase A の3 CUE の SHA-256 は上記と一致。選択 iss-00818、親 epic-00817、init-00816。基点 e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6 は clean。Phase A 基点から #822、823、824、825（789）、828、829、830（784）が統合済み。工程表・検索・帯・API と人のタスクの差分を照合。既存の tabs、item.path、検索スロット、HTTP 経路、個別画面を維持。統括指定で全検査は最後の1回に限定。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。手動 CLI は3サービスの身代わりを PATH 先頭で確認。
+
+### S-01 / T-01
+
+304bf0be39611a87f1e76b478a0a15b223728f09。uv run pytest tests/integration/test_dashboard_repositories.py -k issue818 は変更前に親直後の子がなく exit 1。途中で再描画後の scrollTop 消失を検出し DOM の置換前に保存。除外群の試験期待値を API の末尾 / に合わせ、最終 exit 0（1 passed）。人工14件、除外5件、長名3件、390×480、1440×900、5秒更新、個別遷移、埋込を実 Chrome で検査。uv run pytest -q tests/unit/infra/test_dashboard_allgraph_route.py は9 passed。uv run ruff check、uv run ruff format --check、uv run mypy は新設 Python 試験が対象。以上と spec-dock scope check iss-00818 --json は各 exit 0、Scope の指摘なし。

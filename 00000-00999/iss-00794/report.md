@@ -41,3 +41,19 @@ review-run 0.5.0 の spec 審査。下表の審査ファイルは /Volumes/990p2
 未決の問い・P0/P1 なし。次は統括による開始と実装。以下は審査時の参考指摘で、仕様への修正は行っていない。
 
 - `[P3] F-01とF-02は同じerror.codeと終了値で、受入条件の「区別」と食い違う`
+
+# Phase B 実装（2026-12-18）
+
+開始時は chemitaro/iss-00794、e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6、clean。Phase A の3点の SHA-256 が上表と一致。66b22984d からの Dashboard 回答 UI・installation update などの差分は親更新と回答回収の契約に影響なし。active show、scope show で iss-00794、epic-00080、init-00079 を確認。試験環境は UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。依頼に従い全件は最後の1回に限定。開始時の uv run pytest tests/cli_runtime -k todo -q は58件合格（exit 0）。
+
+## S-01 — 500583df4974380a1efed1996da7bd87603c1dbb
+
+親の明示解除を既存の変更集合に渡し、子・競合は変換前に拒否。F-01 と F-02 は仕様の個別定義どおり TODO_INVALID / 2、problems の field を検査。以下の絞り込みは uv run pytest tests/cli_runtime/test_issue549_todo.py -k 式 -q。
+
+- clear_decision_fields は未認識 USAGE_ERROR（exit 1）から1件合格（exit 0）。
+- 'clear_history or clear_conflicts' は履歴合格、子が unchanged となり失敗（exit 1）。制限追加後 clear_ は T-01〜04 の4件合格（exit 0）。通常と dry-run で拒否時の保存 bytes・changeset 不変も確認。
+- uv run ruff check は対象3ファイルで exit 0。uv run mypy は試験のタプル型推論2件で exit 1、型注釈後に対象試験で exit 0。
+
+## S-02 — f4072631429011fd757a69ccd704b906f2a681ee
+
+uv run pytest tests/cli_runtime/test_issue549_todo.py -k clear_answer_guards -q は2件合格（exit 0）。人工回答の訂正・再回収、pending の同値拒否、collected の実差分拒否と同値・note 許可、旧・最新 ID での done/cancel、閉鎖・再開後の保護を確認。既存の transition が S-01 の変更集合を正しく処理し、追加の不整合や Red はなく試験のみ追加。対象の uv run ruff check、ruff format --check、mypy は exit 0。
