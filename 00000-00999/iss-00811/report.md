@@ -54,3 +54,9 @@ ID: "iss-00811"
 - T-01〜05 の wheel は .workbench/gantt.A5KVw8（SHA-256 f4b074863be2153f8a51980a01a884229cd131704552dd0641be8bee022fc388、exit 0）。各工程の wheel はコミット直前の差分をビルドしたため run.json の head は親 SHA。実装ソースとインストール済みの JS・CSS は全ファイルのバイト一致を試験内で確認。Phase C の同一 clean SHA の検査とは別。
 - 1440px、390px has_touch で3画面を実行。人工の A→B→C と独立 D、横断の alpha と beta の同一 ID・異なる題名、2辺と減光、パネルの占有範囲、2回目以降の表示、明示リンク、キー反復・混用、高速2回、取消・ピンチ・移動、閉じた後のフォーカス、メニュー・凡例を照合。タップは Playwright、複数指と取消は CDP、狭幅のシートを下げるドラッグはマウス。各画面で保留・失敗と閉じた後の成功、切替・解除・離脱後の遅着、同じキーの版更新、削除・再登場を試験。初回はパネルを開かず、2回目の重複取得なし。試験整備中の画面外パネル判定、アニメーション完了待ち、ページ終了時の一覧応答破棄は試験側を修正した。
 - make lint は exit 0（ruff check、ruff format --check、mypy）。実装後の CUE 3件の SHA-256 は固定値と一致。iss-00810 の作業ツリーで観測した app.css と tests/browser/topbar.py は重複なし。API、版、黄色の指揮線、静的インストール、配布 CLI 文書は変更なし。レビュー・最終品質ゲート・PR・マージは統括担当。
+
+### 全体検証と S-02 の試験追補
+
+- 678bd9616 で uv run pytest tests/ を指定どおり1回実行。6,739件収集、6,730 passed、7 skipped、2 failed、exit 1（3985.41秒）。ログは .workbench/implement/iss-00811/pytest.log。失敗は tests/unit/infra/test_dashboard_orca_views_js.py の test_pressing_a_mark_opens_the_agents_tab_on_its_agent と test_a_mark_on_a_selected_box_opens_the_agents_tab_on_a_phone_too。旧 select 呼出しと廃止した電話の goDetail 分岐を文字列で要求していた。
+- 追補コミット 2a14d34e2 は試験だけ。専用印を先に扱い、直接詳細を開いてから openAgent し、通常の選択を重ねない検査に更新。390px の両図で既に選択した箱の印を押し、Esc 後に再び印を押す DOM 試験も追加。既存の一律404の代替応答では要約しか出ないため、新規ケースに限り詳細の成功応答を用意した。
+- uv run pytest -q tests/unit/infra/test_dashboard_orca_views_js.py tests/unit/presentation/test_dashboard_graph_command_screen.py tests/unit/presentation/test_dashboard_allgraph_command_screen.py は一律404時に2 failed、99 passed、exit 1。成功応答追加後に101 passed、exit 0。追補後 make lint と git diff --check は exit 0。全体を再実行しておらず、最終 SHA の全件合格の確認は統括の Phase C に残る。実物 iPhone は未検証。仕様差なし。
