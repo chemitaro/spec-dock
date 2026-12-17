@@ -66,7 +66,9 @@
   & .td-body pre { overflow-x: auto; padding: 10px 12px; border-radius: var(--ds-radius); background: var(--ds-surface-2); font-size: 12.5px; }
   & :is(.td-options, .td-subtasks, .td-links, .td-history) { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-width: 760px; }
   & :is(.td-options, .td-subtasks) li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); font-size: 13.5px; overflow-wrap: anywhere; }
-  & .td-options li[data-recommended="1"] { border-color: var(--ds-accent-line); background: var(--ds-accent-soft); }
+  & .td-options li[data-recommended="1"] { border: 2px solid var(--ds-accent); background: var(--ds-accent-soft); }
+  & .td-reason { flex-basis: 100%; min-width: 0; white-space: pre-wrap; }
+  & .td-reason b { color: var(--ds-accent-strong); }
   & .td-subtasks li:not([data-status="open"]) { color: var(--ds-muted); }
   & .td-box { display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1.5px solid var(--ds-border-2); border-radius: 4px; font-size: 12px; flex: none; }
   & .td-box[data-done="1"] { background: var(--ds-ok); border-color: var(--ds-ok); color: var(--ds-on-accent, #fff); }

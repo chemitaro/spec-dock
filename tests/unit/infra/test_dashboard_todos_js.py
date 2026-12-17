@@ -115,6 +115,7 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
         out.kinds = logic.kindsOf(items);
         const now = Date.parse("2026-11-04T12:00:00Z");
         out.overdue = logic.dueWords("2026-11-04T09:00:00Z", {overdue: true}, now);
+        out.skew = logic.dueWords("2026-11-04T09:00:00Z", {overdue: false}, now).text;
         out.soon = logic.dueWords("2026-11-04T14:30:00Z", {}, now).tone;
         out.later = logic.dueWords("2026-11-20T00:00:00Z", {}, now).tone;
         out.none = logic.dueWords(null).text;
@@ -136,6 +137,7 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
     assert out["filtered"] == ["t-0001", "t-0004"] and out["kind"] == ["t-0002"]
     assert out["tags"] == ["a", "b"] and out["kinds"] == ["decide", "todo"]
     assert out["overdue"] == {"text": "期限切れ（3時間超過）", "tone": "danger"}
+    assert out["skew"].startswith("期限 ")
     assert out["soon"] == "warning" and out["later"] == "" and out["none"] == "期限なし"
     assert out["param"] == "/todos?embed=1" and out["param2"] == "/todos?embed=1&closed=1"
     assert out["name"] == ["o/r", "example.com/o/r"]

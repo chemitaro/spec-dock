@@ -24,7 +24,7 @@ export const KIND_WORDS = {
   checklist: "束",
 };
 
-export const STATUS_WORDS = { open: "開いている", snoozed: "延期中", done: "完了", cancelled: "取り消し" };
+export const STATUS_WORDS = { snoozed: "延期中", done: "完了", cancelled: "取り消し" };
 export const ACTION_WORDS = {
   added: "登録",
   answered: "回答",
@@ -149,7 +149,7 @@ export function dueWords(due, { overdue = false, closed = false } = {}, now = Da
   if (!due) return { text: "期限なし", tone: "" };
   const at = new Date(due).getTime();
   if (Number.isNaN(at)) return { text: String(due), tone: "" };
-  if (closed) return { text: `期限 ${localTime(due)}`, tone: "" };
+  if (closed || (!overdue && at < now)) return { text: `期限 ${localTime(due)}`, tone: "" };
   if (overdue) return { text: `期限切れ（${span(now - at)}超過）`, tone: "danger" };
   const left = at - now;
   if (left <= 24 * 3600 * 1000) return { text: `あと${span(left)}（${localTime(due)}）`, tone: "warning" };

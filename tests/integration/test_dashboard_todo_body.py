@@ -139,7 +139,16 @@ def test_decision(server: tuple[WriteWorld, DashboardServer]) -> None:
         parts = [f"{str(i) + '.' if numbered else '##'} {topic}" for i, topic in enumerate(topics, 1)]
         parts[2] += "\n\n   - 甲\n   - 乙"
         decision(world, "t-0002" if numbered else "t-0001", "\n\n".join(parts))
+    options = [{"key": "b", "text": "案乙"}, {"key": "a", "text": "案甲"}]
+    path = put(world.catalog, "t-0003", options=options, recommendation={"key": "a", "reason": "理由"})
+    record = transition(
+        json.loads(path.read_bytes()), "done", now="2026-11-04T10:00:00Z", by="human", role=None, choice="b"
+    )
+    path.write_bytes(encode(record))
+    put(world.catalog, "t-0004", options=options)
+    before = files(world.catalog)
     browser(dashboard, "decision", topics)
+    assert files(world.catalog) == before
 
 
 def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:

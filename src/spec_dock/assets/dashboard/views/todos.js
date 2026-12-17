@@ -250,7 +250,10 @@ function oneView(ctx) {
     .map((option) => {
       const recommended = todo.recommendation?.key === option.key;
       const chosen = todo.resolution?.choice === option.key;
-      return `<li data-recommended="${recommended ? 1 : 0}"><span class="ds-docid">${esc(option.key)}</span><span>${esc(option.text)}</span>${recommended ? `<span class="sd-badge" data-tone="accent">${ic("sparkle")}推奨</span>` : ""}${chosen ? `<span class="sd-badge" data-tone="ok">${ic("check")}選んだ</span>` : ""}</li>`;
+      const reason = recommended && todo.recommendation.reason
+        ? `<span class="td-reason"><b>理由</b> ${esc(todo.recommendation.reason)}</span>`
+        : "";
+      return `<li data-recommended="${recommended ? 1 : 0}"><span class="ds-docid">${esc(option.key)}</span><span>${esc(option.text)}</span>${recommended ? `<span class="sd-badge" data-tone="accent">${ic("sparkle")}推奨</span>` : ""}${chosen ? `<span class="sd-badge" data-tone="ok">${ic("check")}選んだ</span>` : ""}${reason}</li>`;
     })
     .join("");
   const subtasks = (todo.subtasks || [])
@@ -264,7 +267,7 @@ function oneView(ctx) {
   const resolution = todo.resolution;
   const record = resolution?.record ? materialLink(resolution.record) : "";
   const links = (todo.links || []).map(url=>`<li>${materialLink(url)}</li>`).join("");
-  const state = STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status;
+  const state = stateOf(view);
   const back = `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(repo)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
   return (
     back +
@@ -274,8 +277,9 @@ function oneView(ctx) {
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
     `</header>` +
     `<div class="td-decision">` +
-    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
-    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
+    (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
+    (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
+    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
     `<!-- todo-answer --></div>` +
     kv([
       ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],

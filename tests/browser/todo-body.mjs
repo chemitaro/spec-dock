@@ -248,6 +248,7 @@ async function go(url) {
   await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
 }
 async function viewport(width) {
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 900, deviceScaleFactor: 1, mobile: width === 390 });
 }
 async function capture(name) {
@@ -293,15 +294,19 @@ try {
   }
   if (scenario === "old") {
     for (const url of ["/todos", path]) {
+      const width = url === path ? 390 : 1440;
+      await viewport(width);
       await go(url);
       await until(`document.querySelector('.td-card')?.innerText.includes('未回答')`);
       await evaluate("document.querySelector('.td-card').click()");
       await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
       assert(
         await evaluate(
-          `document.querySelector('.td-cover').innerText.includes('開いている')&&!document.querySelector('.td-body,iframe,.td-options,form')`
+          `document.querySelector('.td-cover').innerText.includes('未回答')&&!document.querySelector('.td-body,iframe,.td-options,form')`
         )
       );
+      assert(await evaluate("document.querySelector('.td-decision').innerText==='この問いには本文・選択肢・推奨がありません。'"));
+      await capture("detail-old-" + width);
     }
     await go(path + "?closed=1");
     await until("document.querySelector('[data-id=t-0002]')?.innerText.includes('完了')");
@@ -447,6 +452,8 @@ try {
   }
   if (scenario === "decision") {
     for (const numbered of [false, true]) {
+      const width = numbered ? 390 : 1440;
+      await viewport(width);
       await go(path + (numbered ? "/t-0002" : "/t-0001"));
       await until("document.querySelector('main')?.textContent.includes('期限')", true);
       const selector = numbered ? "main>ol>li" : "main>h2";
@@ -472,11 +479,27 @@ try {
         return group.querySelector(".td-body").compareDocumentPosition(list)&4 &&
           list.firstChild.innerText.includes("案乙") && list.lastChild.innerText.includes("推奨") &&
           getComputedStyle(list.firstChild).backgroundColor!==getComputedStyle(list.lastChild).backgroundColor &&
-          list.nextElementSibling.textContent.includes("<b>安全") && group.lastChild.nodeType===8 &&
+          getComputedStyle(list.firstChild).borderTopWidth==="1px" &&
+          getComputedStyle(list.lastChild).borderTopWidth==="2px" &&
+          getComputedStyle(list.lastChild).borderColor===getComputedStyle(document.querySelector(".td-cover")).borderTopColor &&
+          list.lastChild.textContent.includes("理由") && list.lastChild.textContent.includes("<b>安全") &&
+          group.textContent.split("<b>安全").length===2 && !list.lastChild.querySelector(".td-reason b b") && group.lastChild.nodeType===8 &&
           group.nextElementSibling.matches(".td-kv");
       })()`)
       );
+      await capture("detail-a-" + width);
+      await evaluate("document.querySelector('.td-options').scrollIntoView({block:'center'})");
+      await capture("options-" + width);
     }
+    await go(path + "/t-0003");
+    await until("document.querySelector('.td-options')");
+    assert(await evaluate(`document.querySelector(".td-options li:first-child").innerText.includes("選んだ")
+      && !document.querySelector(".td-options li:last-child").innerText.includes("選んだ")
+      && !document.querySelector(".td-body")`));
+    await go(path + "/t-0004");
+    await until("document.querySelector('.td-options')");
+    assert(await evaluate(`!document.querySelector(".td-options [data-recommended='1'],.td-reason,.td-body")
+      && !document.querySelector(".td-decision").innerText.includes("ありません")`));
   }
   if (scenario === "plain") {
     const [id, text] = data;
@@ -517,7 +540,7 @@ try {
       }
       assert(
         await evaluate(
-          `document.querySelector('.td-cover').innerText.includes("開いている")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options+.sd-note").textContent.includes("<b>安全")`
+          `document.querySelector('.td-cover').innerText.includes("未回答")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options .td-reason").textContent.includes("<b>安全")`
         )
       );
     }
