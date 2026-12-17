@@ -551,6 +551,19 @@ def check_commands(browser, base, output, width):
                 }""",
         ),
     )
+    # Observe the real model input separately from lines it can route in a folded row.
+    page.route(
+        "**/views/graph/command.js",
+        lambda route: route.fulfill(
+            content_type="text/javascript",
+            body="""export * from "./command.js?base";
+                import {commandModel as build} from "./command.js?base";
+                export function commandModel(input) {
+                  window.teamInput = input.pairs.map(({parent,child})=>parent.id+">"+child.id).sort();
+                  return build(input);
+                }""",
+        ),
+    )
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")
@@ -563,8 +576,10 @@ def check_commands(browser, base, output, width):
     page.wait_for_function("()=>document.querySelectorAll('.gt-marks .orca-mark').length===6")
     evidence = []
 
-    def verify(ids, arrows):
-        evidence.append(page.evaluate("window.teamAudit", [ids, arrows]))
+    def verify(ids, arrows, *, inputs=None):
+        sample = page.evaluate("window.teamAudit", [ids, arrows])
+        assert sample["inputs"] == (ids if inputs is None else inputs), sample
+        evidence.append(sample)
 
     verify([], 0)
     box = page.locator('[data-number="58"] .gt-name')
@@ -586,10 +601,14 @@ def check_commands(browser, base, output, width):
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-toggle="4"]').click()
     verify(["p>a", "p>b", "p>c"], 0)
+    page.locator('[data-agents="4"]').click()
+    verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
+    page.locator('[data-agents="4"]').click()
+    verify(["p>a", "p>b", "p>c"], 0)
     page.screenshot(path=output / f"commands-{width}.png")
     page.evaluate("window.offline()")
     page.wait_for_selector(".gt-history")
-    verify(["p>c"], 0)
+    verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
     page.evaluate("window.publishTeam()")
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-number="220"] .gt-name').press("Enter")

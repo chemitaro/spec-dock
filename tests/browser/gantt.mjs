@@ -669,5 +669,5 @@ window.teamAudit=async ([ids,arrows])=>{
   check(pairs.join()===ids.join(),"team "+ids+" got "+pairs);
   check(edges.length===arrows && (!arrows || edges[0]==="58→218"),"team dependencies "+edges);
   if(!ids.length) check(!find(".cr,.gx-cmd-top [data-id]"),"stale team");
-  return {pairs,edges,selected:find('[data-highlight="selected"]')?.dataset.number,marks:all(".gt-marks .orca-mark").length};
+  return {pairs,inputs:window.teamInput,edges,selected:find('[data-highlight="selected"]')?.dataset.number,marks:all(".gt-marks .orca-mark").length};
 };
