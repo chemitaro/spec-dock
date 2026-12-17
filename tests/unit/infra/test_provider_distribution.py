@@ -72,8 +72,16 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
         "check": ("open", "snoozed", "TODO_CONTENT_MISSING", "exit 0"),
     }.items():
         help_text = " ".join(run(console, "todo", leaf, "--help", cwd=consumer).split())
+        if leaf == "add":
+            assert "--clear-options" not in help_text and "--clear-recommendation" not in help_text
         if leaf == "update":
             for phrase in (
+                "--clear-options removes both options and recommendation",
+                "--clear-recommendation removes only the recommendation",
+                "--kind alone keeps both",
+                "pending",
+                "collected",
+                "todo update ID --kind check --clear-options",
                 "--note alone",
                 "task or subtask",
                 "one history entry",
@@ -98,12 +106,21 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
     }
     for path, digest in previous.items():
         assert entries[path]["known_old_sha256"].count(digest) == 1, path
-    for path in ("spec-dock/docs/reference_cli.md", "spec-dock/docs/todo.md", ".agents/skills/spec-dock/SKILL.md"):
+    before_clear = {
+        ".agents/skills/spec-dock/SKILL.md": "4da6956edb901b0b4f4c387213794e58ef3d2f238707f690e3fc91942564896a",
+        "spec-dock/docs/reference_cli.md": "48d35fba9d50bc28298771d5035d3e9235c0746398856701c1874192a05c65f6",
+        "spec-dock/docs/todo.md": "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b",
+    }
+    for path, old_digest in before_clear.items():
+        assert entries[path]["known_old_sha256"].count(old_digest) == 1, path
         entry = entries[path]
         data = (consumer / path).read_bytes()
         assert data == (assets / entry["source"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == entry["sha256"]
+        assert data == (ROOT / path).read_bytes()
         doc = data.decode()
+        for term in ("todo update ID --kind check --clear-options", "--clear-recommendation", "未回収", "回収後"):
+            assert term in doc, (path, term)
         for term in ("--body-file", "--option", "--recommend", "--reason", "全置換", "TODO_CONTENT_MISSING", "snoozed"):
             assert term in doc, (path, term)
         if not path.endswith("todo.md"):
