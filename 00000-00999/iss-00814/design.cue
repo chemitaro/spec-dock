@@ -4,7 +4,7 @@ current: "8fa924ce4 の src/spec_dock/assets/dashboard/views/gantt/rows.js は p
 target: "同じ観測から二つの集計を導き、開閉に依存しない帯の座標を813にも渡す。"
 design: {
  "D-01": {title: "列の偏りと全体の進みを分ける", satisfies: ["R-01","R-02","F-01"], text: """
-  統括判断 msg_f5a5c96aa9b2。帯は今見ている時間軸の偏りなので当該 range、円は全体の進みなので全範囲。runtime/domain/gantt.py と presentation/dashboard_api.py は同じ Scope.state を range 別 gantt.nodes と全件 structure.scopes に載せる。追加 GET・API変更は不要。gantt/data.js の accept で repository・revision・range・snapshot を照合し、全件についても重複ID・種類・親関係・5状態を集計前に検査。異常時は同じ失敗経路へ。既存の未所属は親を推測しない。stale の告知、旧応答の破棄を維持。
+  統括判断 msg_f5a5c96aa9b2。帯は今見ている時間軸の偏りなので当該 range、円は全体の進みなので全範囲。runtime/domain/gantt.py と presentation/dashboard_api.py は同じ Scope.state を range 別 gantt.nodes と全件 structure.scopes に載せる。追加 GET・API変更は不要。gantt/data.js の accept で repository・revision・range・snapshot を照合し、全件のID重複・未知の種類・5状態外など形式不正は同じ失敗経路へ。既存の親の診断は形式不正に含めない。統括判断 msg_a77d2c593062。全件の parent_id は未検証なので gantt.py の _parents と同じく、同一観測内の Issue→Epic、Epic→Initiative の各直接リンクだけを使う。外部親（canonical_structure.py が親番号を空にする）、欠落、種類違い、自己参照のリンクはその箇所で打ち切る。逆向きの children や番号で補わない。種類が上がる有効辺だけを最大2段たどるため循環を追わない。既に通った正常な辺への加算は残す。未所属行と既存診断は表示し、無関係な枝と工程表全体を拒否しない。stale の告知、旧応答の破棄を維持。
   prepare 後、visible より前に実 Issue から親をたどる。範囲内は n.parent と圧縮後の n.col（stage=null は max+1）、全件は parent_id で Epic と Initiative に1回ずつ加算。外部・欠落、親自身、集約行を数えない。summary.closing と直下内訳は説明用に残す。取りやめも done なら分子へ。番号別の疎な列集計と全件の5要素を観測更新で交換し、開閉や Orca 通知で再集計しない。
   """}
  "D-02": {title: "同じ軸に面と枠と印を重ねる", satisfies: ["R-01","R-02","R-03","F-02"], text: """
