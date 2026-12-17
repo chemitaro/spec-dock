@@ -48,6 +48,11 @@ window.checkViewport=async()=>{
   for(let i=0;i<5;i++) find("[data-resize]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));
   const row=find('[data-stage="12"][data-number]');
   row.querySelector(".gt-name").click();
+  check(!find(".sd-pn.is-open"),"first press");
+  await until(()=>picked(row.dataset.number),"selection only");
+  hit("[data-locate]");
+  check(!find(".sd-pn.is-open"),"locate only");
+  row.querySelector(".gt-name").click();
   await until(()=>picked(row.dataset.number) && find("[data-locate]"),"row picked");
   const visible=el=>{
     const rect=el.getBoundingClientRect();
@@ -71,6 +76,11 @@ window.checkViewport=async()=>{
   check(endpoints.length===2,"traced endpoints");
   visible(endpoints.sort((a,b)=>a.getBoundingClientRect().left-b.getBoundingClientRect().left)[0]);
   const last=all(".gt-row[data-number]").at(-1);
+  last.querySelector(".gt-name").click();
+  check(!find(".sd-pn.is-open"),"first press");
+  await until(()=>picked(last.dataset.number),"selection only");
+  hit("[data-locate]");
+  check(!find(".sd-pn.is-open"),"locate only");
   last.querySelector(".gt-name").click();
   await until(()=>picked(last.dataset.number) && find("[data-locate]"),"last row picked");
   hit("[data-locate]");
@@ -109,12 +119,14 @@ window.measureGantt=async edges=>{
   const row=n=>hit(`[data-number="${n}"]`);
   const selectedAt=performance.now();
   await measure("select",()=>row(58),()=>picked(58) && find(".gt-link"));
+  check(!find(".sd-pn.is-open"),"first selection");
+  row(58);
   await until(()=>find(".pn-body")&&!find(".pn-loading")&&!find("[data-detail-retry]"),"detail");
   results.detail=Math.round((performance.now()-selectedAt)*10)/10;
   audit(58);
   await measure("replace",()=>row(59),()=>picked(59) && find(".gt-prereq"));
   audit(59);
-  await measure("clear",()=>row(59),()=>!find(".gt-link")&&!find(".gt-prereq"));
+  await measure("clear",()=>document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})),()=>!find(".gt-link")&&!find(".gt-prereq"));
   const scroll=find(".gt-scroll");
   await measure("vertical",()=>{scroll.scrollTop=scroll.scrollHeight;},()=>scroll.scrollTop+scroll.clientHeight===scroll.scrollHeight);
   await measure("horizontal",()=>{scroll.scrollLeft=scroll.scrollWidth;},()=>scroll.scrollLeft+scroll.clientWidth===scroll.scrollWidth);
@@ -388,8 +400,10 @@ window.auditArrows=(expected=null)=>{
 };
 
 window.selectionAudit=mode=>{
-  const row=find('[data-number="34"]'), col=find('[data-column="3"]');
-  const hasRow=mode!=="column", hasCol=mode==="cell"||mode==="column", select=!hasCol;
+  const row=find('[data-number="34"]');
+  const column=mode==="bar" ? row.dataset.stage : "3";
+  const col=find(`[data-column="${column}"]`);
+  const hasRow=mode!=="column", hasCol=mode!=="row", select=mode==="row"||mode==="bar";
   const h=find(".gt-row-shade"),v=find(".gt-col-shade");
   check(all(".gt-row-shade").length===Number(hasRow)&&all(".gt-col-shade").length===Number(hasCol),"bands "+mode);
   check(all("[data-shaded]").length===Number(hasRow)+Number(hasCol),"headers");
@@ -401,10 +415,10 @@ window.selectionAudit=mode=>{
   }
   if(hasCol){
     const body=rect(find(".gt-body"));
-    check(col.hasAttribute("data-shaded") && v.dataset.colKey==="3"&&near(rect(v).left,rect(col).left)&&
+    check(col.hasAttribute("data-shaded") && v.dataset.colKey===column&&near(rect(v).left,rect(col).left)&&
       near(rect(v).right,rect(col).right)&&near(rect(v).top,body.top)&&near(rect(v).bottom,body.bottom),"column coverage");
   }
-  check(!!picked(34)===select && !!find(".sd-pn.is-open")===select && !!find(".gt-prereq")===select,"exclusive selection");
+  check(!!picked(34)===select && !find(".sd-pn.is-open") && !!find(".gt-prereq")===select,"exclusive selection");
   check(all(".gt-link").length===(select?8:0),"selection edges");
   return {mode,selected:picked(34)?.dataset.number,row:h&&rect(h).toJSON(),column:v&&rect(v).toJSON(),edges:all(".gt-link").length};
 };
@@ -546,6 +560,9 @@ window.progressInteractions=async reference=>{
   check(find(".gt-label").getBoundingClientRect().width===216,"minimum label");
   audit();
   hit('[data-number="21"] .gt-name');
+  await until(()=>picked(21),"selected without details");
+  check(!find(".sd-pn.is-open"),"closed on selection");
+  hit('[data-number="21"] .gt-box');
   await until(()=>picked(21) && find(".gt-detail .sd-pn.is-open"),"select done");
   const box=picked(21).querySelector(".gt-box");
   await Promise.all(box.getAnimations().map(a=>a.finished));
@@ -564,4 +581,19 @@ window.progressInteractions=async reference=>{
   check(rect.top>=find(".gt-axis").getBoundingClientRect().bottom &&
     (rect.right<=panel.left || rect.bottom<=panel.top),"selected progress covered");
   check(picked(21) && find(".gt-info").textContent.includes("直下 残り0 完了1 取りやめ1 不明0"),"row details");
+};
+
+window.inputState=()=>({
+  url:location.href, focus:document.activeElement.className,
+  selected:all(".is-sel,[data-highlight=selected]").map(el=>el.dataset.id||el.dataset.number),
+  shaded:all("[data-shaded]").map(el=>el.dataset.column||el.closest("[data-row]")?.dataset.row),
+  dim:all(".is-poff").length, edges:all(".gt-link,.e.is-p1,.e.is-p2").length,
+  panel:find(".sd-pn.is-open")?.getBoundingClientRect().toJSON()||null,
+});
+window.checkBar=box=>{
+  const row=box.closest(".gt-row"),tick=find(".gt-tick[data-shaded]");
+  const center=el=>{const r=el.getBoundingClientRect();return r.left+r.width/2;};
+  check(picked(row.dataset.number)&&row.querySelector(".gt-label[data-shaded]"),"row");
+  check(Math.abs(center(box)-center(tick))<1&&Math.abs(center(box)-center(find(".gt-col-shade")))<1,"display column");
+  if(row.dataset.number==="219")check(tick.textContent==="未定","unknown column");
 };

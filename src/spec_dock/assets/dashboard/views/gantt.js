@@ -61,15 +61,22 @@ function mount(root, ctx) {
   const resize = typeof ResizeObserver === "function" ? new ResizeObserver(paint) : null;
   function choose(next, target) {
     if (next?.col === chart.axis.max) next.col = "unknown";
-    pick = pick?.key === next?.key && pick?.col === next?.col ? null : next;
+    pick = next?.type === "column" && pick?.type === "column" && pick.col === next.col ? null : next;
     selected = pick?.type === "row" ? chart.byNumber.get(pick.number) : null;
     resetDetail();
     if (selected) loadDetail();
+    if (next?.type === "cell") target = root.querySelector(`[data-row="${next.key}"] .gt-name`);
     target?.focus({preventScroll:true});
     paint();
   }
   function select(row,target=row) {
-    choose({type:"row",key:row.dataset.row,number:Number(row.dataset.number)},target);
+    const key = row.dataset.row, number = Number(row.dataset.number);
+    if (selected?.id === key) {
+      target.focus({preventScroll:true});
+      return openDetail();
+    }
+    const col = target.closest(".gt-box") ? chart.byNumber.get(number).col : undefined;
+    choose({type:"row",key,number,col},target);
   }
   function shade() {
     const body = root.querySelector(".gt-body");
@@ -97,8 +104,13 @@ function mount(root, ctx) {
     root.style.setProperty("--preferred",Math.max(216,Math.min(value,root.clientWidth-96))+"px");
     paint();
   }
-  let drag;
+  let drag, press, moved;
+  function trackPress(event) {
+    if (press && Math.hypot(event.clientX-press.x,event.clientY-press.y)>6) moved = true;
+  }
   function startDrag(event) {
+    moved = event.isPrimary === false;
+    press = {x:event.clientX,y:event.clientY};
     if (!event.target.closest("[data-resize]")) return;
     event.target.setPointerCapture(event.pointerId);
     drag = root.querySelector(".gt-label").getBoundingClientRect().width-event.clientX;
@@ -112,10 +124,10 @@ function mount(root, ctx) {
     }
     if (event.key === "Escape" && help) return toggleHelp();
     if (!chart || !current()) return;
-    if (event.key === "Escape") choose(null);
+    if (event.key === "Escape") return detailOpen ? closeDetail() : choose(null);
     else if (event.target.closest("[data-number]") && !event.target.closest("button") && ["Enter"," "].includes(event.key)) {
       event.preventDefault();
-      select(event.target.closest("[data-number]"),event.target);
+      if (!event.repeat && !event.target.closest(".gt-hidden,.gt-detail")) select(event.target.closest("[data-number]"),event.target);
     }
   }
   const repository = ctx.repository;
@@ -125,24 +137,39 @@ function mount(root, ctx) {
     return live?.route.view === "gantt" && live.repository === repository && available(live)
       && live.data.revision === revision;
   };
-  let panel, detail, reading, closed = false, failed = false;
-  function resetDetail() {
-    closed = failed = false;
+  let panel, detail, reading, detailOpen = false, failed = false;
+  function resetDetail(keepOpen = false) {
+    detailOpen = keepOpen;
+    failed = false;
     reading = detail = null;
     panel?.destroy();
     panel = null;
     root.querySelector(".gt-detail")?.replaceChildren();
   }
-  function showDetail(state) {
+  function closeDetail() {
+    const restore = root.querySelector(".gt-detail")?.contains(document.activeElement);
+    detailOpen = false;
+    panel?.hide();
+    if (restore) root.querySelector(`[data-row="${selected.id}"] ${pick.col ? ".gt-box" : ".gt-name"}`)?.focus({preventScroll:true});
+  }
+  function openDetail() {
+    if (detailOpen) return;
+    detailOpen = true;
+    showDetail();
+  }
+  function showDetail() {
+    if (!detailOpen) return;
+    const state = failed ? "failed" : detail ? "ok" : "loading";
     const holder = root.querySelector(".gt-detail");
     if (!panel) {
       holder.innerHTML = '<aside></aside>';
       panel = createScopePanel(holder.querySelector("aside"),{
-        onClose:()=>{ closed=true; panel.hide(); },
+        onClose:closeDetail,
         onSelect:id=>{
           const row = root.querySelector(`[data-row="${id}"]`);
           if (row?.dataset.number) {
             select(row);
+            openDetail();
             row.scrollIntoView?.({block:"nearest"});
           } else if (chart.byId.has(id)) ctx.navigate(chart.byId.get(id).path);
         },
@@ -159,7 +186,7 @@ function mount(root, ctx) {
       reading = null; // Navigation can be cancelled before this mount is disposed.
       return false;
     };
-    showDetail("loading");
+    showDetail();
     try {
       const doc = await scope(repository,id,ctx.baseline);
       if (!live()) return;
@@ -168,12 +195,12 @@ function mount(root, ctx) {
         doc.scope?.id!==id || doc.scope.number!==selected.number || !ids(doc.root_waits?.scope_ids) ||
         ![doc.upstream,doc.downstream,doc.downstream_all].every(v=>ids(v?.direct)&&ids(v?.indirect))) throw Error("invalid detail");
       detail = doc;
-      if (!closed) showDetail("ok");
+      showDetail();
     } catch {
       if (!live()) return;
       detail = null;
       failed = true;
-      if (!closed) showDetail("failed");
+      showDetail();
     }
     paint();
   }
@@ -192,22 +219,21 @@ function mount(root, ctx) {
     root.innerHTML = `<div class="gx gt-tools">${tools}<span class="gt-orca"></span><strong class="gt-history"></strong>${chart ? esc(chart.snapshot.fetched_at) + (age ? " 古い観測" : "") : ""}<div class="gx-tools">${tabs}</div>
       <button data-help aria-controls="gt-help" aria-label="凡例" aria-expanded="${help}">?</button></div>
       <div class="gx gt-explanation">${help ? legend() : ""}</div>`
-      + (chart ? (chart.nodes.length ? '<div class="gt-info" aria-live="polite"></div>' + '<div class="gt-stage">' + table(chart, open, layout) + '<div class="gt-detail"></div></div>'  : "対象なし")
+      + (chart ? (chart.nodes.length ? '<div class="gt-stage">' + table(chart, open, layout) + '<div class="gt-detail"></div></div><div class="gt-info" aria-live="polite"></div>'  : "対象なし")
         : message ? `<p role="alert">${esc(message)} <button data-retry>再試行</button></p>` : "読込中…");
     menu.restore();
     resize?.disconnect();
     if (chart) {
-      if (pick && (!chart.nodes.length || (pick.key && !layout.rows.some(r=>r.key===pick.key)) || (typeof pick.col === "number" && pick.col > chart.max))) pick = null;
+      if (pick && (!chart.nodes.length || (pick.key && !layout.rows.some(r=>r.key===pick.key)) || (pick.type !== "row" && typeof pick.col === "number" && pick.col > chart.max))) pick = null;
       if (selected) {
         const n = layout.owners.get(selected.number)?.n;
         selected = n?.id === selected.id ? n : null;
         if (!selected) pick = null;
+        else if (pick?.col) pick.col = n.col === chart.axis.max ? "unknown" : n.col;
       }
       if (!selected) resetDetail();
-      else if (!closed) {
-        if (reading) showDetail(failed ? "failed" : detail ? "ok" : "loading");
-        else loadDetail();
-      }
+      else if (reading) showDetail();
+      else loadDetail();
       for (const row of root.querySelectorAll(".gt-unit")) resize?.observe(row);
       paint();
     }
@@ -219,7 +245,7 @@ function mount(root, ctx) {
     }
   }
   async function request() {
-    resetDetail();
+    resetDetail(!!selected && detailOpen);
     const task = token = {};
     if (selected) selected = { id:selected.id, number:selected.number };
     placements = null;
@@ -243,18 +269,14 @@ function mount(root, ctx) {
   }
   function click(event) {
     if (!current()) return;
-    if (event.target.closest(".gt-hidden")) return;
+    if (event.detail && moved && event.target.closest(".gt-scroll")) return;
+    if (event.target.closest(".gt-hidden,.gt-tray,.gt-agents .orca-mark")) return;
     const button = event.target.closest("button");
     if (button?.hasAttribute("data-bundle")) return traceRoute(root,button,true);
     if (button?.hasAttribute("data-help")) return toggleHelp();
-    if (button?.hasAttribute("data-detail-retry") && selected) { resetDetail(); return loadDetail(); }
+    if (button?.hasAttribute("data-detail-retry") && selected) { resetDetail(true); return loadDetail(); }
     if (event.target.closest(".gt-detail")) return;
     if (button?.hasAttribute("data-locate") && selected) {
-      if (closed) {
-        closed=false;
-        if (reading) showDetail(failed ? "failed" : detail ? "ok" : "loading");
-        else loadDetail();
-      }
       root.querySelector(`[data-row="${selected.id}"] .gt-box`)?.scrollIntoView?.({block:"center",inline:"center"});
       return;
     }
@@ -266,6 +288,11 @@ function mount(root, ctx) {
       if (col>0 && (row || key.startsWith("outside-"))) choose({type:"cell",key,col});
     }
     else if (chart && row && !button) select(row,event.target.closest(".gt-name,.gt-box") || row);
+    else if (chart && !button && event.target.closest(".gt-stage") && !event.target.closest(".gt-unit,.gt-axis,.gt-exceptions")) {
+      const scroll = root.querySelector(".gt-scroll");
+      if (event.target === scroll && (event.offsetX >= scroll.clientWidth || event.offsetY >= scroll.clientHeight)) return;
+      choose(null);
+    }
     else if (button?.hasAttribute("data-retry")) request();
     else if (button?.dataset.range && range !== button.dataset.range) {
       pick = selected = null;
@@ -309,7 +336,10 @@ function mount(root, ctx) {
     if (event.type==="focusout") return traceRoute(root,root.querySelector("[data-bundle]:hover"));
     traceRoute(root,button);
   }
-  const handles = {focusin:trace,focusout:trace,pointerover:trace,pointerout:trace,pointerdown:startDrag,pointermove:event=>{ move(event); trace(event); },lostpointercapture:endDrag};
+  const handles = {focusin:trace,focusout:trace,pointerover:trace,pointerout:trace,pointerdown:startDrag,
+    pointermove:event=>{ trackPress(event); move(event); trace(event); },
+    pointerup:event=>{ trackPress(event); press=null; },
+    pointercancel:()=>{ moved=true; press=null; },lostpointercapture:endDrag};
   for (const [name,fn] of Object.entries(handles)) root.addEventListener(name,fn);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
@@ -319,6 +349,7 @@ function mount(root, ctx) {
       ctx = next;
       watch.follow(ctx.orca);
       if (!available(ctx)) {
+        pick = selected = null;
         resetDetail();
         token = chart = placements = layout = null;
         resize?.disconnect();

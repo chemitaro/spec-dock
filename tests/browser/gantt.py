@@ -75,6 +75,17 @@ def colors():
     )
 
 
+def chain(name):
+    return snapshot(
+        node(1, "initiative"),
+        node(2, "epic", parent=1),
+        node(3, "issue", parent=2, title="A"),
+        node(4, "issue", parent=2, title=f"B-{name}", blocked_by=(3,)),
+        node(5, "issue", parent=2, title="C", blocked_by=(4,)),
+        node(6, "issue", parent=2, title="D"),
+    )
+
+
 def congestion():
     return snapshot(
         node(1, "initiative"),
@@ -130,16 +141,24 @@ def check_selection(page, output, capture):
         if mode == "bar":
             row.locator(".gt-box").click()
         page.evaluate("async()=>{for(let i=0;i<3;i++)await new Promise(requestAnimationFrame)}")
-        if mode in ("row", "bar"):
-            page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+        if mode == "cell":
+            row.locator(".gt-track").click(position={"x": 120, "y": 10})
         result = page.evaluate("mode=>window.selectionAudit(mode)", mode)
         png = capture(output / f"selection-{mode}.png")
         if mode == "cell":
             result["pixels"] = page.evaluate("window.pixelAudit", base64.b64encode(png).decode())
         (output / f"selection-{mode}.json").write_text(json.dumps(result))
+    row.locator(".gt-name").click()
+    page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+    capture(output / "selection-detail.png")
     page.locator(".pn-close").click()
+    assert row.locator(".gt-box").evaluate("el=>el===document.activeElement")
     assert row.get_attribute("data-highlight") == "selected"
-    row.locator(".gt-name").press("Space")
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".sd-pn.is-open")
+    page.keyboard.press("Escape")
+    assert row.get_attribute("data-highlight") == "selected"
+    page.keyboard.press("Escape")
     page.wait_for_selector(".gt-link", state="detached")
     row.locator(".gt-name").press("Enter")
     page.wait_for_selector(".gt-link")
@@ -202,6 +221,7 @@ def check_progress(page, base, output, capture, width, theme):
     page.evaluate("window.progressInteractions", reference)
     capture(output / f"{name}-selected.png")
     page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
     page.wait_for_selector('[data-highlight="selected"]', state="detached")
     page.wait_for_function(
         """()=>getComputedStyle(document.querySelector('[data-number="21"] .gt-box')).opacity==="0.45" """
@@ -217,6 +237,124 @@ def check_progress(page, base, output, capture, width, theme):
     page.evaluate("window.progressReady()")
     page.evaluate("window.progressAudit", reference)
     capture(output / f"{name}-restored.png")
+
+
+def check_inputs(browser, base, output, width):
+    touch = width == 390
+    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page.set_default_timeout(5000)
+    page.add_init_script(path=HERE / "gantt.mjs")
+    url = f"{base}/r/github.com/o/alpha/gantt"
+    page.goto(url)
+    page.locator("[data-expand]").click()
+    box = page.locator('[data-number="4"] .gt-box')
+    other = page.locator('[data-number="6"] .gt-box')
+    selected = page.locator('[data-highlight="selected"]')
+    panel = page.locator(".sd-pn.is-open")
+    key = page.keyboard.press
+    activate = box.tap if touch else box.click
+    prefix = f"gantt-{width}"
+
+    def observe(label, opened):
+        page.evaluate("()=>new Promise(requestAnimationFrame)")
+        assert page.url == url
+        assert selected.count() == 1 and selected.get_attribute("data-number") == "4"
+        assert panel.count() == int(opened)
+        if opened:
+            assert panel.is_visible() and "B-alpha" in panel.inner_text()
+            assert "iss-00004" in panel.locator("a[data-nav].is-primary").get_attribute("href")
+        else:
+            assert not page.locator(".sd-pn:visible").count()
+        data = page.evaluate("window.inputState")
+        (output / f"{prefix}-{label}.json").write_text(json.dumps(data, ensure_ascii=False))
+
+    box.focus()
+    assert not selected.count()
+    pending = []
+    page.route("**/scopes/iss-00004*", lambda route: pending.append(route))
+    with page.expect_request("**/scopes/iss-00004*"):
+        activate()
+    page.wait_for_selector(".gt-link")
+    observe("pending", False)
+    assert page.locator(".gt-link").count() == 2
+    assert page.locator('[data-number="6"].is-poff').count() == 1
+    activate()
+    observe("loading", True)
+    assert panel.locator(".pn-loading").count() and len(pending) == 1
+    page.locator(".pn-close").click()
+    assert box.evaluate("el=>el===document.activeElement")
+    with page.expect_response("**/scopes/iss-00004*"):
+        pending.pop().continue_()
+    page.evaluate("async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}")
+    observe("closed", False)
+    page.screenshot(path=output / f"{prefix}-selected.png")
+    key("Enter")
+    page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+    observe("detail", True)
+    assert not pending
+    page.screenshot(path=output / f"{prefix}-detail.png")
+    box.press("Space")
+    observe("third", True)
+    panel.locator(".pn-close").focus()
+    if touch:
+        grab = panel.locator(".pn-grab").bounding_box()
+        x, y = grab["x"] + grab["width"] / 2, grab["y"] + grab["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x, 845, steps=8)
+        page.mouse.up()
+    else:
+        key("Escape")
+    page.wait_for_selector(".sd-pn.is-open", state="detached")
+    assert box.evaluate("el=>el===document.activeElement")
+    key("Enter")
+    observe("reopened", True)
+    other.press("Space")
+    page.wait_for_selector('[data-number="6"][data-highlight="selected"]')
+    assert not panel.count() and selected.get_attribute("data-number") == "6"
+    page.wait_for_selector(".gt-link", state="detached")
+    key("Escape")
+    page.unroute("**/scopes/iss-00004*")
+    for button in ("Enter", "Space"):
+        box.focus()
+        page.keyboard.down(button)
+        page.keyboard.down(button)
+        page.keyboard.up(button)
+        observe(button, False)
+        key(button)
+        observe(button + "-open", True)
+        key("Escape")
+        key("Escape")
+        page.wait_for_selector('[data-highlight="selected"]', state="detached")
+    if not touch:
+        box.scroll_into_view_if_needed()
+        rect = box.bounding_box()
+        x, y = rect["x"] + rect["width"] / 2, rect["y"] + rect["height"] / 2
+        page.mouse.click(x, y)
+        page.evaluate("async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)}")
+        page.mouse.click(x, y, click_count=2)
+        observe("rapid", True)
+        key("Escape")
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 15, y, steps=4)
+        page.mouse.up()
+        observe("drag", False)
+        page.locator(".gt-scroll").click(position={"x": 50, "y": 420})
+        page.wait_for_selector('[data-highlight="selected"]', state="detached")
+    page.route("**/scopes/iss-00004*", lambda route: route.fulfill(status=503, body="{}"))
+    with page.expect_response("**/scopes/iss-00004*"):
+        box.press("Enter")
+    observe("failure", False)
+    box.press("Space")
+    page.wait_for_selector('[data-code="panel-doc-failed"]')
+    page.unroute("**/scopes/iss-00004*")
+    page.locator("[data-detail-retry]").click()
+    page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
+    assert not page.locator("[data-detail-retry]").count()
+    page.locator("[data-collapse]").click()
+    assert not selected.count() and not panel.count()
+    page.close()
 
 
 def exercise(browser, base, output, state):
@@ -285,6 +423,13 @@ def exercise(browser, base, output, state):
             capture(output / f"endpoints-{phase}-{width}-{theme}.png")
         page.evaluate("window.restoreColors()")
         page.evaluate("window.gridAudit()")
+        for number in (4, 219):
+            target = page.locator(f'[data-number="{number}"] .gt-box')
+            target.press("Enter")
+            page.wait_for_selector(".gt-col-shade")
+            target.evaluate("window.checkBar")
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".gt-col-shade", state="detached")
         capture(output / f"colors-{width}-{theme}.png")
         page.locator("a.tab:visible").first.click()
         page.wait_for_selector(".gx-box")
@@ -370,6 +515,8 @@ def exercise(browser, base, output, state):
     ]:
         page.locator(f'[data-number="{number}"] .gt-name').click()
         page.wait_for_selector(f'[data-number="{number}"][data-highlight="selected"]')
+        assert not page.locator(".sd-pn.is-open").count()
+        page.locator(f'[data-number="{number}"] .gt-name').click()
         page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
         assert not page.locator("[data-detail-retry]").count()
         page.evaluate("async()=>{for(let i=0;i<2;i++)await new Promise(requestAnimationFrame)}")
@@ -446,6 +593,7 @@ def main():
         patch.setattr(dashboard_http, "read_structure_facts", facts)
         state = root / "state"
         for name, data in [
+            ("alpha", chain("alpha")),
             ("r", large_observation()),
             ("colors", colors()),
             ("progress", progress_observation()),
@@ -480,6 +628,8 @@ def main():
                     )
                     cdp = browser.new_browser_cdp_session()
                     try:
+                        for width in (1440, 390):
+                            check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width)
                         exercise(browser, f"http://127.0.0.1:{server.port}", output, state)
                     finally:
                         cdp.send("Browser.close")
