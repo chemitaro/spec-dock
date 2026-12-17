@@ -25,8 +25,9 @@ const REFRESH_MS = 5000;
 const S = {
   request: 0,
   nextRequest: 0,
+  nextPending: false,
   origin: null,
-  next: null,
+  queue: [],
   detail: null,
   release: null,
   key: null, // what is loaded: "<repo or *>|<todo id>"
@@ -52,15 +53,25 @@ function listPath({ repository, options }) {
   return path;
 }
 
-// The shell loads a new document when the repository changes. Pass only the
-// cross-repository filters to that entry, then consume them into this view.
-function initialOrigin(ctx) {
-  const filters = history.state?.todoFilters;
-  if (typeof filters === "string") {
-    history.replaceState(null, "");
-    return { repository: null, options: todoOptions(new URLSearchParams(filters)) };
+// Keep the origin on this detail entry so back/forward cannot borrow a later list.
+// Store only filters and scope, never an arbitrary URL or a different repository.
+function detailOrigin(ctx) {
+  const carried = history.state?.todoFilters;
+  const saved = window.navigation?.currentEntry?.getState()?.todoOrigin ?? history.state?.todoOrigin;
+  if (typeof saved?.filters === "string") {
+    return { repository: saved.cross ? null : ctx.repository, options: todoOptions(new URLSearchParams(saved.filters)) };
   }
-  return { repository: ctx.repository, options: {} };
+  const origin = typeof carried === "string"
+    ? { repository: null, options: todoOptions(new URLSearchParams(carried)) }
+    : S.origin ?? { repository: ctx.repository, options: {} };
+  const todoOrigin = { cross: !origin.repository, filters: listPath(origin).split("?")[1] || "" };
+  if (window.navigation?.currentEntry) {
+    if (typeof carried === "string") history.replaceState(null, "");
+    window.navigation.updateCurrentEntry({ state: { todoOrigin } });
+  } else {
+    history.replaceState({ todoOrigin }, "");
+  }
+  return origin;
 }
 
 function carryFilters(event) {
@@ -70,6 +81,7 @@ function carryFilters(event) {
   if (!link || link.origin !== location.origin || link.pathname.startsWith(`/r/${S.mounted.ctx.repository}/`)) return;
   event.preventDefault();
   const todoFilters = listPath(S.origin).split("?")[1] || "";
+  if (S.mounted.ctx.route.todo) history.replaceState({ todoFilters }, "");
   history.pushState({ todoFilters }, "", link.href);
   location.reload();
 }
@@ -78,34 +90,35 @@ function drawNext() {
   const nav = S.page?.querySelector(".td-navigation");
   if (!nav) return;
   const current = nav.querySelector(".td-next");
-  if (!S.next) {
+  const index = S.queue.findIndex((item) => item.repository === S.mounted.ctx.repository && item.todo.id === S.doc.todo.id);
+  const next = S.queue[index + 1] ?? S.queue[0];
+  if (!next || (index === 0 && S.queue.length === 1)) {
     current?.remove();
     return;
   }
   const link = current || document.createElement("a");
   link.className = "td-next";
-  link.href = S.mounted.ctx.href(todoPath(S.next.repository, S.next.todo.id));
-  link.textContent = `次の未回答 ${S.next.todo.id} →`;
+  link.href = S.mounted.ctx.href(todoPath(next.repository, next.todo.id));
+  link.textContent = `次の未回答 ${next.todo.id} →`;
   if (!current) nav.append(link);
 }
 
 async function refreshNext() {
   if (document.hidden || !S.mounted?.ctx.route.todo) return;
   const request = ++S.nextRequest;
-  const { ctx } = S.mounted;
+  S.nextPending = true;
   const { repository, options } = S.origin;
   try {
     const doc = await readList(repository);
     if (request !== S.nextRequest) return;
     const partial = doc.repositories?.some((row) => (!options.repo || row.repository === options.repo) &&
       (row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length));
-    const queue = partial ? [] : turns(doc, options).unanswered;
-    const index = queue.findIndex((item) => item.repository === ctx.repository && item.todo.id === ctx.route.todo);
-    S.next = queue.length === 1 && index === 0 ? null : queue[index + 1] ?? queue[0];
+    S.queue = partial ? [] : turns(doc, options).unanswered;
   } catch {
     if (request !== S.nextRequest) return;
-    S.next = null;
+    S.queue = [];
   }
+  S.nextPending = false;
   drawNext();
 }
 
@@ -134,10 +147,13 @@ function reload(ctx) {
 }
 
 // Every repository's screen watches the combined revision itself; a repository's screens follow the shell's.
-async function tick() {
+async function tick(event) {
   const mounted = S.mounted;
   if (!mounted || document.hidden) return;
-  if (mounted.ctx.route.todo) return refreshNext();
+  if (mounted.ctx.route.todo) {
+    if (!S.nextPending || event?.type === "visibilitychange") return refreshNext();
+    return;
+  }
   if (S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
@@ -191,8 +207,7 @@ function card(item, ctx, now) {
   const recommended = todo.options?.find((option) => option.key === todo.recommendation?.key);
   if (recommended) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
   if (titleOnly(todo)) meta.push("<span>本文なし（題だけ）</span>");
-  const key = groupOf(item);
-  const actions = key === "pending" ? ["answered", "answer_edited"] : key === "collected" ? ["answer_collected"] : [];
+  const actions = ["answered", "answer_edited", "answer_collected"];
   const event = todo.history?.findLast((entry) => actions.includes(entry.action));
   meta.push(`<span>${esc(stateOf(item))}</span>`);
   if (event) meta.push(`<span>${esc(ACTION_WORDS[event.action])} ${esc(localTime(event.at))} ${esc(event.by ?? "")}</span>`);
@@ -447,12 +462,12 @@ function render(root, ctx) {
   S.mounted = { root, ctx };
   const key = keyOf(ctx);
   if (!ctx.route.todo) S.origin = { repository: ctx.repository, options: todoOptions(ctx.route.params) };
-  else if (!S.origin) S.origin = initialOrigin(ctx);
+  else if (key !== S.key) S.origin = detailOrigin(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
     root.scrollTop = 0;
     S.nextRequest++;
-    S.next = null;
+    S.queue = [];
     S.key = key;
     S.doc = null;
     S.error = null;
@@ -479,7 +494,8 @@ export default {
     clearInterval(S.timer);
     document.removeEventListener("visibilitychange", tick);
     S.nextRequest++;
-    S.origin = S.next = null;
+    S.origin = null;
+    S.queue = [];
     S.request++;
     S.release?.();
     S.release = S.detail = S.page = S.loading = null;

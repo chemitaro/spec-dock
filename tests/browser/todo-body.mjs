@@ -267,6 +267,15 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "partial") {
+    await go("/todos");
+    await until("document.querySelector('[data-code=todos-unreadable]') && document.querySelector('[data-code=todos-invalid]')");
+    assert.equal(await evaluate("document.querySelector('.td-counts b').innerText"), "2");
+    assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-card'), a=>a.dataset.id)"), ["t-0001", "t-0002"]);
+    await go("/todos?repo=github.com%2Fexample%2Fsecond");
+    await until("document.querySelector('[data-code=todos-unreadable]')");
+    assert(!await evaluate("!!document.querySelector('.td-counts,.td-turn,.td-card')"));
+  }
   if (scenario === "next") {
     await viewport(390);
     const second = path.replace("/repo/", "/second/");
@@ -291,6 +300,12 @@ try {
     await capture("next-390");
     await click(".td-next");
     await arrived("次の同じID");
+    await evaluate("history.back()");
+    await arrived("最初");
+    await destination(".sd-back", "/todos?tag=nav&kind=todo");
+    await destination(".td-next", second+"/t-0001");
+    await click(".td-next");
+    await arrived("次の同じID");
     await destination(".td-next", path+"/t-0001");
     await click(".td-next");
     await arrived("最初");
@@ -309,9 +324,25 @@ try {
     await destination(".sd-back", path+"?tag=single");
     await until("performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/todos?status=all')).length>=2");
     assert(!await evaluate("!!document.querySelector('.td-next')"));
+    await evaluate("document.querySelector('.sd-back').click()");
+    await until("document.querySelector('.td-card')");
+    await evaluate("document.querySelector('.td-tags [aria-pressed=true]').click()");
+    await until("document.querySelectorAll('.td-card').length===2");
+    await evaluate("history.go(-2)");
+    await arrived("別タグ");
+    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), path+"?tag=single");
+    await go(path+"/T-0001");
+    await arrived("最初");
+    await until("document.querySelector('.td-next')");
+    assert.equal(await evaluate("document.querySelector('.td-next').getAttribute('href')"), path+"/t-0002");
     await go(path+"/t-0001?embed=1");
     await destination(".sd-back", path+"?embed=1");
     await destination(".td-next", path+"/t-0002?embed=1");
+    await send("Page.addScriptToEvaluateOnNewDocument", {source: `
+      const schedule = window.setInterval;
+      window.polls = [];
+      window.setInterval = (fn, ms, ...args) => ms === 5000 ? polls.push(fn) : schedule(fn, ms, ...args);
+    `});
     await go(path+"/t-0001");
     await arrived("最初");
     await destination(".sd-back", path);
@@ -320,8 +351,8 @@ try {
       const jobs=[], native=fetch;
       window.fetch=(url,...rest)=>url.endsWith("/todos?status=all") ? new Promise(resolve=>jobs.push(resolve)) : native(url,...rest);
       const refresh=()=>document.dispatchEvent(new Event("visibilitychange"));
-      const finish=async (i,ids)=>{
-        jobs[i](ids ? {ok:true,json:async()=>({items:ids.map(id=>({repository:"github.com/example/repo",todo:{id,status:"open"},derived:{effective_status:"open"}}))})} : {ok:false,status:503,json:async()=>({})});
+      const finish=async (i,ids,repositories=[])=>{
+        jobs[i](ids ? {ok:true,json:async()=>({repositories,items:ids.map(id=>({repository:"github.com/example/repo",todo:{id,status:"open"},derived:{effective_status:"open"}}))})} : {ok:false,status:503,json:async()=>({})});
         await new Promise(resolve=>setTimeout(resolve,0));
       };
       const link=()=>document.querySelector(".td-next");
@@ -333,6 +364,18 @@ try {
       refresh(); await finish(3,[]);
       if (link()) return false;
       refresh(); await finish(4,["t-0005"]);
+      if (!link()?.href.endsWith("/t-0005")) return false;
+      for (const poll of polls) poll();
+      for (const poll of polls) poll();
+      await finish(5,["t-0006"]);
+      if (!link()?.href.endsWith("/t-0006")) throw Error("slow response discarded: "+link()?.href);
+      refresh(); await finish(6,["t-0005"]);
+      for (const row of [{status:"unreadable"}, {invalid_files:["bad"]}, {conflict_copies:["copy"]}]) {
+        refresh(); await finish(jobs.length-1,["t-0005"],[row]);
+        if (link()) throw Error("partial response left a next link");
+        refresh(); await finish(jobs.length-1,["t-0005"]);
+        if (!link()) throw Error("next link did not recover");
+      }
       return link()?.href.endsWith("/t-0005");
     })()`));
     await click(".td-next");
@@ -359,6 +402,14 @@ try {
       await capture("list-a-" + width);
       await evaluate("document.querySelector('.td-tags a').click()");
       await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
+    }
+    await go(path+"?closed=1");
+    await until("document.querySelector('[data-id=t-0011]')");
+    for (const id of ["t-0010","t-0011"]) {
+      const text = await evaluate(`document.querySelector('[data-id=${id}]').innerText`);
+      const time = new Date("2026-11-04T10:01:00Z");
+      const clock = [time.getHours(), time.getMinutes()].map(n => String(n).padStart(2, "0")).join(":");
+      assert.match(text, new RegExp("回答の回収 .*" + clock + " agent"));
     }
     assert(!requests.some(([,url])=>url.includes("/todos/t-")));
     assert(requests.some(([,url])=>url.endsWith("/api/v1/todos?status=all")));
