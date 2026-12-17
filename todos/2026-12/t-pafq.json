@@ -3,9 +3,9 @@
   "id": "t-pafq",
   "title": "工程表の見た目の未決（第7版、11問）を推奨どおりにしてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-17T02:29:44Z",
-  "updated_at": "2026-12-17T02:52:22Z",
+  "updated_at": "2026-12-17T03:58:54Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -43,7 +43,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T03:58:54Z",
+    "by": "human",
+    "role": null,
+    "choice": "change",
+    "note": "2026-12-17 本人がチャットで11問に答えた（CTO 経由、msg_b6ca5a57b425）。V-1 a（1本の続いた帯、滑らかな積み上げ、上から灰・緑・青・黄、開いても残す）、V-2 c（帯の円グラフと自身の塗りを消し、左の列は小さな円グラフのアイコン）、E-1 c（右上に1体1点）、E-2 点の色はエージェントの状態、E-3 Orca web のアイコン、E-4 a、E-5 帯の上辺中央に点・折り返し、W b、M-1 b、M-2 a（CTO の解釈）、P a（当面）。全文は init-00749/discussions/owner-decision-23.md。次は仮の確定の見本 第8版。",
+    "record": "spec-dock/initiatives/00000-00999/init-00749/discussions/owner-decision-23.md"
+  },
   "history": [
     {
       "at": "2026-12-17T02:29:44Z",
@@ -77,6 +84,15 @@
         "recommendation",
         "links"
       ]
+    },
+    {
+      "at": "2026-12-17T03:58:54Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "2026-12-17 本人がチャットで11問に答えた（CTO 経由、msg_b6ca5a57b425）。V-1 a（1本の続いた帯、滑らかな積み上げ、上から灰・緑・青・黄、開いても残す）、V-2 c（帯の円グラフと自身の塗りを消し、左の列は小さな円グラフのアイコン）、E-1 c（右上に1体1点）、E-2 点の色はエージェントの状態、E-3 Orca web のアイコン、E-4 a、E-5 帯の上辺中央に点・折り返し、W b、M-1 b、M-2 a（CTO の解釈）、P a（当面）。全文は init-00749/discussions/owner-decision-23.md。次は仮の確定の見本 第8版。",
+      "fields": []
     }
   ]
 }
