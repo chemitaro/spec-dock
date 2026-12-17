@@ -20,3 +20,16 @@ design: {
   複数行の人工文を使う。各操作後に再 GET、横断・個別 DOM、両 status の list、show ID/REF の JSON と todos/YYYY-MM/ID.json を読む。open/none（あなたの番）→甲 answered/pending→乙 answered/pending→回収1 open/collected→丙 answered/pending→回収2 open/collected→done/collected。pending と collected はエージェントの番の別群、閉じたら既定から消え closed=1 は完了優先。answered 一覧は pending のみ。未完了数と blocking は完了で対象分だけ減る。
   history の回答関連だけを抽出し各時点で answered(甲), answer_edited(乙), answer_collected(U1), answered(丙), answer_collected(U2) の該当する先頭部分と一致。UTC 秒、human の note 原文、agent の null note と異なる UUIDv4、全履歴での index を比較。resolution は完了まで null。乙と丙を受取 ID 別に試験用の反映先に記録し、甲を採用していないことを照合。原文参照には別の保存した回答記録を指定し完了後の resolution と照合。親以外の todo、Scope、未知欄、子を維持。拒否時は親 bytes と変更記録も不変。
   """}
+ "D-04": {title: "実配布物で外部境界だけを隔離する", satisfies: ["R-03","R-04","R-05","F-01","F-02","F-03","F-04","F-05"], text: """
+  tests/integration/test_issue413_wheel.py、test_dashboard_todo_body.py と tests/browser を参考に pytest から新設の試験を起動。候補 wheel を一時 venv に通常インストール。作業場所をソース外にし PYTHONPATH、ユーザー site、Git 設定・認証の継承を切り、console の絶対パスと import 元、版、wheel SHA を検査。子プロセスは許可した環境だけ。HOME、XDG、state、Git、gh stub、2つの架空 repository とローカル bare origin、catalog、登録簿、構造 snapshot、設定を tmp_path 配下に閉じる。テスト用の登録とリンクは既存 fixture の形式で作る。--no-schedule のリンクだけでは横断に載らない。同期を起動せず、サービス操作を拒否する stub と呼出記録、ネットワーク遮断下で実行する。
+  同じ console の dashboard serve --port 0 --state-root 専用絶対パス で 127.0.0.1 の今回のプロセス・ポートを照合（47800・既存プロセス不可）。Tailscale・Orca 連携を使わない。ブラウザは使い捨てプロファイル、Chrome 起動時 --disable-features=MacAppCodeSignClone。外向き要求を遮断し試行を記録。資料はローカルの別ポートの人工ページを使う試験だけ URL を置換し、クリック後の別タブ、opener と Referer なしを照合。失敗時も finally で CDP Browser.close、自分のサーバーを停止・終了確認、資材を片付ける。実行不可・skip は合格に算入しない。
+  失敗は各々独立の初期状態から実行。壊れた図、異なる Origin、別タブの訂正、保存後にブラウザで応答だけを遮断、読めない第三の登録先をそれぞれ注入。実 API・CLI・保存処理を成功の偽物に置き換えない。画面と送信数、再読結果、変更記録、障害先以外の一覧を観測する。
+  """}
+ "D-05": {title: "静的資産と wheel 専用資産の検収", satisfies: ["R-01","R-02","R-05","F-05"], text: """
+  変更した配布パスごとに assets/static-inventory.json の sha256 を更新し、変更前を known_old_sha256 に残して既知履歴を保持。D1 はまず候補 wheel で使い捨て新規先と変更前資産を持つ更新先を検証。その後のみ D 実装 worktree 一つを --target に、同じ候補 console の installation show、installation update --backup-dir 新規外部絶対パス --dry-run、同条件で --yes、show、再計画。事前に Git 差分、版一致、既知の docs と skill の予定一覧、保全先が全 worktree 外であることを照合。未知編集、版違い、無関係な差分なら適用せず統括へ。手で写さない。想定外の結果なら再送せず effects、実体とバックアップを照合し保全する。
+  D3 は候補の installation init による新規先と、v0.9.18（42e65fb6d296ebf47fed87f65513da06cc3c2161）から隔離ビルドした旧 console で init した更新先を別々に用意。旧ソースは固定 commit の git archive から一時展開、ネット取得なし。CI も固定 object を用意し欠落は未検証。候補は版上げ前なら同じ番号なので wheel SHA と変更前 bytes で識別。旧版から正当に変わった兄弟分を含む一覧を両 inventory と生成物の差から先に決める。更新前後・dry-run 不変・バックアップの対象全件・再計画0件を比較し、init_only と利用者ファイルを保護。各導入先で現行の管理対象を provider と照合し D-03 を再現する。
+  Dashboard 専用 JS/CSS は wheel と配信応答を比較し静的コピーには足さない。assets/vendor/manifest.json の @plantuml/core 1.2026.6 と assets/spec_dock/design-system/vendor の marked 18.0.14 を確認。MIT の LICENSE と marked.LICENSE.md、JS の SHA・展開 bytes を provider と比較し、wheel 内の重複なし、圧縮前後の容量と旧版との差を記録する。
+  """}
+}
+compatibility: "仕様は追加の記録形式や CLI を要求しない。旧版の混在では警告付き除外がある。回答履歴を削る切戻しを禁止し、書込を止めて互換 reader と保全物を残す。"
+risks: ["実運用の ACL・複数端末の同期・外部 skill への反映は隔離試験で証明しない。兄弟の契約不一致は実装を広げず、証拠を統括に戻す。"]
