@@ -256,8 +256,24 @@ def diagram(source: str, lang: str = "plantuml id=seq") -> str:
     return f"```{lang}\n@startuml\n{source}\n@enduml\n```"
 
 
+def test_only_prohibited_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    blocks = [diagram("A -> B: metadata: data:x"), diagram("A -> B: <<include>>\n!include x", "puml")]
+    decision(world, "t-0001", "\n\n".join(blocks))
+    before = files(world.catalog)
+    browser(dashboard, "denied", blocks)
+    assert files(world.catalog) == before
+
+
 def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
+    labels = [*LABELS, " ".join(LABELS)]
+    examples = [
+        diagram("Alice -> Bob: " + labels[0]),
+        diagram("Alice -> Bob: metadata: data:x"),
+        diagram("not a valid diagram here"),
+        *(diagram("Alice -> Bob: " + label, "puml") for label in labels[1:]),
+    ]
     blocks = [
         "前の文",
         diagram("Alice -> Bob: Hello! 50% 完了"),
@@ -270,12 +286,13 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
         diagram("Alice -> Bob: <img:https://example.invalid/x>"),
         diagram("Alice -> Bob: [[https://example.invalid/x]]"),
         diagram("[Client] --> [Server]", "puml"),
+        *examples,
         "後の文",
         "```plantuml id=open\nAlice -> Bob: 未閉鎖",
     ]
     decision(world, "t-0001", "\n\n".join(blocks))
     before = files(world.catalog)
-    browser(dashboard, "diagrams", None)
+    browser(dashboard, "diagrams", [examples, [labels[0], None, None, *labels[1:]]])
     assert files(world.catalog) == before
 
 
@@ -406,9 +423,24 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
 
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
-    cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "invisible", "ok"]
+    cases = [
+        "ok",
+        "broken",
+        "diagnostic",
+        "timeout",
+        "callback",
+        "throw",
+        "invisible",
+        "onload",
+        "onerror",
+        "script",
+        "href",
+        "ok",
+    ]
     decision(world, "t-0001", "\n\n".join(diagram(case) for case in cases))
+    before = files(world.catalog)
     browser(dashboard, "recovery", cases)
+    assert files(world.catalog) == before
 
 
 def test_untrusted_body(server: tuple[WriteWorld, DashboardServer]) -> None:

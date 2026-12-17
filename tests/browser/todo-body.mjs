@@ -104,6 +104,12 @@ async function setup(s, info) {
     {
       source: `if (${["next", "turns", "decision", "old"].includes(scenario)}) Date.now=()=>Date.parse("2026-11-04T12:00:00Z");
         if(${scenario === "recovery"} && location.pathname==="/todo-body"){
+          window.parsedEvents = [];
+          const parse = DOMParser.prototype.parseFromString;
+          DOMParser.prototype.parseFromString = function(markup, type) {
+            if (/onload|onerror/i.test(markup)) parsedEvents.push(markup);
+            return parse.call(this, markup, type);
+          };
           const later=setTimeout;
           window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000&&window.fakeRenderer?60:ms,...args);
         }
@@ -177,6 +183,10 @@ function intercept(p, s) {
       window.calls.push(lines.join("\\n"));
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
       switch(lines[1]) {
+        case "onload": return ok(svg.replace("<svg ", '<svg onload="window.ran=true" '));
+        case "onerror": return ok(svg.replace("<text ", '<text onerror="window.ran=true" '));
+        case "script": return ok(svg.replace("</svg>", "<script>window.ran=true</script></svg>"));
+        case "href": return ok(svg.replace("<text ", '<text href="https://example.invalid/x" '));
         case "invisible": return ok(svg.replace(/ style="[^"]+"/,""));
         case "broken": return ok("<svg>");
         case "diagnostic": return ok(svg.replace("safe","Diagram not supported"));
@@ -1001,6 +1011,13 @@ try {
     })()`)
     );
   }
+  if (scenario === "denied") {
+    await go(path + "/t-0001");
+    await until("document.querySelectorAll('figure[data-status=failed] details[open]').length===" + data.length, true);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll("figure details pre")].map(p=>p.textContent.trimEnd())`, frame), data);
+    assert(await evaluate(`!document.querySelector("figure svg") && [...document.querySelectorAll("figure")].every(
+      f=>f.innerText.includes("禁止された参照または命令"))`, frame));
+  }
   if (scenario === "filter") {
     await go(path + "/t-0001");
     await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
@@ -1018,6 +1035,8 @@ try {
     await go(path + "/t-0001");
     await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
     await sleep(200);
+    assert.deepEqual(await evaluate("parsedEvents", frame), []);
+    assert(await evaluate("!window.ran", frame));
     assert.deepEqual(
       await evaluate(
         `[...document.querySelectorAll("figure")].map(f=>f.querySelector("svg")?"ok":f.querySelector("details").open&&f.querySelector(".ds-diagram__error")?"failed":"lost")`,
@@ -1097,10 +1116,14 @@ try {
         assert.equal(await evaluate(`prohibited(${JSON.stringify(source)})`, frame), expected, label);
       }
     }
-    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), 10);
-    await until("document.querySelectorAll('figure[data-status]').length===10", true);
+    const [examples, labels] = data;
+    const count = 10 + examples.length;
+    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), count);
+    await until("document.querySelectorAll('figure[data-status]').length===" + count, true);
     const result = await evaluate(
       `[...document.querySelectorAll('figure')].map(f=>({
+      original:f.querySelector("details pre").textContent.trimEnd(),
+      words:[...f.querySelectorAll("svg text")].map(t=>t.textContent).join(" "),
       state:f.dataset.status, text:f.innerText.slice(0,90), raw:f.querySelector('details').open,
       svg:f.querySelectorAll('svg').length,
       visible:[...f.querySelectorAll('svg')].every(svg=>{
@@ -1124,10 +1147,24 @@ try {
       }
     }
     assert.deepEqual(
-      result.map((x) => x.svg),
+      result.slice(0, 10).map((x) => x.svg),
       [1, 1, 1, 0, 0, 0, 0, 0, 0, 1]
     );
     assert(result.every((x) => x.visible && x.raw === !x.svg));
+    const rendered = result.slice(10);
+    assert.deepEqual(rendered.map(x => x.original), examples);
+    assert.deepEqual(rendered.map(x => x.state), labels.map(label => label ? "success" : "failed"));
+    assert.match(rendered[1].text, /禁止された参照または命令/);
+    assert.match(rendered[2].text, /構文と原文/);
+    for (const [i, label] of labels.entries()) {
+      const { svg, words } = rendered[i];
+      assert.equal(svg, label ? 1 : 0);
+      if (!label) continue;
+      assert(words.includes("Alice") && words.includes("Bob"), words);
+      assert(words.replaceAll("«", "<<").replaceAll("»", ">>").includes(label), words);
+    }
+    assert(await evaluate(`["前の文", "後の文"].every(t=>document.querySelector("main").innerText.includes(t))`, frame));
+    assert(await evaluate(`["案甲", "案乙"].every(t=>document.querySelector(".td-options").innerText.includes(t))`));
     assert.match(result[0].text, /Alice[\s\S]*Bob/);
     assert.match(result[1].text, /50% off \(today only\)/);
     assert.match(result[2].text, /% date\(\)/);
@@ -1140,6 +1177,17 @@ try {
           rule === "style-src-attr" && uri === "inline" && source === base + "/vendor/plantuml/1.2026.6/plantuml.js"
       )
     );
+  }
+  if (["filter", "denied", "diagrams", "recovery"].includes(scenario)) {
+    assert.equal(await evaluate("location.href"), base + path + "/t-0001");
+    assert.equal(await evaluate("location.href", frame), base + "/todo-body");
+    assert.equal(popups.size, 0);
+    const resources = await evaluate('performance.getEntriesByType("resource").map(r=>r.name)', frame);
+    const expected = [
+      "/ds/ds.css", "/assets/views/todos/body.css", "/ds/vendor/marked.umd.js", "/assets/views/todos/body.js",
+      "/vendor/plantuml/1.2026.6/viz-global.js", "/vendor/plantuml/1.2026.6/plantuml.js",
+    ].map(url => base + url);
+    assert.deepEqual(resources.filter(url => !expected.includes(url)), []);
   }
   assert.deepEqual(errors, []);
   if (scenario === "narrow")
