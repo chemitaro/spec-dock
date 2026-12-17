@@ -3,8 +3,8 @@ package spec
 goal: "0.9.19 向けに、途中のリンクを通る明示先と直指定で同じ保全結果を得る。"
 phase_a_base: "66b22984d8db2db85a841d8227c30865e5843c80"
 steps: {
-	"S-01": {title: "実親の固定・保護領域の判定と作成時の識別子照合を一緒に導入する", realizes: ["R-01","R-02","F-01","F-02"], status: "todo", session: "impl", text: "T-01〜04 を先に書き、安全な別名の拒否と差し替え時の不足を Red で確認。D-01 と D-02 を一単位で実装し Green。"}
-	"S-02": {title: "拒否時の案内と help を整え、公開 CLI の互換性を確認する", realizes: ["R-01","R-02","R-03","F-01","F-02"], status: "todo", after: ["S-01"], session: "impl", text: "T-05〜07 の不足を Red で確認。D-03 を実装し全対象を再検証。"}
+	"S-01": {title: "実親の固定・保護領域の判定と作成時の識別子照合を一緒に導入する", realizes: ["R-01","R-02","F-01","F-02","F-03"], status: "todo", session: "impl", text: "T-01〜04 を先に書き、安全な別名の拒否と差し替え時の不足を Red で確認。D-01 と D-02 を一単位で実装し、D-03 のうち作成前の例外を終了3に変換する部分もここで実装して Green。"}
+	"S-02": {title: "拒否時の案内と help を整え、公開 CLI の互換性を確認する", realizes: ["R-01","R-02","R-03","F-01","F-02","F-03"], status: "todo", after: ["S-01"], session: "impl", text: "T-05〜08 の不足を Red で確認。D-03 の残りの案内と help を実装し全対象を再検証。"}
 }
 tests: {
 	"T-01": {title: "tests/integration/test_issue413_assets.py の symlink-parent 一律拒否を安全な外部への成功と内部への拒否に分ける。既知旧 shim・欠損・退役を使い、実親直指定、tmp→private/tmp、相対多段リンクで計画と適用の JSON・旧バイト・モード・新設分の不在を R-01 と照合", verifies: ["R-01","R-02"]}
@@ -13,6 +13,7 @@ tests: {
 	"T-04": {title: "判定直後に別名だけを保護内へ付け替えても元の実親だけに作成。実親を別ディレクトリ又はリンクに置換、mkdir 直前に先取りした場合は終了3、書込なし。作成後の復元比較失敗と公開途中の失敗は終了6、実パス・検証値・各 effect と残置物を照合", verifies: ["R-01","R-02","F-01","F-02"]}
 	"T-05": {title: "help、各拒否原因の JSON と通常表示で R-03 の指定例・条件・理由を確認し、既存ファイルの秘密のダミー本文が混入しないことを確認", verifies: ["R-03","F-01"]}
 	"T-06": {title: "引数の片方・両方不足、指定なし計画、差分なしの省略・不正指定、uninstall のリンク拒否と直指定成功、改変・資産リンク・版の拒否と版印最後の既存回帰を実行", verifies: ["R-03"]}
+	"T-08": {title: "別 worktree の登録を残して退避移動し prunable と locked の両方を作る。明示の直指定・別名×計画・適用×差分有無で F-03 の終了3・診断・無変更を確認。未指定計画は通り、元に戻した locked のままでも正常な明示先が通ることを確認", verifies: ["R-02","R-03","F-03"]}
 	"T-07": {title: "新規 wheel を隔離環境に非 editable 導入し、使い捨て clone で T-01 の別名成功と内部拒否を外部 console から再確認", verifies: ["R-01","R-02","R-03"]}
 }
 verification: "各手順で関連単体と uv run pytest tests/integration/test_issue413_assets.py を実行。新規単体も明示して report.md に Red・Green と結果を残す。Linux と macOS で同じ一時木を使えるよう実ホストの /tmp の構造には依存しない。実利用先・共有本体を操作しない。"

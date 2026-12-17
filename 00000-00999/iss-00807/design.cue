@@ -5,10 +5,10 @@ target: "update だけで、引数を一度、検査済みの絶対パスと親�
 design: {
 	"D-01": {
 		title: "入力の字面と親の実体を順に検査する"
-		satisfies: ["R-01","R-02","R-03","F-01"]
+		satisfies: ["R-01","R-02","R-03","F-01","F-03"]
 		text: """
 			src/spec_dock/runtime/application/direct_static_update.py で update 専用の判定を分ける。未指定なら従来の None。指定ありは解決前に絶対パス、.. 成分なし、ルート単体でないことを確認。既存の Path の区切り・単独ドット正規化を踏襲し、最後の名前はリンク解決しない。親だけを resolve(strict=True) し、open_guarded_directory で各成分をリンク非追跡で開く。元の親の stat と開いた親の fstat の (st_dev, st_ino) 一致を確認し、実親に元の名前を足す。親 fd 相対の lstat は FileNotFoundError だけを空きとする。fd は例外時も閉じる。
-			保護集合は inventory の全 item.path と対象 root、context.common_dir、Path(sys.prefix)、Path(__file__).resolve().parents[2]。既存の字面同士の双方向包含拒否も残す。さらに保護根も実体に直し、実退避先と双方向に成分単位で比較する。大文字小文字等の別表記に備え実親から / までの各ディレクトリの dev/ino と保護根の dev/ino の一致も拒否する。既存の祖先・同一は末尾の存在検査でも止まる。保護根の解決や同一性の確認ができない場合（消失した登録先を含む）は安全側に停止。類似接頭辞の別ディレクトリは通す。
+			保護集合は inventory の全 item.path と対象 root、context.common_dir、Path(sys.prefix)、Path(__file__).resolve().parents[2]。既存の字面同士の双方向包含拒否も残す。さらに保護根も実体に直し、実退避先と双方向に成分単位で比較する。大文字小文字等の別表記に備え実親から / までの各ディレクトリの dev/ino と保護根の dev/ino の一致も拒否する。既存の祖先・同一は末尾の存在検査でも止まる。保護根の解決や同一性の確認ができない場合（消失した登録先を含む）は F-03。登録されたパスごとに失敗を捕捉し、当該パスを診断に渡す。prunable・locked は存在判定の代用にしない。類似接頭辞の別ディレクトリは通す。
 			"""
 	}
 	"D-02": {
@@ -21,9 +21,9 @@ design: {
 	}
 	"D-03": {
 		title: "入口で修正可能な原因を伝える"
-		satisfies: ["R-03","F-01","F-02"]
+		satisfies: ["R-03","F-01","F-02","F-03"]
 		text: """
-			runtime/cli/catalog.py の update 固有の help と application の診断に R-03 の条件と例を載せる。外部とは全 worktree・Git 管理域・本体領域の外と明記する。入力形式、親が利用不能、末尾使用済み、保護領域、検査中の変化、確認不足を区別する。複数該当時は最初の違反を返す。解決の OSError・循環の RuntimeError・作成前の親再オープンや mkdir の失敗は退避先に起因する箇所だけで ValueError に変換し、既存の終了3へ渡す。--yes 単独不足も両引数を示す。Git・資産・版・作成後のエラーを退避先の入力エラーで覆わない。
+			runtime/cli/catalog.py の update 固有の help と application の診断に R-03 の条件と例を載せる。外部とは全 worktree・Git 管理域・本体領域の外と明記する。入力形式、親が利用不能、末尾使用済み、保護領域との重なり、保護根自体の確認不能（F-03 のパス・復旧手順を案内）、検査中の変化、--yes 不足を区別する。複数該当時は最初の違反を返す。保護根や退避先の解決の OSError・循環の RuntimeError・作成前の親再オープンや mkdir の失敗は退避先に起因する箇所だけで ValueError に変換し、既存の終了3へ渡す。--yes 単独不足も両引数を示す。Git・資産・版・作成後のエラーを退避先の入力エラーで覆わない。
 			"""
 	}
 }
