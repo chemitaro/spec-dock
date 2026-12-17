@@ -109,7 +109,7 @@ def previous(tmp_path_factory: pytest.TempPathFactory) -> Path:
     work = tmp_path_factory.mktemp("issue767-old")
     source = _clean_source(work)
     project = source / "pyproject.toml"
-    project.write_text(project.read_text().replace('version = "0.9.17"', 'version = "0.9.16"'))
+    project.write_text(project.read_text().replace('version = "0.9.18"', 'version = "0.9.16"'))
     assets = source / "src/spec_dock/assets"
     inventory = assets / "static-inventory.json"
     data = json.loads(inventory.read_text())
@@ -193,7 +193,7 @@ def observe(venv: Path, root: Path, reported: dict[Path, str]) -> tuple[int | No
             table[path] = (repo, "unreadable", None, {})
             continue
         result = payload["data"]["result"]
-        assert result["target"] == str(path) and result["package_version"] == "0.9.17"
+        assert result["target"] == str(path) and result["package_version"] == "0.9.18"
         assert git(path, "branch", "--show-current") and git(path, "rev-parse", "HEAD")
         table[path] = (repo, result["relation"], result["reason"], dict(counts(result)))
     return len(rows), table
@@ -216,7 +216,7 @@ def classify(
 
 
 def test_survey(isolated: Path, installed: Path, previous: Path) -> None:
-    assert wheel_id(installed, "0.9.17") != wheel_id(previous, "0.9.16")
+    assert wheel_id(installed, "0.9.18") != wheel_id(previous, "0.9.16")
     state = isolated / "state/spec-dock"
     current = seed(isolated, installed, "current")
     old = seed(isolated, previous, "old")
@@ -431,7 +431,7 @@ def verify_sample(root: Path, available: dict[str, Path], expected: Path, scratc
 def test_wrong_tag(isolated: Path, installed: Path, previous: Path) -> None:
     root = seed(isolated, installed, "candidate")
     assert verify_sample(root, {}, installed, isolated / "absent") == "unavailable"
-    assert verify_sample(root, {"v0.9.17": previous}, installed, isolated / "wrong") == "hold"
+    assert verify_sample(root, {"v0.9.18": previous}, installed, isolated / "wrong") == "hold"
 
 
 def external(
@@ -614,9 +614,9 @@ def test_delivery_and_revert(
         path = backup / "static" / name
         assert (path.read_bytes(), path.stat().st_mode) == original
     assert set(git(update, "diff", "--name-only").splitlines()) == changes
-    tags = {"v0.9.17": installed, "v0.9.16": previous}
-    print(repository, "wheel", wheel_id(installed, "0.9.17"), wheel_id(previous, "0.9.16"))
-    for phase, cli, version in (("forward", installed, "0.9.17"), ("rollback", previous, "0.9.16")):
+    tags = {"v0.9.18": installed, "v0.9.16": previous}
+    print(repository, "wheel", wheel_id(installed, "0.9.18"), wheel_id(previous, "0.9.16"))
+    for phase, cli, version in (("forward", installed, "0.9.18"), ("rollback", previous, "0.9.16")):
         assert permission(repository, entries, decision, True) == basis
         commands = (
             [("add", "--", *sorted(changes)), ("commit", "-qm", "upgrade")]

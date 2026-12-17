@@ -12,6 +12,7 @@ from spec_dock.runtime.application.canonical_check import check_canonical_commit
 from spec_dock.runtime.application.canonical_dependency_write import mutate_dependency
 from spec_dock.runtime.application.canonical_hold import run_canonical_accept, run_canonical_restore
 from spec_dock.runtime.application.canonical_link import run_canonical_link
+from spec_dock.runtime.application.canonical_pause import pause_work
 from spec_dock.runtime.application.canonical_remove import run_canonical_remove
 from spec_dock.runtime.application.canonical_resume import run_canonical_resume
 from spec_dock.runtime.application.canonical_scope_change import delete_scope, edit_scope, lifecycle_scope, move_scope
@@ -135,6 +136,7 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "artifact create": create_artifact,
     "artifact import file": create_artifact,
     "work start": start_work,
+    "work pause": pause_work,
     "work finish": finish_work,
     "dashboard summary": summarize_checkout,
     "dashboard hide": mark_checkout,

@@ -123,10 +123,14 @@ def test_dogfood_and_fresh_install_carry_the_provider_bytes(installed_static_con
 def test_migration_keeps_history_and_puts_the_guide_before_the_commands() -> None:
     current = DOCS.joinpath("migration.md").read_text("utf-8")
     base = ASSETS_767["spec-dock/docs/migration.md"][1].read_text("utf-8")
+    before, release, after = current.partition("## 0.9.18 への更新\n")
+    notes, introduction, tail = after.partition("## 新規導入\n")
+    assert release and introduction and not re.search(r"^## ", notes, re.M)
+    history = before + introduction + tail
     prefix, heading, rest = base.partition(SECTION_HEADING)
-    assert heading and current.startswith(prefix + heading)
+    assert heading and history.startswith(prefix + heading)
     assert current.endswith(rest[rest.index("```sh\n") :])
-    assert re.findall(r"^## (.+)$", current, re.M) == re.findall(r"^## (.+)$", base, re.M)
+    assert re.findall(r"^## (.+)$", history, re.M) == re.findall(r"^## (.+)$", base, re.M)
     guide = _guide(current)
     assert guide.index("過去") < guide.index("freeze-ledger.json")  # the warning against old articles comes first
     for token in (
@@ -212,7 +216,7 @@ def test_the_switch_table_example_has_every_column_and_count() -> None:
         assert count in guide[guide.index(header) :], count
 
 
-def test_the_quick_table_classifies_all_84_leaves_like_the_runtime() -> None:
+def test_the_quick_table_classifies_all_85_leaves_like_the_runtime() -> None:
     reference = DOCS.joinpath("reference_cli.md").read_text("utf-8")
     section = _section(reference, "## 版の確認と変更の可否")
     rows = _table(section, "| 区分 |")
@@ -228,7 +232,7 @@ def test_the_quick_table_classifies_all_84_leaves_like_the_runtime() -> None:
         ]
         expected.setdefault(kind, set()).add(path)
     assert documented == expected
-    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 84
+    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 85
 
 
 def test_the_reference_explains_the_diagnostic_fields_and_points_to_the_guide() -> None:

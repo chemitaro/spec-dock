@@ -12,7 +12,7 @@ from pathlib import Path
 import shutil
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.canonical_errors import CanonicalCommandError, launchd_context_error
 from spec_dock.runtime.application.dashboard_commands import stop_on_schema_three
 from spec_dock.runtime.domain.canonical_scheduler import SchedulerSpec
 from spec_dock.runtime.domain.dashboard_service import DEFAULT_SERVICE_PORT, SERVICE_LOG, DashboardServiceSpec
@@ -20,6 +20,7 @@ from spec_dock.runtime.infra import canonical_scheduling, dashboard_service, run
 from spec_dock.runtime.infra.canonical_registry import RegistryUnreadable, read_registry
 from spec_dock.runtime.infra.dashboard_files import pid_alive
 from spec_dock.runtime.infra.dashboard_store import dashboard_dir, read_server_record
+from spec_dock.runtime.infra.service_guard import LaunchdContextMismatch
 from spec_dock.runtime.infra.state_root import resolve_state_root
 from spec_dock.runtime.presentation.command_data import FamilyData
 from spec_dock.runtime.presentation.envelope import Effect, OperationResult
@@ -151,8 +152,11 @@ def install(namespace: argparse.Namespace, cwd: Path) -> OperationResult[object]
             tailscale_dir=_tailscale_dir(environment),
             config_home=_config_home(environment),
         )
+        service.preflight(spec)
         dashboard_dir(root).mkdir(parents=True, exist_ok=True)  # launchd does not create the log's directory
         outcome = service.ensure(spec)
+    except LaunchdContextMismatch as error:
+        raise launchd_context_error(error) from error
     except canonical_scheduling.SchedulerError as error:
         raise _failed(error, service.path) from None
     data: dict[str, object] = {
@@ -232,10 +236,14 @@ def uninstall(namespace: argparse.Namespace, cwd: Path) -> OperationResult[objec
     if kind is None:
         return _result(command, {"scheduler": None, "removed": False, "path": None, "log_removed": False})
     service = dashboard_service.dashboard_service_for(kind, environment=environment)
-    settings = service.recorded_settings()
-    log = ((settings.state_root if settings and settings.state_root else None) or root) / SERVICE_LOG
+    spec = _probe(root, environment)
     try:
-        removed = service.remove(_probe(root, environment))
+        service.preflight(spec)
+        settings = service.recorded_settings()
+        log = ((settings.state_root if settings and settings.state_root else None) or root) / SERVICE_LOG
+        removed = service.remove(spec)
+    except LaunchdContextMismatch as error:
+        raise launchd_context_error(error) from error
     except canonical_scheduling.SchedulerError as error:
         raise _failed(error, service.path) from None
     log_removed = log.is_file()

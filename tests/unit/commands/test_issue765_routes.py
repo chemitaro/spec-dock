@@ -34,7 +34,7 @@ CHANGES = (
     | _paths("scope import github", "initiative epic issue")
     | _paths("scope", "edit move close reopen delete")
     | _paths("active", "set clear")
-    | _paths("work", "start finish")
+    | _paths("work", "start pause finish")
     | _paths("branch", "create switch")
     | _paths("dependency", "add remove")
     | {"artifact create", "artifact import file"}
@@ -62,13 +62,13 @@ UTILITIES = {"help", "completion"}
 
 
 def test_route_policy_covers_exactly_the_catalog() -> None:
-    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 84
+    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 85
     assert set(LEAF_PATHS) == READS | CHANGES | EARLY | INSTALL | UTILITIES
     assert CHANGES | (INSTALL - {"installation show"}) | {"canonical unregister"} == MUTATING_LEAF_PATHS
     assert set(routes.CANONICAL_HANDLERS) == READS | CHANGES
     assert set(routes.REPOSITORY_INDEPENDENT_HANDLERS) == EARLY
     assert (READS | CHANGES) & EARLY == DUAL
-    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (27, 41, 16, 6)
+    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (27, 42, 16, 6)
     assert {
         **{("canonical", p): "read" for p in READS},
         **{("canonical", p): "change" for p in CHANGES},
