@@ -2,16 +2,42 @@
 種別: レポート（Issue）
 ID: "iss-00794"
 関連GitHub: ["#794"]
-最終更新: "2026-12-16"
+最終更新: "2026-12-17"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
-# Result Summary
+# Phase A 仕様化（0.9.19 向け）
 
-詳細: [Report Guide](../../../docs/authoring/report.md)
+種類変更だけなら保持する。--clear-options は参照先がなくなる推奨も外し、--clear-recommendation は推奨だけを外す。decide・解決記録・回答状態の検査を維持する。
 
-## Outcome
+2026-12-17、chemitaro/iss-00792 の 66b22984d8db2db85a841d8227c30865e5843c80（clean）で仕様審査に初回合格。work start、実装、実データの操作、コミットは行っていない。
 
-## Verification
+## 検証と審査対象
 
-## Residual Risks / Follow-ups
+外部 spec-dock 0.9.18、cue v0.17.1。作業ツリーには canonical リンクがないため、指定の spec-dock scope show / scope check iss-00794 --project /Volumes/990p2t/workspace/company-os/tools/spec-dock --json で確認。checked・valid とも true、エラー・警告・指摘なし。explanation.html は共有 DS の雛形を使い構造を検査した。ブラウザでの表示検証は未実施。
+
+review-run 0.5.0 の spec 審査。下表の審査ファイルは /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00792/.workbench/spec-review/iss-00794 を基準とする。正本は /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00794。審査対象は CUE 3点で、説明資料、報告、discussions は送信対象外。
+
+| ファイル | SHA-256 |
+|---|---|
+| packet.json | `463c730cf452e62ec4948e4baea7cb6f461ec99ce6bc9bb05b39d773f9fc80e9` |
+| gemini-packet.json | `08cc22615e29a0f66ad48e75714758aa5d4fe03a4580675012af6e5648a81330` |
+| requirement.cue | `db25e1ee6f98495e187510afaf6aca9839d8ff1d3d12dde519910cb9c9a72828` |
+| design.cue | `e563df90ff326d9210bdfb9435e8b4c703005b2be8e65dba5dac624c5aca5231` |
+| plan.cue | `3ea94d733e047eaa8e90fd129ebf8d5948e2c42eeee2bd61b8df042e057888d1` |
+| explanation.html | `8a13641350beb44cc4437ad7f5c4fee4d0e808e888fb8299a8621110187030b1` |
+
+## 結果
+
+- anthropic claude-opus-5-5 high は pass（P0 0件、P1 0件、P2 0件、P3 1件）。結果 `round-1.json`、検証 `round-1.check.json`、実行記録 `round-1.meta.json`。
+- openai gpt-6.3-astra high は pass（P0 0件、P1 0件、P2 0件、P3 0件）。結果 `secondary/round-1.json`、検証 `secondary/round-1.check.json`、実行記録 `secondary/round-1.meta.json`。
+- 主審と GPT の結果を validate-review.py で再検証し、同一 SHA、各 latest.meta.json、文書ハッシュの一致を確認。両者とも review-run が自動で subscription を選択。
+- Gemini 4 Neon は review-execution §1 の共通キューで並行予約。各 preview の canonical_head・git_blob・全コピー・SHA-256 とプロンプトを確認。初回は待機中にカタログ HEAD が進み stale_preview（送信なし）。同一内容を再固定し残り時間で再度準備。gemini: queue_timeout（exit 20、未送信・結果なし）。記録は gemini/state.json と次の manifest。
+  - gemini/previews/2dad96825f701df75dae4d734a41aefa/manifest.json、canonical_head fda2d327121af111bb8691f80436429740679bd4
+  - gemini/previews/9f040b7f5b054e7fa510787903b13000/manifest.json、canonical_head 720975bec25c9227dbfa97130b982e06ba80bee5
+
+## 引き継ぎ
+
+未決の問い・P0/P1 なし。次は統括による開始と実装。以下は審査時の参考指摘で、仕様への修正は行っていない。
+
+- `[P3] F-01とF-02は同じerror.codeと終了値で、受入条件の「区別」と食い違う`
