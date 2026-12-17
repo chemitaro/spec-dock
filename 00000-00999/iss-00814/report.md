@@ -95,3 +95,4 @@ S-01 コミット 03562e4fdaaf7fc11d512228b229e4bfcec06b58。
 - 3等分の累積が14.001pxになる反例で単体 exit 1→0。空列の前後補完と縁幅の検査を加え、単体 exit 1→0。SVGの縁は Initiative 1.5px、Epic 1px。内部14px。3件の人工例で残っていた focus の参照を除去（対象 exit 1→0）。終了と取りやめを含む2/3、実HTTPの#41で全体4件からこれから1件、円は3/4不変を確認。
 - 最終の対象22件 exit 0、wheel exit 0（.workbench/s2-final2-{uv,sh}.log、.workbench/gantt.GPZglw）。band-{1440,390}-{light,dark}.png、progress-*.json、density.json、large-*.json ほか。明暗・5状態18%・固定列440/216・行22・列48・幅可変・代理位置・開閉・詳細・実辺数が合格。既定幅は残り幅で完全表示できる全列を確認し、旧23列の比較は手動312pxで維持。画面例外・検査対象のはみ出し・増高なし。HTTPの試験ログにはページ遷移時のサーバー側 BrokenPipeError がある。画面側の検査は合格。
 - make lint exit 0（.workbench/final-lint.log）。CUE、配布文書、dogfood、APIは変更なし。改名・移動なし。iss-00812 との統合時は gantt.css、gantt.js、gantt/commands.js とブラウザー試験を再照合する。Phase C、PR、マージは統括担当。
+- 最終 HEAD 3a80f293549e3668e11419440306269c2601c51c で uv run pytest tests/ exit 0、6757 passed、7 skipped、7787.64秒（.workbench/final-pytest.log）。基点と同数。手順ごとの wheel は各コミット直前の変更内容を配布して確認した。最終 SHA での品質ゲートは別途実施。
