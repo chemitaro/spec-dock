@@ -1,6 +1,8 @@
 /* 人のタスクの画面（iss-00554 D-05）。試作 d2 と既存の画面の部品（_shared/parts.css）にそろえ、期限切れは
    danger の色・記号・言葉の3つで示す（epic-00427 R-11）。この画面の中だけに閉じる。 */
 [data-view="todos"] {
+  & .td-navigation { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+  & .td-next { font-size: 13px; font-weight: 700; }
   & .sd-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 12px; padding: 4px 0; font-size: 13px; font-weight: 600; text-decoration: none; }
   & .sd-sec { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 22px 0 10px; font-size: 15px; font-weight: 700; }
   & .sd-sec .ds-icon { color: var(--ds-accent); }

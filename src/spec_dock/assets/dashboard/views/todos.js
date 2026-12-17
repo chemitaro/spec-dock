@@ -9,15 +9,14 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
-  groupOf,
-  turns,
   dueWords,
+  groupOf,
   kindsOf,
   localTime,
   repoName,
-
   tagsOf,
   todoOptions,
+  turns,
   withParam,
 } from "./todos/logic.js";
 
@@ -25,9 +24,12 @@ const REFRESH_MS = 5000;
 
 const S = {
   request: 0,
+  nextRequest: 0,
+  origin: null,
+  next: null,
   detail: null,
   release: null,
-  key: null, // what is loaded: "<repo or *>|<status>|<todo id>"
+  key: null, // what is loaded: "<repo or *>|<todo id>"
   doc: null, // the list document or the one task
   error: null,
   revision: null, // the revision the document was read at
@@ -36,16 +38,81 @@ const S = {
   mounted: null, // {root, ctx}
 };
 
-
 function keyOf(ctx) {
   return `${ctx.repository || "*"}|${ctx.route.todo || ""}`;
 }
 
+const readList = (repo) => repo ? api.repositoryTodos(repo, "all") : api.todos("all");
+
+function listPath({ repository, options }) {
+  let path = todosPath(repository);
+  for (const [name, value] of Object.entries(options)) {
+    if (value) path = withParam(path, name, value);
+  }
+  return path;
+}
+
+// The shell loads a new document when the repository changes. Pass only the
+// cross-repository filters to that entry, then consume them into this view.
+function initialOrigin(ctx) {
+  const filters = history.state?.todoFilters;
+  if (typeof filters === "string") {
+    history.replaceState(null, "");
+    return { repository: null, options: todoOptions(new URLSearchParams(filters)) };
+  }
+  return { repository: ctx.repository, options: {} };
+}
+
+function carryFilters(event) {
+  if (S.origin.repository || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a.td-card, a.td-next");
+  if (!link || link.origin !== location.origin || link.pathname.startsWith(`/r/${S.mounted.ctx.repository}/`)) return;
+  event.preventDefault();
+  const todoFilters = listPath(S.origin).split("?")[1] || "";
+  history.pushState({ todoFilters }, "", link.href);
+  location.reload();
+}
+
+function drawNext() {
+  const nav = S.page?.querySelector(".td-navigation");
+  if (!nav) return;
+  const current = nav.querySelector(".td-next");
+  if (!S.next) {
+    current?.remove();
+    return;
+  }
+  const link = current || document.createElement("a");
+  link.className = "td-next";
+  link.href = S.mounted.ctx.href(todoPath(S.next.repository, S.next.todo.id));
+  link.textContent = `次の未回答 ${S.next.todo.id} →`;
+  if (!current) nav.append(link);
+}
+
+async function refreshNext() {
+  if (document.hidden || !S.mounted?.ctx.route.todo) return;
+  const request = ++S.nextRequest;
+  const { ctx } = S.mounted;
+  const { repository, options } = S.origin;
+  try {
+    const doc = await readList(repository);
+    if (request !== S.nextRequest) return;
+    const partial = doc.repositories?.some((row) => (!options.repo || row.repository === options.repo) &&
+      (row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length));
+    const queue = partial ? [] : turns(doc, options).unanswered;
+    const index = queue.findIndex((item) => item.repository === ctx.repository && item.todo.id === ctx.route.todo);
+    S.next = queue.length === 1 && index === 0 ? null : queue[index + 1] ?? queue[0];
+  } catch {
+    if (request !== S.nextRequest) return;
+    S.next = null;
+  }
+  drawNext();
+}
+
 async function load(ctx, request) {
   const repo = ctx.repository;
-  const status = "all";
   try {
-    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : repo ? await api.repositoryTodos(repo, status) : await api.todos(status);
+    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : await readList(repo);
     if (S.request !== request) return;
     S.doc = doc;
     S.error = null;
@@ -59,6 +126,7 @@ async function load(ctx, request) {
 
 function reload(ctx) {
   const request = ++S.request;
+  if (ctx.route.todo) refreshNext();
   S.loading = load(ctx, request).finally(() => {
     if (request === S.request) S.loading = null;
   });
@@ -68,7 +136,9 @@ function reload(ctx) {
 // Every repository's screen watches the combined revision itself; a repository's screens follow the shell's.
 async function tick() {
   const mounted = S.mounted;
-  if (!mounted || document.hidden || S.loading || mounted.ctx.repository) return;
+  if (!mounted || document.hidden) return;
+  if (mounted.ctx.route.todo) return refreshNext();
+  if (S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
     if (mounted !== S.mounted) return;
@@ -86,8 +156,8 @@ async function tick() {
 const kindBadge = (kind) => `<span class="sd-badge" data-kind="${esc(kind)}">${esc(KIND_WORDS[kind] ?? kind ?? "")}</span>`;
 
 function dueBadge(todo, derived, now) {
-  const closed = todo.status === "done" || todo.status === "cancelled";
-  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed: closed || todo.status === "answered" || derived?.effective_status === "snoozed" }, now);
+  const absolute = ["done", "cancelled", "answered"].includes(todo.status) || derived?.effective_status === "snoozed";
+  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed: absolute }, now);
   const mark = tone === "danger" ? ic("alert") : ic("clock");
   return `<span class="td-due" data-tone="${tone}">${mark}<span>${esc(text)}</span></span>`;
 }
@@ -268,9 +338,9 @@ function oneView(ctx) {
   const record = resolution?.record ? materialLink(resolution.record) : "";
   const links = (todo.links || []).map(url=>`<li>${materialLink(url)}</li>`).join("");
   const state = stateOf(view);
-  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(repo)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
+  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(listPath(S.origin)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
   return (
-    back +
+    `<nav class="td-navigation">${back}</nav>` +
     `<header class="td-cover" data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}">` +
     `<p class="td-cover__kicker">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span><span class="sd-muted">${esc(repoName(repo))}</span></p>` +
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
@@ -305,7 +375,7 @@ function oneView(ctx) {
       : "") +
     (links ? `<h2 class="sd-sec">${ic("link")}リンク</h2><ul class="td-links">${links}</ul>` : "") +
     (history ? `<h2 class="sd-sec">${ic("history")}経緯</h2><ul class="td-history">${history}</ul>` : "") +
-    `<p class="sd-note">${ic("info")}この画面は見るだけ。答えや完了は CLI（<code>spec-dock todo</code>）で記録する。</p>`
+    `<p class="sd-note">${ic("info")}この画面は見るだけ。答えや完了は CLI（<code>spec-dock todo</code>）で記録する。</p><!-- todo-answer-dock -->`
   );
 }
 
@@ -318,7 +388,7 @@ function errorView(ctx) {
       : `${ctx.route.todo} を読めませんでした（${why}）。`
     : `人のタスクを読めませんでした（${why}）。`;
   const next = error.next?.length ? `<p class="sd-note">次の1手：${error.next.map((step) => `<code>${esc(step)}</code>`).join("、")}</p>` : "";
-  const back = ctx.route.todo ? `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(ctx.repository)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>` : "";
+  const back = ctx.route.todo ? `<a class="sd-back" data-nav href="${esc(ctx.href(listPath(S.origin)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>` : "";
   return back + emptyState(text) + next;
 }
 
@@ -366,6 +436,8 @@ function draw(root, ctx) {
   const scrollTop = root.scrollTop;
   root.innerHTML = `<div class="sd-page td-page">${newTabLink(ctx)}${body}</div>`;
   S.page = root.firstElementChild;
+  S.page.addEventListener("click", carryFilters);
+  drawNext();
   const slot = root.querySelector(".td-body");
   if (slot) S.release = mountBody(slot, S.doc.todo.body);
   root.scrollTop = scrollTop;
@@ -374,8 +446,13 @@ function draw(root, ctx) {
 function render(root, ctx) {
   S.mounted = { root, ctx };
   const key = keyOf(ctx);
+  if (!ctx.route.todo) S.origin = { repository: ctx.repository, options: todoOptions(ctx.route.params) };
+  else if (!S.origin) S.origin = initialOrigin(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
+    root.scrollTop = 0;
+    S.nextRequest++;
+    S.next = null;
     S.key = key;
     S.doc = null;
     S.error = null;
@@ -386,7 +463,10 @@ function render(root, ctx) {
     reload(ctx);
   }
   draw(root, ctx);
-  if (!S.timer) S.timer = setInterval(tick, REFRESH_MS);
+  if (!S.timer) {
+    S.timer = setInterval(tick, REFRESH_MS);
+    document.addEventListener("visibilitychange", tick);
+  }
 }
 
 export default {
@@ -397,6 +477,9 @@ export default {
   render,
   dispose() {
     clearInterval(S.timer);
+    document.removeEventListener("visibilitychange", tick);
+    S.nextRequest++;
+    S.origin = S.next = null;
     S.request++;
     S.release?.();
     S.release = S.detail = S.page = S.loading = null;

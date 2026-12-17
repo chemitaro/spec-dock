@@ -301,6 +301,7 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
         body=body,
         status="done",
         options=[{"key": long, "text": long}],
+        recommendation={"key": long, "reason": long},
         resolution={
             "at": "2026-11-04T11:00:00Z",
             "by": "human",
@@ -392,3 +393,16 @@ def test_turn_list(server: tuple[WriteWorld, DashboardServer]) -> None:
     before = files(world.catalog)
     browser(dashboard, "turns", None)
     assert files(world.catalog) == before
+
+
+def test_next_unanswered(server: tuple[WriteWorld, DashboardServer], tmp_path: Path) -> None:
+    world, dashboard = server
+    other = tmp_path / "other" / "spec-dock" / ".canonical"
+    register(dashboard.state_root, "github.com/example/second", other)
+    write_snapshot(dashboard.state_root, sample("github.com/example/second"))
+    put(world.catalog, "t-0001", title="最初", tags=["nav"], due="2026-11-03T10:00:00Z")
+    put(world.catalog, "t-0002", title="別タグ", tags=["single"])
+    put(other, "t-0001", title="次の同じID", tags=["nav"])
+    before = files(world.catalog), files(other)
+    browser(dashboard, "next", None)
+    assert before == (files(world.catalog), files(other))
