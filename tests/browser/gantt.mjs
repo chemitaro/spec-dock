@@ -31,7 +31,7 @@ requestAnimationFrame(sample);
 window.checkViewport=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5,"viewport ready");
+  await until(()=>commands()===0 && all("[data-agents]").length===6,"viewport ready");
   const scroll=()=>find(".gt-scroll");
   scroll().scrollTo(400,800);
   const toggle=all("[data-toggle]").find(el=>{
@@ -108,10 +108,10 @@ window.measureGantt=async edges=>{
     await until(done,key);
     results[key]=Math.round((performance.now()-start)*10)/10;
   };
-  await until(()=>commands()===1 && all("[data-number]").length===3,"initial");
+  await until(()=>commands()===0 && find("[data-agents]") && all("[data-number]").length===3,"initial");
   results.initial=Math.round(performance.now()*10)/10;
-  const expanded=()=>all("[data-number]").length===537 && commands()===5 && all("[data-agents]").length===6;
-  const collapsed=()=>all("[data-number]").length===3 && commands()===1;
+  const expanded=()=>all("[data-number]").length===537 && commands()===0 && all("[data-agents]").length===6;
+  const collapsed=()=>all("[data-number]").length===3 && find("[data-agents]") && commands()===0;
   const range=span=>hit(`[data-range="${span}"]`);
   await measure("all",()=>range("all"),collapsed);
   await measure("expand",()=>hit("[data-expand]"),expanded);
@@ -145,9 +145,9 @@ window.measureGantt=async edges=>{
   await measure("repeat",()=>{range("now");window.news(false);range("next");range("all");window.news();},
     ()=>collapsed()&&find('[data-range="all"]').ariaPressed==="true");
   window.offline();
-  await until(()=>find(".gt-history").textContent.includes("前回")&&commands()===1,"hold");
+  await until(()=>find(".gt-history").textContent.includes("前回")&&commands()===0,"hold");
   window.news();
-  await until(()=>!find(".gt-history").textContent&&commands()===1,"recover");
+  await until(()=>!find(".gt-history").textContent&&commands()===0,"recover");
   await measure("reexpand",()=>hit("[data-expand]"),expanded);
   row(59);
   await until(()=>picked(59)&&find(".gt-link"),"final");
@@ -182,9 +182,15 @@ function checkLines(folded=false,expected=null) {
   const center = r=>(r.left+r.right)/2;
   const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
   const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
-  window.auditArrows(expected);
+  window.auditArrows(expected,folded?{58:4,59:4}:{});
   const paths = all(".gx-cmd .cl-glow");
-  check(paths.length>0,"command geometry");
+  const id=find('[data-highlight="selected"]').dataset.number;
+  const ids=paths.map(p=>p.parentElement.dataset.id).sort();
+  const pairs={58:["a4>a58"],59:["a4>a59"],60:[],218:["a22>a218"]};
+  if(id==="58") for(const mark of all('.gt-marks [data-agent-id^="waiting-"]')) pairs[58].push("a58>"+mark.dataset.agentId);
+  check(ids.join()===pairs[id].sort().join(),"command IDs "+id+" "+ids);
+  const yellow=matchMedia("(prefers-color-scheme: dark)").matches?"rgb(255, 240, 77)":"rgb(138, 129, 0)";
+  for(const el of all(".gx-cmd .cl-line,.gx-cmd .cl-base")) check(getComputedStyle(el).stroke===yellow,"command color");
   for (const path of paths) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
@@ -231,7 +237,7 @@ window.checkProxyColumn=async width=>{
 window.checkScale=async uneven=>{
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5,"scale commands");
+  await until(()=>commands()===0 && all("[data-agents]").length===6,"scale commands");
   await openMarks();
   hit('[data-number="218"]');
   await until(()=>picked(218)&&all(".gt-link").length===2,"scale selection");
@@ -257,10 +263,15 @@ window.checkScale=async uneven=>{
   await frame(); await frame();
   const marks=slot().querySelectorAll(".orca-mark");
   check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
-  check(find('.gx-cmd [data-child="waiting-5"]'),"wrapped command");
   checkLines();
   checkFrames();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
+  hit('[data-number="58"] .gt-name');
+  await until(()=>picked(58) && find('.gx-cmd [data-child="waiting-5"]'),"wrapped command");
+  checkLines();
+  checkFrames();
+  hit('[data-number="218"] .gt-name');
+  await until(()=>picked(218),"restore selection");
   window.news();
   await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
   await frame(); await frame();
@@ -271,7 +282,7 @@ window.checkScale=async uneven=>{
 window.checkColors=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5 && all("[data-agents]").length===6,"six agents");
+  await until(()=>commands()===0 && all("[data-agents]").length===6,"six agents");
   await openMarks();
   for(const state of ["ready","doing","done","blocked","unknown"]){
     const box=find(`[data-number][data-st="${state}"] .gt-box`);
@@ -290,10 +301,10 @@ window.checkColors=async()=>{
 window.checkFold=async phase=>{
   const folded=phase==="folded";
   if(phase!=="expanded") hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2 && all(".gt-pair").length===(folded?2:0),phase);
+  await until(()=>all(".gt-link").length===2 && !find(".gt-pair"),phase);
   await frame(); await frame();
   check(find('.gt-link.is-wait[data-pairs="58→218"]') && find('.gt-link.is-done[data-pairs="59→218"]'),"mixed edges");
-  check(all(".gt-hidden").length===(folded?4:0),"proxy count");
+  check(!find(".gt-hidden"),"proxy count");
   window.geometry();
   checkLines(folded,["58→218","59→218"]);
   checkFrames(folded);
@@ -302,8 +313,8 @@ window.checkFold=async phase=>{
     for(const button of all("[data-bundle]")){
       button.click();
       await frame();
-      const pair=find(`[data-pair="${button.dataset.bundle}"]`);
-      check(pair.querySelectorAll(".gt-traced").length===2 && find(".gt-link.gt-traced").dataset.route===button.dataset.bundle,"pair focus");
+      window.auditArrows(["58→218","59→218"],{58:4,59:4});
+      check(all(".gt-end.gt-traced").length===2 && find(".gt-link.gt-traced").dataset.route===button.dataset.bundle,"pair focus");
     }
     hit(".gt-relations summary");
   }
@@ -315,7 +326,8 @@ window.restoreColors=async()=>{
   await until(()=>find('[data-agents="58"]').ariaExpanded==="false","toggle marks");
   check(document.activeElement===find('[data-agents="58"]'),"lost focus");
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
-  await until(()=>!find(".gt-link") && commands()===5,"escape");
+  await until(()=>!find(".gt-link") && commands()===0,"escape");
+  check(!find(".gx-cmd-top [data-id],.cr"),"stale command layer");
   hit('[data-agents="58"]');
   await until(()=>find('[data-agents="58"]').ariaExpanded==="true","restore marks");
   window.geometry();
@@ -324,10 +336,10 @@ window.restoreColors=async()=>{
 };
 
 window.density=async()=>{
-  await until(()=>commands()===1,"initial commands");
+  await until(()=>commands()===0 && find("[data-agents]"),"initial commands");
   await window.checkRange("all");
   hit("[data-expand]");
-  await until(()=>commands()===5 && all("[data-agents]").length===6,"individual marks");
+  await until(()=>commands()===0 && all("[data-agents]").length===6,"individual marks");
   const label=find(".gt-axis .gt-label"), resize=find("[data-resize]");
   check(label.getBoundingClientRect().width===440,"default label");
   const available=find(".gt-scroll").clientWidth-440;
@@ -360,7 +372,7 @@ function densityMetrics(){
 window.openMarks=async()=>{
   const started=performance.now();
   for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
-  await until(()=>commands()===5&&all(".gt-marks .orca-mark").length===6,"six individual marks");
+  await until(()=>commands()===0&&all(".gt-marks .orca-mark").length===6,"six individual marks");
   await frame();
   if(all(".gt-row[data-number]").length===537){
     const metrics=densityMetrics();
@@ -370,11 +382,11 @@ window.openMarks=async()=>{
 };
 
 // Inspect rendered paths, including their inherited rotation, without consulting router data.
-window.auditArrows=(expected=null)=>{
+window.auditArrows=(expected=null,owners={})=>{
   const lines=all(".gt-links > g"), pairs=lines.flatMap(el=>el.dataset.pairs.split(","));
   check(lines.length>0 && lines.length===all(".gt-link").length,"missing arrows");
   if(expected) check(pairs.sort().join()===expected.slice().sort().join(),"wrong edges "+pairs);
-  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs};
+  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs,geometry:[]};
   const near=(a,b)=>Math.abs(a-b)<1;
   for(const line of lines){
     const path=line.querySelector(".ln"), head=line.querySelector(".ah"), label=line.dataset.pairs;
@@ -384,7 +396,7 @@ window.auditArrows=(expected=null)=>{
     const down=z.y>a.y, sign=down?1:-1;
     const [from,to]=label.split(",")[0].split("→");
     const box=(id,side)=>find(`[data-proxy="${line.dataset.route}-${side}"]`) ||
-      find(`[data-number="${id}"] .gt-end`) || all(".gt-anchor .gt-hidden").find(el=>{
+      (owners[id]?.proxy ? find(`[data-number="${owners[id].row}"] [data-proxy="${owners[id].proxy}"]`) : find(`[data-number="${owners[id]??id}"] .gt-end`)) || all(".gt-anchor .gt-hidden").find(el=>{
         const r=el.getBoundingClientRect();
         return side==="from"?near(r.right,a.x)&&a.y>r.top&&a.y<r.bottom:z.x>r.left&&z.x<r.right&&near(down?r.top:r.bottom,z.y);
       });
@@ -405,9 +417,12 @@ window.auditArrows=(expected=null)=>{
       angle=slope;prev=next;
     }
     const style=getComputedStyle(path);
+    const grey=matchMedia("(prefers-color-scheme: dark)").matches?"rgb(154, 163, 179)":"rgb(125, 134, 150)";
+    check(style.stroke===grey,"dependency color "+style.stroke);
     check(style.strokeWidth===(line.classList.contains("is-p1")?"3px":"2px") &&
       style.strokeDasharray===(line.classList.contains("is-done")?"4px, 3px":"none")&&
       style.stroke===getComputedStyle(head).fill,"line style "+label);
+    counts.geometry.push({label,source,target,a:{x:a.x,y:a.y},z:{x:z.x,y:z.y},stroke:style.stroke,fill:getComputedStyle(head).fill});
     counts.right++;counts[down?"top":"bottom"]++;counts.one++;
   }
   return counts;
@@ -575,7 +590,7 @@ window.progressAudit=reference=>{
 };
 
 window.progressReady=async()=>{
-  await until(()=>find('[data-number="22"]') && find(".gt-staff")?.textContent && commands()===5 && !find(".gt-link"),"progress ready");
+  await until(()=>find('[data-number="22"]') && find(".gt-staff")?.textContent && commands()===0 && !find(".gt-link"),"progress ready");
   const scroll=find(".gt-scroll");
   scroll.scrollTop=find('[data-number="10"]').getBoundingClientRect().top-find(".gt-axis").getBoundingClientRect().bottom+scroll.scrollTop;
   await frame(); await frame();
@@ -638,4 +653,63 @@ window.checkBar=box=>{
   check(picked(row.dataset.number)&&row.querySelector(".gt-label[data-shaded]"),"row");
   check(Math.abs(center(box)-center(tick))<1&&Math.abs(center(box)-center(find(".gt-col-shade")))<1,"display column");
   if(row.dataset.number==="219")check(tick.textContent==="未定","unknown column");
+};
+
+window.crossingAudit=async ([span,edges,branch])=>{
+  await window.checkRange(span);
+  hit("[data-expand]");
+  await until(()=>find('[data-number="33"]'),"expanded crossing");
+  const chain=["12→23","23→32","32→33"], evidence=[];
+  const audit=async (id,left,right,middle=null)=>{
+    await frame(); await frame();
+    check(picked(id),"selection "+id);
+    const expected=id===12 && branch ? [...chain,"12→24"] : chain;
+    check(expectedPairs(edges,id).sort().join()===expected.slice().sort().join(),"wire edges");
+    const owners={12:left,23:middle??23,24:middle??24,32:right?{row:right,proxy:3}:32};
+    check(all(".gt-pair").length===Number(!!right),"same row only");
+    if(right){
+      check(find(".gt-pair").textContent.includes("同じ集約先"),"internal edge");
+      const proxy=find(`[data-number="${right}"] [data-proxy="3"]`);
+      const center=el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2;};
+      check(Math.abs(center(proxy)-center(find('[data-column="3"]')))<1,"hidden C column");
+    }
+    const labels=all("[data-bundle]").map(b=>b.textContent);
+    for(const pair of expected){
+      const [a,b]=pair.split("→");
+      check(labels.filter(t=>t.includes("#"+a+" → issue #"+b+"（宣言")).length===1,"details "+pair);
+    }
+    evidence.push({id,left,right,middle,labels,...window.auditArrows(expected,owners)});
+  };
+  hit('[data-number="23"] .gt-name');
+  await audit(23,12,null);
+  for(const [a,b,left,right] of [[11,31,11,31],[10,30,10,30],[10,30,11,31],[11,31,12,null]]){
+    hit(`[data-toggle="${a}"]`);
+    hit(`[data-toggle="${b}"]`);
+    await audit(23,left,right);
+  }
+  hit('[data-number="12"] .gt-name');
+  await audit(12,12,null);
+  for(const [toggle,middle] of [[21,21],[20,20],[20,21],[21,null]]){
+    hit(`[data-toggle="${toggle}"]`);
+    await audit(12,12,null,middle);
+  }
+  hit('[data-toggle="30"]');
+  await audit(12,12,30);
+  return evidence;
+};
+
+window.publishTeam=()=>window.publish({
+  schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
+  worktrees:[[4,[["p"]]],[58,[["a","p"],["b","p"]]],[218,[["c","p"]]],[59,[["d"]]],[219,[["e","d"]]]]
+    .map(([n,agents])=>({id:"w"+n,project:{id:"p"},path:"/example/"+n,branch:"branch-"+n,
+      agents:agents.map(([id,parent])=>({id,mark:"working",parent:parent?{id:parent}:null}))})),
+});
+window.teamAudit=async ([ids,arrows])=>{
+  await frame(); await frame();
+  const pairs=all(".gx-cmd .cl-glow").map(p=>p.parentElement.dataset.id).sort();
+  const edges=all(".gt-link").flatMap(el=>el.dataset.pairs.split(","));
+  check(pairs.join()===ids.join(),"team "+ids+" got "+pairs);
+  check(edges.length===arrows && (!arrows || edges[0]==="58→218"),"team dependencies "+edges);
+  if(!ids.length) check(!find(".cr,.gx-cmd-top [data-id]"),"stale team");
+  return {pairs,inputs:window.teamInput,edges,selected:find('[data-highlight="selected"]')?.dataset.number,marks:all(".gt-marks .orca-mark").length};
 };

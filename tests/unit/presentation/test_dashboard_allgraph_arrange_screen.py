@@ -251,6 +251,7 @@ def _runs() -> list[dict[str, Any]]:
     runs += [  # T-05: the moving (not reduced)
         {
             "name": "motion",
+            "frozenClock": True,
             **fam,
             "steps": [ARRANGE, {"observe": True}, {"advance": 100, "frames": 1}, {"advance": 150, "frames": 1}],
         },

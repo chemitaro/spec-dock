@@ -9,7 +9,7 @@ function measure(el, origin) {
   return {x:r.left-origin.left, y:r.top-origin.top, w:r.width, h:r.height};
 }
 
-export function paintCommands(root, ctx, layout, live, motion) {
+export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
   const host = world.querySelector(".gx-world"), spacer = world.querySelector(".gt-spacer");
@@ -64,7 +64,10 @@ export function paintCommands(root, ctx, layout, live, motion) {
     });
   }
   const top = spacer.getBoundingClientRect().top-origin.top+18;
-  const model = commandModel({pairs,places,layout:{nodes,width:origin.width,height:origin.height},
+  // Membership belongs to the observed scope, even when a folded row hosts other agents.
+  const members = new Set((state.byScope.get(selectedId) ?? []).flatMap(w=>w.agents.map(a=>a.id)));
+  const selectedPairs = placed.pairs.filter(({parent,child})=>members.has(parent.id) || members.has(child.id));
+  const model = commandModel({pairs:selectedPairs,places,layout:{nodes,width:origin.width,height:origin.height},
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
   const html = layersHtml(model);
   const next = html.cmd + html.top + html.band;

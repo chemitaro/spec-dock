@@ -493,3 +493,31 @@ def test_gantt_screen_entry(server):
             assert response.status == 200 and b'id="view"' in response.read()
         finally:
             connection.close()
+
+
+def crossing(branch=True):
+    return snapshot(
+        node(10, "initiative"),
+        node(11, "epic", parent=10),
+        node(12, "issue", parent=11, title="A"),
+        node(20, "initiative"),
+        node(21, "epic", parent=20),
+        node(23, "issue", parent=21, title="B", blocked_by=(12,)),
+        node(24, "issue", parent=21, title="X", blocked_by=(12,) if branch else ()),
+        node(30, "initiative"),
+        node(31, "epic", parent=30),
+        node(32, "issue", parent=31, title="C", blocked_by=(23,)),
+        node(33, "issue", parent=31, title="D", blocked_by=(32,)),
+    )
+
+
+@pytest.mark.parametrize("span", ["all", "now", "next"])
+def test_crossing_repositories(server, span):
+    for repo, branch in [(REPO, True), ("github.com/o/s", False)]:
+        write_snapshot(server.site.state_root, replace(crossing(branch), repository=repo))
+    for repo, branch in [(REPO, True), ("github.com/o/s", False)]:
+        edges = get(server, f"gantt?range={span}", repo)["gantt"]["edges"]
+        expected = [(12, 23), (23, 32), (32, 33)]
+        if branch:
+            expected.append((12, 24))
+        assert sorted((e["from"], e["to"]) for e in edges) == sorted(expected)
