@@ -74,3 +74,12 @@ Gemini は9件の CUE に限定。explanation.html と owner-decision-01.md は�
 - shots/detail-a-390-full.png　0afd93c1d44c0538b28f2baba3d6ceca94fff3b48b306c90d932d02df0b8ac63
 - shots/detail-a-390.png　97b0992003318f551641d037cbf413f5510a648d35b21578a65f7f9b9342eb51
 - shots/list-a-390-full.png　55b0412839488be9bb1fa9fd96624f8b21c40c4e4e1dd1b9eef9f01c9e59da4c
+
+## Phase B 実装記録
+
+2026-12-17、chemitaro/iss-00784、基点 2feb6eccd9709601fb5b66944ee791c9fad67b5f。親を含む9件の SHA-256 と active を照合。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 make lint は0、uv run pytest tests/ は1（6760 passed、7 skipped、3 failed。allgraph の arrange_screen 2件、command_screen 1件）。ログ .workbench/implement/iss-00784/start.md。
+以下 U、H、I は plan.cue の verification のコマンド。
+
+- S-01 8d7e8f8544527f9c13c95a1cc86f2a797f0bf96d。uv run pytest -q tests/integration/test_todo_answer_http.py -x と同ファイル -k payload は重複 Host、空 query が405で失敗。検査後 H 0（2件）、U 0（414件）、make lint は書式と raw 文字列を直して 2→0。保存は未公開。
+- S-02 2ec06cb1fbb1f4437e77528339a3151198b3859a。uv run pytest -q tests/integration/test_todo_answer_http.py -k save -x は405で失敗後1件成功。H 0（7件）、U 0（415件）、make lint 0。登録不読・重複・実験・排他中の非表示・衝突と公開前後の失敗を確認。公開済みの503は取り消さない。
+- S-03 44257f86b1d88bd3a49d5bfbd7b7824558b78674。uv run pytest -q tests/integration/test_todo_answer_http.py -k 'browser and 390' で textarea 0件の Red。両幅で Green 後、I で大文字 ID、追加操作で IME と次の未回答の再読を修正。uv run pytest tests/integration -k 'next_unanswered or browser_answer' 0（3件）、U 0（415件）、I 0（24件）、make lint は引用符修正で2→0。ログ .workbench/implement/iss-00784/s03-{u,i,lint}.log（lint は修正前）。従来の操作なしの表明を親の回答操作1組に変更。外部通信の拒否は維持。
