@@ -89,7 +89,7 @@ SCENES: dict[str, list[dict[str, Any]]] = {
     # T-07: pressing, the panel, the focus
     "press": [
         {"range": "all"},  # 1
-        {"tap": [BIG, FIRST]},  # 2: detail
+        {"tap": [BIG, FIRST], "again": True},  # 2: detail
         {"drag": {"dx": 0, "dy": -2500}},  # 3: far from the selection
         {"panelGoto": LAST},  # 4: a far Scope from the panel's list
         {"focus": [BIG, LAST]},  # 5
@@ -393,12 +393,13 @@ def test_pressing_selects_and_opens_the_panel_in_either_level(out: dict[str, Any
     plain = touch[8]
     assert plain["audit"]["drawn"]["level"] == "lite"
     sel = next(k for k in parts(plain, BIG) if k["key"] == f"n:{FIRST}")
+    assert not plain["panel"]
     assert "is-sel" in sel["cls"] and not sel["lite"]  # the selection is drawn as now
     assert all("is-poff" in k["cls"] for k in parts(plain, SMALL)) and all(
         k["lite"] for k in parts(plain, SMALL)
     )  # the other frames fade
     head = next(k for k in parts(touch[9], BIG) if k["key"] == f"n:{EPIC}")
-    assert "is-sel" in head["cls"] and touch[9]["panel"]
+    assert "is-sel" in head["cls"] and not touch[9]["panel"]
     hl = touch[10]
     assert any("is-hl" in k["cls"] for k in parts(hl, BIG) if k["lite"]) and any(
         "is-dim" in k["cls"] for k in parts(hl, BIG)
@@ -486,7 +487,7 @@ def test_a_focused_plain_box_chosen_by_its_key_is_drawn_as_now_and_keeps_the_foc
     focused, chosen, panned = shots[13], shots[14], shots[15]
     assert focused["audit"]["drawn"]["level"] == "lite" and focused["focused"] == f"{BIG}#n:{OTHER}"
     part = next(k for k in parts(chosen, BIG) if k["key"] == f"n:{OTHER}")
-    assert not part["lite"] and "is-sel" in part["cls"] and chosen["panel"]
+    assert not part["lite"] and "is-sel" in part["cls"] and not chosen["panel"]
     assert (
         part["html"] is None and part["cls"] == next(k for k in parts(pc[14], BIG) if k["key"] == f"n:{OTHER}")["cls"]
     )

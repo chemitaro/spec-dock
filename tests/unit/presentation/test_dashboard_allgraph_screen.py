@@ -173,15 +173,20 @@ def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
                 orca={sd: {"iss-00002": [60]}, tk: {}},
                 steps=[
                     {"tap": box.format(sd, "iss-00002")},
+                    {"tap": box.format(sd, "iss-00002")},
                     {"news": True},
                     {"tap": head.format(sd, "epic-00001")},
+                    {"tap": head.format(sd, "epic-00001")},
                     {"click": '.panel [data-act="focus"]'},
+                    {"tap": box.format(tk, "iss-00003")},
+                    {"tap": box.format(tk, "iss-00003")},
                     {"dbl": box.format(tk, "iss-00003")},
+                    {"key": "Escape"},
                     {"key": "Escape"},
                     {"hl": "ready"},
                 ],
             ),
-            base("embed", embed=True, steps=[{"tap": box.format(sd, "iss-00002")}]),
+            base("embed", embed=True, steps=[{"tap": box.format(sd, "iss-00002")}] * 2),
             base(
                 "refresh",
                 steps=[
@@ -355,31 +360,37 @@ def test_a_box_selects_in_its_own_repository_and_the_panel_keeps_that_context(ou
     assert "is-sel" not in f[tk]["classes"].get("iss-00002", "")
     assert all("is-poff" in c for c in f[tk]["classes"].values()) and f[tk]["classes"]  # the other frames fade
     assert "has-path" in tapped["worldClass"]
+    assert not tapped["panel"]["open"]
+    assert not shots[2]["calls"]
+    tapped = shots[2]
     assert tapped["panel"]["open"]
     detail = next(a for a in tapped["panel"]["foot"] if a["label"] == "詳しい画面")
     assert detail["href"].startswith(f"/r/{sd}/scopes/iss-00002")
     assert tapped["panel"]["marks"] == 1  # the panel's heading reads that repository's structure
     # orca-web's news redraws the panel from current(): still the same repository and structure
-    again = shots[2]
+    again = shots[3]
     assert again["panel"]["marks"] == 1
     assert next(a for a in again["panel"]["foot"] if a["label"] == "詳しい画面")["href"].startswith(
         f"/r/{sd}/scopes/iss-00002"
     )
     # a frame's heading, and its "focus" goes to that repository's graph
-    frame = shots[3]
+    assert not shots[4]["panel"]["open"]
+    frame = shots[5]
     assert "is-sel" in frames(frame)[sd]["classes"].get("epic-00001", "")
     assert any(a["act"] == "focus" and a["focus"] == "epic-00001" for a in frame["panel"]["foot"])
-    assert shots[4]["navigated"] == [f"/r/{sd}/?focus=epic-00001"]
-    assert shots[5]["navigated"] == [f"/r/{tk}/scopes/iss-00003"]  # a double click opens the detail screen
+    assert shots[6]["navigated"] == [f"/r/{sd}/?focus=epic-00001"]
+    assert not shots[7]["panel"]["open"] and shots[8]["panel"]["open"]
+    assert not shots[9]["navigated"] and shots[9]["panel"]["open"]
     # the lines: only the selected repository's lines take the path's classes
     assert any("is-p1" in c or "is-off" in c for c in frames(tapped)[sd]["edgeClasses"])
     assert not any("is-p1" in c or "is-p2" in c or "is-off" in c for c in frames(tapped)[tk]["edgeClasses"])
     # Escape lets go
-    assert not shots[6]["panel"]["open"] and "has-path" not in shots[6]["worldClass"]
+    assert not shots[10]["panel"]["open"] and "has-path" in shots[10]["worldClass"]
+    assert not shots[11]["panel"]["open"] and "has-path" not in shots[11]["worldClass"]
 
 
 def test_the_embedded_panel_keeps_embed(out: dict[str, Any]) -> None:
-    tapped = out["embed"]["shots"][1]
+    tapped = out["embed"]["shots"][2]
     detail = next(a for a in tapped["panel"]["foot"] if a["label"] == "詳しい画面")
     assert detail["href"].startswith(f"/r/{key('spec-dock')}/scopes/iss-00002") and "embed=1" in detail["href"]
 
@@ -397,7 +408,7 @@ def test_the_state_chips_count_every_shown_frame_and_highlight_in_all(out: dict[
     assert expect["ready"] >= 2
     for lane, n in expect.items():
         assert chip(shot, lane) == n, lane
-    lit = out["select"]["shots"][7]
+    lit = out["select"]["shots"][12]
     hl = {k: [i for i, c in r["classes"].items() if "is-hl" in c] for k, r in frames(lit).items()}
     assert hl[key("spec-dock")] and hl[key("taikyohiyou_project")]
 

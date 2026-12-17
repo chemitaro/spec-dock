@@ -36,6 +36,7 @@ export function emptyText(data) {
 const V = {
   opts: { ...DEFAULTS },
   hl: null, // the state chip pressed (blocked, ready, doing, fix, ok, unknown)
+  detailOpen: false,
   sel: null, // the selected Scope ID
   path: null, // {up, down, roots, related} from the scope API for `sel`
   token: 0, // the latest selection; an older answer is dropped
@@ -345,7 +346,12 @@ function closePanel() {
   else if (V.cleanup) {
     V.cleanup = false;
     renderPanel();
-  } else select(null);
+  } else if (V.detailOpen) {
+    const restore = V.el.panel.contains(document.activeElement);
+    V.detailOpen = false;
+    renderPanel();
+    if (restore) refocus(V.sel);
+  }
 }
 
 function closeAgentPanel() {
@@ -471,7 +477,7 @@ function mount(root) {
   };
   V.pn = createScopePanel(V.el.panel, {
     onSelect: (id) => {
-      select(id);
+      select(id, true);
       centerOn(id);
     },
     onClose: closePanel, // the close button and the phone sheet pulled down (iss-00650 D-03)
@@ -522,6 +528,7 @@ function dispose() {
   V.sig = null;
   V.fitted = false;
   V.sel = null;
+  V.detailOpen = false;
   V.path = null;
   V.docState = "loading";
   V.docRevision = null;
@@ -549,6 +556,7 @@ function render(root, ctx) {
   const data = ctx.data;
   const focus = ctx.route.params.get("focus") || null;
   if (!data || !Array.isArray(data.scopes) || !data.scopes.length) {
+    if (V.sel) select(null);
     showEmpty(emptyText(data));
     return;
   }
@@ -702,7 +710,16 @@ function paint() {
   for (const b of V.el.next.querySelectorAll("[data-hl]")) b.setAttribute("aria-pressed", String(!selected && V.hl === b.dataset.hl));
 }
 
-async function select(id) {
+async function select(id, open = false) {
+  if (id && V.sel === id) {
+    if (!V.detailOpen) {
+      V.detailOpen = true;
+      renderPanel();
+      if (isPhone()) keepAbovePanel(id);
+    }
+    return;
+  }
+  V.detailOpen = open;
   V.anim?.finish();
   V.token++;
   V.sel = id;
@@ -716,7 +733,7 @@ async function select(id) {
   if (id) V.hl = null; // the later action wins: a selection replaces the state chip
   paint();
   renderPanel();
-  if (id && isPhone()) keepAbovePanel(id);
+  if (open && isPhone()) keepAbovePanel(id);
   if (!id || !V.ctx) return;
   await loadSelected(id, { keep: false });
 }
@@ -816,7 +833,7 @@ function renderPanel() {
     return;
   }
   const s = V.sel ? byId(V.sel) : null;
-  if (!s) {
+  if (!s || !V.detailOpen) {
     V.pn.hide();
     delete V.el.gx.dataset.panel;
     return;
@@ -831,11 +848,6 @@ function setFocus(id) {
   const base = new URL(V.ctx.route.path, location.origin).pathname;
   V.fitted = false;
   V.ctx.navigate(id ? `${base}?focus=${encodeURIComponent(id)}` : base);
-}
-
-function goDetail(id) {
-  const s = byId(id);
-  if (s) V.ctx.navigate(s.path);
 }
 
 function onClick(event) {
@@ -879,6 +891,7 @@ function onClick(event) {
     if (V.sel) {
       V.token++;
       V.sel = null;
+      V.detailOpen = false;
       V.path = null;
       V.docState = "loading";
       renderPanel();
@@ -893,7 +906,7 @@ function onClick(event) {
   }
   const go = t.closest("[data-goto]");
   if (go) {
-    select(go.dataset.goto);
+    select(go.dataset.goto, true);
     centerOn(go.dataset.goto);
   }
 }
@@ -902,6 +915,12 @@ function onKey(event) {
   if (!V.el) return;
   if (event.key === "Escape") {
     if (V.menu?.isOpen()) return; // the menu's own Esc (view_menu.js) closes it
+    if (V.legend) {
+      V.legend = false;
+      savePrefs();
+      renderLegend();
+      return;
+    }
     if (V.wtPanel) {
       closeWtPanel();
       return;
@@ -917,7 +936,8 @@ function onKey(event) {
     if (V.cleanup) {
       V.cleanup = false;
       renderPanel();
-    } else if (V.sel) select(null);
+    } else if (V.detailOpen) closePanel();
+    else if (V.sel) select(null);
     else if (V.hl) {
       V.hl = null;
       paint();
@@ -940,8 +960,7 @@ function onKey(event) {
   if (target && V.el.view.contains(target) && (event.key === "Enter" || event.key === " ")) {
     event.preventDefault();
     const id = target.dataset.id;
-    if (event.key === "Enter" && V.sel === id) goDetail(id);
-    else select(id);
+    if (!event.repeat) select(id);
   }
 }
 
@@ -982,8 +1001,7 @@ function refit() {
   setCamera(cameraAfter(V.plan.moved, null));
 }
 
-// A tap or click on the graph (pointer events give both): select; on a phone the second tap on the selected box
-// opens its detail screen. PC double click opens it directly (dblclick below).
+// Pointer events handle both clicks and taps. A second press opens the selected Scope's panel.
 function onTap(target) {
   const band = target.closest("[data-cmd-agent]");
   if (band) {
@@ -1001,6 +1019,7 @@ function onTap(target) {
     const all = cleanupOf();
     V.token++;
     V.sel = null;
+    V.detailOpen = false;
     V.path = null;
     V.cmdSel = null;
     V.agentPanel = null;
@@ -1027,7 +1046,7 @@ function onTap(target) {
   // tap (iss-00602 D-01).
   const slot = target.closest(".sd-orca");
   if (slot) {
-    if (V.sel !== id) select(id);
+    select(id, true);
     V.pn?.openAgent(markAgentAt(slot, target));
     V.cmdSel = markAgentAt(slot, target); // its lines stand out (iss-00616 R-06)
     paintCmdSel();
@@ -1037,11 +1056,7 @@ function onTap(target) {
     V.cmdSel = null;
     paintCmdSel();
   }
-  if (isPhone() && V.sel === id) {
-    goDetail(id);
-    return;
-  }
-  if (V.sel !== id) select(id);
+  select(id);
 }
 
 // --- Zoom and pan ------------------------------------------------------------------------------------------
@@ -1366,8 +1381,7 @@ function zoomCenter(f) {
   zoomAt(f, v.clientWidth / 2, v.clientHeight / 2);
 }
 
-// On a phone the summary rises from the bottom: move the selected box into the free part above it, so the second
-// tap can reach it (as the prototype does).
+// Keep the selected box visible above the sheet when it opens.
 function keepAbovePanel(id) {
   const el = V.el.world.querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!el) return;
@@ -1476,11 +1490,6 @@ function bindView() {
     zoomAt,
     zoomCenter,
     fit,
-  });
-  v.addEventListener("dblclick", (e) => {
-    if (isPhone()) return; // phones open the detail with a second tap; a double tap is a zoom gesture there
-    const hit = e.target.closest(".gx-box, .gx-fh");
-    if (hit) goDetail(hit.dataset.id);
   });
 }
 

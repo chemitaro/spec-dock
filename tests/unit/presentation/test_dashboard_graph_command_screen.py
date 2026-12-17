@@ -472,10 +472,11 @@ RUNS: list[dict[str, Any]] = [
         "width": 390,
         "height": 844,
         "steps": [
-            {"tap": '.gx-box[data-id="iss-00024"]'},  # 1
-            {"grab": True},  # 2
-            {"sheet": {"on": ".panel .pn-cover", "dy": -300}},  # 3
-            {"sheet": {"on": ".panel .pn-cover", "dy": -800}},  # 4
+            {"tap": '.gx-box[data-id="iss-00024"]'},
+            {"tap": '.gx-box[data-id="iss-00024"]'},
+            {"grab": True},  # 3
+            {"sheet": {"on": ".panel .pn-cover", "dy": -300}},  # 4
+            {"sheet": {"on": ".panel .pn-cover", "dy": -800}},  # 5
         ],
     },
     {
@@ -1084,8 +1085,9 @@ def test_the_cleanup_panel_moves_on_a_phone_like_the_scope_panel(runs: dict[str,
 def test_the_scope_panel_still_moves_on_a_phone(runs: dict[str, list[dict[str, Any]]]) -> None:
     """iss-00650 R-02: the Scope panel's sheet is what it was."""
     scope = runs["sheet-scope"]
-    assert [_sheet(scope[i]) for i in (1, 2, 3)] == [(True, "half", HALF), (True, "full", FULL), (True, "half", HALF)]
-    assert not scope[4]["panel"]["open"] and scope[4]["selected"] == []
+    assert not scope[1]["panel"]["open"] and scope[1]["selected"] == ["iss-00024"]
+    assert [_sheet(scope[i]) for i in (2, 3, 4)] == [(True, "half", HALF), (True, "full", FULL), (True, "half", HALF)]
+    assert not scope[5]["panel"]["open"] and scope[5]["selected"] == ["iss-00024"]
 
 
 def test_the_wide_panel_does_not_move(runs: dict[str, list[dict[str, Any]]]) -> None:
