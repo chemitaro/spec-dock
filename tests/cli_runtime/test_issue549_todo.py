@@ -1043,3 +1043,67 @@ def test_clear_decision_and_resolution_guards(world: WriteWorld, clock: Clock) -
     assert history[-1]["resolution"]["choice"] == "a"
     code, cleared = todo(world, *update, "--clear-options")
     assert code == 0 and cleared["data"]["result"]["todo"]["history"][:-1] == history
+
+
+@pytest.mark.parametrize("decision", [False, True])
+def test_clear_answer_guards(world: WriteWorld, clock: Clock, decision: bool) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    args = ("--kind", "decide", *DECISION) if decision else ("--kind", "check")
+    task = added(world, "--title", "問", *args)["todo"]["id"]
+    repo = GithubRepository("example", "repo")
+
+    def show() -> dict[str, Any]:
+        return todo(world, "show", task)[1]["data"]["result"]
+
+    def answer(note: str) -> None:
+        assert save_answer(world.catalog, repo, task, note, show()["revision"], recheck=lambda: True).exit_code == 0
+
+    def blocked(*argv: str, error: str = "TODO_ANSWER_STATE") -> None:
+        before = saved_state(world)
+        for flags in ((), ("--dry-run",)):
+            code, payload = todo(world, *argv, *flags)
+            assert code == 3 and payload["error"]["code"] == error, payload
+            assert saved_state(world) == before
+
+    update = ("update", task, "--clear-options")
+    answer("甲")
+    answer("乙")
+    blocked(*update)
+    blocked("update", task, "--clear-recommendation", "--note", "未保存")
+    code, collected = todo(world, "collect", task, "--expect-revision", show()["revision"])
+    assert code == 0
+    first = collected["data"]["result"]
+    old = first["derived"]["collection_id"]
+    assert first["todo"]["history"][first["derived"]["answer_index"]]["note"] == "乙"
+    if decision:
+        blocked(*update, "--note", "未保存")
+        blocked("update", task, "--clear-recommendation")
+    else:
+        before = saved_state(world)
+        code, unchanged = todo(world, *update)
+        assert code == 0 and unchanged["status"] == "unchanged" and saved_state(world) == before
+        code, noted = todo(world, *update, "--note", "確認済み")
+        assert code == 0 and noted["status"] == "succeeded"
+        current = show()
+        assert current["todo"]["history"][:-1] == first["todo"]["history"]
+        assert current["todo"]["history"][-1]["fields"] == []
+        for key in ("answer_state", "answer_index", "collection_id"):
+            assert current["derived"][key] == first["derived"][key]
+    answer("丙")
+    blocked(*update)
+    assert todo(world, "collect", task)[0] == 0
+    latest = show()["derived"]["collection_id"]
+    assert latest != old
+    for action, extras in (("done", ("--by", "agent", "--record", "log.md")), ("cancel", ("--reason", "中止"))):
+        close = (action, task, *extras, "--expect-collection")
+        blocked(*close, old, error="TODO_ANSWER_STALE")
+        assert todo(world, *close, latest)[0] == 0
+        if decision:
+            blocked(*update)
+        assert todo(world, "reopen", task)[0] == 0
+        assert show()["derived"]["collection_id"] == latest
+        blocked(*update, "--title", "変更")
+        if decision:
+            blocked(*update)
