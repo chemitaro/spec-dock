@@ -12,6 +12,33 @@ ID: "iss-00812"
 
 ## Outcome
 
+2026-12-17 Phase A は spec-review 第1回合格。本人の C1〜C4、回答1・2と第8版に合わせ、畳んだ相手と子が同列でも表内を通す条件、選択中だけの灰色の依存矢印と黄色い統括線を定義した。812 は指揮ペアの選択、813 は点への接続と曲線を担当する。実装は811のマージ後に1人で2手順。版更新は含まない。
+
 ## Verification
 
+- 統括指定の phase_a_base と審査対象は `8fa924ce41fea3faaa64f200ae96da312c14591a`、ブランチ `chemitaro/iss-00812`。811 待ちで work start なし。作業側 active show は CANONICAL_NOT_LINKED。指定の main checkout を --project に scope show で親と対象を確認し、scope check iss-00812 は standard、valid、エラー・警告0。手動の CLI はサービス管理3種の身代わりを PATH 先頭で確認した。
+- 作業ツリーは審査前後 clean、基点からの Git 差分なし。実装・pytest・実ブラウザー受け入れ・最終審査は未実施。本人判断の未決事項なし。
+
+## レビュー記録
+
+審査記録の基準ディレクトリは `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00812/.workbench/spec-review/iss-00812`。review-run 0.5.0。各 packet は出力先だけを分け、CUE 3件を固定した。説明 HTML は scope check で検査。元の discussions、見本、説明 HTML、報告は送付対象外。
+
+| ファイル | SHA-256 |
+| --- | --- |
+| `requirement.cue` | `17ebe61e893e7306caf36f3119195d4e5314a11f496644b525b1b8a80ffdd6f1` |
+| `design.cue` | `c1750250beb9719f6523317ce428078059f0958dd3eb3305be8148c66c12c586` |
+| `plan.cue` | `697bc4a63a3ec7c86be20e74f381596f9c37a82e85c204efebde1eb7133e8103` |
+| `explanation.html` | `a877416a89f87c30e792237e7dbcecba98065acb2fe62d97dd2b80d1bf22a3a1` |
+| `packet.json` | `8d7548234e227754e400e4031b28d1b0213ebea707a30fdff69c581db9655333` |
+| `secondary/packet.json` | `4ff05c5287b777eb946c17738fe5173a61fad3a2b8bfe1a4d88f8f19dc0f26ea` |
+| `gemini-packet.json` | `1bb6305cb5346e0d9a4002f596c47ae0dd1ce5779a814c1bc23ab770bbac9005` |
+
+- anthropic claude-opus-5-5 high は `round-1.json`、openai gpt-6.3-astra high は `secondary/round-1.json`。ともに自動で subscription に切替、exit 0。各 meta と latest が一致し、validate-review.py で再検証して pass。
+- Google Gemini 4 Neon は未取得。専用 Chrome Beta、ログイン、Neon、Desktop Commander のブリッジを確認。初回 preview は plan の保存前に停止し予約を取消。自動保存後の再準備で canonical_head `25c2d501fecf74cffb5f800518183f7901d8e200`、全3件の git_blob と SHA-256、manifest、prompt、全コピーを照合し承認1回。下位 CLI の試行は sent / STALLED、Desktop Commander のチップを確認。依頼 `rr-2fe09f525175417bb068e2094217c31a-spec-r1-google` の `gemini/state.json` と `gemini/failed-runs/` を引き継ぐ。共有カタログの HEAD は進んだが対象3件の blob と作業側 digest は不変。停止原因は断定しない。
+
+主審と通常追加の P0・P1 は各0件。主審の P2 は凡例の色と説明、T-04 の 813 合流後の確認時期、P3 は見本の所在。通常追加の P2 は凡例の色（重複）。情報として記録し審査対象は変更していない。
+Gemini は late=true、follow_up=[]。検証済み回答なし。予約の gate は stalled、run と recover はともに exit 20、worktree_changed、sent unknown。再送なし。台帳を残し、後着した重大指摘候補は当初の対象と照合して統括へ引き継ぐ。
+
 ## Residual Risks / Follow-ups
+
+見本の基準位置は `/Volumes/990p2t/workspace/company-os/tools/spec-dock/.workbench/coordinate/gantt-layout`。T-04 の閉じた帯の点どうしの再確認は 813 合流後。812 単体では対象ペアと現行で接続可能な線を確認する。実装時は 811 合流後の選択処理と試験を照合する。
