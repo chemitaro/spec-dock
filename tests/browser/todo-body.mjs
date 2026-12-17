@@ -152,8 +152,19 @@ function intercept(p, s) {
     errors.push("unexpected popup request " + url);
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
   }
-  if (host && url === host && method === "GET" && p.resourceType === "Document" && p.frameId === target)
+  if (host && url === host && method === "GET" && p.resourceType === "Document" && p.frameId === target) {
+    if (scenario === "framed") {
+      // A static same-origin parent leaves the real dashboard shell intact in the child.
+      const html = `<link rel="icon" href="data:,"><iframe src="${path}/${data}"></iframe>`;
+      return send("Fetch.fulfillRequest", {
+        requestId: p.requestId,
+        responseCode: 200,
+        responseHeaders: [{ name: "Content-Type", value: "text/html" }],
+        body: Buffer.from(html).toString("base64"),
+      }, s);
+    }
     return send("Fetch.continueRequest", { requestId: p.requestId }, s);
+  }
   if (scenario === "old" && url === base + "/assets/views/todos/frame.js")
     return sleep(100).then(() => send("Fetch.continueRequest", { requestId: p.requestId }, s));
   if (missing === "silent" && url === base + "/todo-body") return;
@@ -229,9 +240,10 @@ const path = "/r/github.com/example/repo/todos";
 async function openDetail(id) {
   if (!embedded) return go(path + "/" + id);
   if (scenario === "framed") {
-    await go(path);
-    await evaluate(`document.body.innerHTML='<iframe src="${path}/${id}"></iframe>'`, null);
-    await until("parent !== self && !location.search && document.readyState === 'complete'");
+    host = base + "/test-host";
+    await send("Page.navigate", { url: host });
+    await until(`parent !== self && parent.location.origin === location.origin &&
+      location.pathname === ${JSON.stringify(path + "/" + id)} && !location.search && document.readyState === 'complete'`);
     return;
   }
   // A real second loopback origin exercises frame-ancestors on both descendants.
