@@ -169,11 +169,15 @@ export function paintSelection(root, chart, layout, n, detail) {
 // Hidden endpoints retain their display column. Only unrouteable pairs use the unnumbered annex.
 function endpoints(chart,world,elements,bundles) {
   const exceptions = [], slots = new Map();
+  // A folded scope shares its box with descendants in the same column.
+  const sharesBox = (row,col) => (row.n?.kind==="initiative" || row.n?.kind==="epic") &&
+    col===(row.n.col ?? chart.axis.max);
+  const collides = (row,col) => !sharesBox(row,col) && col===(row.n?.col ?? chart.axis.max);
   const routes = bundles.map((bundle,key)=>{
     const {from,to,a,b,edges} = bundle, edge = edges[0];
     const first = chart.byNumber.get(edge.from).col ?? chart.axis.max;
     const last = chart.byNumber.get(edge.to).col ?? chart.axis.max;
-    const collision = (a && first===(from.n?.col ?? chart.axis.max)) || (b && last===(to.n?.col ?? chart.axis.max));
+    const collision = (a && collides(from,first)) || (b && collides(to,last));
     const reason = from===to ? "同じ集約先" : collision ? "本人と同じ位置" : first>=last ? "順序未定" : "";
     const route = {bundle,key,reason};
     if (reason) {
@@ -182,7 +186,7 @@ function endpoints(chart,world,elements,bundles) {
       exceptions.push(`<div class="gt-pair" data-pair="${key}">${label("from",from)}${label("to",to)}${reason}</div>`);
     } else {
       for (const [row,hidden,stage] of [[from,a,first],[to,b,last]]) {
-        if (!hidden) continue;
+        if (!hidden || sharesBox(row,stage)) continue;
         if (!slots.has(row)) slots.set(row,new Set());
         slots.get(row).add(stage);
       }
@@ -200,7 +204,7 @@ function endpoints(chart,world,elements,bundles) {
   for (const r of routes) {
     const {from,to,a,b}=r.bundle;
     const end = (row,hidden,stage,side)=>r.reason ? annex.querySelector(`[data-proxy="${r.key}-${side}"]`) :
-      elements.get(row.key).querySelector(hidden ? `[data-proxy="${stage}"]` : ".gt-end");
+      elements.get(row.key).querySelector(hidden && !sharesBox(row,stage) ? `[data-proxy="${stage}"]` : ".gt-end");
     r.start=end(from,a,r.first,"from");
     r.finish=end(to,b,r.last,"to");
   }
