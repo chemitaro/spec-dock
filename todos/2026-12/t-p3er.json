@@ -3,9 +3,9 @@
   "id": "t-p3er",
   "title": "工程表の直し（決定21）の実際の画面：このまま 0.9.18 に出すか、先に直すか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-16T15:13:53Z",
-  "updated_at": "2026-12-16T15:13:53Z",
+  "updated_at": "2026-12-17T01:01:20Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -40,7 +40,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T01:01:20Z",
+    "by": "human",
+    "role": null,
+    "choice": "release",
+    "note": "12/17 本人がチャットで回答：工程表が見えるようになった。使いながら直していく（0.9.18で出し、直しは次の版以降）",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-16T15:13:53Z",
@@ -49,6 +56,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T01:01:20Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "12/17 本人がチャットで回答：工程表が見えるようになった。使いながら直していく（0.9.18で出し、直しは次の版以降）",
       "fields": []
     }
   ]
