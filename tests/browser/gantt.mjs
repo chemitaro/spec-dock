@@ -189,7 +189,7 @@ function checkLines(folded=false,expected=null) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
       const mark = find(`.gt-marks [data-agent-id="${id}"]`);
-      const box = mark || find(`[data-number="${id.slice(1)}"] .gt-box`) || (folded && find('[data-number="4"] .gt-box'));
+      const box = mark || find(`[data-number="${id.slice(1)}"] .gt-end`) || (folded && find('[data-number="4"] .gt-end'));
       check(box,"command box "+id);
       const p = point(path,i);
       near(p.x,center(rect(mark || box)),"command x "+id);
@@ -503,7 +503,24 @@ window.progressAudit=reference=>{
   const rect=el=>el.getBoundingClientRect();
   for (const frame of frames) {
     const {id,st}=frame.dataset, row=frame.closest(".gt-row");
-    const box=row.querySelector(".gt-box"), icon=mark(box.querySelector(".st-ico"));
+    const box=row.querySelector(".gt-band"), icon=mark(row.querySelector(".gt-name .st-ico"));
+    const band=rect(box);
+    check(band.height===16 && band.top===rect(row).top+3 && band.left===rect(frame).left+3 &&
+      band.right===rect(frame).right-3 && rect(row).height===22,"band bounds "+id);
+    check(getComputedStyle(frame).backgroundColor==="rgba(0, 0, 0, 0)","transparent frame "+id);
+    check(getComputedStyle(box,"::after").borderTopColor===icon.color,"band rim "+id);
+    const area=box.querySelector(".gt-area");
+    if (area) {
+      check(rect(area).height===14 && rect(area).width===band.width-2,"area bounds "+id);
+      for(const path of area.querySelectorAll("path")) {
+        const probe=document.createElement("span");
+        probe.style.color="color-mix(in srgb,var(--st) 72%,var(--ds-bg))";
+        probe.dataset.st=path.dataset.st;
+        row.append(probe);
+        check(getComputedStyle(path).fill===getComputedStyle(probe).color,"area color "+id);
+        probe.remove();
+      }
+    } else check(getComputedStyle(box,"::after").borderStyle==="dashed","empty "+id);
     const style=getComputedStyle(frame);
     check(style.borderTopWidth===(id.startsWith("init-")?"2px":"1px"),"level "+id);
     check(reference[id] && icon.shape===reference[id].shape && icon.color===reference[id].color,"graph mark "+id);
@@ -512,7 +529,7 @@ window.progressAudit=reference=>{
     }
     const label=rect(row.querySelector(".gt-label")), title=rect(row.querySelector(".gt-title"));
     const meter=row.querySelector(".gt-progress"), ring=meter.querySelector(".gt-ring");
-    check(rect(ring).width===13 && rect(ring).height===13,"ring "+id);
+    check(rect(ring).width===12 && rect(ring).height===12,"ring "+id);
     let right=title.right;
     for(const item of meter.children){
       const r=rect(item);

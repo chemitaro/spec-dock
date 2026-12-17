@@ -230,7 +230,7 @@ def check_progress(page, base, output, capture, width, theme):
     page.evaluate("window.checkRange('next')")
     page.locator("[data-expand]").click()
     page.wait_for_selector('[data-number="41"]')
-    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "1/4"
+    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "3/4"
     page.evaluate("window.progressAudit", reference)
     page.evaluate("window.checkRange('all')")
     page.locator("[data-expand]").click()

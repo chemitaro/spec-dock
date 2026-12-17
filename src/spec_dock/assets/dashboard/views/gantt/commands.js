@@ -48,7 +48,7 @@ export function paintCommands(root, ctx, layout, live, motion) {
   const origin = world.getBoundingClientRect(), spots = new Map();
   for (const n of byKey.values()) {
     const el = elements.get(n.id);
-    const r = measure(el.querySelector(".gt-box"), origin);
+    const r = measure(el.querySelector(".gt-end"), origin);
     Object.assign(n,{x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h});
     const slot = el.closest(".gt-unit").querySelector(".gt-marks");
     if (!slot || held) continue;

@@ -25,7 +25,16 @@ export function accept(doc, data, range) {
   if (doc.revision !== data.revision) throw Error("構造の図と同期待ちです");
   const { nodes, edges, focus } = doc.gantt;
   requireValid(Array.isArray(nodes) && Array.isArray(edges) && Array.isArray(focus));
-  const byId = new Map(data.scopes.map(s => [s.id, s]));
+  requireValid(available({data,repository:doc.repository}) && data.snapshot.fetched_at === doc.snapshot.fetched_at);
+  const byId = new Map();
+  const numbers = new Set();
+  for (const s of data.scopes) {
+    requireValid(string(s?.id) && !byId.has(s.id) && positive(s.number) && !numbers.has(s.number)
+      && ["initiative","epic","issue"].includes(s.kind) && ["ready","doing","blocked","unknown","done"].includes(s.state)
+      && /^(init|epic|iss)-[0-9]+$/.test(s.id));
+    byId.set(s.id,s);
+    numbers.add(s.number);
+  }
   const byNumber = new Map();
   const scopes = new Set();
   for (const n of nodes) {
@@ -39,7 +48,7 @@ export function accept(doc, data, range) {
     }
     const s = byId.get(n.id), r = n.readiness, m = n.summary;
     requireValid(string(n.id) && /^(init|epic|iss)-[0-9]+$/.test(n.id) && s?.number === n.number && s.kind === n.kind && ["initiative","epic","issue"].includes(n.kind)
-      && ["ready","doing","blocked","unknown","done"].includes(n.state) && string(n.reason?.text)
+      && n.state === s.state && string(n.reason?.text)
       && string(n.reason.code) && list(n.reason.numbers, positive) && bool(n.keep_visible) && list(n.cleanupCodes, string)
       && r?.number === n.number && r.scope_id === n.id && string(r.state) && bool(r.ready) && bool(r.in_progress)
       && list(r.blockers, b => positive(b?.number) && string(b.role)) && list(r.unknown, u => string(u?.code) && string(u.message)));
