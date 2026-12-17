@@ -88,3 +88,9 @@ chemitaro/iss-00789、基点 8fa924ce41fea3faaa64f200ae96da312c14591a clean、3�
 
 - D-03 の起点はビュー内。app.js が別 repo に location.assign で移動してメモリを破棄するため、横断から別文書に渡る瞬間だけ history.pushState と reload で許可済みフィルタを渡し、新しいビューの初期化で replaceState(null) して消す。Navigation API の state は実測で遷移後 null だった。任意の戻り URL、Web Storage、共通 JS/CSS・HTTP の変更なし。直接開くと個別。再読込前に新文書の初期化が失敗すれば履歴にフィルタが残り得る。
 - 見本8枚の SHA-256 は Phase A と一致。実測は使い捨てのデータで、見本と同じ指定箇所を比較。幅ごとの配置と色・枠・折返しを確認、文面・データ・共通ヘッダー・回答側は異なる。見本の外部保管と Epic の割当表は統括所管のまま。ブラウザーなしの skip は合格根拠にしていない。担当は決定1〜4・9と8のページ、次の未回答、帯の取付位置。回答処理と帯の中身は784。dogfood への静的更新なし。
+
+### Phase B 完了
+
+S-04 commit / HEAD 7517d881b136c4e00b76155c91db91e13136f5f2、作業ツリー clean。基点からの git diff --check は exit 0。変更は src/spec_dock/assets/dashboard/views/{todos.js,todos.css,todos/logic.js}、tests/browser/todo-body.mjs、tests/integration/test_dashboard_todo_body.py、tests/unit/{application/test_dashboard_todos.py,infra/test_dashboard_todos_js.py}。仕様3件は不変。
+
+同じ HEAD で TODO_SHOTS を上記 shots の絶対パスに設定し、uv run pytest tests/ を1回実行。6753 passed、7 skipped、4824.75秒、exit 0。skip は tests/cli_runtime/test_help_completion_vnext.py、実 Chrome の todo は14件全て合格。logs/full、logs/full-exit、logs/full-head と shots/ を保持。Phase C ゲートと公開は統括担当。
