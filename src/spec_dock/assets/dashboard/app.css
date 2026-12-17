@@ -193,7 +193,7 @@ svg.ds-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentCo
 .tab .ds-icon { font-size: 16px; }
 .tab:hover { color: var(--ds-text); }
 .tab[aria-selected="true"] { color: var(--ds-accent-strong); }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 2px; background: var(--ds-accent); }
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; border-radius: 2px; background: var(--ds-accent); }
 .top__right { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .search-slot:empty { display: none; }
 .iconbtn { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--ds-text-2); font-size: 18px; }
