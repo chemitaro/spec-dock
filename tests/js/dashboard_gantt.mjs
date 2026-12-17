@@ -220,9 +220,11 @@ assert.equal(parentRow(41).querySelectorAll(".gt-area path").length,1);
 assert.equal(parentRow(41).querySelector(".gt-area path").dataset.st,"doing");
 const three=structuredClone(examples.counts);
 three.structure.scopes=three.structure.scopes.filter(n=>n.number<=5);
+three.structure.scopes.find(s=>s.number===2).children=["iss-00003","iss-00004","iss-00005"];
 for(const span of ["all","next"]) {
   const g=three[span].gantt;
   g.nodes=g.nodes.filter(n=>n.number<=5);
+  g.nodes.find(n=>n.number===2).summary.counts.unknown=0;
   g.focus=g.focus.filter(f=>f.number<=5);
   for(const f of g.focus) for(const key of ["indirect","childrenOfPrerequisites"]) f[key]=f[key].filter(n=>n<=5);
   await show(three,span);
@@ -262,6 +264,13 @@ function cloneScope(source,number,parent) {
   Object.assign(n,{number,id,parent});
   Object.assign(n.readiness,{number,scope_id:id});
   Object.assign(scope,{number,id,parent_id:scopes.find(s=>s.number===parent).id});
+  if (n.summary) {
+    n.summary.counts={open:0,completed:0,"not-planned":0,unknown:0};
+    n.summary.empty=true;
+  }
+  const summary=wire.nodes.find(v=>v.number===parent).summary;
+  summary.counts.open++;
+  summary.empty=false;
   scopes.push(scope);
   wire.nodes.push(n);
   wire.focus.push({number,direct:[],indirect:[],childrenOfPrerequisites:[]});
@@ -289,6 +298,9 @@ for(const parent of ["epic-00002","init-99999","iss-00003",null]) {
   const broken=structuredClone(band);
   broken.structure.scopes.find(s=>s.number===2).parent_id=parent;
   broken.now.gantt.nodes.find(n=>n.number===2).parent=null;
+  const summary=broken.now.gantt.nodes.find(n=>n.number===1).summary;
+  summary.counts.open=0;
+  summary.empty=true;
   await show(broken);
   checkProgress(1,"0/0");
   checkProgress(2,"0/1");
@@ -610,8 +622,26 @@ await tick();
 assert.equal(root.innerHTML,disposed);
 timed.stop();
 
-// Compare every bundle with the independent wire representation, including folded peers.
 const { accept } = await load("views/gantt/data.js");
+for (const omitted of [[12],[12,13],[32,33]]) {
+  const {structure,now}=structuredClone(examples.progress);
+  structure.scopes=structure.scopes.filter(s=>!omitted.includes(s.number));
+  // Even a matching truncated children list cannot override the Gantt summary.
+  if (omitted[0]===12) structure.scopes.find(s=>s.number===11).children=
+    structure.scopes.filter(s=>s.parent_id==="epic-00011").map(s=>s.id);
+  assert.throws(()=>accept(now,structure,"now"),/形式/);
+  gantt.dispose();
+  ctx.data=structure;
+  render();
+  await answer(now);
+  assert.ok(root.querySelector("[data-retry]"));
+  assert.equal(root.querySelector(".gt-ring"),null);
+  ctx.data=examples.progress.structure;
+  await click("[data-retry]");
+  await answer(examples.progress.now);
+  checkProgress(10,"2/2");
+}
+assert.doesNotThrow(()=>accept(examples.progress.now,examples.progress.structure,"now"));
 for (const change of [
   d=>d.scopes.push(d.scopes[0]), d=>d.scopes[0].kind="other", d=>d.scopes[0].state="bad",
   d=>d.snapshot.fetched_at="earlier", d=>d.repository="other",
@@ -620,6 +650,7 @@ for (const change of [
   change(data);
   assert.throws(()=>accept(band.now,data,"now"),/形式/);
 }
+// Compare every bundle with the independent wire representation, including folded peers.
 const { prepare, visible } = await load("views/gantt/rows.js");
 const { indexEdges, selection } = await load("views/gantt/selection.js");
 for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643]]) {

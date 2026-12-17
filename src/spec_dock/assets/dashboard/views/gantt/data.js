@@ -35,6 +35,15 @@ export function accept(doc, data, range) {
     byId.set(s.id,s);
     numbers.add(s.number);
   }
+  // The summary includes direct children outside the current range.
+  const direct = new Map();
+  for (const child of byId.values()) {
+    // A hidden Epic has no summary. Check references only, never infer parentage.
+    requireValid(list(child.children, id => byId.has(id)));
+    const parent = byId.get(child.parent_id);
+    if (parent && parent.kind === ({issue:"epic", epic:"initiative"})[child.kind])
+      direct.set(parent.id, (direct.get(parent.id) ?? 0) + 1);
+  }
   const byNumber = new Map();
   const scopes = new Set();
   for (const n of nodes) {
@@ -56,6 +65,8 @@ export function accept(doc, data, range) {
     else requireValid(bool(m?.empty) && bool(m.closing) && stage(m.minStage) && stage(m.maxStage)
       && Number.isSafeInteger(m.unplaced) && ["open","completed","not-planned","unknown"].every(k =>
         Number.isSafeInteger(m.counts?.[k]) && m.counts[k] >= 0));
+    if (m) requireValid((direct.get(n.id) ?? 0) ===
+      m.counts.open + m.counts.completed + m.counts["not-planned"] + m.counts.unknown);
     scopes.add(n.number);
   }
   for (const n of nodes) if (n.parent !== null) {
