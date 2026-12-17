@@ -296,9 +296,12 @@ function todosTab({ ctx, scope, doc }) {
     items.length
       ? `<div class="sd-table-wrap"><table class="sd-table" data-todos><thead><tr><th>人のタスク</th><th>期限</th><th>種類</th>${withBlocks ? "<th>止めている Scope</th>" : ""}</tr></thead><tbody>${items
           .map((item) => {
-            const due = dueWords(item.due, { overdue: item.overdue });
+            const closed = ["done", "cancelled"].includes(item.effective_status);
+            const pending = !closed && item.answer_state === "pending";
+            const label = closed ? "" : pending ? " 回答済み・回収待ち" : item.answer_state === "collected" ? " 回収済み・対応中" : "";
+            const due = dueWords(item.due, { overdue: item.overdue, closed: closed || pending });
             const blocks = withBlocks ? `<td>${(item.blocks || []).map((target) => `<span class="ds-docid">${esc(target)}</span>`).join(" ")}</td>` : "";
-            return `<tr data-overdue="${item.overdue ? 1 : 0}"><td><a data-nav href="${esc(ctx.href(todoPath(item.repository, item.id)))}"><span class="ds-docid">${esc(item.id)}</span>${esc(item.title)}</a></td><td><span class="sd-due" data-tone="${due.tone}">${icon(due.tone === "danger" ? "alert" : "clock")}${esc(due.text)}</span></td><td>${esc(KIND_WORDS[item.kind] ?? item.kind ?? "")}</td>${blocks}</tr>`;
+            return `<tr data-overdue="${item.overdue ? 1 : 0}"><td><a data-nav href="${esc(ctx.href(todoPath(item.repository, item.id)))}"><span class="ds-docid">${esc(item.id)}</span>${esc(item.title)}</a>${label}</td><td><span class="sd-due" data-tone="${due.tone}">${icon(due.tone === "danger" ? "alert" : "clock")}${esc(due.text)}</span></td><td>${esc(KIND_WORDS[item.kind] ?? item.kind ?? "")}</td>${blocks}</tr>`;
           })
           .join("")}</tbody></table></div>`
       : `<p class="sd-col__empty">ない</p>`;

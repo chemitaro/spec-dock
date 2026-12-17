@@ -355,3 +355,22 @@ def test_list_has_decision_data_without_fetching_details(env: Env, path: str) ->
     decision, old = (item["todo"] for item in doc["items"])
     assert decision["options"] == options and decision["recommendation"] == recommendation
     assert not old["options"] and not old["recommendation"]
+
+
+def test_answer_still_blocks_without_exposing_text_in_scope(env: Env) -> None:
+    path = put(env.r, "t-0001", due=PAST, scopes={"related": [], "blocks": ["iss-00003"]})
+    record = transition(
+        json.loads(path.read_bytes()),
+        "answer",
+        now="2026-11-04T11:00:00Z",
+        by="human",
+        role=None,
+        note="private-answer",
+    )
+    path.write_bytes(encode(record))
+    for prefix in ("/api/v1", "/api/v1/r/github.com/o/r"):
+        assert ids(env.json(prefix + "/todos?status=answered")[1]) == ["t-0001"]
+        assert ids(env.json(prefix + "/todos")[1]) == []
+    (item,) = env.json("/api/v1/r/github.com/o/r/scopes/iss-00003")[1]["todos"]["blocking"]
+    assert item["answer_state"] == "pending" and not item["overdue"]
+    assert "private-answer" not in str(item)

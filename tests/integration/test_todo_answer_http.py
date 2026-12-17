@@ -5,12 +5,19 @@ from __future__ import annotations
 from http.client import HTTPResponse
 import json
 import socket
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from urllib.request import urlopen
 
 import pytest
 
+from spec_dock.runtime.application import todo_common
+from spec_dock.runtime.domain.canonical_sync_state import RegistryEntry, SyncRegistry
+from spec_dock.runtime.infra.canonical_registry import write_registry_locked
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
+from tests.cli_runtime.test_issue549_todo import Clock, added, todo
+from tests.support.canonical_writes import WriteWorld
+from tests.support.dashboard_site import sample, write_snapshot
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -91,3 +98,127 @@ def test_payload(listener: int) -> None:
         assert post(listener, body=body)[0] == 400
     for text in (" ", "\0", "\ud800", None):
         assert post(listener, body=json.dumps({"text": text, "revision": "a" * 64}).encode())[0] == 400
+
+
+@pytest.fixture
+def linked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> Iterator[tuple[WriteWorld, DashboardServer]]:
+    world = WriteWorld.create(tmp_path, monkeypatch, capsys)
+    monkeypatch.setattr(todo_common, "utc_now", Clock())
+    state = tmp_path / "dashboard"
+    entry = RegistryEntry(str(world.catalog), str(world.main), "github.com/example/repo", "git", "2026-11-01T00:00:00Z")
+    write_registry_locked(state, SyncRegistry(None, (entry,)))
+    write_snapshot(state, sample("github.com/example/repo"))
+    server = DashboardServer(state, port=0, probe=Probe(None))
+    server.start()
+    try:
+        yield world, server
+    finally:
+        server.stop()
+
+
+def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
+    world, server = linked
+    first = added(world, "--title", "問い")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    path = world.catalog / first["path"]
+    before = len(world.changesets())
+    text = "  甲\n😃 \n"
+    body = json.dumps({"text": text, "revision": first["revision"]}).encode()
+    status, raw = post(server.port, route, body)
+    assert status == 200, raw
+    saved = json.loads(raw)
+    assert saved["revision"] != first["revision"]
+    assert saved["todo"] == json.loads(path.read_bytes())
+    assert saved["todo"]["history"][-1]["note"] == text
+    assert saved["todo"]["status"] == "answered"
+    assert saved["todo"]["resolution"] is None
+    with urlopen(f"http://127.0.0.1:{server.port}" + route.removesuffix("/answer"), timeout=10) as response:
+        assert json.load(response)["revision"] == saved["revision"]
+    assert todo(world, "show", key)[1]["data"]["result"]["revision"] == saved["revision"]
+    assert post(server.port, route, body)[0] == 409
+    assert len(world.changesets()) == before + 1
+
+
+def test_target_and_failure(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+
+    from spec_dock.runtime.application import canonical_catalog
+    from spec_dock.runtime.infra.canonical_registry import read_registry, registry_path
+    from spec_dock.runtime.infra.dashboard_store import hide_repository
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+    from tests.support.dashboard import NOW
+
+    world, server = linked
+    first = added(world, "--title", "問い")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    path = world.catalog / first["path"]
+    state = server.state_root
+    snapshot = path.read_bytes(), world.changesets()
+    body = json.dumps({"text": "private-answer", "revision": first["revision"]}).encode()
+
+    def rejected(code: int) -> None:
+        status, raw = post(server.port, route, body)
+        assert status == code and b"private-answer" not in raw
+        assert snapshot == (path.read_bytes(), world.changesets())
+
+    registry = read_registry(state)
+    (entry,) = registry.catalogs
+    assert server.site.lookup("github.com", "example", "repo")[0] == "visible"
+    registry_path(state).write_text("{")
+    rejected(503)
+    write_registry_locked(state, SyncRegistry(None, ()))
+    rejected(404)
+    write_registry_locked(state, registry.with_entry(replace(entry, catalog=str(world.main / "duplicate"))))
+    rejected(409)
+    write_registry_locked(state, registry)
+    marker = world.main / "spec-dock/.agent/experiment.json"
+    marker.parent.mkdir(exist_ok=True)
+    marker.write_text("{}")
+    rejected(409)
+    marker.unlink()
+    conflict = path.with_name(key + ".conflict-copy.json")
+    conflict.write_bytes(snapshot[0])
+    rejected(409)
+    conflict.unlink()
+    original = canonical_catalog.require_writable_format
+
+    def hide(catalog: Path) -> None:
+        original(catalog)
+        hide_repository(state, GithubRepository("example", "repo"), now=NOW)
+
+    monkeypatch.setattr(canonical_catalog, "require_writable_format", hide)
+    rejected(404)
+
+
+@pytest.mark.parametrize("point", ["before", "after", "changeset"])
+def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, point: str) -> None:
+    from spec_dock.runtime.application import canonical_catalog
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+    from spec_dock.runtime.infra.todo_store import TodoStore
+
+    world, server = linked
+    first = added(world, "--title", "問い")
+    path = world.catalog / first["path"]
+    before = path.read_bytes(), len(world.changesets())
+    original = TodoStore.write_replace
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        if point == "changeset":
+            raise OSError("private-answer")
+        if point == "after":
+            original(*args, **kwargs)
+        raise FilePublicationIncomplete("private-answer", confirmed=point == "after")
+
+    if point == "changeset":
+        monkeypatch.setattr(canonical_catalog, "write_changeset", fail)
+    else:
+        monkeypatch.setattr(TodoStore, "write_replace", fail)
+    body = json.dumps({"text": "private-answer", "revision": first["revision"]}).encode()
+    status, raw = post(server.port, ROUTE.replace("t-0001", first["todo"]["id"]), body)
+    assert status == 503 and b"private-answer" not in raw
+    assert (path.read_bytes() != before[0]) == (point != "before")
+    assert len(world.changesets()) == before[1] + int(point == "after")

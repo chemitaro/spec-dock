@@ -145,6 +145,7 @@ class Annotations:
             "overdue": state["overdue"],
             "due_soon": state["due_soon"],
             "effective_status": state["effective_status"],
+            "answer_state": state["answer_state"],
             "blocks": _scopes(record, "blocks"),
             "related": _scopes(record, "related"),
         }
@@ -192,6 +193,10 @@ class DashboardTodos:
             ),
             None,
         )
+
+    def invalidate(self, catalog: Path) -> None:
+        with self._lock:
+            self._cache.pop(str(catalog), None)
 
     def read(self, catalog: Path, main_checkout: str) -> CatalogRead:
         key = (files_signature(catalog), _signature(user_config_path()))

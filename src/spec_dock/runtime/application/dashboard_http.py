@@ -1,8 +1,7 @@
 """Routing and responses of the dashboard server (iss-00529 D-04〜D-07; Epic D-03, D-09, D-15, D-18).
 
-`DashboardHttp.handle(Request) -> Response` has no socket, so every route and header is tested directly. The
-server only reads: GitHub, the catalog, the repository and the registry are never written. The one write is a
-"seen" record, accepted only from the dashboard's own pages (exact Origin, a fixed header, JSON).
+`DashboardHttp.handle(Request) -> Response` has no socket, so every route and header is tested directly. Writes are
+limited to seen marks and versioned answers from the dashboard itself.
 
 Isolation of HTML materials (Epic D-09, #527 P-3/P-4): every response under `/r/…/files/` carries
 `sandbox allow-scripts allow-popups` without `allow-same-origin` and the embedding `frame-ancestors`, so a
@@ -22,7 +21,8 @@ import stat
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
-from spec_dock.runtime.application.dashboard_answer import admission, answer_input, answer_route
+from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
+from spec_dock.runtime.application.dashboard_answer import AnswerFailure, admission, answer_input, answer_route, publish
 from spec_dock.runtime.application.dashboard_documents import (
     ScopeDocuments,
     document_details,
@@ -256,7 +256,16 @@ class DashboardHttp:
                 args = answer_input(parts, request.body)
                 if request.query or length != len(request.body) or args is None:
                     return self._plain(400, "invalid answer")
-                return self._plain(405, "method not allowed")
+                try:
+                    return self._json(200, publish(self.site, parts, *args))
+                except AnswerFailure as failure:
+                    return self._error(
+                        failure.status, failure.code, "回答先と履歴を確認してください。", "spec-dock todo check"
+                    )
+                except (CanonicalCommandError, OSError, ValueError, RuntimeError):
+                    return self._error(
+                        503, "TODO_WRITE_INCOMPLETE", "保存結果を確認してください。", "spec-dock canonical status"
+                    )
             if len(parts) == 7 and parts[:3] == ["api", "v1", "r"] and parts[6] == "seen":
                 return self._seen(request, parts[3], parts[4], parts[5])
             response = self._plain(405, "method not allowed")
@@ -590,7 +599,7 @@ class DashboardHttp:
             return self._error(
                 400,
                 "DASHBOARD_TODO_FILTER_INVALID",
-                f"status {error} is not one of open, snoozed, done, cancelled, all",
+                f"status {error} is not one of open, answered, snoozed, done, cancelled, all",
             )
         todos = self.site.todos
         if site is None:
