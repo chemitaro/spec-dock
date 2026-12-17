@@ -278,7 +278,14 @@ RUNS: list[dict[str, Any]] = [
             {"summary": OTHER},  # 2: "ほかの場所" above every frame: the frames move, the top-most stays on the screen
         ],
     },
-    {"name": "otherFirst", "orca": {"summary": FLAT}, "repos": REPOS, "docs": DOCS, "steps": [{"summary": OTHER}]},
+    {
+        "name": "otherFirst",
+        "styled": True,
+        "orca": {"summary": FLAT},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [{"summary": OTHER}],
+    },
     {
         "name": "bandKid",
         "orca": {"summary": FLAT},

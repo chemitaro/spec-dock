@@ -91,7 +91,8 @@ hooks.rect = (el) =>
       : null;
 const realNow = performance.now.bind(performance);
 let skew = 0;
-performance.now = () => realNow() + skew;
+let frozen = null;
+performance.now = () => (frozen ?? realNow()) + skew;
 let observers = [];
 globalThis.ResizeObserver = class {
   constructor(fn) {
@@ -286,6 +287,7 @@ async function step(root, s, ctx) {
 const runs = {};
 for (const r of request.runs || []) {
   run = structuredClone(r);
+  frozen = run.frozenClock ? realNow() : null;
   room = { ...(run.view ?? { width: 1440, height: 900 }) };
   reduced = !!run.reduced;
   observers = [];
