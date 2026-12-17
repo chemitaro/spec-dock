@@ -16,6 +16,7 @@ import threading
 
 import pytest
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
+from tests.integration.test_dashboard_gantt import crossing
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, closed, node, snapshot
 from tests.support.dashboard_gantt import large_observation, progress_observation
@@ -572,6 +573,17 @@ def exercise(browser, base, output, state):
     for width, theme in [(w, t) for w in (1440, 390) for t in ("light", "dark")]:
         page.set_viewport_size({"width": width, "height": 900})
         page.emulate_media(color_scheme=theme)
+        for repo in ("cross", "twin"):
+            page.goto(f"{base}/r/github.com/o/{repo}/gantt")
+            page.wait_for_selector(".gt-world")
+            for span in ("all", "now", "next"):
+                edges = page.request.get(f"{base}/api/v1/r/github.com/o/{repo}/gantt?range={span}").json()["gantt"][
+                    "edges"
+                ]
+                result = page.evaluate("window.crossingAudit", [span, edges, repo == "cross"])
+                name = f"{repo}-{span}-{width}-{theme}"
+                (output / f"{name}.json").write_text(json.dumps(result))
+                capture(output / f"{name}.png")
         check_progress(page, base, output, capture, width, theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
@@ -771,6 +783,8 @@ def main():
             ("alpha", chain("alpha")),
             ("beta", chain("beta")),
             ("r", large_observation()),
+            ("cross", crossing()),
+            ("twin", crossing(False)),
             ("colors", colors()),
             ("progress", progress_observation()),
             ("crowd", congestion()),

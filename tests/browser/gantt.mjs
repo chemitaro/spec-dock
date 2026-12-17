@@ -182,7 +182,7 @@ function checkLines(folded=false,expected=null) {
   const center = r=>(r.left+r.right)/2;
   const point = (path,end)=>path.getPointAtLength(end ? path.getTotalLength() : 0).matrixTransform(path.getScreenCTM());
   const near = (a,b,label)=>check(Math.abs(a-b)<1,label+" "+a+" vs "+b);
-  window.auditArrows(expected);
+  window.auditArrows(expected,folded?{58:4,59:4}:{});
   const paths = all(".gx-cmd .cl-glow");
   check(paths.length>0,"command geometry");
   for (const path of paths) {
@@ -283,10 +283,10 @@ window.checkColors=async()=>{
 window.checkFold=async phase=>{
   const folded=phase==="folded";
   if(phase!=="expanded") hit('[data-toggle="4"]');
-  await until(()=>all(".gt-link").length===2 && all(".gt-pair").length===(folded?2:0),phase);
+  await until(()=>all(".gt-link").length===2 && !find(".gt-pair"),phase);
   await frame(); await frame();
   check(find('.gt-link.is-wait[data-pairs="58→218"]') && find('.gt-link.is-done[data-pairs="59→218"]'),"mixed edges");
-  check(all(".gt-hidden").length===(folded?4:0),"proxy count");
+  check(!find(".gt-hidden"),"proxy count");
   window.geometry();
   checkLines(folded,["58→218","59→218"]);
   checkFrames(folded);
@@ -295,8 +295,8 @@ window.checkFold=async phase=>{
     for(const button of all("[data-bundle]")){
       button.click();
       await frame();
-      const pair=find(`[data-pair="${button.dataset.bundle}"]`);
-      check(pair.querySelectorAll(".gt-traced").length===2 && find(".gt-link.gt-traced").dataset.route===button.dataset.bundle,"pair focus");
+      window.auditArrows(["58→218","59→218"],{58:4,59:4});
+      check(all(".gt-end.gt-traced").length===2 && find(".gt-link.gt-traced").dataset.route===button.dataset.bundle,"pair focus");
     }
     hit(".gt-relations summary");
   }
@@ -356,11 +356,11 @@ window.openMarks=async()=>{
 };
 
 // Inspect rendered paths, including their inherited rotation, without consulting router data.
-window.auditArrows=(expected=null)=>{
+window.auditArrows=(expected=null,owners={})=>{
   const lines=all(".gt-links > g"), pairs=lines.flatMap(el=>el.dataset.pairs.split(","));
   check(lines.length>0 && lines.length===all(".gt-link").length,"missing arrows");
   if(expected) check(pairs.sort().join()===expected.slice().sort().join(),"wrong edges "+pairs);
-  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs};
+  const counts={total:lines.length,right:0,top:0,bottom:0,one:0,pairs,geometry:[]};
   const near=(a,b)=>Math.abs(a-b)<1;
   for(const line of lines){
     const path=line.querySelector(".ln"), head=line.querySelector(".ah"), label=line.dataset.pairs;
@@ -370,7 +370,7 @@ window.auditArrows=(expected=null)=>{
     const down=z.y>a.y, sign=down?1:-1;
     const [from,to]=label.split(",")[0].split("→");
     const box=(id,side)=>find(`[data-proxy="${line.dataset.route}-${side}"]`) ||
-      find(`[data-number="${id}"] .gt-end`) || all(".gt-anchor .gt-hidden").find(el=>{
+      (owners[id]?.proxy ? find(`[data-number="${owners[id].row}"] [data-proxy="${owners[id].proxy}"]`) : find(`[data-number="${owners[id]??id}"] .gt-end`)) || all(".gt-anchor .gt-hidden").find(el=>{
         const r=el.getBoundingClientRect();
         return side==="from"?near(r.right,a.x)&&a.y>r.top&&a.y<r.bottom:z.x>r.left&&z.x<r.right&&near(down?r.top:r.bottom,z.y);
       });
@@ -391,9 +391,12 @@ window.auditArrows=(expected=null)=>{
       angle=slope;prev=next;
     }
     const style=getComputedStyle(path);
+    const grey=matchMedia("(prefers-color-scheme: dark)").matches?"rgb(154, 163, 179)":"rgb(125, 134, 150)";
+    check(style.stroke===grey,"dependency color "+style.stroke);
     check(style.strokeWidth===(line.classList.contains("is-p1")?"3px":"2px") &&
       style.strokeDasharray===(line.classList.contains("is-done")?"4px, 3px":"none")&&
       style.stroke===getComputedStyle(head).fill,"line style "+label);
+    counts.geometry.push({label,source,target,a,z,stroke:style.stroke,fill:getComputedStyle(head).fill});
     counts.right++;counts[down?"top":"bottom"]++;counts.one++;
   }
   return counts;
@@ -596,4 +599,43 @@ window.checkBar=box=>{
   check(picked(row.dataset.number)&&row.querySelector(".gt-label[data-shaded]"),"row");
   check(Math.abs(center(box)-center(tick))<1&&Math.abs(center(box)-center(find(".gt-col-shade")))<1,"display column");
   if(row.dataset.number==="219")check(tick.textContent==="未定","unknown column");
+};
+
+window.crossingAudit=async ([span,edges,branch])=>{
+  await window.checkRange(span);
+  hit("[data-expand]");
+  await until(()=>find('[data-number="33"]'),"expanded crossing");
+  const chain=["12→23","23→32","32→33"], evidence=[];
+  const audit=async (id,left,right)=>{
+    await frame(); await frame();
+    check(picked(id),"selection "+id);
+    const expected=id===12 && branch ? [...chain,"12→24"] : chain;
+    check(expectedPairs(edges,id).sort().join()===expected.slice().sort().join(),"wire edges");
+    const owners={12:left,32:right?{row:right,proxy:3}:32};
+    check(all(".gt-pair").length===Number(!!right),"same row only");
+    if(right){
+      check(find(".gt-pair").textContent.includes("同じ集約先"),"internal edge");
+      const proxy=find(`[data-number="${right}"] [data-proxy="3"]`);
+      const center=el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2;};
+      check(Math.abs(center(proxy)-center(find('[data-column="3"]')))<1,"hidden C column");
+    }
+    const labels=all("[data-bundle]").map(b=>b.textContent);
+    for(const pair of expected){
+      const [a,b]=pair.split("→");
+      check(labels.filter(t=>t.includes("#"+a+" → issue #"+b+"（宣言")).length===1,"details "+pair);
+    }
+    evidence.push({id,left,right,labels,...window.auditArrows(expected,owners)});
+  };
+  hit('[data-number="23"] .gt-name');
+  await audit(23,12,null);
+  for(const [a,b,left,right] of [[11,31,11,31],[10,30,10,30],[10,30,11,31],[11,31,12,null]]){
+    hit(`[data-toggle="${a}"]`);
+    hit(`[data-toggle="${b}"]`);
+    await audit(23,left,right);
+  }
+  hit('[data-number="12"] .gt-name');
+  await audit(12,12,null);
+  hit('[data-toggle="30"]');
+  await audit(12,12,30);
+  return evidence;
 };
