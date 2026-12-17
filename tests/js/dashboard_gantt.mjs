@@ -218,6 +218,18 @@ checkProgress(41,"3/4");
 const parentRow = n=>root.querySelector(`[data-number="${n}"]`);
 assert.equal(parentRow(41).querySelectorAll(".gt-area path").length,1);
 assert.equal(parentRow(41).querySelector(".gt-area path").dataset.st,"doing");
+const three=structuredClone(examples.counts);
+three.structure.scopes=three.structure.scopes.filter(n=>n.number<=5);
+for(const span of ["all","next"]) {
+  const g=three[span].gantt;
+  g.nodes=g.nodes.filter(n=>n.number<=5);
+  g.focus=g.focus.filter(f=>f.number<=5);
+  for(const f of g.focus) for(const key of ["indirect","childrenOfPrerequisites"]) f[key]=f[key].filter(n=>n<=5);
+  await show(three,span);
+  checkProgress(1,"2/3");
+  assert.deepEqual(parentRow(1).querySelectorAll(".gt-area path").map(p=>p.dataset.st),
+    span==="all" ? ["done","doing"] : ["doing"]);
+}
 await show(filtered);
 assert.ok(parentRow(1).querySelector(".gt-band.gt-empty"));
 checkProgress(1,"0/1");
@@ -237,6 +249,10 @@ assert.deepEqual(foldedAreas.map(([st])=>st),["doing","blocked"]);
 assert.match(foldedAreas[1][1],/L32 4.667 C44 4.667 44 0 56 0/);
 await click("[data-expand]");
 assert.deepEqual(areas(),foldedAreas);
+for (const [i,st] of ["done","doing","ready","blocked","unknown"].entries())
+  setIssue(distribution,i+3,i<3?1:2,st);
+await show(distribution,"all");
+assert.match(areas()[3][1],/^M0 14 L32 14 /);
 const crowded=structuredClone(examples.join);
 const wire=crowded.all.gantt, scopes=crowded.structure.scopes;
 function cloneScope(source,number,parent) {
@@ -259,6 +275,16 @@ assert.deepEqual(areas().map(([st,d])=>[st,d.split(" ")[1]]),
   [["done","0"],["doing","6"],["ready","8"],["blocked","10"],["unknown","12"]]);
 assert.deepEqual(parentRow(1).querySelectorAll(".gt-arc").map(c=>c.getAttribute("stroke-dasharray")),
   ["0.96 1","0.01 1","0.01 1","0.01 1","0.01 1"]);
+// Empty Epics keep the leading and intermediate leaf columns on the axis.
+for (const [number,stage] of [[104,1],[105,3],[106,4]]) {
+  cloneScope(2,number,1);
+  wire.nodes.at(-1).stage=stage;
+}
+for(let i=3;i<=102;i++) setIssue(crowded,i,i<6?2:5,i===6?"doing":"done");
+await show(crowded,"all");
+assert.deepEqual(areas().map(([st])=>st),["done","doing"]);
+assert.equal(areas()[1][1],"M0 14 L176 14 C188 14 188 12 200 12 L232 12 V14 H0 Z");
+assert.equal(parentRow(1).querySelector(".gt-rim").getAttribute("stroke-width"),"1.5");
 for(const parent of ["epic-00002","init-99999","iss-00003",null]) {
   const broken=structuredClone(band);
   broken.structure.scopes.find(s=>s.number===2).parent_id=parent;
@@ -649,6 +675,40 @@ await refresh(examples.join,"repopulated");
 await click("[data-expand]");
 checkProgress(2,"0/5");
 assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
+
+// Pointer selection follows the original stage through compression. Keys follow the end.
+ctx.stageWidth=i=>i%2 ? 48 : 72;
+await show(examples.join);
+const pressBand=async x=>{
+  parentRow(1).querySelector(".gt-band").dispatch("click",{clientX:x, detail:1});
+  await tick();
+};
+const shaded=()=>root.querySelector(".gt-col-shade")?.dataset.colKey;
+await pressBand(60);
+assert.equal(shaded(),"2");
+await click('[data-number="1"] .gt-name');
+assert.equal(shaded(),"2");
+assert.ok(root.querySelector(".sd-pn.is-open"));
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+assert.equal(shaded(),"2");
+const compressed=structuredClone(examples.join);
+compressed.now.gantt.nodes.find(n=>n.number===3).stage=2;
+await refresh(compressed,"compressed");
+assert.equal(shaded(),"1");
+await refresh(band,"gone");
+assert.equal(shaded(),"1");
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+await show(examples.join);
+await pressBand(10);
+assert.equal(shaded(),"1");
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+parentRow(1).querySelector(".gt-band").dispatch("keydown",{key:" "});
+await tick();
+assert.equal(shaded(),parentRow(1).dataset.stage);
+delete ctx.stageWidth;
 
 // Discarding a response while navigating must allow a retry on return.
 await show(examples.join);

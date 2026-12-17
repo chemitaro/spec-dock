@@ -212,9 +212,10 @@ function area(n,axis,left,width) {
     current = n.distribution.get(col) ?? current;
     columns.push(heights(current));
   }
-  const y = columns.map(()=>0);
+  const cumulative = columns.map(()=>0);
   const paths = states.map((state,i)=>{
     if (!columns.some(c=>c[i])) return "";
+    const y = cumulative.map(v=>Math.round(v*1000)/1000);
     let d = `M0 ${y[0]}`;
     for (let j=1;j<columns.length;j++) {
       if (y[j-1]===y[j]) continue;
@@ -223,7 +224,7 @@ function area(n,axis,left,width) {
       d += ` L${x-half} ${y[j-1]} C${x} ${y[j-1]} ${x} ${y[j]} ${x+half} ${y[j]}`;
     }
     d += ` L${width} ${y.at(-1)} V14 H0 Z`;
-    columns.forEach((c,j)=>y[j]=Math.round((y[j]+c[i])*1000)/1000);
+    columns.forEach((c,j)=>cumulative[j]+=c[i]);
     return `<path data-st="${state}" d="${d}"></path>`;
   });
   return `<svg class="gt-area" aria-hidden="true" width="${width}" height="14">${paths.join("")}</svg>`;
@@ -240,7 +241,7 @@ function rowHtml(row, chart, open) {
   const title = n ? `<span class="gt-name" ${n.id ? 'role="button"' : ""} tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}${meter?.label || ""}">
     <b>#${n.number}</b><span class="gt-title">${esc(n.title || n.kind)}</span>
     ${meter?.html || ""}
-    ${n.summary ? scopeMark(s,byId) : ""}
+    ${s ? scopeMark(s,byId) : ""}
     ${human ? `<small>人 ${human}</small>` : ""}
     <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
   const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span> <span class="gt-context"></span></div>` : "";
@@ -252,9 +253,13 @@ function rowHtml(row, chart, open) {
     frame = frameShell(s," gt-frame",`data-open="${!!n.children.length && open.has(n.id)}" data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
     const left = span.left+pad+3, width = span.width-2*(pad+3);
     const end = axis.interval(z,z);
+    // Keep the inner edge one pixel from the band bounds, including fractional strokes.
+    const stroke = n.kind==="initiative" ? 1.5 : 1, inset = 1-stroke/2;
+    const rim = `<svg class="gt-outline" aria-hidden="true" width="${width}" height="16">
+      <rect class="gt-rim" x="${inset}" y="${inset}" width="${width-2*inset}" height="${16-2*inset}" rx="4" stroke-width="${stroke}"></rect></svg>`;
     band = boxShell(s," gt-box gt-band"+(n.distribution.size ? "" : " gt-empty"),
       `style="left:${left}px;width:${width}px" tabindex="0" role="button" aria-label="#${n.number} ${esc(n.title)}${meter.label}"`,
-      area(n,axis,left+1,width-2) +
+      area(n,axis,left+1,width-2) + rim +
       `<span class="gt-end" style="left:${end.left-left+5}px;width:${end.width-10}px">${n.diagnostics.length ? "<em>!</em>" : ""}<span class="gt-agents"></span></span>`);
   }
   const contents = (s ? scopeMark(s,byId) : "") + (n?.diagnostics.length ? "<em>!</em>" : "")

@@ -276,6 +276,13 @@ window.checkColors=async()=>{
   for(const state of ["ready","doing","done","blocked","unknown"]){
     const box=find(`[data-number][data-st="${state}"] .gt-box`);
     check(box && getComputedStyle(box).getPropertyValue("--st"),state);
+    const issue=find(`[data-kind="issue"][data-st="${state}"] .gt-box`);
+    check(issue?.querySelector(".st-ico"),"issue mark "+state);
+    const probe=document.createElement("span");
+    probe.style.color="color-mix(in srgb,var(--st) 18%,var(--ds-bg))";
+    issue.append(probe);
+    check(getComputedStyle(issue).backgroundColor===getComputedStyle(probe).color,"issue fill "+state);
+    probe.remove();
   }
   hit('[data-number="218"]');
   await until(()=>all(".gt-link").length===2,"mixed");
@@ -321,6 +328,13 @@ window.density=async()=>{
   await window.checkRange("all");
   hit("[data-expand]");
   await until(()=>commands()===5 && all("[data-agents]").length===6,"individual marks");
+  const label=find(".gt-axis .gt-label"), resize=find("[data-resize]");
+  check(label.getBoundingClientRect().width===440,"default label");
+  const available=find(".gt-scroll").clientWidth-440;
+  check(all(".gt-tick").filter(t=>t.getBoundingClientRect().right<=find(".gt-scroll").getBoundingClientRect().left+find(".gt-scroll").clientWidth).length===Math.floor(available/48),"default density");
+  // Also run the existing 23-column comparison at the previous label width or narrower.
+  for(let i=0;i<8;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
+  await frame();
   const m=densityMetrics();
   check(m.marks===0 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
   check(all(".gt-row").every(el=>el.getBoundingClientRect().height===22),"row height");
@@ -508,7 +522,8 @@ window.progressAudit=reference=>{
     check(band.height===16 && band.top===rect(row).top+3 && band.left===rect(frame).left+3 &&
       band.right===rect(frame).right-3 && rect(row).height===22,"band bounds "+id);
     check(getComputedStyle(frame).backgroundColor==="rgba(0, 0, 0, 0)","transparent frame "+id);
-    check(getComputedStyle(box,"::after").borderTopColor===icon.color,"band rim "+id);
+    const rim=getComputedStyle(box.querySelector(".gt-rim"));
+    check(rim.stroke===icon.color && rim.strokeWidth===(id.startsWith("init-")?"1.5px":"1px"),"band rim "+id);
     const area=box.querySelector(".gt-area");
     if (area) {
       check(rect(area).height===14 && rect(area).width===band.width-2,"area bounds "+id);
@@ -520,7 +535,7 @@ window.progressAudit=reference=>{
         check(getComputedStyle(path).fill===getComputedStyle(probe).color,"area color "+id);
         probe.remove();
       }
-    } else check(getComputedStyle(box,"::after").borderStyle==="dashed","empty "+id);
+    } else check(rim.strokeDasharray!=="none","empty "+id);
     const style=getComputedStyle(frame);
     check(style.borderTopWidth===(id.startsWith("init-")?"2px":"1px"),"level "+id);
     check(reference[id] && icon.shape===reference[id].shape && icon.color===reference[id].color,"graph mark "+id);
@@ -530,8 +545,18 @@ window.progressAudit=reference=>{
     const label=rect(row.querySelector(".gt-label")), title=rect(row.querySelector(".gt-title"));
     const meter=row.querySelector(".gt-progress"), ring=meter.querySelector(".gt-ring");
     check(rect(ring).width===12 && rect(ring).height===12,"ring "+id);
+    check(row.querySelectorAll(".gt-box").length===1 && !box.querySelector(".st-ico"),"one band "+id);
+    const compact=label.width===216 || find(".gt-scroll").clientWidth<600;
+    if(compact) {
+      check(!row.querySelector(".gt-fraction").getClientRects().length &&
+        !row.querySelector(".gt-counts").getClientRects().length && !row.querySelector(".gt-closing")?.getClientRects().length,"compact "+id);
+      const name=row.querySelector(".gt-name").ariaLabel;
+      check(name.includes(row.querySelector(".gt-fraction").textContent) &&
+        (!row.querySelector(".gt-closing") || name.includes("閉じ待ち")),"accessible progress "+id);
+    }
     let right=title.right;
     for(const item of meter.children){
+      if(compact && item!==ring) continue;
       const r=rect(item);
       check(r.left>=right && r.right<=label.right && r.top>=label.top && r.bottom<=label.bottom &&
         r.width>0 && r.height>0 && item.scrollWidth<=item.clientWidth,"progress clipped "+id);
@@ -572,7 +597,7 @@ window.progressInteractions=async reference=>{
   hit('[data-group="epic-00021:done"]');
   await until(()=>find('[data-number="22"]'),"ungroup done");
   const resize=find("[data-resize]");
-  for(let i=0;i<12;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
+  for(let i=0;i<14;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
   await frame();
   check(find(".gt-label").getBoundingClientRect().width===216,"minimum label");
   audit();
@@ -587,8 +612,8 @@ window.progressInteractions=async reference=>{
   audit();
   hit("[data-help]");
   const help=find(".gt-help").textContent;
-  check(["状態色","上辺","薄く","直下","輪","閉じ待ち","表示列","計算段"].every(word=>help.includes(word)) &&
-    !/青い枠|色の割合/.test(help),"legend");
+  check(["状態色","上辺","薄く","全範囲","配下 Issue","表示範囲","円","閉じ待ち","表示列","計算段"].every(word=>help.includes(word)) &&
+    !/青い枠|直下の完了数/.test(help),"legend");
   hit("[data-help]");
   await Promise.all(find(".gt-detail .sd-pn").getAnimations().map(a=>a.finished));
   hit("[data-locate]");
