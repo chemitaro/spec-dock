@@ -1,41 +1,49 @@
 package spec
 
-// 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
-
-// 目標（任意）。
-// goal: "..."
-
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
+goal: "0.9.19 向けに、途中のリンクを通る明示先と直指定で同じ保全結果を得る。"
+phase_a_base: "66b22984d8db2db85a841d8227c30865e5843c80"
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "実親の固定・保護領域の判定と作成時の識別子照合を一緒に導入する", realizes: ["R-01","R-02","F-01","F-02"], status: "todo", session: "impl", text: "T-01〜04 を先に書き、安全な別名の拒否と差し替え時の不足を Red で確認。D-01 と D-02 を一単位で実装し Green。"}
+	"S-02": {title: "拒否時の案内と help を整え、公開 CLI の互換性を確認する", realizes: ["R-01","R-02","R-03","F-01","F-02"], status: "todo", after: ["S-01"], session: "impl", text: "T-05〜07 の不足を Red で確認。D-03 を実装し全対象を再検証。"}
 }
-
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "tests/integration/test_issue413_assets.py の symlink-parent 一律拒否を安全な外部への成功と内部への拒否に分ける。既知旧 shim・欠損・退役を使い、実親直指定、tmp→private/tmp、相対多段リンクで計画と適用の JSON・旧バイト・モード・新設分の不在を R-01 と照合", verifies: ["R-01","R-02"]}
+	"T-02": {title: "全保護根ごとに同一・内側・祖先・別名経由を拒否し、類似名の兄弟は通す。別 worktree、保護根側のリンク、根の消失、同じ dev/ino の別表記も単体で検査", verifies: ["R-02","F-01"]}
+	"T-03": {title: "相対・..・ルート・欠損親・通常ファイル親・循環・権限エラー注入・末尾のファイル、空ディレクトリ、生きたリンク、切れたリンクで計画と適用の終了3、空 effects、前後の木とリンク不変を確認", verifies: ["R-02","F-01"]}
+	"T-04": {title: "判定直後に別名だけを保護内へ付け替えても元の実親だけに作成。実親を別ディレクトリ又はリンクに置換、mkdir 直前に先取りした場合は終了3、書込なし。作成後の復元比較失敗と公開途中の失敗は終了6、実パス・検証値・各 effect と残置物を照合", verifies: ["R-01","R-02","F-01","F-02"]}
+	"T-05": {title: "help、各拒否原因の JSON と通常表示で R-03 の指定例・条件・理由を確認し、既存ファイルの秘密のダミー本文が混入しないことを確認", verifies: ["R-03","F-01"]}
+	"T-06": {title: "引数の片方・両方不足、指定なし計画、差分なしの省略・不正指定、uninstall のリンク拒否と直指定成功、改変・資産リンク・版の拒否と版印最後の既存回帰を実行", verifies: ["R-03"]}
+	"T-07": {title: "新規 wheel を隔離環境に非 editable 導入し、使い捨て clone で T-01 の別名成功と内部拒否を外部 console から再確認", verifies: ["R-01","R-02","R-03"]}
 }
-
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
-
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+verification: "各手順で関連単体と uv run pytest tests/integration/test_issue413_assets.py を実行。新規単体も明示して report.md に Red・Green と結果を残す。Linux と macOS で同じ一時木を使えるよう実ホストの /tmp の構造には依存しない。実利用先・共有本体を操作しない。"
+rollback: "未配布の提供側差分を手順単位で戻し再試験。利用先の partial は自動再試行せず F-02 に従う。"
+exit: "全受入条件・回帰・隔離 wheel を確認し、同一候補の最終品質ゲートと PR CI が合格する。"
+execution: {
+	sessions: {
+		spec: {task: "Phase A 仕様化", provider: "codex", model: "gpt-6.3-astra", effort: "high", rationale: "統括の起動指定と policy §2"}
+		impl: {task: "Phase B 実装と試験", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "policy §2 の試験で確かめられるバックエンド変更"}
+		gate: {task: "Phase C 最終品質ゲートと PR", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "実装と同じ選択基準の別担当"}
+	}
+	reviews: {
+		spec_primary: {role: "仕様の合否", provider: "anthropic", model: "claude-opus-5-5", effort: "high"}
+		spec_secondary: {role: "仕様の追加", provider: "openai", model: "gpt-6.3-astra", effort: "high"}
+		final_primary: {role: "実装と別会社の最終合否", provider: "anthropic", model: "claude-opus-5-5", effort: "high"}
+		final_secondary: {role: "最終の追加", provider: "openai", model: "gpt-6.3-astra", effort: "high"}
+	}
+}
+gates: {
+	checkpoints: "途中のコードレビューなし。保全の変更を一体で試験し、最終で全差分を審査する。"
+	scope: "phase_a_base から S-02 完了候補まで。仕様・最終とも統括指定の review-run 主審 Opus 5.5 high と追加 GPT-6.3 Astra high、別枠の Gemini 4 Neon（google、gemini-web、neon、effort と billing なし）を毎回並行実行。主審合格、未確認範囲なし、追加 P0/P1 全件の修正または根拠付き反論、Gemini 未取得時は理由を記録。最終は同一 clean SHA の試験終了0も必須。"
+	perspectives: ["functional-correctness","requirements-closure","test-adequacy","compatibility-regression","reliability-recovery","integration-boundaries","security-baseline"]
+	test_commands: ["make lint","uv run pytest"]
+	record_paths: []
+	second_opinion: "review-run"
+	route: "統括指定。両関門の second_opinion は openai gpt-6.3-astra high。"
+	merge: "agent"
+	merge_permission: "2026-12-14 本人「このスペックドックはサブツールであるため、あなたの方で、あなたにマージ権限を付与します。進めてください」。当リポジトリに限り同一候補の最終品質ゲートと PR CI 合格を確認した統括がマージする。"
+}
+test_commands: gates.test_commands
+record_paths: gates.record_paths
+second_opinion: gates.second_opinion
+merge: "agent"
+merge_permission: gates.merge_permission

@@ -9,52 +9,34 @@
 <!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
 <script type="text/markdown" id="ds-source">
 ---
-title: この Scope の説明資料（題名を書き換えます）
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
-status: 下書き
+title: /tmp の先を確かめてから更新する
+lead: 0.9.19 向けの設計です。更新前のファイルをどこに残すかは利用者が選び、SpecDock はリンクの先が安全かを確かめます。
+category: installation update
+audience: 利用先の更新担当者
+status: 仕様案
 ---
 
-<!-- spec-dock:explanation-skeleton -->
-<!-- 雛形から書き換えたら、上の印の行を消します。印が残っていると、検査は「雛形のまま」と判定します。 -->
+## 退避先を選ぶ
 
-## この資料で分かること
+macOS では /tmp が /private/tmp を指すことがあります。0.9.18 では途中にリンクがあるだけで更新が止まりました。今回の設計では、最後の名前を残して親までのリンクをたどり、実際に保存する場所を検査します。
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 短い Scope なら、1〜2項目でかまいません。
-:::
+| 指定の例 | 判定 | 理由 |
+| --- | --- | --- |
+| `/tmp/team/new` | 条件を満たせば受理 | `/private/tmp/team` が既存の安全な外部の親で、new は未使用 |
+| `/alias/new` | 拒否 | alias の先が同じリポジトリの別の作業ツリー内 |
+| `/safe/old` | 拒否 | old が既存の空フォルダーやリンク切れ |
 
-## 背景と目的
+一時領域は消えることがあります。必要な期間と容量に合う、信頼できる親を選んでください。既定の退避先は設けません。
 
-なぜこの Scope に取り組むのか、どの問題を解決するのかを具体的に説明します。
+## 計画と保存結果を照合する
 
-## 全体の構成
+1. `--backup-dir /absolute/external/new-backup` の例を自分の絶対パスに置き換えます。全作業ツリー、Git の管理領域、SpecDock 本体の外を選び、末尾は作らずに残します。
+2. `installation update` に対象と退避先を指定し、`--dry-run --json` で変更予定と `data.result.backup_path` の実パスを確かめます。この時点では保存しません。
+3. 変更が必要なら計画用の指定を外し、同じ退避先と `--yes` を明示します。更新前の内容は退避先の `static/` 以下に残ります。コピーと復元の検証が両方通ってから更新します。
 
-構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
+## 止まったとき
 
-```plantuml id=overview
-@startuml
-title 全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象の仕組み" as System
-database "データ" as Data
-User -> System : 操作する
-System -> Data : 読み書きする
-System --> User : 結果を返す
-@enduml
-```
-
-## 確認方法
-
-読者が手元で確かめられる手順を書きます。
-
-```sh
-spec-dock active show --json
-```
+終了3で退避先を拒まれたら、理由と指定例を読み、既存の親と新しい末尾を選び直します。終了6なら退避や更新が途中まで進んでいます。退避物を残し、`effects` と現物を照合してから次の操作を決めてください。自動では巻き戻しません。
 </script>
 <script src="../../../design-system/ds.js"></script>
 </head>

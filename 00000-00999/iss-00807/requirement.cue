@@ -1,48 +1,41 @@
 package spec
 
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
 assurance: {
-	level:  "standard"
+	level: "standard"
 	reason: "利用先の更新の手順に関わり、退避先の検査は安全の境界なので、実パスの扱いと失敗時の案内を試験で確かめる"
 }
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+purpose: "0.9.19 で installation update の利用者が、途中にリンクがあっても、安全な外部の新規退避先を指定して更新できる。"
+background: "discussions/origin.md によると、0.9.18 導入時に2つの利用先で macOS の /tmp や /var 経由が拒否された。実体の /private/tmp や /private/var を知っていれば進めた。"
+includes: ["installation update の --backup-dir の判定、計画・適用時の表示、拒否時の案内と CLI ヘルプ"]
+excludes: ["既定先の自動選択、親の自動作成、世代管理、復旧の自動化", "uninstall、scope delete、移行など別の操作の契約変更", "利用先の更新、0.9.18 配布の変更、版上げとリリース、Dashboard の変更"]
+decisions: ["退避期間・空き容量・アクセス権は利用先ごとに異なる。消え得る /tmp などを暗黙に選ばず、利用者が指定した親の実体を使う。"]
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+	"R-01": {
+		title: "既存の親までを解決し、新しい名前で退避する"
+		acceptance: [
+			"変更のある対象で、外部の既存ディレクトリ P を指す絶対パスの別名 A から A/new を指定する。途中の1段・多段のリンク、相対リンクを含む場合も P/new 直指定と同じく --dry-run --json は終了0、planned。data.result.backup_path と effects の kind=backup の target は P/new の実パス。対象も退避先も変化しない。",
+			"同じ条件の --yes --json は終了0、succeeded。上記2か所に同じ実パスを返し、backup_verified と restore_verified は data.result で共に true。P/new/static/ 以下に更新・退役する既存ファイルの旧バイトとモードが相対配置で残り、新設ファイルの旧コピーはない。対象は予定した資産だけ更新される。",
+		]
+	}
+	"R-02": {
+		title: "退避先と保護領域の重なり、既存の末尾、検査不能を拒む"
+		text: "保護領域は対象を含む同一 clone の全 worktree、Git common_dir、sys.prefix、配布パッケージ領域。各ルートと同一、その内部、その祖先を禁止する。"
+		acceptance: [
+			"実パス・別名とも保護領域に重なる場合、末尾が既存のファイル・ディレクトリ・リンク（リンク切れを含む）の場合、相対入力、.. 成分、親の欠損・非ディレクトリ・循環・解決不能の場合は計画も適用も終了3、failed、PRECONDITION_FAILED、effects=[]。対象、既存の退避物、リンク先が変化せず、新しい退避物もない。",
+			"検査後の別名の付け替えで書込先が移らない。作成時に実親の置換を検知した場合や末尾が先取りされた場合は作成前に停止し、置換先・先取り物を変更しない。作成後の検証失敗は F-02 に従う。",
+		]
+	}
+	"R-03": {
+		title: "次に指定するパスの条件を示し、明示確認と既存の操作を保つ"
+		acceptance: [
+			"update のヘルプと、退避先の指定不備・不足による作成前の拒否時の error.message および通常のエラー表示に、--backup-dir、絶対パス、既存の外部の親と未使用の末尾、例 /absolute/external/new-backup を示す。拒否時は原因も区別し、ファイル内容を出さない。",
+			"差分ありの適用で --backup-dir または --yes がなければ終了3、effects=[]、無変更で両引数を案内。未指定での計画は終了0、planned、backup_path=null、required_apply_arguments は --backup-dir ABS と --yes。差分なしで両方省略した適用は終了0、unchanged、退避なし。差分なしでも不正な明示先は拒否する。",
+			"installation uninstall は従来どおり途中のリンクを拒み、既存の安全な親への新規名は使える。対象資産のリンクや未知の改変への拒否、版検査、版印の最終公開を維持する。",
+		]
+	}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
 failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
+	"F-01": {title: "作成前に外部性や新規性を確認できない", impact: "更新を開始できない", recovery: "保護領域の外にある書込可能な実親と未使用名を指定し、計画で実パスを確認する。"}
+	"F-02": {title: "退避ディレクトリ作成後にコピー・復元検証・公開が失敗する", impact: "終了6、partial、INSTALLATION_INCOMPLETE。実パスと検証状態、effects を残し、退避検証未完なら資産は全て not_attempted。自動削除・巻戻しなし。", recovery: "退避先と適用済み・不明・未着手の各パスを現物と照合し、新しい操作を明示する。"}
 }
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
