@@ -62,3 +62,5 @@ S-01 commit 35a97ce728a7a778cbb4882f8480d838f44e0bf0。
 wheel Jhhu6W exit 0。専用の通知例を追加した b33Q5Z は初期表示より先に操作して exit 1。表の準備を待ち NfysqR exit 0。中継点の両側と解除操作を追加した最終 9FXJUq exit 0。T-04・05 は commands-1440.json と commands-390.json、T-01〜03 は cross-*、twin-*、endpoints-*、crowd-*、large-* 等。#58 は p→a,b、#4 は p→a,b,c、#220 は0。折り畳んだ #4 の個別印ありで3、前回観測で個別印なしなら p→c の1、復帰で3。遅着・詳細・タップ・Enter と選択解除を検査。537件計測3回、選択の中央値88.8ms、最大91.7ms。390px 画像で灰色の矢印と黄色い線を見分けられる。印の近くでは線が一部重なる。
 
 813 への引き継ぎは gantt/commands.js の selectedPairs。選択者に直接属する ID を親か子に持つ実ペアを1度だけ渡す。所属に assigned は使わず、同じ帯で現在省略される接続も入力に残す。閉じた帯の点からの3本と曲線は 813 合流後に再検証。配布文書・dogfood・版・仕様に変更なし。
+
+S-02 commit 9a729b4212c38c70c520303b324bb06859a3389b。自動生成された件名の「依存線」はこの手順では黄色の統括線を指す。make lint exit 0（ruff check、ruff format --check、mypy 合格）。uv run pytest tests/ は1回、exit 0、6760 passed, 7 skipped in 5835.93s。ログは .workbench/implement/iss-00812/{lint,pytest}.log。Phase B の試験はコミット前の対象差分で開始し、最終審査用の clean SHA での再検証は統括担当。git diff --check c3aa33a09 HEAD は exit 0。
