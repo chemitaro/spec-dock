@@ -238,6 +238,19 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
     assert len(world.changesets()) == before[1] + int(point == "after")
 
 
+@pytest.mark.parametrize("scenario", ["framed", "subtask", "bad-revision", "draft"])
+def test_browser_boundaries(linked: tuple[WriteWorld, DashboardServer], scenario: str) -> None:
+    from tests.integration.test_dashboard_todo_body import browser
+
+    world, server = linked
+    first = added(world, "--title", "問い", "--kind", "checklist", "--item", "子")
+    key = first["todo"]["id"]
+    if scenario == "draft":
+        body = json.dumps({"text": "初回", "revision": first["revision"]}).encode()
+        assert post(server.port, ROUTE.replace("t-0001", key), body)[0] == 200
+    browser(server, scenario, key)
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_browser_answer(linked: tuple[WriteWorld, DashboardServer], width: int) -> None:
     from tests.integration.test_dashboard_todo_body import browser

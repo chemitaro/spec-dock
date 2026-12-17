@@ -7,7 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(0, "utf8"));
-const embedded = (scenario === "plain" && data[2]) || (scenario === "untrusted" && data);
+const embedded = scenario === "framed" || (scenario === "plain" && data[2]) || (scenario === "untrusted" && data);
 let host, outer;
 let dashboard;
 const profile = mkdtempSync(process.env.HOME + "/chrome-");
@@ -227,6 +227,12 @@ async function until(expression, inside = false) {
 const path = "/r/github.com/example/repo/todos";
 async function openDetail(id) {
   if (!embedded) return go(path + "/" + id);
+  if (scenario === "framed") {
+    await go(path);
+    await evaluate(`document.body.innerHTML='<iframe src="${path}/${id}"></iframe>'`, null);
+    await until("parent !== self && !location.search && document.readyState === 'complete'");
+    return;
+  }
   // A real second loopback origin exercises frame-ancestors on both descendants.
   outer = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "text/html" });
@@ -270,6 +276,56 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "framed" || scenario === "subtask") {
+    await openDetail(data + (embedded ? "" : ".1"));
+    await until("document.querySelector('.td-answer a')");
+    assert(!await evaluate("!!document.querySelector('textarea,.td-send,.td-pick,.td-dock')"));
+    assert.equal(await evaluate("document.querySelector('.td-answer a').href"), base + path + "/" + data);
+    assert(!requests.some(([method,url])=>method==="POST" && url.endsWith("/answer")));
+  }
+  if (scenario === "bad-revision" || scenario === "draft") {
+    await openDetail(data);
+    await until("document.querySelector('textarea')");
+    await evaluate(`(async()=>{
+      const route="/api/v1"+location.pathname;
+      const latest=await (await fetch(route)).json();
+      const field=document.querySelector("textarea");
+      field.value="未保存の文";
+      field.dispatchEvent(new Event("input"));
+      const native=fetch;
+      if (${scenario === "bad-revision"}) {
+        latest.revision=[latest.revision];
+        latest.todo.status=latest.derived.effective_status="answered";
+        latest.derived.answer_state="pending";
+        latest.derived.answer_index=latest.todo.history.length;
+        latest.todo.history.push({action:"answered",note:field.value,by:"human",at:"2026-11-04T12:00:00Z"});
+        window.fetch=(url,...args)=>url.endsWith("/answer") ? Response.json(latest) : native(url,...args);
+        document.querySelector(".td-send").click();
+      } else {
+        latest.revision="a".repeat(64);
+        latest.todo.status=latest.derived.effective_status="open";
+        latest.derived.answer_state="collected";
+        latest.derived.collection_id="receipt";
+        latest.todo.history.push({action:"answer_collected",collection_id:"receipt",by:"agent",at:"2026-11-04T12:00:00Z"});
+        window.fetch=(url,...args)=>url.endsWith(location.pathname) ?
+          (window.offline ? Promise.reject(Error("offline")) : Response.json(latest)) : native(url,...args);
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    })()`);
+    await until("document.querySelector('.td-resume,.td-saved:not(:empty)')");
+    assert(await evaluate("document.querySelector('textarea').readOnly && document.querySelector('textarea').value==='未保存の文'"));
+    if (scenario === "draft") {
+      await evaluate("document.querySelector('.td-resume').click()");
+      assert.equal(await evaluate("document.querySelector('textarea').value"), "");
+      await evaluate("window.offline=true;document.dispatchEvent(new Event('visibilitychange'))");
+      await until("document.querySelector('textarea').readOnly");
+      assert(await evaluate("document.querySelector('.td-answer').innerText.includes('未保存の文')"));
+      await evaluate("window.offline=false;document.dispatchEvent(new Event('visibilitychange'))");
+      await until("document.querySelector('.td-resume')");
+      await evaluate("document.querySelector('.td-resume').click()");
+      assert(await evaluate("document.querySelector('.td-answer').innerText.includes('未保存の文')"));
+    }
+  }
   if (scenario === "handoff") {
     const [id,label,initial,text,deleted,lines] = data;
     for (const width of [1440,390]) {
@@ -370,6 +426,9 @@ try {
     await evaluate("document.querySelector('.td-resume').click()");
     await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
     assert.equal(await evaluate("document.querySelector('textarea').value"), "other（別案）\n メモ\n\n");
+    await evaluate("document.querySelector('.td-pick').click()");
+    assert.equal(await evaluate("document.querySelector('textarea').value"), "both（両方に送る（2週間））\n メモ\n\n");
+    await evaluate("document.querySelectorAll('.td-pick')[1].click()");
     assert.equal(posts(),0);
     await evaluate("document.querySelector('.td-send').click(); document.querySelector('.td-send').click()");
     await until("document.querySelector('.td-cover').innerText.includes('回答済み・回収待ち')");

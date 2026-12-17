@@ -107,7 +107,7 @@
   & .td-answer small { color: var(--ds-muted); line-height: 1.6; }
   & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: white; border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
   & .td-answer button:disabled { cursor: default; opacity: .55; }
-  & .td-compare pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  & .td-compare pre, & .td-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   & .td-dock { display: none; }
 }
 @container app (width > 900px) {

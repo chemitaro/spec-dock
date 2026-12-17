@@ -3,9 +3,13 @@ import { esc } from "../../core/ui.js";
 import { todoPath } from "../../core/route.js";
 import { groupOf, localTime } from "./logic.js";
 
+function validRevision(value) {
+  return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+}
+
 function mode(doc, ctx) {
   if (!doc?.todo || doc.repository !== ctx.repository || doc.todo.id !== ctx.route.todo.toLowerCase() ||
-      !/^t-[0-9a-hjkmnp-tv-z]{4}$/.test(doc.todo.id) || !/^[a-f0-9]{64}$/.test(doc.revision) ||
+      !/^t-[0-9a-hjkmnp-tv-z]{4}$/.test(doc.todo.id) || !validRevision(doc.revision) ||
       !Array.isArray(doc.todo.history) || !doc.derived || !doc.derived.answer_state) return null;
   if (doc.warnings_detail?.some(w => w.code === "TODO_CONFLICT_COPY")) return null;
   const group = groupOf(doc);
@@ -37,7 +41,7 @@ function choice(option) {
 function confirmed(doc, ctx, previous, text) {
   const event = doc?.todo?.history?.at(-1);
   return doc?.repository === ctx.repository && doc.todo?.id === ctx.route.todo.toLowerCase() &&
-    /^[a-f0-9]{64}$/.test(doc.revision) && previous.revision !== doc.revision &&
+    validRevision(doc.revision) && previous.revision !== doc.revision &&
     doc.todo.status === "answered" && doc.derived?.answer_state === "pending" &&
     doc.derived.answer_index === previous.todo.history.length &&
     doc.todo.history.length === previous.todo.history.length + 1 &&
@@ -88,6 +92,7 @@ export function mountAnswer(page, ctx, doc, hooks) {
   });
   observer.observe(dock);
   observer.observe(page.parentElement);
+  const copies = [];
   let reopen = false;
   let selected = null, dirty = false, busy = false, blocked = false, disposed = false, composing = false;
   const choices = Array.from(panel.querySelectorAll(".td-options li"), (row, index) => {
@@ -154,7 +159,9 @@ export function mountAnswer(page, ctx, doc, hooks) {
       const resume = button("履歴と照合して編集を再開", "td-resume");
       resume.onclick = () => {
         const collected = latest.derived.collection_id !== doc.derived.collection_id;
-        hooks.replace(latest, collected ? null : input.value, null, collected ? input.value : null);
+        const draft = { text: input.value, choiceLine: choices[selected]?.line };
+        const previous = collected && input.value ? [...copies, input.value] : copies;
+        hooks.replace(latest, collected ? null : draft, null, previous);
       };
       compare.append(resume);
     }
@@ -212,11 +219,17 @@ export function mountAnswer(page, ctx, doc, hooks) {
     keep(value) {
       const previous = document.createElement("pre");
       previous.textContent = value;
-      compare.append("回収前の下書き（コピー用）", previous);
+      copies.push(value);
+      const copy = document.createElement("div");
+      copy.className = "td-copy";
+      copy.append("回収前の下書き（コピー用）", previous);
+      compare.before(copy);
       dirty = true;
     },
-    restore(value) {
-      input.value = value;
+    restore({ text, choiceLine }) {
+      input.value = text;
+      const index = choices.findIndex(item => item.line === choiceLine);
+      selected = index < 0 ? null : index;
       input.oninput();
       focus();
     },

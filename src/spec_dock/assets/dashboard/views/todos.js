@@ -499,7 +499,7 @@ function draw(root, ctx) {
         S.doc = doc;
         S.detail = null;
         draw(root, S.mounted.ctx);
-        if (previous != null) S.answer?.keep(previous);
+        for (const copy of previous ?? []) S.answer?.keep(copy);
         if (draft != null) S.answer?.restore(draft);
         if (message) {
           S.page.querySelector(".td-saved").textContent = message;
