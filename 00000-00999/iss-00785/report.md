@@ -38,3 +38,26 @@ iss-00785 の Phase A は仕様審査初回合格。0.9.19 向け。782 の保�
 ## Residual Risks / Follow-ups
 
 未決の問いなし。784 完了と取込を待つ。work start・finish、実装、実環境操作、Git の変更操作は行っていない。CTO への引継ぎ内容は D-01・02 に定義し、実際の引渡しは D1。
+
+## 実装 S-01（D1、docs セッション）
+
+- 2026-12-18、Claude Opus 5.5 medium（plan の docs と一致）。起点 main `e68ec9c0d`（782・783・789・784 取込済み）、ブランチ chemitaro/iss-00785。仕様3件の SHA-256 は上の記録と一致。
+- 配布元の変更：`docs/todo.md` に「本人に答えてもらう」（共通の decide 登録例、答えてもらう前に、本人の答え方、担当の回収と完了）。`install_root/.agents/skills/spec-dock/SKILL.md` の「人のタスク」に同じ例・同じ前提と手順。従来の `todo done --record` を「画面の回答歴がない親」と明記して分けた。`reference_cli.md` の C55（書込先と回答）、C63（回収済みは open・collected）、C86（回収結果の保持と完了）、サーバー契約「受け付けるもの」に回答の口。`cli-redesign-guide.html` の C55。`migration.md` は「版を切り替える前に」に #529・#554 の「見るだけ」と現行の差を添えた。
+- 仕様との差：D-01 は「migration.md の過去の #529 に現行との差を添え」。#529・#554 の行は 0.9.18 以前の節にあり、既存の `test_issue805_release_0_9_18.py` が 0.9.17 時点の前置きのバイト一致を検査するため、その行は変えず、過去記事の扱いを述べる「版を切り替える前に」の段落に差を添えた。公開 leaf 数・引数・凍結規則は不変。
+- inventory：5件の sha256 を配布元から計算し直し、変更前の値を known_old_sha256 に1回だけ追加。
+- 試験（U に含まれる名前）：`tests/unit/infra/test_issue785_todo_answer_docs.py`（T-01・T-02。各検査は先に壊した例・順序違い・旗の欠けで失敗することを確認）、`tests/cli_runtime/test_issue785_todo_example.py`（todo.md の例を BODY_FILE・DUE・SCOPE だけ置換し shell なしで登録、本文原文・推奨・blocks・todo check を照合、過去の期限は TODO_INVALID で書込なし）、`tests/unit/infra/test_issue785_todo_static_update.py`（T-03。inventory の現行と変更前の1回、e68ec9c0d の bytes を持つ先の dry-run 不変・適用・バックアップ・再計画0件、未知編集の反例で終了3・effects なし・元 bytes 不変）。変更前 bytes は `tests/fixtures/issue785/*.base.txt`。
+- D-05 の D1 静的更新：候補 wheel `spec_dock-0.9.18-py3-none-any.whl` SHA-256 `ac16dacbd93af050d362c1364e7fff7e3c97966cf9804c94494462eea07d4195`（S-01 の作業ツリーから作成）を /private/tmp の一時 venv に通常導入、import 元は venv の site-packages。launchctl・systemctl・loginctl は終了1の身代わりを PATH 先頭に置き、HOME・XDG・Git 設定は一時領域。使い捨て新規先の init は配布元と5件 bytes 一致。変更前 bytes の更新先は dry-run 予定5件・blockers なし、適用で同じ5件、作成・退役なし、適用後は新規先と .git 以外全一致、バックアップ5件は変更前 bytes と一致、再計画0件。
+- 指定先（この D 実装 worktree）：事前に Git 差分なし、版 0.9.18 一致（relation match）、既知旧版は予定の5件だけ、保全先は全 worktree 外の未使用絶対パス。同じ候補 console で installation show → update --dry-run（予定5件）→ --yes（changed 5、created・retired なし）→ show（relation match、current 以外なし）→ 再計画0件。バックアップ5件は変更前 bytes と一致。dogfood の写しは手で写していない。
+
+## CTO への引継ぎ（D-02）
+
+宛先は CTO。移し先は2か所：coordinate の `references/questions.md` と core-members §3 の6。外部 skill への反映は本 Issue の合否に含めない。正本は配布した `spec-dock/docs/todo.md` の「本人に答えてもらう」と spec-dock skill の「人のタスク」。
+
+- 登録：判断を人に上げるのは統括だけ。`todo add --by agent --role coordinator --kind decide` に `--body-file`（①決めること ②背景・事実・出典 ③各案の費用・危険・戻しやすさ・仕事への影響の表 ④分析と推奨の理由 ⑤止まる仕事・続ける仕事 ⑥期限と回答後の担当・行動。図と長い資料へのリンク）、異なる `--option` 2件、`--recommend`、`--reason`、`--due`、`--effort`、`--blocks`、`--reply-to`（Dashboard のこの親の詳細）。返された親 ID の詳細 URL を本人に伝える。会話で答えが返る問い・PR 待ち・統括への連絡は登録しない。束は親で答える。
+- 公開範囲と前提：本人だけが届く経路（loopback、Tailscale なら ACL 等）を確かめる。human は経路で決まり本人の認証はない。初回答前に全端末の CLI と Dashboard を対応版にそろえ常駐を再起動し、各作業先の静的文書は installation show で別に照合。保存成功はローカル、GitHub へ直接投稿しないが canonical 同期で訂正前の文も同じ repository の公開範囲に残り得る。秘密を書かない。
+- 本人の答え方：単独の親詳細で自由文、札は入力補助、回収前は訂正、回収後は追記。埋込は閲覧のみ。
+- 着手・再開：`todo list --status answered --all-repositories --json`（pending）と `--status open`（`derived.answer_state=collected`）の2検索。`counts.answered` は絞込前。unreadable・duplicate・警告を見て空だけで判断しない。登録外の作業先は個別に。
+- 照合と回収：items の repository・ref、`todo show REF` と対象 checkout の `todo show ID --json` を突合。pending なら `todo collect ID --expect-revision HEX --json`（親 ID のみ）。成功結果の `todo.history[derived.answer_index].note` と `derived.collection_id` を組で保持。dry-run の予定や一覧の値は使わない。回収で open に戻る。
+- 再開：回収済みは全回収区間と実際の反映先から。追記があれば前の ID が残っても pending を先に。別担当の再回収は ID だけ差し替えず未反映分を照合。
+- 完了：反映後、子を処理して `todo done ID --by agent --expect-collection UUID --record PATH`。原文参照は必須、反映の事実は別に確認、`--choice` を推測しない。pending 中は閉じない。取消も `--expect-collection`。初回答後は延期・問いの差替え不可。画面の回答歴がない親は従来どおり `todo done ID --record` で回収 ID なし。
+- 止まったとき：TODO_ANSWER_STALE・TODO_ANSWER_STATE・終了6・応答不明は再送せず show、todo check、canonical status、実体と effects を確認。TODO_CONFLICT_COPY は両原文を保全・統合し、検査が通るまで反映・完了を止める。

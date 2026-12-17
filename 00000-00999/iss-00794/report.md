@@ -57,3 +57,9 @@ review-run 0.5.0 の spec 審査。下表の審査ファイルは /Volumes/990p2
 ## S-02 — f4072631429011fd757a69ccd704b906f2a681ee
 
 uv run pytest tests/cli_runtime/test_issue549_todo.py -k clear_answer_guards -q は2件合格（exit 0）。人工回答の訂正・再回収、pending の同値拒否、collected の実差分拒否と同値・note 許可、旧・最新 ID での done/cancel、閉鎖・再開後の保護を確認。既存の transition が S-01 の変更集合を正しく処理し、追加の不整合や Red はなく試験のみ追加。対象の uv run ruff check、ruff format --check、mypy は exit 0。
+
+## S-03 — 2f16e67b1ac0a544645af24aee2b8c7cbf74a985
+
+- uv run pytest tests/unit/infra/test_provider_distribution.py -k wheel_decision -q は help・資産更新前に1件失敗（exit 1）、更新後1件合格（exit 0）。試験内で uv build --wheel、uv venv、uv pip install --no-index --no-deps で隔離した非 editable 環境を作成し、空の一時 Git リポジトリへ installation init。add と update の help の差、配布3資産と正本・dogfood の一致、inventory のハッシュと旧値を確認。文書例の実行は T-01 の人工 ID で確認。
+- uv run pytest tests/cli_runtime -k todo は64件合格、2317件選択外（exit 0）。uv run pytest tests/unit/infra は951件合格（exit 0）。make lint は ruff check、ruff format --check、mypy とも合格（exit 0）。
+- spec-dock scope check iss-00794 --json は checked、valid とも true（exit 0）。外部 CLI 確認時は launchctl・systemctl・loginctl の代替を PATH 先頭に置いた。コード移動・改名なし。実データの変更、既存 consumer の installation update、サービス操作なし。
