@@ -182,7 +182,30 @@ def render_json_v2(result: OperationResult[object]) -> str:
         "error": asdict(result.error) if result.error else None,
         "recovery": asdict(result.recovery) if isinstance(result.recovery, RecoveryInstructions) else None,
     }
-    return json.dumps(_redact(payload), ensure_ascii=False, separators=(",", ":")) + "\n"
+    rendered = cast("dict[str, object]", _redact(payload))
+    if result.command == "installation update":
+        _display_backup_path(rendered["data"])
+        for effect in cast("list[dict[str, object]]", rendered["effects"]):
+            if effect["kind"] == "backup" and isinstance(effect["target"], str):
+                effect["target"] = _filename_bytes(effect["target"])
+        error = rendered["error"]
+        if isinstance(error, dict) and error["code"] == "PRECONDITION_FAILED":
+            error["message"] = _filename_bytes(error["message"])
+    return json.dumps(rendered, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def _filename_bytes(redacted: str) -> str:
+    # Escaping first can erase the word boundary before a credential.
+    return redacted.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+
+
+def _display_backup_path(data: object) -> None:
+    if (
+        isinstance(data, dict)
+        and isinstance(result := data.get("result"), dict)
+        and isinstance(path := result.get("backup_path"), str)
+    ):
+        result["backup_path"] = _filename_bytes(path)
 
 
 _CHECKOUT_VERSION_CODES = ("SPEC_DOCK_VERSION_MISMATCH", "SPEC_DOCK_VERSION_UNVERIFIED")
@@ -197,6 +220,8 @@ def render_text(
     def message(item: Diagnostic) -> str:
         if checkout_version(item):
             return "".join(char if char.isprintable() else _text_escape(char) for char in redact_text(item.message))
+        if result.command == "installation update" and item.code == "PRECONDITION_FAILED":
+            return _filename_bytes(_text_escape(item.message))
         return _text_escape(item.message)
 
     if (
@@ -259,7 +284,10 @@ def render_text(
     elif isinstance(result.data, (ActiveData, FamilyData, CanonicalStatusData)) or (
         isinstance(result.data, DiagnosticData) and (result.data.findings or result.data.unverified)
     ):
-        rendered = json.dumps(_redact(asdict(result.data)), ensure_ascii=False, indent=2)
+        data = _redact(asdict(result.data))
+        if result.command == "installation update":
+            _display_backup_path(data)
+        rendered = json.dumps(data, ensure_ascii=False, indent=2)
         if result.command.startswith("experiment "):
             # Unicode line separators are literal path characters inside JSON strings.
             stdout_lines.append(rendered)
@@ -274,6 +302,8 @@ def render_text(
         stdout_lines.append("登録済み・変更なし" if result.command == "dependency add" else "未登録・変更なし")
     for effect in result.effects:
         target = f" target={_text_escape(effect.target)}" if effect.target is not None else ""
+        if result.command == "installation update" and effect.kind == "backup":
+            target = _filename_bytes(target)
         stdout_lines.append(f"effect {effect.kind} status={effect.status}{target}")
 
     stderr_lines = [f"warning [{item.code}] {message(item)}" for item in result.warnings]
@@ -405,7 +435,7 @@ def _redact(value: object) -> object:
                 # erase the word boundary before a credential in the original.
                 target = details.get("target")
                 if isinstance(target, str):
-                    details["target"] = target.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+                    details["target"] = _filename_bytes(target)
             if isinstance(details, dict) and reasons:
                 details.update(redacted=True, redaction_reasons=sorted(reasons))
         if all(key in value for key in ("argv", "stderr", "redacted")):

@@ -368,6 +368,32 @@ def test_fresh_wheel_contains_one_normal_runtime_and_context_free_utilities(tmp_
     old_shim = (ROOT / "tests/fixtures/issue413/legacy-shim.txt").read_bytes()
     (initialized / "spec-dock/scripts/spec-dock").write_bytes(old_shim)
     update_backup = tmp_path / "update-backup"
+    internal = tmp_path / "internal"
+    internal.symlink_to(initialized)
+    external = tmp_path / "external"
+    external.symlink_to(tmp_path)
+    before_update = tree_digest(initialized)
+    refused = subprocess.run(
+        [
+            str(console),
+            "installation",
+            "update",
+            "--target",
+            str(initialized),
+            "--backup-dir",
+            str(internal / "saved"),
+            "--yes",
+            "--json",
+        ],
+        cwd=outside,
+        env=console_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert refused.returncode == 3 and json.loads(refused.stdout)["effects"] == []
+    assert tree_digest(initialized) == before_update
     updated = subprocess.run(
         [
             str(console),
@@ -376,7 +402,7 @@ def test_fresh_wheel_contains_one_normal_runtime_and_context_free_utilities(tmp_
             "--target",
             str(initialized),
             "--backup-dir",
-            str(update_backup),
+            str(external / update_backup.name),
             "--yes",
             "--json",
         ],
@@ -388,6 +414,7 @@ def test_fresh_wheel_contains_one_normal_runtime_and_context_free_utilities(tmp_
         timeout=30,
     )
     assert updated.returncode == 0, updated.stdout + updated.stderr
+    assert json.loads(updated.stdout)["data"]["result"]["backup_path"] == str(update_backup)
     assert json.loads(updated.stdout)["data"]["result"]["changed_paths"] == ["spec-dock/scripts/spec-dock"]
     assert (update_backup / "static/spec-dock/scripts/spec-dock").read_bytes() == old_shim
     assert (initialized / "spec-dock/scripts/spec-dock").read_bytes() == installed_shim.read_bytes()
