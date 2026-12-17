@@ -36,3 +36,13 @@ ID: "iss-00811"
 - Gemini 4 Neon は未取得。共通 FIFO で登録し、専用 Chrome Beta・ログイン・Neon・Desktop Commander、preview の prompt・manifest、全コピーと canonical_head `6d4f6367b9f2461a2d676fa59f0518571db6a293` の blob・SHA-256 を確認。説明、報告、discussions は送付対象外。承認送信1回、試行は sent / STALLED、queue gate は stalled。review-run の run と recover 各1回は exit 20、worktree_changed、sent unknown、late=true、follow_up=[]。共有カタログの HEAD は進んだが対象3件の blob とハッシュ、作業ブランチと HEAD、clean の digest は同一。原因は断定しない。
 - 再送なし。照合可能な回答なし。回収状態は `gemini/state.json`（recoverable=true）、記録は `gemini/failed-runs/` の `rr-d80010e8800440c9b222784058519006-spec-r1-google-*.json` 2件と `review-response.md`。統括に引き継ぐ。後着時は同じ系列の recover のみ、重大指摘は別途報告する。
 - spec-dock scope check iss-00811 は valid、errors=0、warnings=0。Git status clean、基点から HEAD の変更なし。ソース・試験・版・GitHub の変更なし。
+
+## Phase B 実装記録
+
+基点 e0e8c16e312ed89c5efdaa1ea2cf3b62286b2eb7、clean、3件の SHA-256 と担当設定を照合。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。wheel は毎回 plan.cue の mktemp、uv build、uv venv、uv pip install、python -m tests.browser.gantt を実行。初回 require_escalated は approval policy never で起動前に拒否され、すでに danger-full-access の環境で実行。隔離 HOME、人工データ、port=0、Chrome の複製抑止と CDP Browser.close を使用。390px はエミュレーション。各 .workbench/gantt.*/test.log にコマンドと終了値を保存。
+
+### S-01 a5d61335088628747bfae9a2213c24eb50ea4029
+
+- 基点の対象22件と wheel gantt.UkMsfx は exit 0。依頼により全 pytest と make lint は最後のみ。
+- uv run pytest -q tests/unit/presentation/test_dashboard_gantt_view.py は初回のパネル生成で Red 1、変更後にフォーカス対象の誤りを修正して Green 0。uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は22件 exit 0。uv run ruff check tests/browser/gantt.py は exit 0。
+- wheel は試験内の frame 参照と描画待ちを直し、同一座標の高速2回で別の行を選ぶ失敗（gantt.p9ZrT4）、ドラッグで開く失敗（gantt.pHj1HI）を確認。行情報を表の下に置いて行移動を抑え、移動入力を除外。最終 gantt.PMGka8 は exit 0。#34 の8辺、親・未定の表示列、空マス連打、初回保留・再押下・再試行・閉じる操作とフォーカスを確認。黄色の指揮線は既存条件を維持。空マス再押下は両軸だけを保持する。
