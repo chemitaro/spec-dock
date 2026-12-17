@@ -533,6 +533,91 @@ def check_inputs(browser, base, output, width, view, state):
     page.close()
 
 
+def check_commands(browser, base, output, width):
+    touch = width == 390
+    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page.set_default_timeout(5000)
+    page.add_init_script(path=HERE / "gantt.mjs")
+    page.route(
+        "**/embed/agent-marks.js",
+        lambda route: route.fulfill(
+            headers={"Access-Control-Allow-Origin": "*"},
+            content_type="text/javascript",
+            body="""export * from "./agent-marks.js?base";
+                export function watchWorktreeSummary(origin, hooks) {
+                  window.publish = hooks.onDocument;
+                  window.offline = hooks.onError;
+                  return {stop(){}};
+                }""",
+        ),
+    )
+    page.goto(f"{base}/r/github.com/o/colors/gantt")
+    page.wait_for_function("()=>!!window.publish")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    page.locator("[data-expand]").click()
+    page.evaluate("window.publishTeam()")
+    page.wait_for_selector('[data-agents="58"]')
+    for n in (4, 58, 59, 218, 219):
+        page.locator(f'[data-agents="{n}"]').click()
+    page.wait_for_function("()=>document.querySelectorAll('.gt-marks .orca-mark').length===6")
+    evidence = []
+
+    def verify(ids, arrows):
+        evidence.append(page.evaluate("window.teamAudit", [ids, arrows]))
+
+    verify([], 0)
+    box = page.locator('[data-number="58"] .gt-name')
+    activate = box.tap if touch else box.click
+    pending = []
+    page.route("**/scopes/iss-00058*", lambda route: pending.append(route))
+    with page.expect_request("**/scopes/iss-00058*"):
+        activate()
+    verify(["p>a", "p>b"], 1)
+    activate()
+    page.wait_for_selector(".sd-pn.is-open")
+    verify(["p>a", "p>b"], 1)
+    page.keyboard.press("Escape")
+    verify(["p>a", "p>b"], 1)
+    page.locator('[data-number="4"] .gt-name').press("Enter")
+    with page.expect_response("**/scopes/iss-00058*"):
+        pending.pop().continue_()
+    page.unroute("**/scopes/iss-00058*")
+    verify(["p>a", "p>b", "p>c"], 0)
+    page.locator('[data-toggle="4"]').click()
+    verify(["p>a", "p>b", "p>c"], 0)
+    page.screenshot(path=output / f"commands-{width}.png")
+    page.evaluate("window.offline()")
+    page.wait_for_selector(".gt-history")
+    verify(["p>c"], 0)
+    page.evaluate("window.publishTeam()")
+    verify(["p>a", "p>b", "p>c"], 0)
+    page.locator('[data-number="220"] .gt-name').press("Enter")
+    verify([], 0)
+    page.locator('[data-toggle="4"]').click()
+    box.press("Enter")
+    verify(["p>a", "p>b"], 1)
+    page.locator('[data-toggle="4"]').click()
+    verify([], 0)
+    page.locator('[data-toggle="4"]').click()
+    for action in ("column", "cell", "background", "escape", "range"):
+        box.press("Enter")
+        verify(["p>a", "p>b"], 1)
+        if action == "column":
+            page.locator('[data-column="1"]').click()
+        elif action == "cell":
+            page.locator('[data-number="58"] .gt-track').click(position={"x": 72, "y": 10})
+        elif action == "background":
+            page.locator(".gt-scroll").click(position={"x": 5, "y": 420})
+        elif action == "escape":
+            page.keyboard.press("Escape")
+        else:
+            page.evaluate("window.checkRange('next')")
+        verify([], 0)
+    (output / f"commands-{width}.json").write_text(json.dumps(evidence))
+    page.close()
+
+
 def exercise(browser, base, output, state):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     errors: list[str] = []
@@ -750,7 +835,7 @@ def exercise(browser, base, output, state):
         for key, value in result.items():
             values.setdefault(key, []).append(value)
         routes = page.evaluate("window.auditArrows()")
-        print("large routes", routes, flush=True)
+        print("large routes", {k: v for k, v in routes.items() if k != "geometry"}, flush=True)
         (output / f"large-{run}.json").write_text(json.dumps(routes))
         capture(output / f"large-{run}.png")
     print("median/max", json.dumps({k: [statistics.median(v), max(v)] for k, v in values.items()}), flush=True)
@@ -818,6 +903,8 @@ def main():
                     )
                     cdp = browser.new_browser_cdp_session()
                     try:
+                        for width in (1440, 390):
+                            check_commands(browser, f"http://127.0.0.1:{server.port}", output, width)
                         for view in ("graph", "allgraph", "gantt"):
                             for width in (1440, 390):
                                 check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width, view, state)

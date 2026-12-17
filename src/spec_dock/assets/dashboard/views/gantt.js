@@ -46,11 +46,17 @@ function mount(root, ctx) {
           dirty = false;
           placements = paintAgents(root, ctx, layout, agents);
         }
-        paintCommands(root, ctx, layout, placements, motion);
+        paintCommands(root, ctx, layout, placements, motion, selected?.id);
       } catch {
         const label = root.querySelector(".gt-orca");
         if (label) label.textContent = "Orca の印・指揮を表示できません";
-        root.querySelector(".gx-world")?.replaceChildren();
+        dirty = true;
+        placements = null;
+        const host = root.querySelector(".gt-world .gx-world");
+        if (host) {
+          host.replaceChildren();
+          host.lastLayers = null;
+        }
         motion.watch(null);
       }
       sizeFrames(root,layout);

@@ -324,6 +324,43 @@ const summary = {schema:"orca-web.worktree-summary/v1",worktrees:[
   wt("y","/alias","b4",[agent("c","idle","a"),agent("a","idle")]),
   wt("z","/other","b5",[agent("other","working","b")],"foreign"),
 ]};
+const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").map(el=>el.dataset.id))].sort();
+const team = structuredClone(examples.large);
+const assignments = [
+  [4,[agent("p","working")]],
+  [58,[agent("a","idle","p"),agent("b","idle","p")]],
+  [218,[agent("c","idle","p")]],
+  [59,[agent("d","working")]],
+  [219,[agent("e","idle","d")]],
+];
+const worktrees = assignments.map(([n,agents])=>wt("w"+n,"/w/"+n,"b"+n,agents));
+team.structure.worktrees = {status:"ok",paths:worktrees.map(w=>w.path),items:worktrees};
+for(const s of team.structure.scopes) s.worktrees=worktrees.filter(w=>w.branch==="b"+s.number);
+reader.set({summary:{...summary,worktrees}});
+await show(team,"all");
+await click("[data-expand]");
+assert.deepEqual(commands(),[]);
+await click('[data-number="58"]');
+assert.deepEqual(commands(),["p>a","p>b"]);
+await click('[data-number="4"]');
+assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+const readCommands = reader.commandSummary;
+reader.commandSummary = ()=>{throw Error("unavailable");};
+reader.news();
+await tick();
+assert.deepEqual(commands(),[]);
+assert.ok(lines().length);
+reader.commandSummary = readCommands;
+reader.news();
+await tick();
+assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+await click('[data-toggle="4"]');
+assert.deepEqual(commands(),["p>c"]);
+await click('[data-agents="4"]');
+assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+await click('[data-number="22"]');
+assert.deepEqual(commands(),[]);
+assert.equal(root.querySelector(".cr"),null);
 const ended = structuredClone(examples.counts);
 ended.structure.worktrees = staffed.structure.worktrees;
 for (const s of ended.structure.scopes) s.worktrees = items.filter(i=>i.branch==="b"+s.number);
@@ -333,12 +370,16 @@ reader.set({summary:{...summary,worktrees:[
 ]}});
 await show(ended,"all");
 await click("[data-expand]");
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-number="4"]');
 assert.ok(root.querySelector(".gx-cmd [data-id]"));
 await click('[data-group="epic-00002:done"]');
 assert.match(root.textContent,/配置2体・1体稼働/);
 assert.equal(root.querySelector(".gt-marks"),null);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
 await click('[data-group="epic-00002:done"]');
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-number="4"]');
 assert.ok(root.querySelector(".gx-cmd [data-id]"));
 const conflict = structuredClone(staffed);
 conflict.structure.scopes.find(s=>s.number===5).worktrees.push(items[0]);
@@ -375,6 +416,8 @@ assert.match(placement(4),/配置2体・0体稼働/);
 assert.match(placement(5),/配置0体・0体稼働/);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
 await click('[data-agents="4"]');
+assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
+await click('[data-number="4"]');
 assert.ok(root.querySelector('.gx-cmd [data-id="a>c"]'));
 reader.set({summary});
 await show(staffed);
@@ -435,15 +478,18 @@ for (const status of ["off","loading","unreachable","ok"]) {
   assert.match(box(3).textContent,status==="ok"?/配置2体・2体稼働/:/配置不明/);
 }
 assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
-const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").map(el=>el.dataset.id))].sort();
+assert.deepEqual(commands(), []);
+await click('[data-number="3"]');
 assert.deepEqual(commands(), ["a>b","a>c"]);
 await click('[data-agents="3"]');
 assert.deepEqual(commands(), ["a>c"]);
 await click('[data-number="4"]');
+assert.deepEqual(commands(), ["a>c"]);
 root.dispatch("keydown",{key:"Escape"});
 await tick();
 assert.equal(lines().length,0);
-assert.deepEqual(commands(), ["a>c"]);
+assert.deepEqual(commands(), []);
+assert.equal(root.querySelector(".cr"),null);
 const {createOrca} = await load("core/orca.js");
 let clock=0, expire, feed;
 const timed = ctx.orca = createOrca({enabled:true,origin:"http://example.invalid"}, {
@@ -455,6 +501,8 @@ render();
 const live = {...summary,connection:{state:"connected"}};
 feed.onDocument(live);
 await tick();
+assert.deepEqual(commands(),[]);
+await click('[data-number="4"]');
 assert.deepEqual(commands(),["a>c"]);
 clock=299999;
 feed.onError();
