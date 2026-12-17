@@ -187,6 +187,29 @@ class DashboardHttp:
         headers.append(("Content-Security-Policy", f"{shell_csp(orca_origin)}; frame-ancestors {ancestors}"))
         return Response(status, headers, body)
 
+    def _todo_body(self, host: str) -> Response:
+        origin = f"http://{host}:{self.port}"
+        vendor = f"{origin}/vendor/plantuml/1.2026.6"
+        headers = self._base("text/html; charset=utf-8")
+        headers.append((
+            "Content-Security-Policy",
+            "default-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; "
+            "form-action 'none'; frame-src 'none'; img-src 'none'; "
+            "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; "
+            f"frame-ancestors {self.embed_ancestors}; "
+            f"style-src {origin}/ds/ds.css {origin}/assets/views/todos/body.css; "
+            f"script-src {origin}/assets/views/todos/body.js {origin}/ds/vendor/marked.umd.js "
+            f"{vendor}/viz-global.js {vendor}/plantuml.js 'wasm-unsafe-eval'",
+        ))
+        page = """<!doctype html><html lang="ja"><meta charset="utf-8">
+<title>人のタスクの本文</title>
+<link rel="stylesheet" href="/ds/ds.css">
+<link rel="stylesheet" href="/assets/views/todos/body.css">
+<script defer src="/ds/vendor/marked.umd.js"></script>
+<script defer src="/assets/views/todos/body.js"></script>
+<body><main class="ds-prose"></main></body></html>"""
+        return Response(200, headers, page.encode())
+
     def _static(self, asset: AssetFile | None, *, cors: bool) -> Response:
         if asset is None:
             return self._plain(404, "not found")
@@ -236,6 +259,8 @@ class DashboardHttp:
         if not trimmed:
             return self._shell(request, embed)
         head, rest = trimmed[0], trimmed[1:]
+        if head == "todo-body" and not rest:
+            return self._todo_body(_split_host(request.header("host"))[0])
         if head == "assets":
             return self._static(screen_asset(rest), cors=False)
         if head == "favicon.ico" and not rest:
