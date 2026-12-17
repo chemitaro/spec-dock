@@ -1,6 +1,6 @@
-# 札：工程表の情報の配置の資料（第4版、第20回の答えを反映、2026-12-16）
+# 札：工程表の情報の配置の資料（第6版、第22回の指摘の E・G の見本、2026-12-17）
 
-- 実体（Git の外）：`.workbench/coordinate/gantt-layout/`。入口 `gantt-layout.html`（最新版へのリンクと版の一覧）、`gantt-layout-v5.html`（最新。iss-00779 のマージ後の実際の画面の写し19枚、`shots/v5-*.png`）、`gantt-layout-v4.html`（第20回の見本）、`gantt-layout-v3.html`（第17・18回の見た目）、`gantt-layout-v2.html`（入れ子の3案と出典17件）、`gantt-layout-v1.html`（最初の分析）、`mocks/`、`shots/`。配信 http://100.85.74.8:8765/gantt-layout/gantt-layout-v5.html
+- 実体（Git の外）：`.workbench/coordinate/gantt-layout/`。入口 `gantt-layout.html`（最新版へのリンクと版の一覧）、`gantt-layout-v6.html`（最新。第22回の E（エージェントの表示）と G（状態の色）の見本39場面、`mocks/v6-*`、`shots/v6-*`。本人に8問を todo t-pafq で質問中）、`gantt-layout-v5.html`（iss-00779 のマージ後の実際の画面の写し19枚、`shots/v5-*.png`）、`gantt-layout-v4.html`（第20回の見本）、`gantt-layout-v3.html`（第17・18回の見た目）、`gantt-layout-v2.html`（入れ子の3案と出典17件）、`gantt-layout-v1.html`（最初の分析）、`mocks/`、`shots/`。配信 http://100.85.74.8:8765/gantt-layout/gantt-layout-v6.html
 - 作り方（第19回の依頼、`owner-answers-19.md`）：改訂ごとに新しい版のファイルを作り、最新の見た目だけを載せ、古い版はリンクで残す。
 - 作成：Orca の worker（claude-opus-5-5 high。第1版 task_6969878bbce7、第2版 task_4c649912e2fb、第3版 task_7a6aa02afe10、第4版 task_d7fe71c16331）。人工データのみ。
 - 第3版の内容：第14・16・17・18回の決まったこと21点（出典つき）と、7場面の見本（通常、行の見出しの選択、バーの選択、列の見出しの選択、「?」の凡例、537件の全展開で33行が見える、矢印が混み合う場面）。見本の矢印28本はすべて右の辺から出て上か下の辺で受け、曲がりは1か所。
