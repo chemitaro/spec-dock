@@ -83,3 +83,5 @@ update の明示先だけ実親と保護根の識別子を記録し、作成時�
 - S-02 のコミットは `df61be5daac8b2e1b7703f95dd3085248e8d2422`。自動生成された本文の「必須化」は差分のある適用で従来から必須だった引数の案内を指す。未指定計画・差分なし適用の条件は変えていない。
 - `uv run pytest tests/unit/application/test_issue807_backup.py tests/unit/infra/test_issue440_g4_migration_backup.py tests/integration/test_issue807_backup.py tests/integration/test_issue413_assets.py tests/integration/test_issue413_wheel.py tests/integration/test_issue764_installation.py -q --tb=short` は終了0、187件合格。T-05〜08 と既存回帰を含む。新規 wheel を隔離環境へ非 editable 導入した外部 console で内部への別名を拒否し、外部への別名で旧 shim の保全と実パスを確認した。
 - 変更5ファイルの ruff format、ruff check --fix は終了0。`make lint` は終了0（ruff check、ruff format --check 700ファイル、mypy 618ファイル）。
+- clean な df61be5daac8b2e1b7703f95dd3085248e8d2422 で `uv run pytest tests/` を1回実行。終了0、収集6,773件、合格6,766件、スキップ7件、3881.83秒。ログは `.workbench/implement/iss-00807/full.log`。起点からの git diff --check は終了0。
+- CUE 3点の変更なし。仕様との差・未解決の試験失敗なし。設計どおり、開いた親自体の並行移動や特権での mount 変更を完全に防ぐ保証はない。Phase C の審査、最終品質ゲート、PR とマージは統括担当。
