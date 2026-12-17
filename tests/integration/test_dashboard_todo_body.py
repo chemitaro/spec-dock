@@ -279,6 +279,95 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     assert files(world.catalog) == before
 
 
+LABELS = ["<<include>>", "metadata: ok", "x@endnote", "語 ! 語", "word ! word"]
+
+
+def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    allowed = [
+        *(
+            "Alice -> Bob: " + label
+            for label in [
+                *LABELS,
+                " ".join(LABELS),
+                "50% off (today only)",
+                "75% savings (US)",
+                "% date()",
+                "Hello! 50% 完了",
+            ]
+        ),
+        "\tOrder_2-->Auth9:\tmetadata: metadata: A@startnote x@endnote 語 ! word ! 次",
+        "(Login) ..> (Auth) : <<include>>",
+        "A -> B: <<include>> <<include>>\nB --> A: word ! reply",
+    ]
+    blocked = [
+        *(
+            "Alice -> Bob: metadata: " + label
+            for label in [
+                "!include x",
+                "!InClUdEuRl x",
+                "!include_once x",
+                "!import x",
+                "!define X",
+                "語 ! include x",
+                "word ! DEFINE x",
+                "word ! pragma x",
+                "word ! theme x",
+                "%date ()",
+                "%load_json(x)",
+                "%load_yaml (x)",
+                "<<include>>include",
+                "import",
+                "url",
+                "sprite",
+                "load_json",
+                "load_yaml",
+                "[[x]]",
+                "<img:x>",
+                "<image x>",
+                "<svg>",
+                "<a href=x>",
+                "http:x",
+                "HTTPS:x",
+                "ftp:x",
+                "file:x",
+                "data:x",
+                "javascript:x",
+                "jar:x",
+                "custom://x",
+                r"\\host",
+                "x@endnote @startgantt",
+                "x@endnote @endnote",
+                "x@endnote-data:x",
+                "word ! word_name",
+                "word ! $x",
+                "x'comment",
+                "x\\",
+                '"x"',
+                "x\x01",
+                "x\u2028y",
+                "x\u2029y",
+            ]
+        ),
+        "A -> B: <<include>>\r\n\t!DeFiNe X",
+        "\t! anything",
+        "@startmindmap",
+        "@endgantt",
+        "A -> B: metadata: ok\ninclude",
+        "A -> B: word !\nword",
+        "A -> (B): metadata:",
+        "A <- B: metadata:",
+        "include -> B: metadata:",
+        "A -> B: <<include>>\n!include_once local",
+    ]
+    cases = [(source, denied) for denied, rows in [(False, allowed), (True, blocked)] for source in rows]
+    blocks = [diagram(source, lang) for lang in ("plantuml", "puml") for source, _ in cases]
+    decision(world, "t-0001", "\n\n".join(blocks))
+    before = files(world.catalog)
+    browser(dashboard, "filter", cases * 2)
+    assert files(world.catalog) == before
+
+
 LONG_REPO = "github.com/example/" + "w" * 80
 
 

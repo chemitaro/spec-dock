@@ -171,9 +171,10 @@ function intercept(p, s) {
   if (missing && url === base + missing)
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
   if (s !== page && url.startsWith(base + "/api/")) errors.push("child API " + url);
-  if (scenario === "recovery" && url.endsWith("/plantuml.js")) {
-    const body = `window.fakeRenderer=true;
+  if (["recovery", "filter"].includes(scenario) && url.endsWith("/plantuml.js")) {
+    const body = `window.fakeRenderer=true; window.calls=[];
     export function renderToString(lines,ok,fail){
+      window.calls.push(lines.join("\\n"));
       const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
       switch(lines[1]) {
         case "invisible": return ok(svg.replace(/ style="[^"]+"/,""));
@@ -1000,6 +1001,19 @@ try {
     })()`)
     );
   }
+  if (scenario === "filter") {
+    await go(path + "/t-0001");
+    await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
+    const sources = data.map(([line]) => "@startuml\n" + line + "\n@enduml");
+    assert.deepEqual(await evaluate(`["Alice -> Bob: hi", "[A] --> [B]", "!include x"].map(prohibited)`, frame),
+      [false, false, true]);
+    const denied = await evaluate(`${JSON.stringify(sources)}.map(prohibited)`, frame);
+    assert.deepEqual(sources.filter((_, i) => denied[i] !== data[i][1]), []);
+    assert.deepEqual(await evaluate("window.calls", frame), sources.filter((_, i) => !data[i][1]));
+    assert(await evaluate(`[...document.querySelectorAll('figure')].every(f =>
+      f.dataset.status === "success" || (f.dataset.status === "failed" && !f.querySelector("svg") &&
+      f.querySelector("details").open && f.innerText.includes("禁止された参照または命令")))`, frame));
+  }
   if (scenario === "recovery") {
     await go(path + "/t-0001");
     await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
@@ -1136,7 +1150,7 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "filter"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
