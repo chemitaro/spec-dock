@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
@@ -247,15 +247,54 @@ async function go(url) {
   await send("Page.navigate", { url: base + url });
   await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
 }
+async function viewport(width) {
+  await send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 900, deviceScaleFactor: 1, mobile: width === 390 });
+}
+async function capture(name) {
+  assert(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+  if (!process.env.TODO_SHOTS) return;
+  const { data } = await send("Page.captureScreenshot");
+  writeFileSync(process.env.TODO_SHOTS + "/" + name + ".png", Buffer.from(data, "base64"));
+  writeFileSync(process.env.TODO_SHOTS + "/" + name + ".json", JSON.stringify({
+    requests, dom: await evaluate("document.querySelector('.td-page').outerHTML"),
+    boxes: await evaluate("Array.from(document.querySelectorAll('.td-card,.td-due,.td-options li,.td-counts>div'), e=>e.getBoundingClientRect().toJSON())")
+  }));
+}
 try {
   target = (await send("Target.createTarget", { url: "about:blank" })).targetId;
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "turns") {
+    for (const width of [1440, 390]) {
+      await viewport(width);
+      await go(width === 390 ? path : "/todos");
+      await until("document.querySelector('.td-card')");
+      assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-counts b'),e=>e.innerText)"), ["6","2","4","3"]);
+      assert(await evaluate(`(()=>{
+        const text=document.querySelector('.td-page').innerText;
+        const cells=Array.from(document.querySelectorAll('.td-counts>div'),e=>e.getBoundingClientRect());
+        const rows=[...document.querySelectorAll('a.td-card')];
+        const box=(row,sel)=>row.querySelector(sel).getBoundingClientRect();
+        const due=rows.map(row=>box(row,'.td-due'));
+        return rows.length===9 && cells[0].top===cells[1].top && (cells[0].top===cells[2].top)===(${width}===1440)
+          && text.includes('推奨 b（案乙）') && text.includes('本文なし（題だけ）') && !/非表示|開いている/.test(text)
+          && rows[6].innerText.includes('回答の訂正') && !rows[6].innerText.includes('あと')
+          && rows[8].innerText.includes('回答の回収') && box(rows[0],'.td-card__meta').top>=box(rows[0],'.td-card__ttl').bottom
+          && (${width}===390 ? due[0].top>=box(rows[0],'.td-card__meta').bottom : due.every(r=>Math.abs(r.right-due[0].right)<1));
+      })()`));
+      await capture("list-a-" + width);
+      await evaluate("document.querySelector('.td-tags a').click()");
+      await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
+    }
+    assert(!requests.some(([,url])=>url.includes("/todos/t-")));
+    assert(requests.some(([,url])=>url.endsWith("/api/v1/todos?status=all")));
+    assert(requests.some(([,url])=>url.endsWith(path+"?status=all")));
+  }
   if (scenario === "old") {
     for (const url of ["/todos", path]) {
       await go(url);
-      await until(`document.querySelector('.td-card')?.innerText.includes('開いている')`);
+      await until(`document.querySelector('.td-card')?.innerText.includes('未回答')`);
       await evaluate("document.querySelector('.td-card').click()");
       await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
       assert(

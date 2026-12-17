@@ -15,7 +15,9 @@ import pytest
 
 from spec_dock.runtime.application import todo_common
 from spec_dock.runtime.domain.orca_web import OrcaWebSettings
+from spec_dock.runtime.domain.todo_record import transition
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
+from spec_dock.runtime.infra.todo_store import encode
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.cli_runtime.test_issue549_todo import Clock, added, todo
 from tests.support.canonical_writes import WriteWorld
@@ -351,4 +353,33 @@ def test_legacy_records(server: tuple[WriteWorld, DashboardServer]) -> None:
         (directory / f"{key}.json").write_bytes(raw)
     before = files(world.catalog)
     browser(dashboard, "legacy", None)
+    assert files(world.catalog) == before
+
+
+def test_turn_list(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    for i in range(1, 10):
+        due = {1: "2026-11-03T20:00:00Z", 2: "2026-11-04T11:00:00Z", 3: "2026-11-04T18:00:00Z"}
+        blocks = [f"iss-{i:05d}"] if i <= 4 else []
+        if i == 2:
+            blocks.append("iss-00005")
+        path = put(
+            world.catalog,
+            f"t-{i:04d}",
+            title="方針を決める" if i != 6 else "長い題" + "x" * 197,
+            due=due.get(i, "2026-11-04T11:00:00Z" if i > 6 else "2026-11-20T00:00:00Z"),
+            scopes={"blocks": blocks, "related": []},
+            tags=["demo"] if i == 1 else [],
+            options=[{"key": "a", "text": "案甲"}, {"key": "b", "text": "案乙"}] if i == 1 else [],
+            recommendation={"key": "b", "reason": "理由非表示"} if i == 1 else None,
+        )
+        if i > 6:
+            record = json.loads(path.read_bytes())
+            for index, action in enumerate(["answer", "collect" if i == 9 else "answer"]):
+                record = transition(
+                    record, action, now=f"2026-11-04T10:0{index}:00Z", by="human", role=None, note="回答非表示"
+                )
+            path.write_bytes(encode(record))
+    before = files(world.catalog)
+    browser(dashboard, "turns", None)
     assert files(world.catalog) == before

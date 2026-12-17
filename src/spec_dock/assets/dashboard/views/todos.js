@@ -9,6 +9,7 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
+  groupOf,
   turns,
   dueWords,
   kindsOf,
@@ -84,9 +85,9 @@ async function tick() {
 
 const kindBadge = (kind) => `<span class="sd-badge" data-kind="${esc(kind)}">${esc(KIND_WORDS[kind] ?? kind ?? "")}</span>`;
 
-function dueBadge(todo, derived) {
+function dueBadge(todo, derived, now) {
   const closed = todo.status === "done" || todo.status === "cancelled";
-  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed });
+  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed: closed || todo.status === "answered" || derived?.effective_status === "snoozed" }, now);
   const mark = tone === "danger" ? ic("alert") : ic("clock");
   return `<span class="td-due" data-tone="${tone}">${mark}<span>${esc(text)}</span></span>`;
 }
@@ -96,22 +97,39 @@ const scopeLink = (ctx, repository, scopeId) =>
     ? `<a class="ds-docid" data-nav href="${esc(ctx.href(scopePath(repository, scopeId)))}">${esc(scopeId)}</a>`
     : `<span class="ds-docid">${esc(scopeId)}</span>`;
 
-function card(item, ctx, showRepo) {
+function titleOnly(todo) {
+  return !todo.body?.trim() && !todo.options?.length && !todo.recommendation;
+}
+
+function stateOf(item) {
+  const key = groupOf(item);
+  if (key === "closed") return STATUS_WORDS[item.todo.status];
+  return { pending: "回答済み・回収待ち", collected: "回収済み・対応中", snoozed: "延期中", unknown: "状態不明" }[key] ?? "未回答";
+}
+
+function card(item, ctx, now) {
   const todo = item.todo || {};
   const derived = item.derived || {};
   const blocks = todo.scopes?.blocks || [];
   const counts = derived.subtask_counts || { open: 0, total: 0 };
   const meta = [];
-  if (showRepo) meta.push(`<span class="td-repo">${ic("folder")}${esc(repoName(item.repository))}</span>`);
+  meta.push(`<span class="td-repo">${ic("folder")}${esc(repoName(item.repository))}</span>`);
+  meta.push(`<span class="ds-docid">${esc(todo.id)}</span>`);
   if (blocks.length) meta.push(`<span class="td-blocks" title="これが終わるまで進められない Scope">${ic("person")}止める ${blocks.map((id) => `<span class="ds-docid">${esc(id)}</span>`).join(" ")}</span>`);
   if (counts.total) meta.push(`<span>${ic("check")}残り ${esc(counts.open)}／${esc(counts.total)}</span>`);
   for (const tag of todo.tags || []) meta.push(`<span class="td-tag">#${esc(tag)}</span>`);
-  const state = `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>`;
+  const recommended = todo.options?.find((option) => option.key === todo.recommendation?.key);
+  if (recommended) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
+  if (titleOnly(todo)) meta.push("<span>本文なし（題だけ）</span>");
+  const key = groupOf(item);
+  const actions = key === "pending" ? ["answered", "answer_edited"] : key === "collected" ? ["answer_collected"] : [];
+  const event = todo.history?.findLast((entry) => actions.includes(entry.action));
+  meta.push(`<span>${esc(stateOf(item))}</span>`);
+  if (event) meta.push(`<span>${esc(ACTION_WORDS[event.action])} ${esc(localTime(event.at))} ${esc(event.by ?? "")}</span>`);
   return (
-    `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
-    `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span>${state}${dueBadge(todo, derived)}</span>` +
-    `<span class="td-card__ttl">${esc(todo.title)}</span>` +
-    (meta.length ? `<span class="td-card__meta">${meta.join("")}</span>` : "") +
+    `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(derived.effective_status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
+    `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="td-card__ttl">${esc(todo.title)}</span></span>` +
+    `<span class="td-card__meta">${meta.join("")}</span>${dueBadge(todo, derived, now)}` +
     `</a>`
   );
 }
@@ -158,28 +176,32 @@ function listView(ctx) {
   const doc = S.doc;
   const options = todoOptions(ctx.route.params);
   const all = doc.items || [];
-  const { groups, unanswered: shown } = turns(doc, options);
-  const overdue = shown.filter((item) => item.derived?.overdue).length;
-  const open = shown.filter((item) => item.todo?.status === "open" || item.todo?.status === "snoozed").length;
+  const { human, agent, other, unanswered, counts } = turns(doc, options);
+  const rows = doc.repositories || [];
+  const selected = rows.filter((row) => !options.repo || row.repository === options.repo);
+  const failed = selected.length && selected.every((row) => row.status === "unreadable");
   const heading = ctx.repository ? "人のタスク" : "人のタスク（すべてのリポジトリ）";
-  const lead = ctx.repository
-    ? `${esc(repoName(ctx.repository))} の人のタスク。`
-    : `このPCで表示しているリポジトリ ${esc((doc.repositories || []).length)}件の人のタスク。`;
-  const other = ctx.repository ? `<a data-nav href="${esc(ctx.href(todosPath(null)))}">${ic("globe")}すべてのリポジトリ</a>` : "";
-  const body = groups.length
-    ? groups
-        .map(
-          (group) =>
-            `<section class="td-group" data-group="${esc(group.key)}" aria-label="${esc(group.label)}"><h2 class="td-group__head">${group.key === "overdue" ? ic("alert") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h2>` +
-            `<div class="td-list">${group.items.map((item) => card(item, ctx, !ctx.repository)).join("")}</div></section>`,
-        )
-        .join("")
-    : emptyState(all.length ? "絞り込みに合う人のタスクはない。" : "開いている人のタスクはない。");
+  const link = ctx.repository ? `<a data-nav href="${esc(ctx.href(todosPath(null)))}">${ic("globe")}すべてのリポジトリ</a>` : "";
+  const now = Date.parse(doc.generated_at);
+  const pending = agent.find((group) => group.key === "pending")?.items.length || 0;
+  const total = agent.reduce((n, group) => n + group.items.length, 0);
+  const count = (n, icon, label, note) =>
+    `<div><b>${n}</b><span>${ic(icon)}${label}</span><small>${note}</small></div>`;
+  const strip = `<div class="td-counts">` +
+    count(unanswered.length, "person", "あなたの番（未回答）", `24時間以内 ${counts.soon}件`) +
+    count(counts.overdue, "alert", "期限切れ", counts.longest ? `最長超過 ${counts.longest}` : "") +
+    count(counts.blocking, "person", "仕事を止めている", `止まる Scope ${counts.scopes}件`) +
+    count(total, "check", "エージェントの番", `回収待ち ${pending}件・対応中 ${total - pending}件`) + "</div>";
+  const sections = (groups) => groups.map((group) =>
+    `<section class="td-group" data-group="${esc(group.key)}" aria-label="${esc(group.label)}"><h3 class="td-group__head">${group.key === "overdue" ? ic("alert") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h3>` +
+    `<div class="td-list">${group.items.map((item) => card(item, ctx, now)).join("")}</div></section>`,
+  ).join("");
   return (
-    `<div class="sd-page-head"><h1>${heading}</h1><p>${lead}開いている ${open}件${overdue ? `・<b class="td-overdue-count">期限切れ ${overdue}件</b>` : ""}。登録と完了は CLI（<code>spec-dock todo</code>）で行う（この画面は見るだけ）。</p>${other ? `<p>${other}</p>` : ""}</div>` +
-    rowProblems(doc.repositories) +
-    controls(ctx, all, doc.repositories, options) +
-    body
+    `<div class="sd-page-head"><h1>${heading}</h1><p>${ctx.repository ? esc(repoName(ctx.repository)) : `このPCで表示しているリポジトリ ${rows.length}件`}。あなたが答えるものを上に、答えた後のものを下に並べる。 ${link}</p></div>` +
+    rowProblems(rows) + (failed ? "" : strip) + controls(ctx, all, rows, options) +
+    (failed ? "" :
+      `<h2 class="td-turn">あなたの番 <small>未回答 ${unanswered.length}件</small></h2>` + sections(human) +
+      `<h2 class="td-turn">エージェントの番 <small>${total}件</small></h2>` + sections(agent) + sections(other))
   );
 }
 
