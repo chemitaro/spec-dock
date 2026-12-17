@@ -70,3 +70,17 @@ Gemini の確認記録 `gemini/previews/122f9a72854667c2e437ddff128a8e1b/manifes
 ## Residual Risks / Follow-ups
 
 813の点の色は第9版の本人確認と原本の照合が実装条件。GPTのP2は旧凡例の説明が計画の検査対象に含まれていない点で、情報として引き継ぐ。実ブラウザーでの人工例の検証、最終品質ゲート、PR、統合は後続担当。
+
+## Phase B 実装記録
+
+基点 chemitaro/iss-00814、c3aa33a098df1ed450f3fc6c41183b95ac5971ac、clean。active show、scope show で親と位置を確認。第2回の3点の SHA-256 と impl の gpt-6.3-astra medium が一致。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。起動前に .workbench/guard の launchctl・systemctl・loginctl の代替と PATH 先頭を確認。初回 require_escalated はホストの approval policy Never で実行前拒否。danger-full-access のサンドボックス外で実施。Chrome の MacAppCodeSignClone 無効化と CDP Browser.close は既存ハーネスを使用。
+
+- 基点 make lint exit 0、uv run pytest tests/ exit 0（6757 passed、7 skipped）、wheel exit 0（.workbench/gantt.CVtOLz）。.workbench/implement/iss-00814/start.md にログ位置。
+- 以下の「対象」は uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py、「単体」はその第1ファイルのみ。「wheel」は plan.cue の set -eu からの4コマンドを .workbench/wheel.sh で実行。毎回 mktemp -d、uv build --wheel、uv venv --python 3.11、uv pip install で wheel・pytest・playwright を入れ、その環境の python -m tests.browser.gantt を実行。各出力先に PNG・状態・計測 JSON。
+
+### S-01
+
+直下の completed から全範囲の配下 Issue の done に変更。#10 は0/2→2/2。#41 は取りやめと理由不明の終了も state=done なので1/4→3/4。13pxの単色輪を12pxの実比の円に変更。列分布は表示範囲の葉の段で集約。開閉時は同じ集計を再利用。末列の操作を保つため指揮線の計測先変更もこの手順に含めた。
+
+- 対象 exit 1（#10）、単体 exit 1（#41の観測を照合し期待値を訂正）→0。異常な全件の受理で単体 exit 1→0。輪の寸法で単体 exit 1→0。96/1/1/1/1、親異常、範囲外と空の追加後も単体 exit 0。
+- wheel exit 1（旧1/4）、exit 1（固定列に隠れた追跡端点）。末列の scroll-margin を修正。対象22件 exit 0、wheel exit 0（.workbench/gantt.jgsjak、s1-check-{uv,sh}.log）。明暗・1440/390、透明枠、帯の内高14px・混色72%、円、実端・代理、模擬通知、537件を検証。
