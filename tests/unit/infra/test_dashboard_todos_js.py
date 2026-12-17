@@ -32,14 +32,15 @@ def test_the_screen_is_a_slot_and_the_shell_knows_its_routes() -> None:
     assert '["todos", "人のタスク", "person"]' in (ASSETS / "core" / "topbar.js").read_text()
 
 
-def test_the_task_screens_only_read() -> None:
+def test_the_only_task_write_is_a_parent_answer() -> None:
     for path in (VIEWS / "todos.js", VIEWS / "todos" / "logic.js", ASSETS / "core" / "api.js"):
         text = path.read_text()
         assert not re.search(r"https?://(?!x\")", text.replace("^https?:\\/\\/", "")), path
         assert "<button" not in text or path.name == "api.js", path  # no buttons: nothing to complete or snooze
     api = (ASSETS / "core" / "api.js").read_text()
     tail = api[api.index("// The human tasks") :]
-    assert "method:" not in tail  # GET only
+    assert tail.count("method:") == 1 and 'method: "POST"' in tail
+    assert "/answer`" in tail and 'redirect: "error"' in tail and 'mode: "same-origin"' in tail
     screen = (VIEWS / "todos.js").read_text()
     for word in ("todo done", "todo snooze", "todo add", "navigator.clipboard", "<form", "method:"):
         assert word not in screen, word

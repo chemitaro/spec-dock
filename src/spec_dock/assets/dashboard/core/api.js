@@ -40,10 +40,25 @@ export async function markSeen(repository) {
   return response?.ok ? response.json().catch(() => null) : null;
 }
 
-// The human tasks (iss-00554 D-04): read only, like everything else here.
+// The human tasks (iss-00554 D-04): GET and explicit parent answers.
 const statusQuery = (status) => (status && status !== "open" ? `?status=${encodeURIComponent(status)}` : "");
 export const todos = (status) => getJson(`/api/v1/todos${statusQuery(status)}`);
 export const todosRevision = () => getJson("/api/v1/todos/revision");
 export const repositoryTodos = (repository, status) => getJson(api(repository, "todos") + statusQuery(status));
 export const todo = (repository, todoId) => getJson(api(repository, `todos/${encodeURIComponent(todoId)}`));
 export const gantt = (repository, range) => getJson(api(repository, `gantt?range=${range}`));
+
+export async function answer(repository, id, text, revision) {
+  const response = await fetch(api(repository, `todos/${encodeURIComponent(id)}/answer`), {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    mode: "same-origin",
+    signal: AbortSignal.timeout(30000),
+    headers: { "Content-Type": "application/json", "X-SpecDock-Dashboard": "1" },
+    body: JSON.stringify({ text, revision }),
+  });
+  if (response.status !== 200) throw Object.assign(new Error(), { status: response.status });
+  return response.json();
+}

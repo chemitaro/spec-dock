@@ -92,3 +92,41 @@
 [data-view="todos"] :is(.td-options, .td-links) { grid-template-columns: minmax(0, 1fr); }
 [data-view="todos"] .td-links a { max-width: 100%; }
 [data-view="todos"] .td-page:has(> .td-cover) .ds-docid { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
+
+[data-view="todos"] {
+  & .td-reading, & .td-panel { min-width: 0; }
+  & .td-panel { padding: 16px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); }
+  & .td-panel > .sd-sec { margin-top: 0; }
+  & .td-options li:has(.td-pick) { padding: 0; }
+  & .td-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; text-align: left; padding: 12px; border: 0; background: transparent; color: inherit; font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+  & .td-pick[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ds-accent); border-radius: inherit; }
+  & .td-picked { color: var(--ds-accent); }
+  & .td-answer { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); margin-top: 16px; }
+  & .td-answer label { font-weight: 700; }
+  & .td-answer textarea { resize: vertical; width: 100%; min-height: 110px; padding: 10px; font: inherit; font-size: 16px; background: var(--ds-bg); color: inherit; border: 1px solid var(--ds-border); border-radius: 8px; }
+  & .td-answer small { color: var(--ds-muted); line-height: 1.6; }
+  & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: white; border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
+  & .td-answer button:disabled { cursor: default; opacity: .55; }
+  & .td-compare pre, & .td-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  & .td-dock { display: none; }
+}
+@container app (width > 900px) {
+  [data-view="todos"] .td-decision { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
+  [data-view="todos"] .td-panel { position: sticky; top: 16px; max-height: var(--panel-height, calc(100dvh - 128px)); overflow-y: auto; }
+}
+@container app (max-width: 900px) {
+  [data-view="todos"] .td-panel { margin-top: 16px; }
+  [data-view="todos"] .td-page:has(.td-dock) { padding-bottom: calc(32px + var(--dock-space, 80px)); }
+  [data-view="todos"] .td-page:not(:has(.td-panel:focus-within)) .td-dock { position: fixed; display: flex; gap: 12px; align-items: center; bottom: 0; left: 0; right: 0; z-index: 4; font-size: 13px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
+}
+[data-view="todos"] {
+  & .td-notice { margin: 0 0 12px; padding: 12px; border-left: 4px solid var(--ds-accent); background: var(--ds-accent-soft); border-radius: 6px; font-size: 14px; }
+  & .td-collected { border-color: #269563; background: color-mix(in srgb, #269563 12%, var(--ds-surface)); }
+  & .td-answers ol { padding: 0; list-style: none; font-size: 13px; }
+  & .td-answers li { margin-top: 12px; color: var(--ds-muted); }
+  & .td-answers p { margin: 4px 0; white-space: pre-wrap; font-size: 14px; color: var(--ds-fg); }
+  & .td-answers del { color: var(--ds-muted); }
+  & .td-target { color: var(--ds-accent); }
+  & .td-receipt { padding-top: 10px; border-top: 2px solid #269563; font-weight: 700; }
+  & .td-jump { flex: 1; }
+}

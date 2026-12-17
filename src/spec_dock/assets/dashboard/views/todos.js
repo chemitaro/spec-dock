@@ -1,6 +1,7 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は表示中の全リポジトリ（横断の概況と同じ層）、
-// `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。見るだけで、登録・完了・延期の口も、写せる
+// `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。回答は親の詳細だけ。登録・完了・延期の口も、写せる
 // コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
+import { answerEvent, answerHistory, answerNotice, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
@@ -80,6 +81,7 @@ function carryFilters(event) {
   const link = event.target.closest("a.td-card, a.td-next");
   if (!link || link.origin !== location.origin || link.pathname.startsWith(`/r/${S.mounted.ctx.repository}/`)) return;
   event.preventDefault();
+  if (S.answer && !S.answer.leave()) return;
   const todoFilters = listPath(S.origin).split("?")[1] || "";
   if (S.mounted.ctx.route.todo) history.replaceState({ todoFilters }, "");
   history.pushState({ todoFilters }, "", link.href);
@@ -127,10 +129,12 @@ async function load(ctx, request) {
   try {
     const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : await readList(repo);
     if (S.request !== request) return;
+    if (S.answer?.observe(doc)) return;
     S.doc = doc;
     S.error = null;
   } catch (error) {
     if (S.request !== request) return;
+    if (S.answer?.observe(null)) return;
     S.doc = null;
     S.error = { message: error.message, code: error.body?.error?.code, status: error.status, next: error.body?.error?.next_steps || [] };
   }
@@ -138,6 +142,7 @@ async function load(ctx, request) {
 }
 
 function reload(ctx, force = false) {
+  if (S.answer?.busy) return;
   const request = ++S.request;
   if (ctx.route.todo) refreshNext(force);
   S.loading = load(ctx, request).finally(() => {
@@ -150,7 +155,11 @@ function reload(ctx, force = false) {
 async function tick(event) {
   const mounted = S.mounted;
   if (!mounted || document.hidden) return;
-  if (mounted.ctx.route.todo) return refreshNext(event?.type === "visibilitychange");
+  if (mounted.ctx.route.todo) {
+    const force = event?.type === "visibilitychange";
+    if (S.loading && !force) return refreshNext();
+    return reload(mounted.ctx, force);
+  }
   if (S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
@@ -342,7 +351,7 @@ function oneView(ctx) {
     .map((item) => `<li data-status="${esc(item.status)}">${item.status === "open" ? `<span class="td-box"></span>` : `<span class="td-box" data-done="1">${ic("check")}</span>`}<span class="ds-docid">${esc(item.id)}</span><span>${esc(item.title)}</span>${item.status === "cancelled" ? `<span class="sd-badge">取り消し</span>` : ""}</li>`)
     .join("");
   const history = (todo.history || [])
-    .slice()
+    .filter(entry => !answerEvent(entry))
     .reverse()
     .map((entry) => `<li><span class="sd-muted">${esc(localTime(entry.at))}</span><b>${esc(ACTION_WORDS[entry.action] ?? entry.action)}</b>${entry.target ? `<span class="ds-docid">${esc(entry.target)}</span>` : ""}<span class="sd-muted">${esc(entry.by ?? "")}${entry.role ? `（${esc(entry.role)}）` : ""}</span>${entry.note ? `<span>${esc(entry.note)}</span>` : ""}${entry.fields?.length ? `<span class="sd-muted">${esc(entry.fields.join("、"))}</span>` : ""}</li>`)
     .join("");
@@ -358,11 +367,12 @@ function oneView(ctx) {
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
     `</header>` +
-    `<div class="td-decision">` +
+    `<div class="td-decision"><div class="td-reading">` +
     (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
     (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
+    `</div><aside class="td-panel"><div class="td-saved" role="status"></div>${answerNotice(view)}` +
     (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
-    `<!-- todo-answer --></div>` +
+    `<div class="td-answer"></div>${answerHistory(view)}</aside><!-- todo-answer --></div>` +
     kv([
       ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],
       ["状態", esc(state) + (todo.status === "snoozed" && todo.snooze_until ? `<span class="sd-muted">（${esc(localTime(todo.snooze_until))} まで）</span>` : "")],
@@ -387,7 +397,7 @@ function oneView(ctx) {
       : "") +
     (links ? `<h2 class="sd-sec">${ic("link")}リンク</h2><ul class="td-links">${links}</ul>` : "") +
     (history ? `<h2 class="sd-sec">${ic("history")}経緯</h2><ul class="td-history">${history}</ul>` : "") +
-    `<p class="sd-note">${ic("info")}この画面は見るだけ。答えや完了は CLI（<code>spec-dock todo</code>）で記録する。</p><!-- todo-answer-dock -->`
+    `<!-- todo-answer-dock -->`
   );
 }
 
@@ -438,20 +448,66 @@ function mountBody(slot, source) {
 function draw(root, ctx) {
   const detail = ctx.route.todo && S.doc ? JSON.stringify([S.key, ctx.route.path, S.doc]) : null;
   if (detail && detail === S.detail && root.firstElementChild === S.page) return;
-  S.release?.();
-  S.release = null;
+  S.answer?.dispose();
+  S.answer = null;
+  const keepReading = detail && S.release && root.firstElementChild === S.page &&
+    S.readingKey === S.key && S.source === S.doc.todo.body;
+  if (!keepReading) {
+    S.release?.();
+    S.release = null;
+  }
   S.detail = detail;
   let body;
   if (S.error) body = errorView(ctx);
   else if (!S.doc) body = `<p class="sd-muted" aria-busy="true">読み込んでいます…</p>`;
   else body = ctx.route.todo ? oneView(ctx) : listView(ctx);
   const scrollTop = root.scrollTop;
-  root.innerHTML = `<div class="sd-page td-page">${newTabLink(ctx)}${body}</div>`;
-  S.page = root.firstElementChild;
-  S.page.addEventListener("click", carryFilters);
+  const content = newTabLink(ctx) + body;
+  if (keepReading) {
+    // Replacing the iframe would interrupt diagram rendering and lose the reader's position.
+    const template = document.createElement("template");
+    template.innerHTML = content;
+    const current = S.page.querySelector(".td-decision");
+    const next = template.content.querySelector(".td-decision");
+    while (current.previousSibling) current.previousSibling.remove();
+    while (current.nextSibling) current.nextSibling.remove();
+    while (next.previousSibling) current.before(template.content.firstChild);
+    current.querySelector(".td-panel").replaceWith(next.querySelector(".td-panel"));
+    next.remove();
+    current.after(template.content);
+  } else {
+    root.innerHTML = `<div class="sd-page td-page">${content}</div>`;
+    S.page = root.firstElementChild;
+    S.page.addEventListener("click", carryFilters);
+  }
   drawNext();
   const slot = root.querySelector(".td-body");
-  if (slot) S.release = mountBody(slot, S.doc.todo.body);
+  if (slot && !keepReading) {
+    S.readingKey = S.key;
+    S.source = S.doc.todo.body;
+    S.release = mountBody(slot, S.source);
+  } else if (!slot) {
+    S.readingKey = S.source = null;
+  }
+  if (detail) {
+    S.answer = mountAnswer(S.page, ctx, S.doc, {
+      start() { S.request++; S.nextRequest++; S.loading = null; S.nextPending = false; },
+      refresh() { reload(S.mounted.ctx, true); },
+      replace(doc, draft, message, previous) {
+        S.request++;
+        S.loading = null;
+        S.doc = doc;
+        S.detail = null;
+        draw(root, S.mounted.ctx);
+        for (const copy of previous ?? []) S.answer?.keep(copy);
+        if (draft != null) S.answer?.restore(draft);
+        if (message) {
+          S.page.querySelector(".td-saved").textContent = message;
+          reload(S.mounted.ctx, true);
+        }
+      },
+    });
+  }
   root.scrollTop = scrollTop;
 }
 
@@ -466,6 +522,8 @@ function render(root, ctx) {
     root.scrollTop = 0;
     S.nextRequest++;
     S.queue = [];
+    S.answer?.dispose();
+    S.answer = null;
     S.key = key;
     S.doc = null;
     S.error = null;
@@ -488,7 +546,10 @@ export default {
   icon: "person",
   styles: ["/assets/views/_shared/parts.css", "/assets/views/todos.css"],
   render,
+  leave() { return S.answer?.leave() ?? true; },
   dispose() {
+    S.answer?.dispose();
+    S.answer = null;
     clearInterval(S.timer);
     document.removeEventListener("visibilitychange", tick);
     S.nextRequest++;
@@ -496,7 +557,7 @@ export default {
     S.queue = [];
     S.request++;
     S.release?.();
-    S.release = S.detail = S.page = S.loading = null;
+    S.readingKey = S.source = S.release = S.detail = S.page = S.loading = null;
     Object.assign(S, { key: null, doc: null, error: null, revision: null, timer: null, mounted: null });
   },
 };
