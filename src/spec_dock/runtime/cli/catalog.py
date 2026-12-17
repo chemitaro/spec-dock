@@ -401,6 +401,8 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("--option", action="append", metavar="KEY=TEXT"),
         _arg("--recommend", metavar="KEY"),
         _arg("--reason"),
+        _flag("--clear-options"),
+        _flag("--clear-recommendation"),
         _arg("--add-scope", action="append", metavar="ID"),
         _arg("--remove-scope", action="append", metavar="ID"),
         _arg("--add-blocks", action="append", metavar="ID"),
