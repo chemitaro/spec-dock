@@ -7,15 +7,15 @@ import json
 import subprocess
 from typing import TYPE_CHECKING
 
+import pytest
+
 from tests.integration.test_issue413_assets import uninitialized_worktree
 from tests.integration.test_issue748_distribution import Console, installed as installed
 from tests.support.canonical_repo import isolate_user_state
-from tests.unit.infra.test_issue767_docs import ASSETS_767
+from tests.unit.infra.test_issue767_docs import ASSETS_767, FIXTURES, FIXTURES_808
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def test_version_help(installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -35,9 +35,20 @@ def test_version_help(installed: Path, tmp_path: Path, monkeypatch: pytest.Monke
             output = subprocess.check_output([console, *args], cwd=tmp_path, text=True)
             for term in (*terms, "spec-dock/docs/migration.md"):
                 assert term in output, (args, term)
+            if command in {"installation update", "installation uninstall", "work finish", "canonical sync"}:
+                text = " ".join(output.split())
+                assert (
+                    "If the ledger is confirmed absent or a valid ledger has no matching row, proceed as unfrozen."
+                    in text
+                )
+                assert "Stop changes if frozen, corrupt, contradictory, conflicted or unverifiable." in text
+                assert "If frozen or unconfirmed" not in text
+                if command == "canonical sync":
+                    assert "--registered saves independently" in text and "applies to single sync" in text
 
 
-def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("fixtures", [FIXTURES, FIXTURES_808], ids=["pre-767", "pre-808"])
+def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fixtures: Path) -> None:
     isolate_user_state(monkeypatch, tmp_path)
     target = uninitialized_worktree(tmp_path / "consumer")
     cli = Console(installed, target)
@@ -55,7 +66,7 @@ def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pyte
     for name, (source, previous, digest) in ASSETS_767.items():
         assert (target / name).read_bytes() == source.read_bytes()
         assert entries[name]["known_old_sha256"].count(digest) == 1
-        (target / name).write_bytes(previous.read_bytes())
+        (target / name).write_bytes((fixtures / previous.name).read_bytes())
 
     def classes() -> dict[str, str]:
         code, response = cli("installation", "show")
@@ -72,14 +83,16 @@ def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pyte
     original = guide.read_bytes()
     guide.write_bytes(original + b"local edit")
     assert classes()["spec-dock/docs/migration.md"] == "unknown"
+    before = {name: (target / name).read_bytes() for name in ASSETS_767}
     assert cli(*update, str(tmp_path / "blocked"))[0] == 3
+    assert {name: (target / name).read_bytes() for name in ASSETS_767} == before
     assert guide.read_bytes() == original + b"local edit"
     guide.write_bytes(original)
     assert cli(*update, str(tmp_path / "backup"))[0] == 0
     assert classes() == dict.fromkeys(entries, "current")
     for name, (source, previous, _) in ASSETS_767.items():
         assert (target / name).read_bytes() == source.read_bytes()
-        assert (tmp_path / "backup/static" / name).read_bytes() == previous.read_bytes()
+        assert (tmp_path / "backup/static" / name).read_bytes() == (fixtures / previous.name).read_bytes()
     reference = (target / "spec-dock/docs/reference_cli.md").read_text()
     for term in ("canonical sync", "--registered", "canonical check", "next_step"):
         assert term in reference

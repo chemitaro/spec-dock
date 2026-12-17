@@ -23,7 +23,9 @@ Choose package update, static installation/update, or lifecycle operation accord
 
 ここは、下の `canonical link`、`work finish`、`installation update` などの案内より先に従う。手順の全体は `spec-dock/docs/migration.md` の「static資産の更新・削除」、診断の読み方とコマンドごとの扱いは `spec-dock/docs/reference_cli.md` の「版の確認と変更の可否」にある。
 
-- 変更（通常の変更とその `--dry-run`、`installation update` と `uninstall`、直接の編集、PR の反映）を依頼・割当・実行する前に、所管の GM・PM の Scope 直下の `discussions/freeze-ledger.json` で、その repository の最新の行と共有の状態を確かめる。凍結、未確認、根拠の欠け、矛盾、未同期なら変更せず、統括（いなければ利用者）に返す。版が一致していても同じ。閲覧は続けてよい。CLI は台帳を読まない。台帳を作り、追記するのは所管の GM・PM だけ。
+- 変更の依頼・割当・実行の前に、既存の割当でも、対象の repository（`host/owner/name`）を所管の GM・PM が示す共有カタログ・Scope と照合し、共有済みの最新版で Scope 直下の `discussions/freeze-ledger.json` を確認する。台帳があれば全体の形式と決定の履歴を先に照合する。所管不明・読取不能・根拠不足・未同期・破損・矛盾・競合なら変更を止め、統括（いなければ利用者）に照合を返す。
+- 共有先に台帳がないと確認できれば、未凍結として進める。正常な台帳に対象行がなければ、未凍結として進める（空配列や他の repository の `frozen` だけの場合を含む）。どちらも台帳の新設も `released` の追記も別の解除証跡も不要。
+- 正常な台帳で対象の最後の行が `released` なら進める。`frozen` なら全 clone・worktree で変更を止める。通常の変更とその `--dry-run`、`installation update` と `uninstall`、直接の編集、PR の反映にも適用する。未凍結でも版・改変・承認の条件を守る。閲覧は続けてよい。CLI は台帳を読まない。台帳を作り、追記するのは所管の GM・PM だけ。
 - `SPEC_DOCK_VERSION_MISMATCH` か `SPEC_DOCK_VERSION_UNVERIFIED` で止まったら、同じコマンドを再送せず、`details.next_step` と `spec-dock installation show --target <root> --json` で照合して統括に返す。`next_step` は更新の許可ではない。`spec-dock/system/spec-dock-version` だけを直さない。選択を偽らない。止まったまま `canonical link` や `work finish` を繰り返さない。
 - 閲覧の結果に付いた同じ警告は、結果を使ってよいが、書く許可にはならない。
 - 終了6（partial）なら、`effects` と現物（HEAD、branch、選択、作成先、登録、保全物）を照らしてから、新しい明示の操作を決める。

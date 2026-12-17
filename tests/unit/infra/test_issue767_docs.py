@@ -53,6 +53,11 @@ ASSETS_767 = {
 BASE_INVENTORY_SHA256 = "f872c441c1a33f9499668a9544e823fa314d74f273ff4b9bc59784df926ac143"
 
 
+# Static assets immediately before iss-00808, on 8fa924ce4 after #798.
+FIXTURES_808 = ROOT / "tests/fixtures/issue808"
+HISTORY_SHA256 = "007e8375d8e2fd2f01d0ae4718bb00424575a42d0bbda7a93f29e0c77ce7b15f"
+
+
 def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -370,3 +375,52 @@ def test_same_version_update_replaces_the_base_bytes_and_keeps_unknown_edits(tmp
         == 3
     )
     assert edited.read_bytes().endswith(b"local notes\n")
+
+
+def test_freeze_decisions_in_each_shipped_guide() -> None:
+    migration = (DOCS / "migration.md").read_text()
+    ledger = _guide(migration).split("#### 1. 凍結の台帳を確かめる")[1].split("#### 2.")[0]
+    skill = _section((SKILLS / "spec-dock/SKILL.md").read_text(), "## 版と凍結")
+    for section in (ledger, skill):
+        assert "共有先に台帳がないと確認できれば、未凍結として進め" in section
+        assert "正常な台帳に対象行がなければ、未凍結として進め" in section
+        assert "空配列" in section and "他の repository の `frozen` だけ" in section
+        assert "新設も `released` の追記も別の解除証跡も不要" in section
+        assert "対象の最後の行が `released` なら進め" in section
+        assert "`frozen` なら全 clone・worktree で変更を止め" in section
+        assert "所管不明・読取不能・根拠不足・未同期・破損・矛盾・競合なら変更を止め" in section
+        assert "統括（いなければ利用者）" in section and "host/owner/name" in section
+        assert "記載が見えないだけでは許可" not in section and "最新の行と共有の状態" not in section
+    assert "台帳が未確認" not in migration and "台帳を確認済み" not in migration
+    canonical = _section((DOCS / "canonical.md").read_text(), "## エラーと次の1手")
+    reference = _section((DOCS / "reference_cli.md").read_text(), "## 版の確認と変更の可否")
+    for section, prefix in ((canonical, "| `STATIC_ASSET_INVALID`"), (reference, "- `--yes`")):
+        line = next(line for line in section.splitlines() if line.startswith(prefix))
+        assert "共有先に台帳がないと確認できた場合と、正常な台帳に対象行がない場合は未凍結として進める。" in line
+        assert "凍結・破損・矛盾・競合・確認不能なら変更を止める。" in line
+        assert "凍結・未確認" not in line
+
+    grill = (SKILLS / "spec-dock-grill-with-docs/SKILL.md").read_text()
+    check = _section(grill, "## Read-only bootstrap preflight").split("\n10. ")[1].split("\n11. ")[0]
+    assert "If the ledger is confirmed absent or a valid ledger has no matching row, proceed as unfrozen." in check
+    assert "empty array" in check and "only frozen rows for other repositories" in check
+    assert "No new ledger, released row or separate release evidence is needed." in check
+    assert "last matching row" in check and "`released` allows progress" in check
+    assert "`frozen` stops changes across all clones and worktrees" in check
+    assert "unknown owner, unreadable or unsynchronized" in check and "corruption, contradiction or conflict" in check
+    assert "stop changes and consult the coordinator (or the user if none)" in check
+    zero = _section(grill, "## Zero-write")
+    assert "freeze check in preflight step 10 stops changes" in zero
+    assert "cannot confirm a change" not in zero
+
+
+def test_inventory_preserves_the_pre_808_history_and_bytes() -> None:
+    raw = (FIXTURES_808 / "history.json").read_bytes()
+    assert _sha(raw) == HISTORY_SHA256
+    history = json.loads(raw)
+    assert history.keys() == ASSETS_767.keys()
+    entries = _inventory()
+    for relative, (_, fixture, _) in ASSETS_767.items():
+        expected = history[relative]
+        assert _sha((FIXTURES_808 / fixture.name).read_bytes()) == expected[-1]
+        assert entries[relative]["known_old_sha256"][: len(expected)] == expected, relative

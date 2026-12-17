@@ -290,10 +290,10 @@ def test_survey(isolated: Path, installed: Path, previous: Path) -> None:
 
 def permission(repository: str, entries: list[dict[str, str]], decision: str | None, shared: bool) -> str:
     history = [item for item in entries if item["repository"] == repository]
-    if not shared or not decision:
+    if not shared:
         return "unconfirmed"
     if not history:
-        return "owner-checked" if decision == "never-frozen" else "unconfirmed"
+        return "owner-checked" if decision in (None, "never-frozen") else "unconfirmed"
     latest = history[-1]
     if not latest["owner"] or latest["decision"] != decision:
         return "unconfirmed"
@@ -313,6 +313,7 @@ def test_freeze_boundaries(isolated: Path, installed: Path, previous: Path, monk
     current = seed(isolated, installed, "current")
     old = seed(isolated, previous, "old")
     entries = ledger(current)
+    assert permission(PAUSED, entries[:1], None, True) == "owner-checked"
     drill = Exercise()
     for root in (current, old):
         copies = (
@@ -323,11 +324,12 @@ def test_freeze_boundaries(isolated: Path, installed: Path, previous: Path, monk
         before = [snapshot(p) for p in copies]
         # A previously authorized assignment does not survive a new freeze.
         for action in ("request", "assign"):
-            assert drill.issue("before", root, action, PLAN, permission(PAUSED, [], "never-frozen", True))
+            assert drill.issue("before", root, action, PLAN, permission(PAUSED, [], None, True))
         start = len(drill.events)
         for phase, rows, decision, shared in [
             ("frozen", entries[:2], entries[1]["decision"], True),
-            ("unknown", [], None, True),
+            ("unverified-absence", [], None, False),
+            ("missing-evidence", entries, None, True),
             ("conflict", entries, entries[1]["decision"], True),
             ("decision-only", entries[:2], entries[2]["decision"], True),
             ("unshared", entries, entries[2]["decision"], False),

@@ -274,7 +274,7 @@ Scope の横の欄の「Open（VS Code で開く）」を押すと、使える�
 - `installation show --project "$ROOT" --json`：`data.result` の `target`、`package_version`（本体）、`version_file`（検証した版印。読めなければ null）、`relation`（`match`／`checkout_older`／`package_older`／`undetermined`）、`reason`（通常 null。判定不能なら `package_invalid`／`missing`／`invalid`／`unsafe`／`unreadable`／`changed`）、`workspace`、`assets[].path` と `assets[].classification`（`current`／`known-old`／`missing`／`unknown`／`unsafe`）を読みます。版印の生の値や推し量った版からコマンドを組み立てません。
 - 診断：版のずれは `SPEC_DOCK_VERSION_MISMATCH`、判定不能は `SPEC_DOCK_VERSION_UNVERIFIED` です。`details` は `location`（変更の停止のとき）、`commit`（固定したコミットのとき）、`target`、`path`、`expected`（本体）、`actual`（版印）、`relation`、`reason`、`next_step` です。text では stderr に `error [コード] location=… target=… package=… checkout=… 関係や理由。次の1手` の1行（閲覧は `warning [コード] …`）、`--json` では `specdock.cli/v2` の1つの外枠だけを stdout に出し、stderr は空です。
 - 結果：閲覧と `installation show` は `warnings` に1回加え、元の成否、出力、ほかの警告を保ちます。変更の入口の停止は `failed`、終了3、`effects` が空で、`recovery.instructions` に同じ次の1手が1件です（再開・自動の巻き戻しなし）。操作を始めた後で止まったときは終了6（partial）で、実行済みの `effects` を残します。再送せず、`effects` と現物の HEAD、branch、選択、作成先、登録、保全物を照らします。
-- `--yes`、`--offline`、CI の環境変数、`--dry-run` は停止を外しません。`next_step` は手順の案内で、更新の許可ではありません。凍結・未確認・改変の先では、案内された `installation update` も実行しません。
+- `--yes`、`--offline`、CI の環境変数、`--dry-run` は停止を外しません。`next_step` は手順の案内で、更新の許可ではありません。共有先に台帳がないと確認できた場合と、正常な台帳に対象行がない場合は未凍結として進める。凍結・破損・矛盾・競合・確認不能なら変更を止める。確認できないときは統括（いなければ利用者）に照合を返す。改変がある場合も、案内された `installation update` も実行しません。
 
 | 区分 | 対象 | ずれ・判定不能のとき |
 |---|---|---|
