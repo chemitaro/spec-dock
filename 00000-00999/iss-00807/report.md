@@ -63,3 +63,20 @@ ID: "iss-00807"
 - `design.cue`　`2394fd219be6385a7c7748f4ac5522ec8bacbcd9f3b43826b355bbe6b65d30c1`
 - `plan.cue`　`f3dc4fef6a0f3017108f361c995b60655a5675e79cac72b5bd05879b99cd9703`
 
+
+## Phase B 実装
+
+2026-12-17、chemitaro/iss-00807。開始時に 66b22984d8db2db85a841d8227c30865e5843c80、clean、active の iss-00807 と上位2件、第2回の CUE 3点の SHA-256 を照合。impl は gpt-6.3-astra medium。全試験は UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。手動の外部 CLI 照会前に launchctl・systemctl・loginctl を表示して終了1の代替にし、command -v launchctl で確認した。
+
+### S-01　8bebc5f3c6ddb10be5a0a73e0707c3ea1f5b538e
+
+update の明示先だけ実親と保護根の識別子を記録し、作成時の親 fd と照合した。末尾は追跡せず、実親を使って計画・退避・検証・報告する。uninstall は旧判定を維持。T-01〜04 では実親と相対多段リンク、保護根の別表記、既存末尾、差し替え、競合、復元比較と公開の失敗を確認。消失した登録先の扱いは F-03 として T-08 でも検証する。
+
+- 起点の `uv run pytest tests/integration/test_issue413_assets.py` は終了0、76件合格。依頼の全件1回を最後に充て、起点は関連試験に限定。
+- Red　`uv run pytest tests/integration/test_issue807_backup.py -q --tb=short` は終了1、6件失敗・4件合格。安全な別名を拒否し、実親のディレクトリ置換を見逃し、リンク置換と mkdir 拒否は終了5。`uv run pytest tests/integration/test_issue807_backup.py -k invalid --tb=short -q` は終了1、欠損親が終了4。
+- Green　`uv run pytest tests/unit/application/test_issue807_backup.py tests/unit/infra/test_issue440_g4_migration_backup.py tests/integration/test_issue807_backup.py tests/integration/test_issue413_assets.py -q --tb=short` は終了0、98件合格。変更5ファイルの ruff format、ruff check --fix、mypy は終了0。
+
+### S-02　公開案内と互換性
+
+- `uv run pytest tests/integration/test_issue807_backup.py -k 'help or confirmation or missing_worktree' --tb=short -q` は Red で終了1、4件失敗。help と引数不足の説明、prunable・locked の復旧案内が不足。修正後は同じコマンドで終了0、4件合格。
+- update の help・JSON・通常表示に条件と例を追加。作成前のエラーだけを分類し、作成後の partial と他の操作を維持。配布文書と inventory に変更なし。コードの移動・改名に伴う参照変更なし。
