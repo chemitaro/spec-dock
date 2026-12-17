@@ -41,3 +41,29 @@ Phase A の仕様審査は初回合格。所管の共有先で台帳なしを確
 ## Residual Risks / Follow-ups
 
 #798 取込後の実装起点で重複箇所と旧資産を再確認する。実装・pytest・最終品質ゲート・PR は未実施。ほかの Scope、実環境、GitHub の変更なし。
+
+## Phase B 実装記録（S-01）
+
+- 2026-12-17、impl、codex / gpt-6.3-astra medium。#798 取込後の chemitaro/iss-00808、起点 8fa924ce41fea3faaa64f200ae96da312c14591a、開始時 clean。直接選択 iss-00808 と親を確認し、開始時とコミット前に CUE 3点の SHA-256 が Phase A と一致。仕様変更なし。
+- コミット 4162df1300945c01eac80c0790dd19e3280aeaed（chemitaro、親は上記起点）。配布元の両スキル・3文書と写し、inventory、4コマンドの help、checkout_older の両枝を変更。#798 の変更と canonical sync --registered の説明を保持。台帳の自動判定、コマンド動作、版と権限は変更なし。
+- 主審 P2 には対象の host/owner/name を所管が示すカタログ・Scope と照合し、共有済み最新版を確認する手順を明記。手元の写しだけで不在とはしない。追加 P2 には test_issue767_rollout.py の演習を更新し、共有済みの空配列や他の frozen 行だけなら別の判断記録なしで進め、未同期や対象行の根拠不足なら止める例を検証した。
+- 旧5資産と履歴を tests/fixtures/issue808 に固定。ステージ時に起点の全バイトと照合し、inventory 全体が対象5件の直前値の追記と現値変更だけであることを確認。新規 wheel の隔離 consumer で従来版と直前版の known-old → current、旧内容の退避、未知編集の拒否と5点の原状保持を検証した。
+
+### 実装時の試験
+
+全て UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。ログは .workbench/implement/iss-00808/ の start.md、base.log、focused.log、final.log。
+
+| コマンド | exit と結果 |
+| --- | --- |
+| 起点 make lint / uv run pytest tests/ | 0 / 0、6748 passed、7 skipped |
+| uv run pytest tests/unit/infra/test_issue767_docs.py -k freeze_decisions | 1 → 0、不在時の進行条件が欠落 |
+| uv run pytest tests/unit/infra/test_issue767_docs.py -k pre_808 | 1 → 0、履歴末尾に直前値なし |
+| uv run pytest tests/unit/application/test_issue765_guidance.py -k freeze_guidance | 1 → 0、両枝で案内不足 |
+| uv run pytest tests/integration/test_issue767_distribution.py -k version_help | 1 → 0、wheel の help に進行条件なし |
+| uv run pytest tests/integration/test_issue767_rollout.py -k freeze_boundaries | 1 → 0、他の frozen だけで未確認扱い |
+| uv run pytest tests/unit/infra/test_issue767_docs.py tests/integration/test_issue767_distribution.py tests/unit/application/test_issue765_guidance.py tests/integration/test_issue767_rollout.py | 0、58 passed |
+| make lint | 0、ruff check・format・mypy 合格。事前の部分検査で検出した空行・折返しは ruff format で修正済み |
+| uv run pytest tests/ | 0、6753 passed、7 skipped、4540.80秒 |
+| git diff --cached --check | 0 |
+
+実装時の最終検査はコミット直前の同一内容で実施。コミット後 clean。仕様との差、実装上の未解決事項なし。Phase A の Gemini は stale で2回とも未送信。実環境への適用なし。最終品質ゲート・PR・マージは統括の後続作業。
