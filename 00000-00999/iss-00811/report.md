@@ -46,3 +46,11 @@ ID: "iss-00811"
 - 基点の対象22件と wheel gantt.UkMsfx は exit 0。依頼により全 pytest と make lint は最後のみ。
 - uv run pytest -q tests/unit/presentation/test_dashboard_gantt_view.py は初回のパネル生成で Red 1、変更後にフォーカス対象の誤りを修正して Green 0。uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は22件 exit 0。uv run ruff check tests/browser/gantt.py は exit 0。
 - wheel は試験内の frame 参照と描画待ちを直し、同一座標の高速2回で別の行を選ぶ失敗（gantt.p9ZrT4）、ドラッグで開く失敗（gantt.pHj1HI）を確認。行情報を表の下に置いて行移動を抑え、移動入力を除外。最終 gantt.PMGka8 は exit 0。#34 の8辺、親・未定の表示列、空マス連打、初回保留・再押下・再試行・閉じる操作とフォーカスを確認。黄色の指揮線は既存条件を維持。空マス再押下は両軸だけを保持する。
+
+### S-02 678bd9616fa13e2c2b10fbfeabce34acde1441ff
+
+- 両図の選択キーと詳細表示を分離。専用の印、作業ツリー、指揮帯、片付け、パネル内の移動は独立させた。Esc はメニュー・凡例を優先し、詳細を閉じた後も関連を維持する。再タップ、Enter、dblclick による詳細ページへの直行を廃止し、明示リンクは維持。
+- uv run pytest -q tests/unit/presentation/test_dashboard_{graph_command,allgraph}_screen.py -k 'scope_panel_still or selection or select or embedded_panel' --tb=short は両図で初回にパネルが開き Red（2 failed、exit 1）。修正中に旧分岐の残存と1操作ごとの通信件数の期待を修正。uv run pytest tests/unit/presentation -k dashboard は初回 exit 1（701 passed、1 failed、22 errors）。軽量表示の詳細を開く操作を2回に、旧描画見本の解除操作を背景押下に更新。比較する見本は変更なし。uv run pytest -q tests/unit/presentation/test_dashboard_{allgraph_light_screen,graph_golden,allgraph_screen,graph_command_screen}.py --tb=short は106件 exit 0。対象の再実行は724 passed、88 deselected、exit 0。
+- T-01〜05 の wheel は .workbench/gantt.A5KVw8（SHA-256 f4b074863be2153f8a51980a01a884229cd131704552dd0641be8bee022fc388、exit 0）。各工程の wheel はコミット直前の差分をビルドしたため run.json の head は親 SHA。実装ソースとインストール済みの JS・CSS は全ファイルのバイト一致を試験内で確認。Phase C の同一 clean SHA の検査とは別。
+- 1440px、390px has_touch で3画面を実行。人工の A→B→C と独立 D、横断の alpha と beta の同一 ID・異なる題名、2辺と減光、パネルの占有範囲、2回目以降の表示、明示リンク、キー反復・混用、高速2回、取消・ピンチ・移動、閉じた後のフォーカス、メニュー・凡例を照合。タップは Playwright、複数指と取消は CDP、狭幅のシートを下げるドラッグはマウス。各画面で保留・失敗と閉じた後の成功、切替・解除・離脱後の遅着、同じキーの版更新、削除・再登場を試験。初回はパネルを開かず、2回目の重複取得なし。試験整備中の画面外パネル判定、アニメーション完了待ち、ページ終了時の一覧応答破棄は試験側を修正した。
+- make lint は exit 0（ruff check、ruff format --check、mypy）。実装後の CUE 3件の SHA-256 は固定値と一致。iss-00810 の作業ツリーで観測した app.css と tests/browser/topbar.py は重複なし。API、版、黄色の指揮線、静的インストール、配布 CLI 文書は変更なし。レビュー・最終品質ゲート・PR・マージは統括担当。
