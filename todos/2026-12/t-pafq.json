@@ -5,7 +5,7 @@
   "kind": "decide",
   "status": "open",
   "created_at": "2026-12-17T02:29:44Z",
-  "updated_at": "2026-12-17T02:29:44Z",
+  "updated_at": "2026-12-17T02:34:16Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -52,6 +52,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T02:34:16Z",
+      "by": "human",
+      "role": null,
+      "action": "updated",
+      "target": null,
+      "note": "2026-12-17 本人の追加の依頼（閉じた Epic・Initiative の帯を時間の列ごとに子の状態で集計して塗る）で、G の問いの一部を見本の第7版と新しい decide の todo で聞き直す。閉じた帯の塗りに関わる G の問いには、まだ答えなくてよい（置き換わる問いは第7版の todo に明記する）。E-1〜E-5 と W はこのまま答えてよい。",
       "fields": []
     }
   ]
