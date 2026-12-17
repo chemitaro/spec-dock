@@ -52,3 +52,35 @@ review-run 0.5.0、spec 第1回。基準ディレクトリは `/Volumes/990p2t/w
 ## Residual Risks / Follow-ups
 
 Orca のレビュー待ち引継ぎ指示により主審合格と全体確定を区別。Gemini の結果または未取得理由の確定と、指摘があれば P0/P1 の処置が残る。本人への未決の問いなし。
+
+## Phase B 実装 S-01
+
+基点 e0e8c16e312ed89c5efdaa1ea2cf3b62286b2eb7。開始時に3件の CUE の SHA-256 と上記の審査記録が一致。指定の gpt-6.3-astra medium で実施。app.css の選択線を bottom: -1px から 0 に変更し、太さ3px、左右10px、横移動と画面遷移は維持。tests/browser/topbar.py を追加。仕様の変更なし。
+
+### 実アプリでの確認
+
+UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。証跡の基準は当 worktree の `.workbench/implement/iss-00810/`。ブラウザー試験は `PLAYWRIGHT_BROWSERS_PATH="$PWD/.workbench/implement/iss-00810/browsers"` を export。共有キャッシュは WebKit 2388 で初回は要求版2405がなく exit 1。作業用に `uv run --with playwright --with pytest playwright install webkit` で用意（exit 0）。Chrome 起動の初回昇格指定は approval never のため拒否、既存の full access で実行。Chrome は一時プロファイル、MacAppCodeSignClone 無効、CDP Browser.close。両エンジンで人工の o/r、一時 HOME と port=0 を使用。ページの通信は試験サーバーだけ許可し、主審 P2 に対し試験ページの5秒周期の更新を止めた。遷移時の再描画は有効。
+
+- `uv run --with playwright --with pytest python -m tests.browser.topbar` は T-01 修正前 exit 1（before.log、写し before/）、修正後 exit 0（green.log）。T-02 追加後も exit 0（navigation.log、横断210pxを追加した最終版は after.log、写し results/）。Chrome 159.0.8154.108、WebKit 27.2。独立した overflow:scroll 要素の溝は順に15、0px。
+- 下表は工程表の CSS px。縦は scrollHeight/clientHeight、横は修正後の scrollWidth/clientWidth。右溝は Chrome が全幅で15→0、WebKit は常に0。下溝は WebKit が常に0。各行の写しは両ディレクトリの `{chrome,webkit}-行番号-幅.png`（0始まり）。横断と単独の各遷移は results/ の `エンジン-{cross,repo}-幅-画面.png`。
+
+|幅|Chrome 縦 前→後|下溝 前→後|Chrome 横|WebKit 縦 前→後|WebKit 横|
+|---|---|---|---|---|---|
+|1440|41/40→55/55|15→0|516/516|56/55→55/55|495/495|
+|901|41/40→40/40|15→15|516/366|56/55→55/55|495/360|
+|900|41/40→40/40|15→15|406/349|56/55→55/55|385/342|
+|641|41/40→40/40|15→15|406/224|56/55→55/55|385/219|
+|640|43/42→42/42|0→0|640/640|43/42→42/42|640/640|
+|390|43/42→42/42|0→0|390/390|43/42→42/42|390/390|
+|320|43/27→42/42|15→0|320/320|43/42→42/42|320/320|
+|280|43/42→42/42|15→15|319/280|43/42→42/42|300/280|
+|1440|41/40→55/55|15→0|516/516|56/55→55/55|495/495|
+
+単独641・280px、横断210pxで両ブラウザーに横不足を作り、横ホイールで末尾と先頭を往復。横断641・280pxも含め、全リンクが収まった位置で座標クリックし、URL、表示画面、aria-selected、再描画後の選択線と文字の上下を確認。写しでも1440pxの修正前後、641・280・210pxの端の表示を確認。WebKit の横断641pxは全項目が入った。実環境での定期更新をまたぐ横位置の維持は保証対象外。
+
+- `uv run pytest tests/integration/test_dashboard_gantt.py tests/integration/test_dashboard_todo_body.py tests/unit/infra/test_dashboard_shell_polish.py` は exit 0、39 passed（focused.log）。
+- `make lint` は exit 0、ruff check、ruff format --check、mypy が合格（lint.log）。
+- `uv run pytest tests/` は指定の Python 3.11 で exit 0、6732 passed、7 skipped、3727.29秒（full.log）。専用ブラウザー試験の欠測・skip はなし。
+- 記録時にシェルのコマンド置換で同じ pytest が既定の Python 3.15 でも誤起動したため、当該プロセスを中断。これは試験結果に含めていない。
+
+実装 commit 1eb48148c5d343fe409a27f1edae4b4ddce6247e。Git 差分は上記2ファイル、作業ツリー clean。レビュー、最終品質ゲート、PR、マージは統括の担当。
