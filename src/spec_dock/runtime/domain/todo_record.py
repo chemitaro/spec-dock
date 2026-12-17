@@ -807,7 +807,7 @@ def transition(
         history.append(_history_entry("subtask_added", now=now, by=by, role=role, target=subtask_id))
     elif action == "update":
         changed = [name for name, value in (changes or {}).items() if result.get(name) != value]
-        if not changed:
+        if not changed and note is None:
             if check_decision:
                 require_valid(result, check_decision=True)
             return result
@@ -875,12 +875,15 @@ def _subtask_transition(
         entry["resolution"] = previous
         history.append(entry)
     elif action == "update":
-        if title is None or title == item.get("title"):
+        changed = []
+        if title is not None and title != item.get("title"):
+            item["title"] = title
+            changed.append("title")
+        if not changed and note is None:
             return
-        item["title"] = title
         history.append(
             _history_entry(
-                "subtask_updated", now=now, by=by, role=role, target=target, note=note, fields_changed=["title"]
+                "subtask_updated", now=now, by=by, role=role, target=target, note=note, fields_changed=changed
             )
         )
     else:

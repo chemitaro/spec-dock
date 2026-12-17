@@ -55,6 +55,7 @@ LEAF_PATHS: tuple[str, ...] = (
     "active set",
     "active clear",
     "work start",
+    "work pause",
     "work finish",
     "branch show",
     "branch create",
@@ -143,6 +144,7 @@ HELP_EFFECTS: dict[str, str] = {
     "active set": "Keep the same valid direct selection unchanged and repair only its spec-dock/active navigation links; acquiring another selection requires work start.",
     "active clear": "Remove only observed local direct records and point spec-dock/active links at the fallback when none remains; never promote an ancestor.",
     "work start": "Create or reuse a branch, checkout it, select the ready Scope, and point spec-dock/active links at its chain.",
+    "work pause": "Remove spec-dock:in-progress and clear the matching selection. active clear only clears local selection. work finish completes the Scope.",
     "work finish": "Complete the Scope, then clear the captured direct record only if it selects that Scope or a descendant and point spec-dock/active links at the fallback; keep the current branch.",
     "branch show": "Observe the explicit or default candidate Git ref; no binding is persisted.",
     "branch create": "Create only a new Git branch at a fixed base; no checkout or binding record.",
@@ -280,6 +282,7 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _flag("--switch-active"),
         _arg("--source", choices=("github",), default="github"),
     ),
+    "work pause": (_arg("target"),),
     "work finish": (_arg("target"),),
     "branch show": (_arg("target"), _arg("--name")),
     "branch create": (_arg("target"), _arg("--name"), _arg("--base")),
@@ -476,6 +479,7 @@ MUTATING_LEAF_PATHS = frozenset({
     "active set",
     "active clear",
     "work start",
+    "work pause",
     "work finish",
     "branch create",
     "branch switch",
@@ -551,6 +555,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "active set": "Only the same valid direct target is accepted; its selection stays unchanged. Use work start to acquire a selection.",
     "active clear": "--from requires a valid current chain; --all --yes permits discarding observed corrupt regular records. Unknown entries are preserved; ancestors are never promoted.",
     "work start": "The Scope must be ready, its dependencies satisfied, and branch base resolvable. The default branch name is <ID> (IDs may be given without zero padding, e.g. iss-454); an in-progress mark from another PC only warns SCOPE_IN_PROGRESS (ask the user); SCOPE_KIND_CHANGED and a base commit holding spec-dock/initiatives (CANONICAL_BASE_HAS_SPECS) stop.",
+    "work pause": "Use an explicit open Initiative, Epic or Issue ID with the same or empty selection, including after active clear. Check that Start and Finish have ended and nobody is working on another PC. Resume with spec-dock work start ID --branch NAME.",
     "work finish": "The explicit Scope must resolve and its completion guards must pass. A Scope outside the active chain can be completed without changing the current selection. Unsaved specs of the Scope and its descendants are saved and pushed first, waiting up to 180 seconds; unconfirmed, the Issue stays open with CANONICAL_SAVE_UNCONFIRMED, and held changes stop with CANONICAL_SAVE_HELD.",
     "branch show": "The Scope must resolve; the candidate Git ref may be absent.",
     "branch create": "The Scope must resolve, Git base must exist, and branch ownership must be free.",
@@ -590,7 +595,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     ),
     "workspace validate": "A schema-4 checkout whose catalog is linked; each Scope needs its spec-dock/initiatives/<bucket>/<ID>/ directory and documents, and document bodies are not judged. In CI, use canonical check instead. Invalid or incomplete structure returns exit 7.",
     "workspace doctor": "Use a Git worktree; --raw reports an unreadable workspace declaration instead of stopping, and --legacy only inspects retired files. GitHub probes require a fixed repository, PR and head SHA.",
-    "canonical link": "A schema-4 workspace in a clone with a main checkout and Git 2.38 or later. Stops before writing when the catalog path, a link path or the spec-dock/canonical checkout is occupied, when the checkout looks mounted from another machine, or when this process cannot write where it must (including the state root and the periodic job). --no-schedule records the baseline but registers no periodic job.",
+    "canonical link": "A schema-4 workspace in a clone with a main checkout and Git 2.38 or later. Stops before writing when the catalog path, a link path or the spec-dock/canonical checkout is occupied, when the checkout looks mounted from another machine, or when this process cannot write where it must (including the state root and the periodic job). --no-schedule records the baseline but registers no periodic job. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "canonical status": "A schema-4 workspace in a clone with a main checkout; it never contacts GitHub or the remote.",
     "installation show": "The selected target must be one exact Git worktree root; no workspace or control record is required.",
     "installation init": "PATH must be a Git worktree root eligible for initial installation.",
@@ -605,19 +610,19 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "canonical restore": "A linked schema-4 checkout; every named path must be held (changes.holds) and exist in the catalog HEAD. Without paths, every held deletion is restored.",
     "canonical resume": "A linked schema-4 checkout whose catalog is paused; --adopt-remote for remote_rewritten or merge_failed, --push-local for remote_deleted.",
     "canonical unregister": "No repository required. Supply the exact absolute registered catalog path. The main checkout, declaration or catalog must be missing. Confirm retirement and check mounts first.",
-    "canonical remove": "A schema-4 checkout of a clone with a main checkout; stops before writing on unsaved or unpushed changes or on ignored files other than .runtime/ in the catalog. Without --yes it only reports the plan.",
+    "canonical remove": "A schema-4 checkout of a clone with a main checkout; stops before writing on unsaved or unpushed changes or on ignored files other than .runtime/ in the catalog. Without --yes it only reports the plan. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "dashboard summary": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. The repository's structure snapshot must exist and be readable (DASHBOARD_SNAPSHOT_MISSING, DASHBOARD_SNAPSHOT_UNREADABLE, DASHBOARD_SNAPSHOT_UNSUPPORTED stop with exit 3). Works without a running dashboard server and for hidden repositories; it never contacts GitHub or the server. todos counts the repository's open (snoozed included), blocking and overdue parent tasks: inside a checkout whose link is correct from its catalog, otherwise from the registry's catalog; when they cannot be read todos.status is unavailable with a problem and the summary still succeeds.",
     "dashboard serve": "No project is required. Listens on 127.0.0.1 only, port 47800 by default (--port N; 0 picks a free port); --tailscale also listens on this PC's Tailscale IPv4 address from `tailscale ip -4` (DASHBOARD_TAILSCALE_UNAVAILABLE exits 3 when there is none). A used port stops with DASHBOARD_PORT_IN_USE (exit 3). When a server already runs, its URL is shown and the command exits 0.",
     "dashboard hide": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. An unreadable marks file stops with DASHBOARD_STATE_UNREADABLE (exit 3) and is not overwritten.",
     "dashboard show": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. An unreadable marks file stops with DASHBOARD_STATE_UNREADABLE (exit 3) and is not overwritten. When the dashboard settings still hide the repository, hidden stays true, hidden_by names the source and DASHBOARD_HIDDEN_BY_CONFIG warns; fix the settings file shown by dashboard list.",
     "dashboard list": "No project is required; it reads the registry of the state root. A repository is shown only when the settings show it (default true < the user settings file's dashboard.visible < its dashboard.repositories.<key>.visible < the catalog's dashboard.json, the repository layer winning) and it has no hidden mark. A broken settings file hides instead of being skipped (config.source invalid, listed in config_problems).",
-    "dashboard service install": "No project is required. macOS (launchd) or Linux with a working systemd user manager; elsewhere DASHBOARD_SERVICE_UNSUPPORTED (exit 3) points to `spec-dock dashboard serve`. --port N is 1-65535 (default 47800). A launchctl/systemctl failure stops with DASHBOARD_SERVICE_FAILED (exit 3). Run it again to change --port or --tailscale.",
+    "dashboard service install": "No project is required. macOS (launchd) or Linux with a working systemd user manager; elsewhere DASHBOARD_SERVICE_UNSUPPORTED (exit 3) points to `spec-dock dashboard serve`. --port N is 1-65535 (default 47800). A launchctl/systemctl failure stops with DASHBOARD_SERVICE_FAILED (exit 3). Run it again to change --port or --tailscale. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "dashboard service status": "No project is required; on a PC without a service manager it reports supported=false.",
-    "dashboard service uninstall": "No project is required; nothing installed is a success with removed=false.",
+    "dashboard service uninstall": "No project is required; nothing installed is a success with removed=false. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "todo add": "A schema-4 checkout whose catalog is linked (CANONICAL_NOT_LINKED otherwise). A person (--by human, the default) can create a plain todo with just --title. An agent (--by agent) also needs --role, --kind, --body or --body-file, --reply-to and --effort. For --kind decide, both humans and agents must give a non-blank body, at least two --option KEY=TEXT with distinct keys and --recommend KEY --reason TEXT with a listed key and non-blank reason (TODO_INVALID, exit 2, lists details.missing). --due takes 30m, 4h, 2d (up to 30d), YYYY-MM-DD or ISO 8601 with a zone; without it the default_due setting applies. --parent ID adds a subtask (only --title; a subtask's subtask stops with TODO_NESTING_TOO_DEEP); --item TITLE needs --kind checklist. A Scope ID not in the saved snapshot warns TODO_SCOPE_UNKNOWN; going over a limit warns TODO_LIMIT_EXCEEDED and still writes.",
     "todo list": "A schema-4 checkout whose catalog is linked, except with --all-repositories or --repository REPOSITORY (repeatable; implies --all-repositories), which read every catalog of this PC's registry without a checkout: a catalog that cannot be read is a row with status unreadable (TODO_REPOSITORY_UNREADABLE), a second clone a row with status duplicate (TODO_REPOSITORY_DUPLICATE), an unregistered --repository warns TODO_REPOSITORY_UNKNOWN, an unreadable registry stops with TODO_REGISTRY_UNREADABLE (exit 3) and a malformed REPOSITORY with TODO_REPOSITORY_INVALID (exit 2). --status open (the default) hides pending answers and snoozed tasks until their time; --status answered finds answers awaiting collection; --scope ID matches related or blocking Scopes. Broken records and conflict copies are warnings (TODO_RECORD_INVALID, TODO_CONFLICT_COPY) and never stop the list.",
     "todo show": "A schema-4 checkout whose catalog is linked; ID is t-xxxx or a subtask t-xxxx.N (its task is shown). REF (owner/name/t-xxxx or github.com/owner/name/t-xxxx) needs no checkout and reads the registry's catalog of that repository: TODO_REPOSITORY_UNKNOWN, TODO_REPOSITORY_UNREADABLE and TODO_REGISTRY_UNREADABLE exit 3, TODO_REPOSITORY_INVALID exits 2. TODO_NOT_FOUND, TODO_ID_AMBIGUOUS and TODO_RECORD_INVALID exit 3.",
-    "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Title or due changes alone do not trigger this check. Nothing changed is reported as unchanged.",
+    "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Title or due changes alone do not trigger this check. For a task or subtask, --note alone adds one history entry. An update without --note or field changes returns unchanged. --dry-run previews the update without saving.",
     "todo collect": "A linked schema-4 checkout and a pending parent ID only. --expect-revision requires the 64 lowercase hex digits from todo show. A stale revision or invalid state stops with TODO_ANSWER_STALE or TODO_ANSWER_STATE. Check show, check and canonical status before recovery. Do not resend automatically.",
     "todo done": "A schema-4 checkout whose catalog is linked; after collection verify application and give --by agent --expect-collection UUID --record PATH_OR_URL; the task must be open or snoozed (TODO_STATE_INVALID). Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks; --choice must be one of the options.",
     "todo snooze": "A schema-4 checkout whose catalog is linked; only an open or snoozed task, never a subtask. --until takes the same forms as --due and must be in the future.",
@@ -638,6 +643,7 @@ _CONFIRMATION_LEAVES = frozenset({
     "scope close",
     "scope reopen",
     "scope delete",
+    "work pause",
     "work finish",
     "worktree remove",
     "worktree bootstrap",
@@ -763,6 +769,8 @@ def _example(leaf: str) -> str:
         words.extend(("--root", "/absolute/worktrees"))
     if leaf == "active clear":
         words.append("--all")
+    if leaf == "work pause":
+        words.append("--yes")
     return " ".join(words)
 
 
@@ -775,6 +783,7 @@ _VERSION_HELP = {
         "Read results with warnings SPEC_DOCK_VERSION_MISMATCH or SPEC_DOCK_VERSION_UNVERIFIED."
         " Inspect installation show before any change. A warning grants no permission."
     ),
+    "work pause": _VERSION_STOP,
     "work finish": _VERSION_STOP + " Keep the selection and use a verified matching CLI to continue.",
     "installation uninstall": _VERSION_STOP + " Use a verified matching CLI.",
     "installation show": (
@@ -1069,6 +1078,12 @@ def _help_spec(leaf: str) -> HelpSpec:
         does_not = "Does not read the working tree, catalog, state directory, network or GitHub, and writes nothing."
         json_data = "commit, revision, valid, failures (code, message, details.path, details.next_step), entry_count, package_version, version_file; a version difference is a warning."
         confirmation = "No final confirmation is required for this read-only leaf."
+    elif leaf == "work pause":
+        target = "An explicit Scope ID, e.g. spec-dock work pause iss-3 --yes."
+        reads = "Direct selections in this clone and the live GitHub Issue. Confirm label removal before clearing."
+        does_not = "No completion, save, sync, branch switch or assignee change."
+        json_data = "kind=work-pause, scope_id. Effects distinguish github.issue.label and selection.clear."
+        confirmation = "Apply requires --yes. Preview with --dry-run."
     elif leaf == "work finish":
         reads = "The GitHub structure snapshot and the target and descendant Issues, the catalog's unsaved changes and sync state, and this worktree's captured direct record. Completion is confirmed by a live GET before clearing that record."
         does_not = "Keeps the current branch; no Start lock, automatic parent selection, child completion, commit, push, merge, or rollback. A Scope outside the active chain leaves the direct record unchanged."
@@ -1131,6 +1146,11 @@ def _help_spec(leaf: str) -> HelpSpec:
         json_version = "specdock.cli/v2"
         json_data = "scope_id, declared, effective, ready, blockers, changed; dry-run adds can_apply."
         confirmation = "No final confirmation is required for this leaf."
+        if leaf in ("dependency add", "dependency remove"):
+            json_data += (
+                " Successful --dry-run returns planned with changed=false and data.result.would_change"
+                " indicating whether the direct edge would change (false means empty effects)."
+            )
     elif leaf in ("experiment request", "experiment record", "experiment history"):
         target = "One explicit experiment ID in this clone's private history."
         reads = "Local history only. Requests and measurements also check registration and any required checkout, without GitHub."

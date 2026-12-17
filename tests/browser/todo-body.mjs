@@ -1,0 +1,687 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const [chrome, base, scenario] = process.argv.slice(2);
+const data = JSON.parse(readFileSync(0, "utf8"));
+const embedded = (scenario === "plain" && data[2]) || (scenario === "untrusted" && data);
+let host, outer;
+let dashboard;
+const profile = mkdtempSync(process.env.HOME + "/chrome-");
+const child = spawn(
+  chrome,
+  [
+    "--headless=new",
+    "--disable-features=MacAppCodeSignClone",
+    "--no-first-run",
+    "--disable-gpu",
+    "--use-mock-keychain",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--disable-sync",
+    "--disable-extensions",
+    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+    "--user-data-dir=" + profile,
+    "--remote-debugging-port=0",
+    "about:blank",
+  ],
+  { stdio: "ignore" }
+);
+let endpoint;
+for (let i = 0; i < 200 && !endpoint; i++) {
+  await sleep(50);
+  try {
+    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
+    endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
+  } catch {}
+}
+await once(endpoint, "open");
+let serial = 0,
+  page,
+  frame,
+  target;
+const popups = new Map();
+let allowedMaterial;
+const pending = new Map(),
+  errors = [],
+  requests = [],
+  violations = [];
+function send(method, params = {}, sessionId = page) {
+  return new Promise((resolve, reject) => {
+    const id = ++serial;
+    pending.set(id, { resolve, reject });
+    setTimeout(() => {
+      if (pending.has(id)) reject(Error(method + " timeout"));
+    }, 25000).unref();
+    endpoint.send(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }));
+  });
+}
+endpoint.onmessage = ({ data: line }) => {
+  const { id, result, error, method, params: p, sessionId: s } = JSON.parse(line);
+  if (id) {
+    const call = pending.get(id);
+    pending.delete(id);
+    if (error) call.reject(Error(error.message));
+    else call.resolve(result);
+  } else if (method === "Target.attachedToTarget") {
+    if (p.targetInfo.type === "page" && p.targetInfo.targetId !== target) {
+      if (!p.waitingForDebugger) return;
+      popups.set(p.targetInfo.targetId, p.sessionId);
+    }
+    if (p.targetInfo.targetId !== target) setup(p.sessionId, p.targetInfo).catch((e) => errors.push(String(e)));
+  } else if (
+    method === "Runtime.executionContextCreated" &&
+    p.context.auxData?.isDefault &&
+    ![...popups.values()].includes(s) &&
+    p.context.auxData.frameId !== target
+  ) {
+    const ctx = { s, id: p.context.id };
+    if (embedded && p.context.origin === base && !dashboard) dashboard = ctx;
+    else frame = ctx;
+  } else if (method === "Runtime.exceptionThrown")
+    errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
+  else if (method === "Runtime.bindingCalled") violations.push(JSON.parse(p.payload));
+  else if (method === "Fetch.requestPaused") intercept(p, s);
+};
+const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+async function setup(s, info) {
+  if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
+  if (info.type === "page" && info.targetId !== target) {
+    // Page.enable waits for the first navigation in a paused popup.
+    // Install interception before allowing that request to start.
+    await send("Fetch.enable", {}, s);
+    return send("Runtime.runIfWaitingForDebugger", {}, s);
+  }
+  await send("Page.enable", {}, s);
+  await send("Network.setCacheDisabled", { cacheDisabled: true }, s);
+  await send("Fetch.enable", {}, s);
+  await send("Runtime.addBinding", { name: "recordCsp" }, s);
+  await send(
+    "Page.addScriptToEvaluateOnNewDocument",
+    {
+      source: `if(${scenario === "recovery"} && location.pathname==="/todo-body"){
+          const later=setTimeout;
+          window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
+        }
+        if(${scenario === "untrusted"} && location.pathname==="/todo-body") {
+          // Some Chrome builds check inline handlers even in detached SVG documents.
+          window.parsedHandlers = [];
+          const parse = DOMParser.prototype.parseFromString;
+          DOMParser.prototype.parseFromString = function(...args) {
+            const doc = parse.apply(this, args);
+            for (const element of doc.querySelectorAll("[onload],[onclick]"))
+              parsedHandlers.push(element.localName);
+            return doc;
+          };
+          addEventListener("DOMContentLoaded", () => {
+            window.fakes = [];
+            for (const [source, origin] of [[self, new URL(location.href).origin], [parent, "https://other.invalid"]]) {
+              const channel = new MessageChannel();
+              channel.port1.onmessage = e => fakes.push(e.data);
+              dispatchEvent(new MessageEvent("message", {source, origin, data:"todo-body", ports:[channel.port2]}));
+            }
+          });
+          addEventListener("message", event=>{if(event.isTrusted&&!window.testPort) window.testPort=event.ports[0]});
+        }
+        const instantiate=WebAssembly.instantiate;
+        window.wasmCalls=0;
+        WebAssembly.instantiate=async(...args)=>{const result=await instantiate(...args); window.wasmCalls++; return result};
+        addEventListener("securitypolicyviolation",e=>recordCsp(JSON.stringify([e.effectiveDirective,e.blockedURI,e.sourceFile])))`,
+    },
+    s
+  );
+  await send("Runtime.enable", {}, s);
+  await send("Target.setAutoAttach", { ...auto, filter: [{ type: "iframe" }, { exclude: true }] }, s);
+  await send("Runtime.runIfWaitingForDebugger", {}, s);
+  if (info.targetId === target) page = s;
+}
+
+let missing = "";
+function intercept(p, s) {
+  const { url, method } = p.request;
+  requests.push([method, url]);
+  if ([...popups.values()].includes(s)) {
+    if (method === "GET" && url === allowedMaterial) {
+      allowedMaterial = null;
+      return send("Fetch.continueRequest", { requestId: p.requestId }, s);
+    }
+    errors.push("unexpected popup request " + url);
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
+  }
+  if (host && url === host && method === "GET" && p.resourceType === "Document" && p.frameId === target)
+    return send("Fetch.continueRequest", { requestId: p.requestId }, s);
+  if (scenario === "old" && url === base + "/assets/views/todos/frame.js")
+    return sleep(100).then(() => send("Fetch.continueRequest", { requestId: p.requestId }, s));
+  if (missing === "silent" && url === base + "/todo-body") return;
+  if (missing && url === base + missing)
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "Failed" }, s);
+  if (s !== page && url.startsWith(base + "/api/")) errors.push("child API " + url);
+  if (scenario === "recovery" && url.endsWith("/plantuml.js")) {
+    const body = `export function renderToString(lines,ok,fail){
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="90" height="50" viewBox="0 0 90 50"><text x="5" y="12">safe</text><path d="M1 1 L30 20" style="stroke:#123456;stroke-width:2;fill:none"/></svg>';
+      switch(lines[1]) {
+        case "invisible": return ok(svg.replace(/ style="[^"]+"/,""));
+        case "broken": return ok("<svg>");
+        case "diagnostic": return ok(svg.replace("safe","Diagram not supported"));
+        case "timeout": return setTimeout(()=>ok(svg),120);
+        case "callback": return fail("error");
+        case "throw": throw Error("error");
+        default: ok(svg);
+      }
+    }`;
+    return send(
+      "Fetch.fulfillRequest",
+      {
+        requestId: p.requestId,
+        responseCode: 200,
+        responseHeaders: [
+          { name: "Content-Type", value: "text/javascript" },
+          { name: "Access-Control-Allow-Origin", value: "*" },
+        ],
+        body: Buffer.from(body).toString("base64"),
+      },
+      s
+    );
+  }
+  if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
+    errors.push(url);
+    return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
+  }
+  return send("Fetch.continueRequest", { requestId: p.requestId }, s).catch(() => {});
+}
+async function evaluate(expression, ctx = dashboard) {
+  const r = await send(
+    "Runtime.evaluate",
+    { expression, contextId: ctx?.id, returnByValue: true, awaitPromise: true, userGesture: true },
+    ctx?.s
+  );
+  if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || expression);
+  return r.result.value;
+}
+async function until(expression, inside = false) {
+  const end = Date.now() + 14000;
+  while (Date.now() < end) {
+    try {
+      if ((!inside || frame) && (await evaluate(expression, inside ? frame : dashboard))) return;
+    } catch {}
+    await sleep(50);
+  }
+  throw Error(
+    JSON.stringify({
+      expression,
+      errors,
+      violations,
+      frame,
+      body: await evaluate("document.body.innerText"),
+      requests: requests.slice(-6),
+    })
+  );
+}
+const path = "/r/github.com/example/repo/todos";
+async function openDetail(id) {
+  if (!embedded) return go(path + "/" + id);
+  // A real second loopback origin exercises frame-ancestors on both descendants.
+  outer = createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    res.end(`<link rel="icon" href="data:,"><iframe width="720" height="900" src="${base}${path}/${id}?embed=1"></iframe>`);
+  });
+  outer.listen(0, "127.0.0.1");
+  await once(outer, "listening");
+  host = "http://127.0.0.1:" + outer.address().port + "/test-host";
+  await send("Page.navigate", { url: host });
+  await until("parent !== self && location.search === '?embed=1' && document.readyState === 'complete'");
+  assert(await evaluate(`new Promise(resolve=>{
+    const child=document.querySelector("iframe").contentWindow;
+    addEventListener("message", e=>{
+      if(e.source===child && e.origin===${JSON.stringify(base)} && e.data?.type==="ready") resolve(true);
+    });
+    child.postMessage({source:"host",v:1,type:"hello"},${JSON.stringify(base)});
+    setTimeout(()=>resolve(false),3000);
+  })`, null));
+}
+async function go(url) {
+  frame = null;
+  await send("Page.navigate", { url: base + url });
+  await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
+}
+try {
+  target = (await send("Target.createTarget", { url: "about:blank" })).targetId;
+  const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
+  await setup(sessionId, { targetId: target, type: "page" });
+  await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "old") {
+    for (const url of ["/todos", path]) {
+      await go(url);
+      await until(`document.querySelector('.td-card')?.innerText.includes('開いている')`);
+      await evaluate("document.querySelector('.td-card').click()");
+      await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
+      assert(
+        await evaluate(
+          `document.querySelector('.td-cover').innerText.includes('開いている')&&!document.querySelector('.td-body,iframe,.td-options,form')`
+        )
+      );
+    }
+    await go(path + "?closed=1");
+    await until("document.querySelector('[data-id=t-0002]')?.innerText.includes('完了')");
+  }
+  if (scenario === "old") {
+    await go("/todo-body");
+    assert.equal(await evaluate("document.querySelector('main').textContent"), "");
+    await go(path);
+    await until("document.querySelector('.td-card')");
+    assert(
+      await evaluate(`(async()=>{
+      const view=(await import("/assets/views/todos.js")).default;
+      const root=document.querySelector("#view");
+      const jobs=[];
+      const native=fetch;
+      window.fetch=url=>url.includes("/todos/t-")?new Promise(resolve=>jobs.push(resolve)):native(url);
+      const show=(repository,revision)=>view.render(root,{repository,data:{revision},route:{params:new URLSearchParams(),todo:"t-0001",path:"/todos"},href:x=>x});
+      const finish=async(i,body)=>{
+        jobs[i]({ok:true,json:async()=>({todo:{title:body,id:"t-0001",status:"open",body}})});
+        // Drain the mocked fetch/json promise chain before the next revision.
+        await new Promise(r=>setTimeout(r,0));
+      };
+      const a="github.com/example/repo",b="github.com/example/other";
+      show(a,1); show(b,1); show(a,2);
+      await finish(2,"新");
+      const deadline=performance.now()+10000;
+      while(!root.querySelector(".td-body iframe")?.height) {
+        if(performance.now()>deadline) throw Error("frame was not mounted");
+        await new Promise(r=>setTimeout(r,20));
+      }
+      const current=root.querySelector(".td-body iframe");
+      await finish(0,"旧"); await finish(1,"別");
+      show(a,3); await finish(3,"新");
+      const kept=current&&current===root.querySelector("iframe")&&root.querySelector("pre").textContent==="新";
+      show(b,4); view.dispose(); await finish(4,"破棄");
+      return kept&&!root.querySelector("iframe");
+    })()`)
+    );
+  }
+  if (scenario === "legacy") {
+    await go(path + "/t-7k3m");
+    await until("document.querySelector('.td-cover')?.innerText.includes('窓口に電話する')");
+    assert(!(await evaluate("!!document.querySelector('.td-body,.td-options')")));
+    await go(path + "/t-0000");
+    await until("document.querySelector('main')?.innerText.includes('どちら')", true);
+    assert(
+      await evaluate(
+        "document.querySelectorAll('.td-subtasks li').length===2&&document.querySelector('.td-tag').innerText.includes('spec')"
+      )
+    );
+    await go(path + "/t-abcd");
+    await until("document.querySelector('.td-history')?.children.length===2");
+    assert(
+      await evaluate(
+        "document.querySelector('.td-kv .sd-mono')?.textContent==='log.md'&&!document.querySelector('a[href$=md]')"
+      )
+    );
+  }
+  if (scenario === "references") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.textContent.includes('先に禁止')", true);
+    const actual = await evaluate(
+      `[...document.querySelectorAll("main > p, blockquote > p, .ds-sources li")].map(row =>
+        [row.textContent, row.querySelector("a")?.href ?? null])`,
+      frame
+    );
+    assert.deepEqual(actual, data);
+    assert.equal(await evaluate("document.querySelectorAll('main a').length", frame), data.filter(([, url]) => url).length);
+  }
+  if (scenario === "materials") {
+    const [good, tail] = data;
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('開く')", true);
+    const hrefs = (selector) =>
+      `[...document.querySelectorAll("${selector}")].map(a=>a.target==="_blank"&&a.rel==="noopener noreferrer"&&a.referrerPolicy==="no-referrer"&&a.href)`;
+    assert.deepEqual(await evaluate(hrefs(".td-links a")), [good, tail]);
+    assert.deepEqual(await evaluate(hrefs("main a"), frame), [good, good, tail, good, good]);
+    assert.equal(await evaluate("document.querySelector('main a').textContent", frame), "費用 *概算*");
+    assert.equal(await evaluate("document.querySelector('.ds-sources a').textContent", frame), "資料 *詳細*");
+    assert(!requests.some(([, url]) => url === good));
+
+    allowedMaterial = good;
+    await evaluate("document.querySelector('main a').click()", frame);
+    let tab;
+    for (let i = 0; i < 100 && !tab; i++) {
+      tab = (await send("Target.getTargets", {}, null)).targetInfos.find(
+        (t) => t.url === good && t.title === "Test material"
+      );
+      if (!tab) await sleep(50);
+    }
+    assert(tab);
+    assert.deepEqual(requests.filter(([, url]) => url === good), [["GET", good]]);
+    const s = popups.get(tab.targetId);
+    assert(s);
+    assert(await evaluate('window.opener===null&&document.referrer===""&&document.title==="Test material"', { s }));
+  }
+  if (scenario === "components") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.textContent.includes('末尾')", true);
+    assert.equal(await evaluate("document.querySelector('main>ol:nth-of-type(2)').start", frame), 2);
+    assert.equal(
+      await evaluate("document.querySelector('main>pre').textContent.trim()", frame),
+      "---\ntitle: 前付け\n---"
+    );
+    const expected = {
+      ".ds-summary ol li": "一",
+      ".ds-details[open] .ds-callout pre": ":::",
+      ".ds-compare th.is-rec": "乙推奨",
+      ".ds-compare__card.is-rec": "額",
+      ".ds-pair__box[data-kind=cons]": "高い",
+      ".ds-decision__rows dd": "安い",
+      ".ds-decision__head": "採用今日",
+      ".ds-steps[data-layout=horizontal] .ds-step__body": "着手",
+      ".ds-flow-chain__desc": "ここ",
+      ".ds-cards[data-cols='2'] .ds-card:nth-child(2)": "乙",
+      ".ds-card__badges .ds-badge[data-tone=warning]:first-child": "要承認",
+      ".ds-card__badges .ds-badge[data-tone=warning]:nth-child(2)": "重要",
+      ".ds-sources li": "資料",
+      "blockquote strong": "強調",
+      "blockquote em": "斜体",
+      "blockquote code": "コード",
+      main: ":::unknown\n**変えない**",
+      "main>pre:last-child": ":::danger 未閉鎖",
+    };
+    for (const tone of ["note", "tip", "warning", "danger", "success"])
+      expected[".ds-callout[data-tone=" + tone + "]"] = "題" + tone;
+    for (const [selector, text] of Object.entries(expected)) {
+      assert(
+        await evaluate(
+          `document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`,
+          frame
+        ),
+        selector
+      );
+    }
+    assert(
+      await evaluate(
+        `[...document.querySelectorAll("main>.ds-callout")].every(x=>getComputedStyle(x).borderRadius!=="0px")`,
+        frame
+      )
+    );
+    assert(await evaluate(`document.querySelector("summary").click(),!document.querySelector("details").open`, frame));
+  }
+  if (scenario === "decision") {
+    for (const numbered of [false, true]) {
+      await go(path + (numbered ? "/t-0002" : "/t-0001"));
+      await until("document.querySelector('main')?.textContent.includes('期限')", true);
+      const selector = numbered ? "main>ol>li" : "main>h2";
+      assert.deepEqual(
+        await evaluate(
+          `[...document.querySelectorAll("${selector}")].map(x=>x.innerText.trim().split("\\n")[0])`,
+          frame
+        ),
+        data
+      );
+      assert.equal(
+        await evaluate(
+          numbered
+            ? "document.querySelectorAll('ol>li:nth-child(3) ul>li').length"
+            : "document.querySelectorAll('main>ul>li').length",
+          frame
+        ),
+        2
+      );
+      assert(
+        await evaluate(`(()=>{
+        const group=document.querySelector(".td-decision"), list=group.querySelector("ul");
+        return group.querySelector(".td-body").compareDocumentPosition(list)&4 &&
+          list.firstChild.innerText.includes("案乙") && list.lastChild.innerText.includes("推奨") &&
+          getComputedStyle(list.firstChild).backgroundColor!==getComputedStyle(list.lastChild).backgroundColor &&
+          list.nextElementSibling.textContent.includes("<b>安全") && group.lastChild.nodeType===8 &&
+          group.nextElementSibling.matches(".td-kv");
+      })()`)
+      );
+    }
+  }
+  if (scenario === "plain") {
+    const [id, text] = data;
+    await openDetail(id);
+    await until("document.querySelector('.td-body pre')?.textContent===" + JSON.stringify(text));
+    await until(
+      "document.querySelector('main')?.innerText.includes('空行')||document.querySelector('main')?.innerText.includes('記号')",
+      true
+    );
+    assert.equal(
+      await evaluate("document.querySelector('iframe').sandbox.value"),
+      "allow-scripts allow-popups allow-popups-to-escape-sandbox"
+    );
+    assert(!(await evaluate("document.querySelector('main b')!==null", frame)));
+  }
+  if (scenario === "missing") {
+    for (const part of [
+      "/assets/views/todos/frame.js",
+      "/todo-body",
+      "/assets/views/todos/body.js",
+      "/assets/views/todos/body.css",
+      "/ds/ds.css",
+      "/ds/vendor/marked.umd.js",
+      "silent",
+      "/vendor/plantuml/1.2026.6/viz-global.js",
+      "/vendor/plantuml/1.2026.6/plantuml.js",
+    ]) {
+      missing = part;
+      console.log("inject", part);
+      await go(path + "/t-0001?case=" + encodeURIComponent(part));
+      if (part.startsWith("/vendor/")) {
+        await until("document.querySelectorAll('figure[data-status=failed] details[open]').length===2", true);
+        assert(await evaluate("document.querySelector('main').innerText.includes('残る文')", frame));
+      } else {
+        await until("document.querySelector('.td-body details[open]')&&!document.querySelector('.td-body iframe')");
+        assert.equal(await evaluate("document.querySelector('.td-body pre').textContent"), data);
+        assert(await evaluate("document.querySelector('.td-body').innerText.includes('表示できません')"));
+      }
+      assert(
+        await evaluate(
+          `document.querySelector('.td-cover').innerText.includes("開いている")&&document.querySelector(".td-decision").lastChild.nodeType===8&&document.querySelector(".td-options+.sd-note").textContent.includes("<b>安全")`
+        )
+      );
+    }
+  }
+  if (scenario === "untrusted") {
+    await openDetail("t-0001");
+    await until("document.querySelector('.ds-card')", true);
+    assert(
+      await evaluate(
+        `!window.ran&&!document.querySelector("main script,main img,main a,main iframe,main [onclick],main [style]")`,
+        frame
+      )
+    );
+    await until("!!document.querySelector('.td-body iframe')?.height");
+    assert(await evaluate('parent !== self && origin === "null"', frame));
+    assert.equal(await evaluate("parent !== top", frame), embedded);
+    assert.deepEqual(await evaluate("window.fakes", frame), []);
+    const height = await evaluate("document.querySelector('.td-body iframe').height");
+    await evaluate(
+      `[0,-1,Infinity,NaN,{type:'save',url:'/api/v1/todos'},'ready'].forEach(x=>testPort.postMessage(x))`,
+      frame
+    );
+    await sleep(80);
+    assert.equal(await evaluate("document.querySelector('.td-body iframe').height"), height);
+    const bad = await evaluate(
+      `(()=>{
+      const head='<svg xmlns="http://www.w3.org/2000/svg" width="50" height="60" viewBox="0 0 50 60">';
+      const line='<path style="stroke:#123456;stroke-width:2;fill:none;unknown:1" d="M1 2 L40 30"/>';
+      const safe=head+'<text x="1" y="12">題</text>'+line+'</svg>';
+      const node=safeSvg(safe.replace("題", "題 onload=文字"));
+      if(node.querySelector("[style],[unknown]")||node.querySelector("path").getAttribute("stroke-width")!=="2") throw Error("style");
+      for(const fill of ['<path d="M1 2 L40 30 L1 25 Z"/>','<polygon points="1,2 40,30 1,25"/>']) {
+        if(!safeSvg(safe.replace(line,fill))) throw Error("lost visible fill");
+      }
+      return [
+        ...['<path d="M1 2 L40 30"/>','<path d="M1 1 L2 2 L30 30 Z"/>','<polyline points="1,1 2,2 3,3"/>',
+          '<polygon points="1,2 40,30"/>'].map(x=>safe.replace(line,x)),
+        ...['<script/>','<image/>','<use/>','<foreignObject/>','<a/>','<animate/>','<g xmlns="urn:bad"/>','<g onload="x"/>','<g href="x"/>','<g style="fill:url(x)"/>'].map(x=>safe.replace('</svg>',x+'</svg>')),
+        safe.replace('<svg ', '<svg onload="window.ran=true" '),
+        safe.replace('</svg>', '<g\\n onclick = "window.ran=true"/></svg>'),
+        ...["scale(0)","scale(1 0)","matrix(1 2 2 4 0 0)","translate(600 0)"].map(t=>
+          safe.replace('<text','<g transform="'+t+'"><text').replace('</svg>','</g></svg>')),
+        '<!DOCTYPE svg>'+safe,'<?x foo?>'+safe,safe.replace('M1 2','M1e999 2'),safe.replace('stroke:#123456','stroke:none'),
+        safe.replace('<path','<path opacity="0"'),safe.replace('<text','<text fill="none"'),safe.replace('width="50"','width="0"')
+      ].filter(xml=>{try{safeSvg(xml);return true}catch{return false}});
+    })()`,
+      frame
+    );
+    assert.deepEqual(bad, []);
+    assert.deepEqual(await evaluate("window.parsedHandlers", frame), []);
+    assert(
+      await evaluate(`(async()=>{
+      const f=document.querySelector(".td-body iframe"),h=f.height;
+      const c=new MessageChannel();let answered=false;
+      c.port1.onmessage=()=>answered=true;
+      f.contentWindow.postMessage("todo-body","*",[c.port2]);
+      for(const payload of [1,-1,Infinity,NaN,{type:"save",url:"/api/v1/todos"}]) window.postMessage(payload,"*");
+      await new Promise(r=>setTimeout(r,100));
+      return !answered&&h===f.height&&!window.ran;
+    })()`)
+    );
+  }
+  if (scenario === "recovery") {
+    await go(path + "/t-0001");
+    await until("document.querySelectorAll('figure[data-status]').length===" + data.length, true);
+    await sleep(200);
+    assert.deepEqual(
+      await evaluate(
+        `[...document.querySelectorAll("figure")].map(f=>f.querySelector("svg")?"ok":f.querySelector("details").open&&f.querySelector(".ds-diagram__error")?"failed":"lost")`,
+        frame
+      ),
+      data.map((c) => (c === "ok" ? "ok" : "failed"))
+    );
+    assert(await evaluate("document.querySelectorAll('figure')[3].innerText.includes('時間切れ')", frame));
+  }
+  if (scenario === "narrow") {
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    const [repository, long] = data;
+    await go("/r/" + repository + "/todos/t-0001");
+    await until("document.querySelector('figure svg')", true);
+    assert((await evaluate("document.querySelector('.td-cover__kicker').innerText")).includes(repository.split("/").at(-1)));
+    for (const [ctx, selectors] of [
+      [null, [".td-options .ds-docid", ".sd-kv dd .ds-docid"]],
+      [frame, [".ds-card .ds-badge", ".ds-decision .ds-badge"]],
+    ]) {
+      for (const selector of selectors)
+        assert.equal(await evaluate(`document.querySelector('${selector}')?.textContent`, ctx), long, selector);
+      const overflow = await evaluate(
+        `[...document.querySelectorAll('.ds-badge,.ds-docid')].filter(e=>{
+          const rect=e.getBoundingClientRect();
+          if (!rect.width || e.scrollWidth>e.clientWidth || rect.left<0 || rect.right>document.documentElement.clientWidth) return true;
+          for (let p=e.parentElement;p;p=p.parentElement) {
+            if(getComputedStyle(p).overflowX==="visible") continue;
+            const bounds=p.getBoundingClientRect();
+            if(rect.left<bounds.left || rect.right>bounds.right) return true;
+          }
+          return false;
+        }).map(e=>e.parentElement.className+" "+e.className)`,
+        ctx
+      );
+      assert.deepEqual(overflow, []);
+      const dims = await evaluate(
+        `[document.documentElement,...document.querySelectorAll('#view,.td-page,main')].map(e=>[e.className,e.clientWidth,e.scrollWidth])`,
+        ctx
+      );
+      for (const [, client, width] of dims) assert(width <= client && client <= 390, JSON.stringify(dims));
+    }
+    const measured = await evaluate(
+      `(()=>{
+      document.querySelector('figure button').click();
+      const regions=['main>pre','.ds-table__scroll','.ds-diagram__canvas'].map(s=>document.querySelector(s));
+      return regions.map(e=>{
+        e.scrollLeft=e.scrollWidth;
+        return [e.scrollLeft,e.clientWidth,e.scrollWidth];
+      });
+    })()`,
+      frame
+    );
+    assert(
+      measured.every(([x, w, total]) => x > 0 && x + w >= total - 1),
+      JSON.stringify(measured)
+    );
+    assert(await evaluate("document.querySelector('main').innerText.endsWith('末尾')", frame));
+  }
+  if (scenario === "diagrams") {
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('後の文')", true);
+    assert.equal(
+      await evaluate("document.querySelector('main > pre:last-child code')?.textContent", frame),
+      "```plantuml id=open\nAlice -> Bob: 未閉鎖"
+    );
+    const allowed = ["50% off (today only)", "75% savings (US)", "% date()", "Hello! 50% 完了"];
+    const blocked = ["%date()", "%date ()", '%load_json("x")', "!include x", "[[x]]", "<img:x>", "https://example.test"];
+    for (const [labels, expected] of [[allowed, false], [blocked, true]]) {
+      for (const label of labels) {
+        const source = `@startuml\nAlice -> Bob: ${label}\n@enduml`;
+        assert.equal(await evaluate(`prohibited(${JSON.stringify(source)})`, frame), expected, label);
+      }
+    }
+    assert.equal(await evaluate("document.querySelectorAll('figure').length", frame), 10);
+    await until("document.querySelectorAll('figure[data-status]').length===10", true);
+    const result = await evaluate(
+      `[...document.querySelectorAll('figure')].map(f=>({
+      state:f.dataset.status, text:f.innerText.slice(0,90), raw:f.querySelector('details').open,
+      svg:f.querySelectorAll('svg').length,
+      visible:[...f.querySelectorAll('svg')].every(svg=>{
+        const r=svg.getBoundingClientRect();
+        return r.width>0&&r.height>0&&!svg.querySelector('[style]')&&
+          [...svg.querySelectorAll('line,path')].some(l=>getComputedStyle(l).stroke!=="none"&&l.getTotalLength()>0)&&
+          [...svg.querySelectorAll('polygon,path')].some(l=>getComputedStyle(l).fill!=="none"&&getComputedStyle(l).opacity!=="0")&&
+          [...svg.querySelectorAll('text')].every(l=>getComputedStyle(l).fill!=="none"&&l.getBBox().height>0);
+      })
+    }))`,
+      frame
+    );
+    assert(await evaluate("wasmCalls>0", frame));
+    console.log("PlantUML style refusals", violations.length);
+    if (process.env.TODO_CAPTURE) {
+      for (const [index, sel] of ["first", "last"].entries()) {
+        await evaluate(`document.querySelector("figure:${sel}-of-type").scrollIntoView({block:"center"})`, frame);
+        await sleep(150);
+        const { data } = await send("Page.captureScreenshot");
+        (await import("node:fs")).writeFileSync(process.env.TODO_CAPTURE + index + ".png", Buffer.from(data, "base64"));
+      }
+    }
+    assert.deepEqual(
+      result.map((x) => x.svg),
+      [1, 1, 1, 0, 0, 0, 0, 0, 0, 1]
+    );
+    assert(result.every((x) => x.visible && x.raw === !x.svg));
+    assert.match(result[0].text, /Alice[\s\S]*Bob/);
+    assert.match(result[1].text, /50% off \(today only\)/);
+    assert.match(result[2].text, /% date\(\)/);
+    assert.match(result[9].text, /Client[\s\S]*Server/);
+    for (const file of ["viz-global.js", "plantuml.js"])
+      assert(requests.some(([, url]) => url === base + "/vendor/plantuml/1.2026.6/" + file));
+    assert(
+      violations.every(
+        ([rule, uri, source]) =>
+          rule === "style-src-attr" && uri === "inline" && source === base + "/vendor/plantuml/1.2026.6/plantuml.js"
+      )
+    );
+  }
+  assert.deepEqual(errors, []);
+  if (scenario === "narrow")
+    assert(
+      violations.every(
+        ([rule, uri, source]) =>
+          rule === "style-src-attr" && uri === "inline" && source === base + "/vendor/plantuml/1.2026.6/plantuml.js"
+      )
+    );
+  else if (scenario !== "diagrams") assert.deepEqual(violations, []);
+  if (!["diagrams", "narrow", "recovery", "missing"].includes(scenario))
+    assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
+} catch (e) {
+  console.error(e, requests.slice(-8), errors);
+  throw e;
+} finally {
+  const exit = once(child, "exit");
+
+  await send("Browser.close", {}, null).catch(() => {});
+  outer?.close();
+  endpoint.close();
+  await exit;
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+}

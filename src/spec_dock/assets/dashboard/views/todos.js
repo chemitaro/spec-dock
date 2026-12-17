@@ -15,7 +15,7 @@ import {
   kindsOf,
   localTime,
   repoName,
-  safeMarkdown,
+
   tagsOf,
   todoOptions,
   withParam,
@@ -24,6 +24,9 @@ import {
 const REFRESH_MS = 5000;
 
 const S = {
+  request: 0,
+  detail: null,
+  release: null,
   key: null, // what is loaded: "<repo or *>|<status>|<todo id>"
   doc: null, // the list document or the one task
   error: null,
@@ -39,25 +42,26 @@ function keyOf(ctx) {
   return `${ctx.repository || "*"}|${statusOf(todoOptions(ctx.route.params))}|${ctx.route.todo || ""}`;
 }
 
-async function load(ctx, key) {
+async function load(ctx, request) {
   const repo = ctx.repository;
   const status = statusOf(todoOptions(ctx.route.params));
   try {
     const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : repo ? await api.repositoryTodos(repo, status) : await api.todos(status);
-    if (S.key !== key) return;
+    if (S.request !== request) return;
     S.doc = doc;
     S.error = null;
   } catch (error) {
-    if (S.key !== key) return;
+    if (S.request !== request) return;
     S.doc = null;
     S.error = { message: error.message, code: error.body?.error?.code, status: error.status, next: error.body?.error?.next_steps || [] };
   }
   if (S.mounted) draw(S.mounted.root, S.mounted.ctx);
 }
 
-function reload(ctx, key) {
-  S.loading = load(ctx, key).finally(() => {
-    S.loading = null;
+function reload(ctx) {
+  const request = ++S.request;
+  S.loading = load(ctx, request).finally(() => {
+    if (request === S.request) S.loading = null;
   });
   return S.loading;
 }
@@ -68,9 +72,10 @@ async function tick() {
   if (!mounted || document.hidden || S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
+    if (mounted !== S.mounted) return;
     if (revision !== S.revision) {
       S.revision = revision;
-      await reload(mounted.ctx, S.key);
+      await reload(mounted.ctx);
     }
   } catch {
     // keep the last list; the next tick tries again
@@ -103,7 +108,7 @@ function card(item, ctx, showRepo) {
   if (blocks.length) meta.push(`<span class="td-blocks" title="これが終わるまで進められない Scope">${ic("person")}止める ${blocks.map((id) => `<span class="ds-docid">${esc(id)}</span>`).join(" ")}</span>`);
   if (counts.total) meta.push(`<span>${ic("check")}残り ${esc(counts.open)}／${esc(counts.total)}</span>`);
   for (const tag of todo.tags || []) meta.push(`<span class="td-tag">#${esc(tag)}</span>`);
-  const state = todo.status !== "open" ? `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>` : "";
+  const state = `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>`;
   return (
     `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
     `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span>${state}${dueBadge(todo, derived)}</span>` +
@@ -185,6 +190,34 @@ function kv(rows) {
   return `<dl class="sd-kv td-kv">${rows.filter(Boolean).map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}</dl>`;
 }
 
+// Kept identical in the classic sandbox script and the parent module (no shared script origin).
+function material(value) {
+  const decoded = value.replace(/&#(x[\da-f]+|\d+);|&amp;/gi, (_, n) => {
+    if (!n) return "&";
+    const code = Number(n.replace(/^x/i, "0x"));
+    return code <= 0x10ffff ? String.fromCodePoint(code) : "\0";
+  });
+  if (
+    /[\s\x00-\x1f\x7f-\x9f\\]|&(?:#|[a-z]+;)/i.test(decoded) ||
+    !/^https?:\/\/[^/?#]+/i.test(decoded) ||
+    /^https?:\/\/[^/?#]*@/i.test(decoded)
+  )
+    return null;
+  try {
+    const url = new URL(decoded);
+    return ["http:", "https:"].includes(url.protocol) && url.hostname && !url.username && !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function materialLink(value) {
+  const href=material(value);
+  return href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${ic("external")}${esc(value)}</a>` : `<span class="sd-mono">${esc(value)}</span>`;
+}
+
 function oneView(ctx) {
   const view = S.doc;
   const todo = view.todo || {};
@@ -210,14 +243,8 @@ function oneView(ctx) {
     .map((entry) => `<li><span class="sd-muted">${esc(localTime(entry.at))}</span><b>${esc(ACTION_WORDS[entry.action] ?? entry.action)}</b>${entry.target ? `<span class="ds-docid">${esc(entry.target)}</span>` : ""}<span class="sd-muted">${esc(entry.by ?? "")}${entry.role ? `（${esc(entry.role)}）` : ""}</span>${entry.note ? `<span>${esc(entry.note)}</span>` : ""}${entry.fields?.length ? `<span class="sd-muted">${esc(entry.fields.join("、"))}</span>` : ""}</li>`)
     .join("");
   const resolution = todo.resolution;
-  const record = resolution?.record
-    ? /^https?:\/\//.test(resolution.record)
-      ? `<a href="${esc(resolution.record)}" target="_blank" rel="noopener noreferrer">${ic("external")}${esc(resolution.record)}</a>`
-      : `<span class="sd-mono">${esc(resolution.record)}</span>`
-    : "";
-  const links = (todo.links || [])
-    .map((url) => (/^https?:\/\//.test(url) ? `<li><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${ic("external")}${esc(url)}</a></li>` : `<li class="sd-mono">${esc(url)}</li>`))
-    .join("");
+  const record = resolution?.record ? materialLink(resolution.record) : "";
+  const links = (todo.links || []).map(url=>`<li>${materialLink(url)}</li>`).join("");
   const state = STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status;
   const back = `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(repo)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
   return (
@@ -227,6 +254,10 @@ function oneView(ctx) {
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
     `</header>` +
+    `<div class="td-decision">` +
+    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
+    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
+    `<!-- todo-answer --></div>` +
     kv([
       ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],
       ["状態", esc(state) + (todo.status === "snoozed" && todo.snooze_until ? `<span class="sd-muted">（${esc(localTime(todo.snooze_until))} まで）</span>` : "")],
@@ -239,8 +270,6 @@ function oneView(ctx) {
       ["関係する Scope", related.length ? related.map((id) => scopeLink(ctx, repo, id)).join(" ") : `<span class="sd-muted">ない</span>`],
       todo.tags?.length ? ["タグ", todo.tags.map((tag) => `<span class="td-tag">#${esc(tag)}</span>`).join(" ")] : null,
     ]) +
-    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body">${safeMarkdown(todo.body)}</div>` : "") +
-    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
     (subtasks ? `<h2 class="sd-sec">${ic("check")}サブタスク<span class="sd-sec__aside">残り ${esc(derived.subtask_counts?.open ?? 0)}／${esc(derived.subtask_counts?.total ?? 0)}</span></h2><ul class="td-subtasks">${subtasks}</ul>` : "") +
     (resolution
       ? `<h2 class="sd-sec">${ic("checkCircle")}答え</h2>${kv([
@@ -270,13 +299,52 @@ function errorView(ctx) {
   return back + emptyState(text) + next;
 }
 
+// The original and recovery path must survive a missing frame module.
+function mountBody(slot, source) {
+  const original = document.createElement("details");
+  const title = document.createElement("summary");
+  title.textContent = "本文の原文";
+  const text = document.createElement("pre");
+  text.textContent = source;
+  original.append(title, text);
+
+  slot.append(original);
+  let released = false;
+  let dispose;
+  function fail() {
+    if (released) return;
+    released = true;
+    slot.prepend("本文を表示できません。原文を確認してください。");
+    original.open = true;
+  }
+  const timer = setTimeout(fail, 10000);
+  import("./todos/frame.js").then((module) => {
+    if (released || !slot.isConnected) return;
+    clearTimeout(timer);
+    dispose = module.mountBody(slot, source, original);
+  }).catch(fail);
+  return () => {
+    released = true;
+    clearTimeout(timer);
+    dispose?.();
+  };
+}
+
 function draw(root, ctx) {
+  const detail = ctx.route.todo && S.doc ? JSON.stringify([S.key, ctx.route.path, S.doc]) : null;
+  if (detail && detail === S.detail && root.firstElementChild === S.page) return;
+  S.release?.();
+  S.release = null;
+  S.detail = detail;
   let body;
   if (S.error) body = errorView(ctx);
   else if (!S.doc) body = `<p class="sd-muted" aria-busy="true">読み込んでいます…</p>`;
   else body = ctx.route.todo ? oneView(ctx) : listView(ctx);
   const scrollTop = root.scrollTop;
   root.innerHTML = `<div class="sd-page td-page">${newTabLink(ctx)}${body}</div>`;
+  S.page = root.firstElementChild;
+  const slot = root.querySelector(".td-body");
+  if (slot) S.release = mountBody(slot, S.doc.todo.body);
   root.scrollTop = scrollTop;
 }
 
@@ -289,10 +357,10 @@ function render(root, ctx) {
     S.doc = null;
     S.error = null;
     S.revision = revision;
-    reload(ctx, key);
+    reload(ctx);
   } else if (ctx.repository && revision !== S.revision) {
     S.revision = revision; // the shell saw a new revision (a task written by the CLI, iss-00554 R-07)
-    reload(ctx, key);
+    reload(ctx);
   }
   draw(root, ctx);
   if (!S.timer) S.timer = setInterval(tick, REFRESH_MS);
@@ -306,6 +374,9 @@ export default {
   render,
   dispose() {
     clearInterval(S.timer);
+    S.request++;
+    S.release?.();
+    S.release = S.detail = S.page = S.loading = null;
     Object.assign(S, { key: null, doc: null, error: null, revision: null, timer: null, mounted: null });
   },
 };

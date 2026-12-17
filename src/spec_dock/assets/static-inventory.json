@@ -36,7 +36,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "2f30d4453e2715c8ee714c0bb0ad4fdd1c7b9f4def486bf552f19521216e3d56",
+      "sha256": "4eb169a2979e3406804ce9fd7e20ed1a219676625cf4e2605c6e00f1b7410496",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -55,7 +55,8 @@
         "f676b580e682201dda3ef83f26c6a2b09a8c0fbca1fc46dfc1c3c62e6b8234a2",
         "1273f9642b07836f7745e3adeddab9b2fe0d362ac28a555c9f0592364380b37d",
         "59e39efe6f496b45f9008a445fc3abdfd3f618f91b1a2a5e24f6b75fdfe17000",
-        "bb9d585306f9d404d05d75707e1ffa1aabe0c728396f58653c64692da79a2299"
+        "bb9d585306f9d404d05d75707e1ffa1aabe0c728396f58653c64692da79a2299",
+        "2f30d4453e2715c8ee714c0bb0ad4fdd1c7b9f4def486bf552f19521216e3d56"
       ]
     },
     {
@@ -113,7 +114,7 @@
     {
       "path": "spec-dock/docs/README.md",
       "source": "spec_dock/docs/README.md",
-      "sha256": "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00",
+      "sha256": "cf1fdf07ec3687d1156aae7d41552065162949f45e61d7073a74b4acfa2e2690",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -136,7 +137,8 @@
         "21361fd77abdf57b6a9d78f835c46586eacd46423c8f46ad65a062274b621ce2",
         "58319a92bb42a56d36307992303b75c3488204a801a7a387e4569e621f87c88f",
         "cb6e781a938b949c010556353a1e13a6624e85b37b19388f9974619a7699e2ee",
-        "08f8a67cef4bc738ad18fcc5c846eb71bc9589d3a755ca8361a65b12d8d66631"
+        "08f8a67cef4bc738ad18fcc5c846eb71bc9589d3a755ca8361a65b12d8d66631",
+        "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00"
       ]
     },
     {
@@ -274,7 +276,7 @@
     {
       "path": "spec-dock/docs/canonical.md",
       "source": "spec_dock/docs/canonical.md",
-      "sha256": "a646714105f0c109b73cead5367a78ea6ac2b10945da23ec6c5b5f42c697d266",
+      "sha256": "cce494ddd3faa853e8bb3af0f9ee1ca4c6853f900909261ecd1d6953ab5685bd",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -299,7 +301,8 @@
         "177284ea91cbb2b48578eab32caf786ee3a5e79971a1fb86a644ae0960d8b9c1",
         "ea50c5e8097fd3f6cfe19f96f4cf3ed22fdcd91e50baa70a8c8e6144bd51a802",
         "362db6f2b63d8251d1d5218bbfe21db2ed35312a82e94323155266a9dadacfd4",
-        "3cb5b139e10a80e3308c854b935f2f88b0ed7bea7576bb025af25d25a0f844b1"
+        "3cb5b139e10a80e3308c854b935f2f88b0ed7bea7576bb025af25d25a0f844b1",
+        "a646714105f0c109b73cead5367a78ea6ac2b10945da23ec6c5b5f42c697d266"
       ]
     },
     {
@@ -315,7 +318,7 @@
     {
       "path": "spec-dock/docs/cli-redesign-guide.html",
       "source": "spec_dock/docs/cli-redesign-guide.html",
-      "sha256": "18008f001dcbdd6f4ee82d00ff1eb078c5ccdf3321a2419ed42555afacd6be07",
+      "sha256": "365c084cc675e844f8eec6cb4921ed4c81e8ec1e8940e39a340610a8207ab998",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -342,7 +345,9 @@
         "2c3d8110eba6932934f9ae3c9f1b1211003837739fc93544b543310c082a3fd5",
         "e9e510f440ce41fa8e749adfef0d27cfd9734570dca9d85b3121603bb17c5351",
         "0564c7d40cfa45560972f306edfe3cbcdec40a4d84d4f88ff2a9152f5239396f",
-        "beb737addd854b4649289767f80c31732672f76df3fc9388f9e14f00c2fb2a6e"
+        "beb737addd854b4649289767f80c31732672f76df3fc9388f9e14f00c2fb2a6e",
+        "bef5d4052fffc559b0b3d28bb4751eb980758dcdf33d5c8849b74988292be621",
+        "18008f001dcbdd6f4ee82d00ff1eb078c5ccdf3321a2419ed42555afacd6be07"
       ]
     },
     {
@@ -421,7 +426,7 @@
     {
       "path": "spec-dock/docs/migration.md",
       "source": "spec_dock/docs/migration.md",
-      "sha256": "7034cad7d900f4d49399a9b3521a4cd781869e36367e80b31e8be73e226267f4",
+      "sha256": "6cbdfde9d738fafb0a8f0ccde36660bf862e2dbf3d99d0a23e0267f7d8c0bc58",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -454,13 +459,14 @@
         "0a71390704e6fe1dd8659294bb5d36de39cfa5d5494bf20f7b57c77b74a0044f",
         "5344d3d48b572232788e82d831008f961b2c6d676f9ba7be0a3c4ea0a84092b1",
         "91c42165fe8e8ececd0125f77a328cdf5b4f31631e7a3ed8e2747f0572a247d8",
-        "5c4f51b97a17e10d9035f5003d888f65a6ddb155f89c2f07029bd3634958b5e3"
+        "5c4f51b97a17e10d9035f5003d888f65a6ddb155f89c2f07029bd3634958b5e3",
+        "7034cad7d900f4d49399a9b3521a4cd781869e36367e80b31e8be73e226267f4"
       ]
     },
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "f45ed7472fe4af2c75d6a54780b33055398e3e87b788151336a455f601ab398b",
+      "sha256": "fbbbbe5cf0e61936c084d6702c010e6559c56bce46eb861ac7dee72077beb8b2",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -516,8 +522,10 @@
         "4951711d1d742c617db91954beea65d06c231b9def0d54f7d4fa8b4e41a813d8",
         "4743b4fdfea3df8a856e6bb9b2fbcf4c3e2d4dd715138ba984fc6ac3017a9e74",
         "9871522f8d8410dc9d9a9175ec75ae16bab43c7b0e271415507c79d9880e0345",
+        "d6225b13cd5cc18df1bf2c9b4315136014ef0027311bca7264bdd6d2fe6ac768",
         "3c5c0f29f3c4091b1840aa6059a3108dd71aa7d4cca6584c17967822a6000239",
-        "1661dc69a1f1e1a38e55630b5de264fa8332bf1b7f520b0cbf5fd80032c6acbf"
+        "1661dc69a1f1e1a38e55630b5de264fa8332bf1b7f520b0cbf5fd80032c6acbf",
+        "f45ed7472fe4af2c75d6a54780b33055398e3e87b788151336a455f601ab398b"
       ]
     },
     {
@@ -843,7 +851,7 @@
     {
       "path": "spec-dock/system/spec-dock-version",
       "source": "spec_dock/system/spec-dock-version",
-      "sha256": "0f66946b8aeb11322d90cda7f6774a9dfbc18f6cab0b9a1263735654d40cb207",
+      "sha256": "7ded9c540ff6500386a3f47cdd7a992c476adff0c127e167e651fefcba187b95",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -873,7 +881,8 @@
         "23ad3c232d30069d96ab8ff4c17471070cfba644e9543588efe9c53692b5ce59",
         "0bbd754a956078db0f30b9046e487973e5a69cc7c2897332993386315f108d00",
         "38434c327552d062c85674f0be63c86d6c8f20acf1b59b0413d2be98e0047ee0",
-        "9c0d5d34c06e0fa610dceaa515619f8998225d4908a76c22213753cb7c1af922"
+        "9c0d5d34c06e0fa610dceaa515619f8998225d4908a76c22213753cb7c1af922",
+        "0f66946b8aeb11322d90cda7f6774a9dfbc18f6cab0b9a1263735654d40cb207"
       ]
     },
     {

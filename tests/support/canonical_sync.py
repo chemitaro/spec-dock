@@ -61,6 +61,9 @@ class FakeScheduler:
     simulate_run: bool = False  # a kick records a successful cycle for every registered catalog
     path_tail: str = "/usr/bin:/bin"  # the fixed end of the job's PATH
 
+    def preflight(self, spec: SchedulerSpec) -> None:
+        del spec
+
     def needs_change(self, spec: SchedulerSpec) -> bool:
         return not self.installed or (self.specs[-1] != spec if self.specs else True)
 
