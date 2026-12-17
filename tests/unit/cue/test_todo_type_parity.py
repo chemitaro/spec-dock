@@ -42,3 +42,104 @@ def test_python_and_cue_reject_exactly_the_invalid_fixtures(tmp_path: Path) -> N
 def test_the_todo_type_is_not_a_scope_schema() -> None:
     assert todo_schema_path().is_file()
     assert shipped_schemas() == ("specdock/v1",)
+
+
+def test_todo_answer_sequences(tmp_path: Path) -> None:
+    from copy import deepcopy
+    from typing import Any
+
+    from spec_dock.runtime.domain.todo_model import derived, parse_time
+
+    base: dict[str, Any] = _fixtures()["valid/human-minimal.json"]
+    first = "abcdef01-0000-4000-8000-000000000001"
+    second = "abcdef01-0000-4000-b000-000000000002"
+    a = dict(base["history"][0], action="answered", note=" 甲\n🙂 ")
+    e = dict(a, action="answer_edited", note="乙")
+    c = dict(a, action="answer_collected", by="agent", note=None, collection_id=first)
+
+    def row(*events: dict[str, Any], status: str = "answered") -> dict[str, Any]:
+        return dict(base, history=[*base["history"], *events], status=status)
+
+    valid = [
+        base,
+        row(a),
+        row(a, e),
+        row(a, e, c, status="open"),
+        row(a, e, c, a),
+        row(a, e, c, a, dict(c, collection_id=second), status="open"),
+    ]
+    for record, state, index, receipt in zip(
+        valid,
+        ["none", "pending", "pending", "collected", "pending", "collected"],
+        [None, 1, 2, 2, 4, 4],
+        [None, None, None, first, first, second],
+        strict=True,
+    ):
+        view = derived(record, parse_time(a["at"]))
+        assert (view["answer_state"], view["answer_index"], view["collection_id"]) == (state, index, receipt)
+    valid.extend([row(a, c, status="open"), row(a, c, a, e), row(a, dict(base["history"][0], note="old"), e)])
+    for name in ("cancelled", "done-with-choice"):
+        closed: dict[str, Any] = deepcopy(_fixtures()[f"valid/{name}.json"])
+        closed["history"][1:1] = [a, c]
+        valid.extend([closed, row(a, c, dict(a, action="reopened", note=None), status="open")])
+    invalid = [
+        row(e),
+        row(c, status="open"),
+        row(a, a),
+        row(a, c, c, status="open"),
+        row(a, c, e),
+        row(a, status="open"),
+        row(a, c),
+        row(a, c, a, c, status="open"),
+        row(a, c, status="snoozed") | {"snooze_until": a["at"]},
+        row(a) | {"snooze_until": a["at"]},
+        row(a) | {"resolution": closed["resolution"]},
+    ]
+    for event in (a, e, c):
+        for missing in ("by", "role", "target", "fields", "at", "note"):
+            broken = {k: v for k, v in event.items() if k != missing}
+            invalid.append(
+                row(a, broken, status="open") if event == c else row(a, broken) if event == e else row(broken)
+            )
+        for key, bad in [
+            ("by", "human" if event == c else "agent"),
+            ("role", "role"),
+            ("target", "t-7k3m"),
+            ("fields", ["title"]),
+            ("at", "2026-02-30T00:00:00Z"),
+            ("at", "0000-01-01T00:00:00Z"),
+        ]:
+            broken = dict(event, **{key: bad})
+            invalid.append(
+                row(a, broken, status="open") if event == c else row(a, broken) if event == e else row(broken)
+            )
+    note: object
+    value: object
+    for note in (None, 1, [], "", "\u3000\u00a0\x1c\x1f\u0085", "x\0"):
+        invalid.append(row(dict(a, note=note)))
+    invalid.extend([
+        row(dict(a, collection_id=None)),
+        row(a, dict(e, collection_id=first)),
+        row(a, dict(c, note="bad"), status="open"),
+        row(a, {k: v for k, v in c.items() if k != "collection_id"}, status="open"),
+    ])
+    for value in (None, [], first.upper(), first.replace("-4", "-1"), first.replace("-8", "-7")):
+        invalid.append(row(a, dict(c, collection_id=value), status="open"))
+    child: dict[str, Any] = deepcopy(_fixtures()["valid/subtasks-mixed.json"])
+    child["subtasks"][0]["status"] = "answered"
+    invalid.append(child)
+    documents = {
+        f"{label}/{i}.json": r for label, rows in (("valid", valid), ("invalid", invalid)) for i, r in enumerate(rows)
+    }
+    parents = [*valid, *(value for name, value in _fixtures().items() if name.startswith("valid/"))]
+    assert {parent["status"] for parent in parents} == {"open", "answered", "snoozed", "done", "cancelled"}
+    for index, parent in enumerate(parents):
+        for field in ("resolution", "snooze_until"):
+            incomplete = dict(parent)
+            del incomplete[field]
+            documents[f"invalid/{index}-{parent['status']}-missing-{field}.json"] = incomplete
+    expected = {key for key in documents if key.startswith("invalid/")}
+    assert {key for key, r in documents.items() if validate(r)} == expected
+    failures, unmatched = cue_failures(locate_cue(timeout=30), documents, cwd=tmp_path, timeout=60)
+    assert unmatched == ()
+    assert set(failures) == expected

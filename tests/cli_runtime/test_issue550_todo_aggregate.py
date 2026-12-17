@@ -394,3 +394,126 @@ def test_the_shipped_reference_and_the_help_name_the_new_contract() -> None:
     assert "without a checkout" in HELP_PRECONDITIONS["todo list"]
     assert "needs no checkout" in HELP_PRECONDITIONS["todo show"]
     assert "todos counts" in HELP_PRECONDITIONS["dashboard summary"]
+
+
+def test_todo_pending_per_repository(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = add(world, "--title", "問", "--blocks", "iss-531", "--tag", "tag")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    other = other_catalog(world, "other", [path])
+    register(world, [(MAIN, world.catalog, world.main), (OTHER, other, other.parent.parent)])
+    for root, answer in [(world.catalog, "甲"), (other, "乙")]:
+        record = transition(item["todo"], "answer", now=item["todo"]["created_at"], by="human", role=None, note=answer)
+        (root / item["path"]).write_bytes(encode(record))
+    clock.advance(days=2)
+    add(world, "--title", "未回答")
+
+    def listing(*args: str) -> dict[str, Any]:
+        code, payload = world.run("todo", "list", *args)
+        assert code == 0, payload
+        return payload["data"]["result"]
+
+    default = listing()
+    counts = default["repositories"][0]["counts"]
+    assert counts["answered"] == counts["blocking"] == 1 and counts["open"] == 2 and counts["overdue"] == 0
+    assert [r["todo"]["title"] for r in default["items"]] == ["未回答"]
+    assert listing("--status", "all")["items"][0]["todo"]["id"] == task
+    selected = listing(
+        "--status",
+        "answered",
+        "--repository",
+        "example/repo",
+        "--repository",
+        "o/s",
+        "--blocking",
+        "--scope",
+        "iss-531",
+        "--tag",
+        "tag",
+        "--kind",
+        "todo",
+    )
+    assert len(selected["items"]) == 2
+    for row in selected["items"]:
+        assert row["derived"]["answer_state"] == "pending" and not row["derived"]["overdue"]
+        answer = row["todo"]["history"][row["derived"]["answer_index"]]["note"]
+        assert answer == ("甲" if row["repository"] == MAIN else "乙")
+        shown = world.run("todo", "show", row["ref"])[1]["data"]["result"]
+        assert shown["todo"] == row["todo"] and len(shown["revision"]) == 64
+        assert row["repository"] in shown["next_step"]
+        assert f"--expect-revision {shown['revision']}" in shown["next_step"]
+        assert "collect" in shown["next_step"] and "done" not in shown["next_step"]
+    empty = listing("--status", "answered", "--all-repositories", "--overdue")
+    assert not empty["items"] and [r["counts"]["answered"] for r in empty["repositories"]] == [1, 1]
+
+
+@pytest.mark.parametrize("damage", ["id", "month", "depth"])
+def test_broken_answer_keeps_other_rows(world: WriteWorld, clock: Clock, damage: str) -> None:
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = add(world, "--title", "問")
+    path = world.catalog / item["path"]
+    record = transition(item["todo"], "answer", now=item["todo"]["created_at"], by="human", role=None, note="甲")
+    path.write_bytes(encode(record))
+    broken = path.with_name("t-0001.json" if path.stem != "t-0001" else "t-0002.json")
+    if damage == "month":
+        broken = path.parent.parent / "2025-01" / broken.name
+        broken.parent.mkdir()
+        record["id"] = broken.stem
+    broken.write_bytes(b'{"note":' + b"[" * 3000 + b"]" * 3000 + b"}" if damage == "depth" else encode(record))
+    register(world, [(MAIN, world.catalog, world.main)])
+    for args in ((), ("--all-repositories",)):
+        code, payload = world.run("todo", "list", "--status", "answered", *args)
+        assert code == 0 and payload["warnings"]
+        result = payload["data"]["result"]
+        assert [row["path"] for row in result["items"]] == [item["path"]]
+        assert result["repositories"][0]["counts"]["answered"] == 1
+    assert world.run("todo", "check")[0] == 7
+
+
+def test_pending_counts_through_closure(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.application.todo_aggregate import summary_todos
+    from spec_dock.runtime.domain.todo_model import count_limits, derived, scope_marks
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = add(
+        world,
+        "--title",
+        "問",
+        "--blocks",
+        "iss-531",
+        "--kind",
+        "check",
+        "--by",
+        "agent",
+        "--role",
+        "担当",
+        "--body",
+        "本文",
+        "--reply-to",
+        "担当",
+        "--effort",
+        "10m",
+    )
+    record = transition(item["todo"], "answer", now=item["todo"]["created_at"], by="human", role=None, note="甲")
+    clock.advance(days=2)
+    args: list[str] = []
+    for action, active, overdue in [("answer", 1, 0), ("collect", 1, 1), ("done", 0, 0)]:
+        if action != "answer":
+            code, payload = world.run("todo", action, str(record["id"]), *args)
+            assert code == 0, payload
+            record = payload["data"]["result"]["todo"]
+        else:
+            (world.catalog / item["path"]).write_bytes(encode(record))
+        view = derived(record, clock())
+        args = ["--by", "agent", "--expect-collection", str(view["collection_id"])] if action == "collect" else []
+        assert count_limits([record]).agent_parents == active
+        assert scope_marks([record], {"iss-00531": None})["iss-00531"]["blocking"] == active
+        summary = summary_todos(world.catalog, str(world.main), now=clock())
+        assert summary["open"] == summary["blocking"] == active
+        assert summary["overdue"] == overdue and not view["due_soon"]

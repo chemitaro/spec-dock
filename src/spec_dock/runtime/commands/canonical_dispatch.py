@@ -65,6 +65,7 @@ from spec_dock.runtime.application.todo_check import check_todos
 from spec_dock.runtime.application.todo_commands import (
     add_todo,
     cancel_todo,
+    collect_todo,
     done_todo,
     reopen_todo,
     snooze_todo,
@@ -146,6 +147,7 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "todo show": show_todo,
     "todo update": update_todo,
     "todo done": done_todo,
+    "todo collect": collect_todo,
     "todo snooze": snooze_todo,
     "todo cancel": cancel_todo,
     "todo reopen": reopen_todo,

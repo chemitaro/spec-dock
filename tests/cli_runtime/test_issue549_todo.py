@@ -401,6 +401,277 @@ def test_a_checkout_without_origin_still_works_with_a_null_ref(world: WriteWorld
     assert code == 0 and payload["data"]["result"]["repositories"][0]["repository"] is None
 
 
+def test_check_answer_privacy(world: WriteWorld, clock: Clock) -> None:
+    result = added(world, "--title", "問")
+    path = world.catalog / result["path"]
+    record = result["todo"]
+    record["status"] = "answered"
+    event = dict(record["history"][0], action="answered", note="private-answer")
+    record["history"].append(event)
+    path.write_text(json.dumps(record))
+    code, payload = todo(world, "check")
+    assert code == 0 and payload["data"]["result"]["cue"]["status"] == "checked"
+    for note in ("private-answer\0", ["private-answer"], "\ud800"):
+        event["note"] = note
+        path.write_text(json.dumps(record))
+        code, payload = todo(world, "check")
+        assert code == 7 and "private-answer" not in json.dumps(payload)
+        assert payload["data"]["result"]["errors"][0]["file"] == result["path"]
+    path.write_bytes(b"\xff")
+    assert todo(world, "check")[0] == 7
+
+
+def test_todo_revision_and_answer(world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hashlib import sha256
+
+    from spec_dock.runtime.application import todo_commands as commands
+    from spec_dock.runtime.domain.todo_record import TodoError
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    todo_id = item["todo"]["id"]
+    repo = GithubRepository(*item["repository"].split("/")[1:])
+
+    def revision() -> str:
+        return sha256(
+            b"\0".join([
+                repo.key.encode(),
+                str(world.catalog.resolve()).encode(),
+                item["path"].encode(),
+                path.read_bytes(),
+            ])
+        ).hexdigest()
+
+    old = revision()
+    assert todo(world, "show", todo_id)[1]["data"]["result"]["revision"] == old
+
+    def save(version: str, allowed: bool = True) -> Any:
+        return commands.save_answer(world.catalog, repo, todo_id, " 甲\n🙂 ", version, recheck=lambda: allowed)
+
+    before = world.changesets()
+    for version, allowed in [(old, False), ("", True), ("0" * 64, True)]:
+        with pytest.raises(TodoError):
+            save(version, allowed)
+        assert revision() == old and before == world.changesets()
+    saved = save(old)
+    assert saved.exit_code == 0 and saved.data.result["revision"] == revision()
+    assert len(world.changesets()) == len(before) + 1
+    with pytest.raises(TodoError, match="TODO_ANSWER_STALE"):
+        save(old)
+    copy = path.with_name(todo_id + ".conflict-other.json")
+    copy.write_bytes(path.read_bytes())
+    with pytest.raises(TodoError, match="TODO_CONFLICT_COPY"):
+        save(revision())
+    assert todo(world, "done", todo_id)[1]["error"]["code"] == "TODO_CONFLICT_COPY"
+    copy.rename(path.with_name("t-0000.conflict-other.json"))
+    assert save(revision()).warnings
+    from spec_dock.runtime.application import canonical_catalog
+
+    def fail(*args: object) -> None:
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(canonical_catalog, "write_changeset", fail)
+    partial = save(revision())
+    assert partial.exit_code == 6 and partial.effects[0].status == "succeeded"
+    assert len(json.loads(path.read_bytes())["history"]) == 4
+
+
+def test_todo_serialized_writers_and_publication(
+    world: WriteWorld, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.domain.todo_record import TodoError
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+    from spec_dock.runtime.infra.todo_store import TodoStore
+
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    task = item["todo"]["id"]
+    store = TodoStore(world.catalog)
+    from spec_dock.runtime.application.todo_list import todo_revision
+
+    def version() -> str:
+        return todo_revision(store, None, path, path.read_bytes())
+
+    def save(revision: str) -> Any:
+        return save_answer(world.catalog, None, task, "甲", revision, recheck=lambda: True)
+
+    save(version())
+    old = version()
+    entered = Event()
+    release = Event()
+
+    def hold() -> bool:
+        entered.set()
+        return release.wait(10)
+
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(save_answer, world.catalog, None, task, "乙", old, recheck=hold)
+        assert entered.wait(10)
+        second = pool.submit(save, old)
+        release.set()
+        assert first.result().exit_code == 0
+        with pytest.raises(TodoError, match="TODO_ANSWER_STALE"):
+            second.result()
+    assert json.loads(path.read_bytes())["history"][-1]["note"] == "乙"
+    original = TodoStore.write_replace
+    before = len(world.changesets())
+
+    def replace(self: TodoStore, path: Path, record: dict[str, object], expected: Any) -> None:
+        path.write_bytes(path.read_bytes() + b" ")
+        original(self, path, record, expected)
+
+    monkeypatch.setattr(TodoStore, "write_replace", replace)
+    with pytest.raises(TodoError):
+        save(version())
+    assert path.read_bytes().endswith(b" ") and len(world.changesets()) == before
+    for confirmed in (False, True):
+
+        def fail(self: TodoStore, path: Path, record: dict[str, object], expected: Any, ok: bool = confirmed) -> None:
+            if ok:
+                original(self, path, record, expected)
+            raise FilePublicationIncomplete("not for display", confirmed=ok)
+
+        monkeypatch.setattr(TodoStore, "write_replace", fail)
+        result = save(version())
+        assert result.exit_code == 6 and result.effects[0].status == ("succeeded" if confirmed else "unknown")
+        assert len(world.changesets()) == before + int(confirmed)
+
+
+def test_todo_rejects_misplaced_and_links(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    item = added(world, "--title", "問")
+    path = world.catalog / item["path"]
+    task = item["todo"]["id"]
+    raw = path.read_bytes()
+    for change in ({"id": "t-0001"}, {"created_at": "2025-02-01T00:00:00Z"}):
+        path.write_text(json.dumps(item["todo"] | change))
+        assert todo(world, "done", task)[1]["error"]["code"] == "TODO_RECORD_MISPLACED"
+    path.write_bytes(raw)
+    before = world.changesets()
+    for target in (path, path.parent, path.parent.parent):
+        outside = tmp_path / "moved"
+        target.rename(outside)
+        target.symlink_to(outside)
+        assert todo(world, "done", task)[0] == 3
+        if target == world.catalog / "todos":
+            code, result = todo(world, "check")
+            assert code == 3 and result["error"]["code"] == "TODO_RECORD_INVALID"
+            step = result["error"]["details"]["next_step"]
+            assert "physical directory" in step and "spec-dock todo check" not in step
+        target.unlink()
+        outside.rename(target)
+        assert path.read_bytes() == raw and world.changesets() == before
+
+
+def test_todo_handoff_text(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.domain.todo_record import transition
+    from spec_dock.runtime.infra.todo_store import encode
+
+    item = added(world, "--title", "問", "--kind", "checklist", "--item", "済")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    child = task + ".1"
+    record = transition(item["todo"], "done", target=child, by="human", role=None, now=item["todo"]["created_at"])
+    for action, note in [("answer", "甲\n\x1b Bearer synthetictoken"), ("answer", "乙"), ("collect", None)]:
+        record = transition(record, action, by="agent", role=None, now=item["todo"]["created_at"], note=note)
+        path.write_bytes(encode(record))
+        shown = text(world, "show", child)
+        data = todo(world, "show", task)[1]["data"]["result"]
+        assert data["revision"] in shown and "synthetictoken" not in shown and "[redacted]" in shown
+        assert "甲" in shown and "\x1b" not in shown and "human" in shown
+        if action == "answer":
+            assert not data["derived"]["parent_closable"] and "todo done" not in shown
+            assert "回収待ち" in text(world, "list", "--status", "answered")
+            assert "answered=1" in text(world, "list")
+        else:
+            assert "乙" in shown and "answer_collected" in shown
+            assert f"--expect-collection {data['derived']['collection_id']}" in shown
+            assert "回収済み" in text(world, "list")
+
+
+def test_todo_collect_cli(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    item = added(world, "--title", "問", "--kind", "checklist", "--item", "子")
+    task = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    repo = GithubRepository("example", "repo")
+
+    def show() -> dict[str, Any]:
+        return todo(world, "show", task)[1]["data"]["result"]
+
+    def answer(note: str) -> None:
+        assert save_answer(world.catalog, repo, task, note, show()["revision"], recheck=lambda: True).exit_code == 0
+
+    answer("甲")
+    previous = show()["revision"]
+    answer("乙")
+    revision = show()["revision"]
+    before = path.read_bytes(), world.changesets()
+    for args in [
+        (task + ".1",),
+        (item["ref"],),
+        (task, "--expect-revision", "A" * 64),
+        (task, "--by", "agent"),
+        (task, "--role", "x"),
+        (task, "--all-repositories"),
+    ]:
+        assert todo(world, "collect", *args)[0] == 2
+    assert todo(world, "done", task, "--expect-collection", "bad")[0] == 2
+    assert todo(world, "collect", task, "--expect-revision", previous)[1]["error"]["code"] == "TODO_ANSWER_STALE"
+    args = ("collect", task, "--expect-revision", revision)
+    code, plan = todo(world, *args, "--dry-run")
+    assert code == 0 and plan["status"] == "planned"
+    planned = plan["data"]["result"]["derived"]["collection_id"]
+    assert before == (path.read_bytes(), world.changesets())
+    code, success = todo(world, *args)
+    assert code == 0 and success["status"] == "succeeded"
+    result = success["data"]["result"]
+    assert result == show()
+    old = result["derived"]["collection_id"]
+    assert old != planned and result["todo"]["history"][result["derived"]["answer_index"]]["note"] == "乙"
+    assert not todo(world, "list", "--status", "answered")[1]["data"]["result"]["items"]
+    assert todo(world, "collect", task)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert todo(world, "done", task, "--expect-collection", planned)[1]["error"]["code"] == "TODO_ANSWER_STALE"
+    answer("丙")
+    assert todo(world, "done", task, "--expect-collection", old)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert "丙" in text(world, "collect", task)
+    current = show()
+    latest = current["derived"]["collection_id"]
+    before = path.read_bytes(), world.changesets()
+    for action, extras in [("done", ["--by", "agent"]), ("cancel", ["--reason", "理由"])]:
+        for bulk in [[], ["--include-subtasks"]]:
+            code, failed = todo(world, action, task, "--expect-collection", old, *extras, *bulk)
+            assert code == 3 and failed["error"]["code"] == "TODO_ANSWER_STALE"
+            assert before == (path.read_bytes(), world.changesets())
+    applied = tmp_path / "applied"
+    applied.write_text(current["todo"]["history"][current["derived"]["answer_index"]]["note"])
+    assert applied.read_text() == "丙"
+    assert todo(world, "done", task, "--expect-collection", latest, "--include-subtasks")[0] == 2
+    assert (
+        todo(
+            world,
+            "done",
+            task,
+            "--by",
+            "agent",
+            "--expect-collection",
+            latest,
+            "--record",
+            "log.md",
+            "--include-subtasks",
+        )[0]
+        == 0
+    )
+    assert show()["todo"]["subtasks"][0]["status"] == "done"
+    assert todo(world, "reopen", task)[0] == 0 and show()["derived"]["collection_id"] == latest
+
+
 OPTIONS = ("--option", "a=初案", "--option", "b=別案")
 RECOMMEND = ("--recommend", "a", "--reason", "早い")
 DECISION = ("--body", "比較", *OPTIONS, *RECOMMEND)

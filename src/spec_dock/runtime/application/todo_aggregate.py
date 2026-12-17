@@ -142,7 +142,7 @@ def read_catalog(catalog: Path, main_checkout: str, *, user_layer: Layer | None)
             return CatalogRead(store, unreadable_problem(catalog, main_checkout, "it is not a directory"), None, None)
         with os.scandir(catalog):
             pass
-        if store.root.exists() and not store.root.is_dir():
+        if store.root.is_symlink() or (store.root.exists() and not store.root.is_dir()):
             return CatalogRead(
                 store, unreadable_problem(catalog, main_checkout, "todos is not a directory"), None, None
             )
