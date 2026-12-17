@@ -9,15 +9,14 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
-  applyFilters,
   dueWords,
-  groupItems,
+  groupOf,
   kindsOf,
   localTime,
   repoName,
-
   tagsOf,
   todoOptions,
+  turns,
   withParam,
 } from "./todos/logic.js";
 
@@ -25,9 +24,13 @@ const REFRESH_MS = 5000;
 
 const S = {
   request: 0,
+  nextRequest: 0,
+  nextPending: false,
+  origin: null,
+  queue: [],
   detail: null,
   release: null,
-  key: null, // what is loaded: "<repo or *>|<status>|<todo id>"
+  key: null, // Lists share data across filters. A detail also depends on its originating list.
   doc: null, // the list document or the one task
   error: null,
   revision: null, // the revision the document was read at
@@ -36,17 +39,93 @@ const S = {
   mounted: null, // {root, ctx}
 };
 
-const statusOf = (options) => (options.closed ? "all" : "open");
-
 function keyOf(ctx) {
-  return `${ctx.repository || "*"}|${statusOf(todoOptions(ctx.route.params))}|${ctx.route.todo || ""}`;
+  return `${ctx.repository || "*"}|${ctx.route.todo || ""}`;
+}
+
+const readList = (repo) => repo ? api.repositoryTodos(repo, "all") : api.todos("all");
+
+function listPath({ repository, options }) {
+  let path = todosPath(repository);
+  for (const [name, value] of Object.entries(options)) {
+    if (value) path = withParam(path, name, value);
+  }
+  return path;
+}
+
+// Keep the origin on this detail entry so back/forward cannot borrow a later list.
+// Store only filters and scope, never an arbitrary URL or a different repository.
+function detailOrigin(ctx) {
+  const carried = history.state?.todoFilters;
+  const saved = window.navigation?.currentEntry?.getState()?.todoOrigin ?? history.state?.todoOrigin;
+  if (typeof saved?.filters === "string") {
+    return { repository: saved.cross ? null : ctx.repository, options: todoOptions(new URLSearchParams(saved.filters)) };
+  }
+  const origin = typeof carried === "string"
+    ? { repository: null, options: todoOptions(new URLSearchParams(carried)) }
+    : S.origin ?? { repository: ctx.repository, options: {} };
+  const todoOrigin = { cross: !origin.repository, filters: listPath(origin).split("?")[1] || "" };
+  if (window.navigation?.currentEntry) {
+    if (typeof carried === "string") history.replaceState(null, "");
+    window.navigation.updateCurrentEntry({ state: { todoOrigin } });
+  } else {
+    history.replaceState({ todoOrigin }, "");
+  }
+  return origin;
+}
+
+function carryFilters(event) {
+  if (S.origin.repository || event.defaultPrevented || event.button !== 0 ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a.td-card, a.td-next");
+  if (!link || link.origin !== location.origin || link.pathname.startsWith(`/r/${S.mounted.ctx.repository}/`)) return;
+  event.preventDefault();
+  const todoFilters = listPath(S.origin).split("?")[1] || "";
+  if (S.mounted.ctx.route.todo) history.replaceState({ todoFilters }, "");
+  history.pushState({ todoFilters }, "", link.href);
+  location.reload();
+}
+
+function drawNext() {
+  const nav = S.page?.querySelector(".td-navigation");
+  if (!nav) return;
+  const current = nav.querySelector(".td-next");
+  const index = S.queue.findIndex((item) => item.repository === S.mounted.ctx.repository && item.todo.id === S.doc.todo.id);
+  const next = S.queue[index + 1] ?? S.queue[0];
+  if (!next || (index === 0 && S.queue.length === 1)) {
+    current?.remove();
+    return;
+  }
+  const link = current || document.createElement("a");
+  link.className = "td-next";
+  link.href = S.mounted.ctx.href(todoPath(next.repository, next.todo.id));
+  link.replaceChildren("次の未回答 ", next.todo.id, " →");
+  if (!current) nav.append(link);
+}
+
+async function refreshNext(force = false) {
+  if (document.hidden || !S.mounted?.ctx.route.todo || (S.nextPending && !force)) return;
+  const request = ++S.nextRequest;
+  S.nextPending = true;
+  const { repository, options } = S.origin;
+  try {
+    const doc = await readList(repository);
+    if (request !== S.nextRequest) return;
+    const partial = doc.repositories?.some((row) => (!options.repo || row.repository === options.repo) &&
+      (row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length));
+    S.queue = partial ? [] : turns(doc, options).unanswered;
+  } catch {
+    if (request !== S.nextRequest) return;
+    S.queue = [];
+  }
+  S.nextPending = false;
+  drawNext();
 }
 
 async function load(ctx, request) {
   const repo = ctx.repository;
-  const status = statusOf(todoOptions(ctx.route.params));
   try {
-    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : repo ? await api.repositoryTodos(repo, status) : await api.todos(status);
+    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : await readList(repo);
     if (S.request !== request) return;
     S.doc = doc;
     S.error = null;
@@ -58,8 +137,9 @@ async function load(ctx, request) {
   if (S.mounted) draw(S.mounted.root, S.mounted.ctx);
 }
 
-function reload(ctx) {
+function reload(ctx, force = false) {
   const request = ++S.request;
+  if (ctx.route.todo) refreshNext(force);
   S.loading = load(ctx, request).finally(() => {
     if (request === S.request) S.loading = null;
   });
@@ -67,9 +147,11 @@ function reload(ctx) {
 }
 
 // Every repository's screen watches the combined revision itself; a repository's screens follow the shell's.
-async function tick() {
+async function tick(event) {
   const mounted = S.mounted;
-  if (!mounted || document.hidden || S.loading || mounted.ctx.repository) return;
+  if (!mounted || document.hidden) return;
+  if (mounted.ctx.route.todo) return refreshNext(event?.type === "visibilitychange");
+  if (S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
     if (mounted !== S.mounted) return;
@@ -86,9 +168,9 @@ async function tick() {
 
 const kindBadge = (kind) => `<span class="sd-badge" data-kind="${esc(kind)}">${esc(KIND_WORDS[kind] ?? kind ?? "")}</span>`;
 
-function dueBadge(todo, derived) {
-  const closed = todo.status === "done" || todo.status === "cancelled";
-  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed });
+function dueBadge(todo, derived, now) {
+  const absolute = ["done", "cancelled", "answered"].includes(todo.status) || derived?.effective_status === "snoozed";
+  const { text, tone } = dueWords(todo.due, { overdue: derived?.overdue, closed: absolute }, now);
   const mark = tone === "danger" ? ic("alert") : ic("clock");
   return `<span class="td-due" data-tone="${tone}">${mark}<span>${esc(text)}</span></span>`;
 }
@@ -98,22 +180,38 @@ const scopeLink = (ctx, repository, scopeId) =>
     ? `<a class="ds-docid" data-nav href="${esc(ctx.href(scopePath(repository, scopeId)))}">${esc(scopeId)}</a>`
     : `<span class="ds-docid">${esc(scopeId)}</span>`;
 
-function card(item, ctx, showRepo) {
+function titleOnly(todo) {
+  return !todo.body?.trim() && !todo.options?.length && !todo.recommendation;
+}
+
+function stateOf(item) {
+  const key = groupOf(item);
+  if (key === "closed") return STATUS_WORDS[item.todo.status];
+  return { pending: "回答済み・回収待ち", collected: "回収済み・対応中", snoozed: "延期中", unknown: "状態不明" }[key] ?? "未回答";
+}
+
+function card(item, ctx, now) {
   const todo = item.todo || {};
   const derived = item.derived || {};
   const blocks = todo.scopes?.blocks || [];
   const counts = derived.subtask_counts || { open: 0, total: 0 };
   const meta = [];
-  if (showRepo) meta.push(`<span class="td-repo">${ic("folder")}${esc(repoName(item.repository))}</span>`);
+  meta.push(`<span class="td-repo">${ic("folder")}${esc(repoName(item.repository))}</span>`);
+  meta.push(`<span class="ds-docid">${esc(todo.id)}</span>`);
   if (blocks.length) meta.push(`<span class="td-blocks" title="これが終わるまで進められない Scope">${ic("person")}止める ${blocks.map((id) => `<span class="ds-docid">${esc(id)}</span>`).join(" ")}</span>`);
   if (counts.total) meta.push(`<span>${ic("check")}残り ${esc(counts.open)}／${esc(counts.total)}</span>`);
   for (const tag of todo.tags || []) meta.push(`<span class="td-tag">#${esc(tag)}</span>`);
-  const state = `<span class="sd-badge">${esc(STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status)}</span>`;
+  const recommended = todo.options?.find((option) => option.key === todo.recommendation?.key);
+  if (recommended) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
+  if (titleOnly(todo)) meta.push("<span>本文なし（題だけ）</span>");
+  const actions = ["answered", "answer_edited", "answer_collected"];
+  const event = todo.history?.findLast((entry) => actions.includes(entry.action));
+  meta.push(`<span>${esc(stateOf(item))}</span>`);
+  if (event) meta.push(`<span>${esc(ACTION_WORDS[event.action])} ${esc(localTime(event.at))} ${esc(event.by ?? "")}</span>`);
   return (
-    `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
-    `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span>${state}${dueBadge(todo, derived)}</span>` +
-    `<span class="td-card__ttl">${esc(todo.title)}</span>` +
-    (meta.length ? `<span class="td-card__meta">${meta.join("")}</span>` : "") +
+    `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(derived.effective_status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
+    `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="td-card__ttl">${esc(todo.title)}</span></span>` +
+    `<span class="td-card__meta">${meta.join("")}</span>${dueBadge(todo, derived, now)}` +
     `</a>`
   );
 }
@@ -160,29 +258,32 @@ function listView(ctx) {
   const doc = S.doc;
   const options = todoOptions(ctx.route.params);
   const all = doc.items || [];
-  const shown = applyFilters(all, options);
-  const groups = groupItems(shown);
-  const overdue = shown.filter((item) => item.derived?.overdue).length;
-  const open = shown.filter((item) => item.todo?.status === "open" || item.todo?.status === "snoozed").length;
+  const { human, agent, other, unanswered, counts } = turns(doc, options);
+  const rows = doc.repositories || [];
+  const selected = rows.filter((row) => !options.repo || row.repository === options.repo);
+  const failed = selected.length && selected.every((row) => row.status === "unreadable");
   const heading = ctx.repository ? "人のタスク" : "人のタスク（すべてのリポジトリ）";
-  const lead = ctx.repository
-    ? `${esc(repoName(ctx.repository))} の人のタスク。`
-    : `このPCで表示しているリポジトリ ${esc((doc.repositories || []).length)}件の人のタスク。`;
-  const other = ctx.repository ? `<a data-nav href="${esc(ctx.href(todosPath(null)))}">${ic("globe")}すべてのリポジトリ</a>` : "";
-  const body = groups.length
-    ? groups
-        .map(
-          (group) =>
-            `<section class="td-group" data-group="${esc(group.key)}" aria-label="${esc(group.label)}"><h2 class="td-group__head">${group.key === "overdue" ? ic("alert") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h2>` +
-            `<div class="td-list">${group.items.map((item) => card(item, ctx, !ctx.repository)).join("")}</div></section>`,
-        )
-        .join("")
-    : emptyState(all.length ? "絞り込みに合う人のタスクはない。" : "開いている人のタスクはない。");
+  const link = ctx.repository ? `<a data-nav href="${esc(ctx.href(todosPath(null)))}">${ic("globe")}すべてのリポジトリ</a>` : "";
+  const now = Date.parse(doc.generated_at);
+  const pending = agent.find((group) => group.key === "pending")?.items.length || 0;
+  const total = agent.reduce((n, group) => n + group.items.length, 0);
+  const count = (n, icon, label, note) =>
+    `<div><b>${n}</b><span>${ic(icon)}${label}</span><small>${note}</small></div>`;
+  const strip = `<div class="td-counts">` +
+    count(unanswered.length, "person", "あなたの番（未回答）", `24時間以内 ${counts.soon}件`) +
+    count(counts.overdue, "alert", "期限切れ", counts.longest ? `最長超過 ${counts.longest}` : "") +
+    count(counts.blocking, "person", "仕事を止めている", `止まる Scope ${counts.scopes}件`) +
+    count(total, "check", "エージェントの番", `回収待ち ${pending}件・対応中 ${total - pending}件`) + "</div>";
+  const sections = (groups) => groups.map((group) =>
+    `<section class="td-group" data-group="${esc(group.key)}" aria-label="${esc(group.label)}"><h3 class="td-group__head">${group.key === "overdue" ? ic("alert") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h3>` +
+    `<div class="td-list">${group.items.map((item) => card(item, ctx, now)).join("")}</div></section>`,
+  ).join("");
   return (
-    `<div class="sd-page-head"><h1>${heading}</h1><p>${lead}開いている ${open}件${overdue ? `・<b class="td-overdue-count">期限切れ ${overdue}件</b>` : ""}。登録と完了は CLI（<code>spec-dock todo</code>）で行う（この画面は見るだけ）。</p>${other ? `<p>${other}</p>` : ""}</div>` +
-    rowProblems(doc.repositories) +
-    controls(ctx, all, doc.repositories, options) +
-    body
+    `<div class="sd-page-head"><h1>${heading}</h1><p>${ctx.repository ? esc(repoName(ctx.repository)) : `このPCで表示しているリポジトリ ${rows.length}件`}。あなたが答えるものを上に、答えた後のものを下に並べる。 ${link}</p></div>` +
+    rowProblems(rows) + (failed ? "" : strip) + controls(ctx, all, rows, options) +
+    (failed ? "" :
+      `<h2 class="td-turn">あなたの番 <small>未回答 ${unanswered.length}件</small></h2>` + sections(human) +
+      `<h2 class="td-turn">エージェントの番 <small>${total}件</small></h2>` + sections(agent) + sections(other))
   );
 }
 
@@ -231,7 +332,10 @@ function oneView(ctx) {
     .map((option) => {
       const recommended = todo.recommendation?.key === option.key;
       const chosen = todo.resolution?.choice === option.key;
-      return `<li data-recommended="${recommended ? 1 : 0}"><span class="ds-docid">${esc(option.key)}</span><span>${esc(option.text)}</span>${recommended ? `<span class="sd-badge" data-tone="accent">${ic("sparkle")}推奨</span>` : ""}${chosen ? `<span class="sd-badge" data-tone="ok">${ic("check")}選んだ</span>` : ""}</li>`;
+      const reason = recommended && todo.recommendation.reason
+        ? `<span class="td-reason"><b>理由</b> ${esc(todo.recommendation.reason)}</span>`
+        : "";
+      return `<li data-recommended="${recommended ? 1 : 0}"><span class="ds-docid">${esc(option.key)}</span><span>${esc(option.text)}</span>${recommended ? `<span class="sd-badge" data-tone="accent">${ic("sparkle")}推奨</span>` : ""}${chosen ? `<span class="sd-badge" data-tone="ok">${ic("check")}選んだ</span>` : ""}${reason}</li>`;
     })
     .join("");
   const subtasks = (todo.subtasks || [])
@@ -245,18 +349,19 @@ function oneView(ctx) {
   const resolution = todo.resolution;
   const record = resolution?.record ? materialLink(resolution.record) : "";
   const links = (todo.links || []).map(url=>`<li>${materialLink(url)}</li>`).join("");
-  const state = STATUS_WORDS[derived.effective_status] ?? STATUS_WORDS[todo.status] ?? todo.status;
-  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(repo)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
+  const state = stateOf(view);
+  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(listPath(S.origin)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>`;
   return (
-    back +
+    `<nav class="td-navigation">${back}</nav>` +
     `<header class="td-cover" data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}">` +
     `<p class="td-cover__kicker">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span><span class="sd-muted">${esc(repoName(repo))}</span></p>` +
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
     `</header>` +
     `<div class="td-decision">` +
-    (todo.body ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
-    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>${todo.recommendation?.reason ? `<p class="sd-note">${ic("sparkle")}推奨の理由：${esc(todo.recommendation.reason)}</p>` : ""}` : "") +
+    (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
+    (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
+    (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
     `<!-- todo-answer --></div>` +
     kv([
       ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],
@@ -282,7 +387,7 @@ function oneView(ctx) {
       : "") +
     (links ? `<h2 class="sd-sec">${ic("link")}リンク</h2><ul class="td-links">${links}</ul>` : "") +
     (history ? `<h2 class="sd-sec">${ic("history")}経緯</h2><ul class="td-history">${history}</ul>` : "") +
-    `<p class="sd-note">${ic("info")}この画面は見るだけ。答えや完了は CLI（<code>spec-dock todo</code>）で記録する。</p>`
+    `<p class="sd-note">${ic("info")}この画面は見るだけ。答えや完了は CLI（<code>spec-dock todo</code>）で記録する。</p><!-- todo-answer-dock -->`
   );
 }
 
@@ -295,7 +400,7 @@ function errorView(ctx) {
       : `${ctx.route.todo} を読めませんでした（${why}）。`
     : `人のタスクを読めませんでした（${why}）。`;
   const next = error.next?.length ? `<p class="sd-note">次の1手：${error.next.map((step) => `<code>${esc(step)}</code>`).join("、")}</p>` : "";
-  const back = ctx.route.todo ? `<a class="sd-back" data-nav href="${esc(ctx.href(todosPath(ctx.repository)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>` : "";
+  const back = ctx.route.todo ? `<a class="sd-back" data-nav href="${esc(ctx.href(listPath(S.origin)))}">${ic("chevronLeft")}人のタスクの一覧へ</a>` : "";
   return back + emptyState(text) + next;
 }
 
@@ -343,6 +448,8 @@ function draw(root, ctx) {
   const scrollTop = root.scrollTop;
   root.innerHTML = `<div class="sd-page td-page">${newTabLink(ctx)}${body}</div>`;
   S.page = root.firstElementChild;
+  S.page.addEventListener("click", carryFilters);
+  drawNext();
   const slot = root.querySelector(".td-body");
   if (slot) S.release = mountBody(slot, S.doc.todo.body);
   root.scrollTop = scrollTop;
@@ -350,20 +457,29 @@ function draw(root, ctx) {
 
 function render(root, ctx) {
   S.mounted = { root, ctx };
-  const key = keyOf(ctx);
+  S.origin = ctx.route.todo
+    ? detailOrigin(ctx)
+    : { repository: ctx.repository, options: todoOptions(ctx.route.params) };
+  const key = ctx.route.todo ? `${keyOf(ctx)}|${listPath(S.origin)}` : keyOf(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
+    root.scrollTop = 0;
+    S.nextRequest++;
+    S.queue = [];
     S.key = key;
     S.doc = null;
     S.error = null;
     S.revision = revision;
-    reload(ctx);
+    reload(ctx, true);
   } else if (ctx.repository && revision !== S.revision) {
     S.revision = revision; // the shell saw a new revision (a task written by the CLI, iss-00554 R-07)
     reload(ctx);
   }
   draw(root, ctx);
-  if (!S.timer) S.timer = setInterval(tick, REFRESH_MS);
+  if (!S.timer) {
+    S.timer = setInterval(tick, REFRESH_MS);
+    document.addEventListener("visibilitychange", tick);
+  }
 }
 
 export default {
@@ -374,6 +490,10 @@ export default {
   render,
   dispose() {
     clearInterval(S.timer);
+    document.removeEventListener("visibilitychange", tick);
+    S.nextRequest++;
+    S.origin = null;
+    S.queue = [];
     S.request++;
     S.release?.();
     S.release = S.detail = S.page = S.loading = null;

@@ -341,3 +341,17 @@ def test_250_scopes_and_100_tasks_stay_quick(env: Env) -> None:
     initiative = next(scope for scope in body["scopes"] if scope["id"] == "init-00001")
     assert initiative["todos"]["blocking_with_descendants"] == 100
     assert elapsed < 1.0, elapsed
+
+
+@pytest.mark.parametrize("path", ["/api/v1/todos", "/api/v1/r/github.com/o/r/todos"])
+def test_list_has_decision_data_without_fetching_details(env: Env, path: str) -> None:
+    options = [{"key": "a", "text": "案甲"}, {"key": "b", "text": "案乙"}]
+    recommendation = {"key": "b", "reason": "短時間"}
+    put(env.r, "t-0001", options=options, recommendation=recommendation)
+    put(env.r, "t-0002", action="done")
+    assert ids(env.json(path)[1]) == ["t-0001"]
+    status, doc = env.json(path + "?status=all")
+    assert status == 200 and ids(doc) == ["t-0001", "t-0002"]
+    decision, old = (item["todo"] for item in doc["items"])
+    assert decision["options"] == options and decision["recommendation"] == recommendation
+    assert not old["options"] and not old["recommendation"]

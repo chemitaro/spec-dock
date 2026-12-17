@@ -115,6 +115,7 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
         out.kinds = logic.kindsOf(items);
         const now = Date.parse("2026-11-04T12:00:00Z");
         out.overdue = logic.dueWords("2026-11-04T09:00:00Z", {overdue: true}, now);
+        out.skew = logic.dueWords("2026-11-04T09:00:00Z", {overdue: false}, now).text;
         out.soon = logic.dueWords("2026-11-04T14:30:00Z", {}, now).tone;
         out.later = logic.dueWords("2026-11-20T00:00:00Z", {}, now).tone;
         out.none = logic.dueWords(null).text;
@@ -136,6 +137,7 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
     assert out["filtered"] == ["t-0001", "t-0004"] and out["kind"] == ["t-0002"]
     assert out["tags"] == ["a", "b"] and out["kinds"] == ["decide", "todo"]
     assert out["overdue"] == {"text": "期限切れ（3時間超過）", "tone": "danger"}
+    assert out["skew"].startswith("期限 ")
     assert out["soon"] == "warning" and out["later"] == "" and out["none"] == "期限なし"
     assert out["param"] == "/todos?embed=1" and out["param2"] == "/todos?embed=1&closed=1"
     assert out["name"] == ["o/r", "example.com/o/r"]
@@ -233,3 +235,44 @@ def test_isolated_body_has_no_html_sink_or_persistence_client() -> None:
             assert forbidden not in source
     assert not (ASSETS / "todo-body.html").exists()
     assert not (ASSETS.parent / "spec_dock" / "dashboard").exists()
+
+
+def test_turns_keep_server_order_and_count_overlapping_flags(tmp_path: Path) -> None:
+    out = _run(
+        ITEMS
+        + """
+        items[0].todo.due = "2026-11-03T20:00:00Z";
+        items.push(item("second", "github.com/o/r", {effective_status:"open", overdue:true}),
+          item("expired", "r", {effective_status:"open", answer_state:"none"}, {status:"snoozed"}),
+          item("pending", "r", {effective_status:"answered", answer_state:"pending"}, {status:"answered"}),
+          item("edited", "r", {effective_status:"answered", answer_state:"pending"}, {status:"answered"}),
+          item("collected", "r", {effective_status:"open", answer_state:"collected", overdue:true}),
+          item("bad", "r", {effective_status:"open", answer_state:"pending"}),
+          item("missing", "r", {effective_status:"open"}, {history:[{action:"answered"}]}));
+        for (const i of [0,1,2,6]) {
+          items[i].derived.blocking = true;
+          items[i].todo.scopes = {blocks:["same", String(i%3)]};
+        }
+        const doc = {items, generated_at:"2026-11-04T12:00:00Z"};
+        const view = logic.turns(doc, {});
+        out.groups = view.groups.map(g => [g.key,g.items.length]);
+        out.queue = view.unanswered.map(i=>i.todo.id);
+        out.counts = view.counts;
+        out.extra = logic.turns(doc,{closed:true}).groups.map(g=>g.key);
+        out.empty = logic.turns({items:[]},{}).unanswered;
+        """,
+        tmp_path,
+    )
+    assert out["queue"] == ["t-0001", "second", "t-0002", "t-0003", "t-0004", "expired"]
+    assert out["groups"] == [
+        ["overdue", 2],
+        ["soon", 1],
+        ["blocking", 1],
+        ["later", 2],
+        ["pending", 2],
+        ["collected", 1],
+        ["unknown", 2],
+    ]
+    assert out["counts"] == {"overdue": 2, "soon": 1, "blocking": 4, "scopes": 5, "longest": "16時間"}
+    assert out["extra"][-3:] == ["snoozed", "closed", "unknown"]
+    assert out["empty"] == []
