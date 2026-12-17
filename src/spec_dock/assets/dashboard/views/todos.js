@@ -30,7 +30,7 @@ const S = {
   queue: [],
   detail: null,
   release: null,
-  key: null, // what is loaded: "<repo or *>|<todo id>"
+  key: null, // Lists share data across filters. A detail also depends on its originating list.
   doc: null, // the list document or the one task
   error: null,
   revision: null, // the revision the document was read at
@@ -99,12 +99,12 @@ function drawNext() {
   const link = current || document.createElement("a");
   link.className = "td-next";
   link.href = S.mounted.ctx.href(todoPath(next.repository, next.todo.id));
-  link.textContent = `次の未回答 ${next.todo.id} →`;
+  link.replaceChildren("次の未回答 ", next.todo.id, " →");
   if (!current) nav.append(link);
 }
 
-async function refreshNext() {
-  if (document.hidden || !S.mounted?.ctx.route.todo) return;
+async function refreshNext(force = false) {
+  if (document.hidden || !S.mounted?.ctx.route.todo || (S.nextPending && !force)) return;
   const request = ++S.nextRequest;
   S.nextPending = true;
   const { repository, options } = S.origin;
@@ -137,9 +137,9 @@ async function load(ctx, request) {
   if (S.mounted) draw(S.mounted.root, S.mounted.ctx);
 }
 
-function reload(ctx) {
+function reload(ctx, force = false) {
   const request = ++S.request;
-  if (ctx.route.todo) refreshNext();
+  if (ctx.route.todo) refreshNext(force);
   S.loading = load(ctx, request).finally(() => {
     if (request === S.request) S.loading = null;
   });
@@ -150,10 +150,7 @@ function reload(ctx) {
 async function tick(event) {
   const mounted = S.mounted;
   if (!mounted || document.hidden) return;
-  if (mounted.ctx.route.todo) {
-    if (!S.nextPending || event?.type === "visibilitychange") return refreshNext();
-    return;
-  }
+  if (mounted.ctx.route.todo) return refreshNext(event?.type === "visibilitychange");
   if (S.loading || mounted.ctx.repository) return;
   try {
     const { revision } = await api.todosRevision();
@@ -460,9 +457,10 @@ function draw(root, ctx) {
 
 function render(root, ctx) {
   S.mounted = { root, ctx };
-  const key = keyOf(ctx);
-  if (!ctx.route.todo) S.origin = { repository: ctx.repository, options: todoOptions(ctx.route.params) };
-  else if (key !== S.key) S.origin = detailOrigin(ctx);
+  S.origin = ctx.route.todo
+    ? detailOrigin(ctx)
+    : { repository: ctx.repository, options: todoOptions(ctx.route.params) };
+  const key = ctx.route.todo ? `${keyOf(ctx)}|${listPath(S.origin)}` : keyOf(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
     root.scrollTop = 0;
@@ -472,7 +470,7 @@ function render(root, ctx) {
     S.doc = null;
     S.error = null;
     S.revision = revision;
-    reload(ctx);
+    reload(ctx, true);
   } else if (ctx.repository && revision !== S.revision) {
     S.revision = revision; // the shell saw a new revision (a task written by the CLI, iss-00554 R-07)
     reload(ctx);

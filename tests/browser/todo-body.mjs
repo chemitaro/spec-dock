@@ -331,6 +331,22 @@ try {
     await evaluate("history.go(-2)");
     await arrived("別タグ");
     assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), path+"?tag=single");
+    await go(path+"?tag=nav");
+    await until("document.querySelector('.td-card')");
+    await click(".td-card");
+    await arrived("最初");
+    await destination(".sd-back", path+"?tag=nav");
+    await click(".sd-back");
+    await until("document.querySelector('.td-tags [aria-pressed=true]')");
+    await click(".td-tags [aria-pressed=true]");
+    await until("document.querySelectorAll('.td-card').length===2");
+    await click("[data-id=t-0001]");
+    await arrived("最初");
+    await destination(".sd-back", path);
+    await destination(".td-next", path+"/t-0002");
+    await evaluate("history.go(-3)");
+    await destination(".sd-back", path+"?tag=nav");
+    await until("!document.querySelector('.td-next')");
     await go(path+"/T-0001");
     await arrived("最初");
     await until("document.querySelector('.td-next')");
@@ -376,7 +392,20 @@ try {
         refresh(); await finish(jobs.length-1,["t-0005"]);
         if (!link()) throw Error("next link did not recover");
       }
-      return link()?.href.endsWith("/t-0005");
+      const {default: view} = await import("/assets/views/todos.js");
+      const before = jobs.length;
+      for (const poll of polls) poll();
+      if (jobs.length !== before + 1) throw Error("expected one slow list request");
+      for (const revision of [101, 102, 103]) {
+        view.render(document.querySelector("#view"), {
+          repository: "github.com/example/repo", data: {revision},
+          route: {todo: "t-0001", path: location.pathname, params: new URLSearchParams()},
+          href: path => path,
+        });
+      }
+      if (jobs.length !== before + 1) throw Error("revision started extra requests: " + (jobs.length - before - 1));
+      await finish(before, ["t-0007"]);
+      return link()?.href.endsWith("/t-0007");
     })()`));
     await click(".td-next");
     await until("document.querySelector('.td-page')?.innerText.includes('ありません') && document.querySelector('.sd-back')");
