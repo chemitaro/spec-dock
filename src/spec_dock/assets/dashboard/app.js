@@ -176,6 +176,10 @@ async function refresh() {
 // Same-repository moves stay in this page (baseline kept, no new "seen"); another repository loads a page.
 async function navigate(path, { push = true } = {}) {
   const target = parseRoute(new URL(href(path), location.origin).href);
+  if (target.path !== state.route.path && state.view?.leave?.() === false) {
+    if (!push) history.pushState(null, "", state.route.path);
+    return;
+  }
   if (target.repository !== state.route.repository) {
     location.assign(target.path);
     return;
@@ -226,6 +230,7 @@ function interceptLinks(event) {
   const target = parseRoute(url.href);
   if (!target.repository || target.repository !== state.route.repository) {
     event.preventDefault();
+    if (state.view?.leave?.() === false) return;
     location.assign(href(url.pathname + url.search)); // another repository or the overview: a page load
     return;
   }

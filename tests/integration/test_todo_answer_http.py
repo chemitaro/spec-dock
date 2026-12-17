@@ -12,6 +12,7 @@ import pytest
 
 from spec_dock.runtime.application import todo_common
 from spec_dock.runtime.domain.canonical_sync_state import RegistryEntry, SyncRegistry
+from spec_dock.runtime.domain.orca_web import OrcaWebSettings
 from spec_dock.runtime.infra.canonical_registry import write_registry_locked
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
@@ -28,8 +29,9 @@ BODY = json.dumps({"text": "甲", "revision": "a" * 64}).encode()
 
 
 @pytest.fixture
-def listener(tmp_path: Path) -> Iterator[int]:
+def listener(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
     server = DashboardServer(tmp_path, port=0, probe=Probe(None))
+    monkeypatch.setattr(server.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
     server.start()
     try:
         yield server.port
@@ -111,6 +113,7 @@ def linked(
     write_registry_locked(state, SyncRegistry(None, (entry,)))
     write_snapshot(state, sample("github.com/example/repo"))
     server = DashboardServer(state, port=0, probe=Probe(None))
+    monkeypatch.setattr(server.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
     server.start()
     try:
         yield world, server
@@ -222,3 +225,25 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
     assert status == 503 and b"private-answer" not in raw
     assert (path.read_bytes() != before[0]) == (point != "before")
     assert len(world.changesets()) == before[1] + int(point == "after")
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_browser_answer(linked: tuple[WriteWorld, DashboardServer], width: int) -> None:
+    from tests.integration.test_dashboard_todo_body import browser
+
+    world, server = linked
+    first = added(
+        world,
+        "--title",
+        "通知先を決める",
+        "--body",
+        "## 問い\n\n" + "背景と影響\n\n" * 60,
+        "--option",
+        "both=両方に送る（2週間）",
+        "--option",
+        "other=別案",
+    )
+    key = first["todo"]["id"]
+    browser(server, "answer", [key, width])
+    saved = todo(world, "show", key)[1]["data"]["result"]
+    assert saved["todo"]["history"][-1]["note"] == "other（別案）\n メモ\n\n"

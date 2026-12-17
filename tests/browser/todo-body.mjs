@@ -187,6 +187,9 @@ function intercept(p, s) {
       s
     );
   }
+  if (scenario === "answer" && s === page && method === "POST" &&
+      url === base + "/api/v1" + path + "/" + data[0] + "/answer")
+    return send("Fetch.continueRequest", { requestId: p.requestId }, s);
   if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
     errors.push(url);
     return send("Fetch.failRequest", { requestId: p.requestId, errorReason: "BlockedByClient" }, s);
@@ -267,6 +270,62 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "answer") {
+    const [id,width] = data;
+    await viewport(width);
+    await openDetail(id);
+    await until("document.querySelector('.td-cover')");
+    assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 1);
+    if (width === 390) {
+      await evaluate("document.querySelector('.td-dock button').click()");
+      assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
+    }
+    assert(await evaluate(`(()=>{
+      const input=document.querySelector("textarea"), choices=document.querySelectorAll(".td-options button");
+      input.value=" メモ\\n\\n";
+      input.dispatchEvent(new Event("input"));
+      choices[0].click();
+      return input.value==="both（両方に送る（2週間））\\n メモ\\n\\n" && choices[0].ariaPressed==="true";
+    })()`));
+    await capture("answer-typing-"+width);
+    assert(await evaluate(`(()=>{
+      const field=window.draft=document.querySelector("textarea");
+      field.setSelectionRange(2,4);
+      window.confirm=()=>false;
+      document.querySelector(".sd-back").click();
+      document.dispatchEvent(new Event("visibilitychange"));
+      return field===document.activeElement && field.selectionStart===2;
+    })()`), "cancelled navigation must preserve focus");
+    await sleep(5200);
+    assert(await evaluate("draft===document.activeElement && draft.selectionStart===2 && draft.selectionEnd===4"));
+    assert(await evaluate(`(()=>{
+      draft.dispatchEvent(new CompositionEvent("compositionstart"));
+      document.querySelector(".td-send").click();
+      draft.dispatchEvent(new CompositionEvent("compositionend"));
+      return !document.querySelector(".td-send").disabled;
+    })()`), "composition finished");
+    await evaluate("document.querySelectorAll('.td-options button')[1].click()");
+    assert.equal(await evaluate("document.querySelector('textarea').value"), "other（別案）\n メモ\n\n");
+    const posts = () => requests.filter(([method,url])=>method==="POST"&&url.endsWith("/answer")).length;
+    assert.equal(posts(),0);
+    await evaluate(`(()=>{
+      const native=fetch;
+      window.fetch=(url,...args)=> {
+        if (!url.endsWith("/answer")) return native(url,...args);
+        window.fetch=native;
+        return Promise.resolve(new Response("{}",{status:200}));
+      };
+      document.querySelector(".td-send").click();
+    })()`);
+    await until("document.querySelector('.td-resume')");
+    assert(await evaluate("draft.readOnly && document.querySelector('.td-send').disabled"), "invalid 200 must stop editing");
+    await evaluate("document.querySelector('.td-resume').click()");
+    assert.equal(await evaluate("document.querySelector('textarea').value"), "other（別案）\n メモ\n\n");
+    assert.equal(posts(),0);
+    await evaluate("document.querySelector('.td-send').click(); document.querySelector('.td-send').click()");
+    await until("document.querySelector('.td-cover').innerText.includes('回答済み・回収待ち')");
+    assert.equal(posts(),1);
+  }
   if (scenario === "partial") {
     await go("/todos");
     await until("document.querySelector('[data-code=todos-unreadable]') && document.querySelector('[data-code=todos-invalid]')");
@@ -284,10 +343,10 @@ try {
       await until(`document.querySelector(".td-cover h1")?.textContent==="${title}"`);
       assert(await evaluate(`(()=>{
         const page=document.querySelector(".td-page");
-        return !page.querySelector(".td-card,form,button") &&
+        return !page.querySelector(".td-card,form") && page.querySelectorAll("textarea").length===1 &&
           ["todo-answer","todo-answer-dock"].every(key=>page.innerHTML.split("<!-- "+key+" -->").length===2)
-          && page.lastChild.nodeType===8 && page.lastChild.data.trim()==="todo-answer-dock";
-      })()`), "detail must have both answer slots and no controls");
+          && page.querySelectorAll(".td-dock button").length===1;
+      })()`), "detail must have one answer field and dock");
     };
     const destination = async (selector, url) =>
       until(`document.querySelector("${selector}")?.getAttribute("href")===${JSON.stringify(url)}`);
@@ -353,6 +412,7 @@ try {
     assert.equal(await evaluate("document.querySelector('.td-next').getAttribute('href')"), path+"/t-0002");
     await go(path+"/t-0001?embed=1");
     await destination(".sd-back", path+"?embed=1");
+    assert(await evaluate("!document.querySelector('textarea,.td-dock') && document.querySelector('.td-answer a').search===''"));
     await destination(".td-next", path+"/t-0002?embed=1");
     await send("Page.addScriptToEvaluateOnNewDocument", {source: `
       const schedule = window.setInterval;
@@ -457,7 +517,7 @@ try {
           `document.querySelector('.td-cover').innerText.includes('未回答')&&!document.querySelector('.td-body,iframe,.td-options,form')`
         )
       );
-      assert(await evaluate("document.querySelector('.td-decision').innerText==='この問いには本文・選択肢・推奨がありません。'"));
+      assert(await evaluate("document.querySelector('.td-reading').innerText==='この問いには本文・選択肢・推奨がありません。'"));
       await capture("detail-old-" + width);
     }
     await go(path + "?closed=1");
