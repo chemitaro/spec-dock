@@ -85,3 +85,22 @@ update の明示先だけ実親と保護根の識別子を記録し、作成時�
 - 変更5ファイルの ruff format、ruff check --fix は終了0。`make lint` は終了0（ruff check、ruff format --check 700ファイル、mypy 618ファイル）。
 - clean な df61be5daac8b2e1b7703f95dd3085248e8d2422 で `uv run pytest tests/` を1回実行。終了0、収集6,773件、合格6,766件、スキップ7件、3881.83秒。ログは `.workbench/implement/iss-00807/full.log`。起点からの git diff --check は終了0。
 - CUE 3点の変更なし。仕様との差・未解決の試験失敗なし。設計どおり、開いた親自体の並行移動や特権での mount 変更を完全に防ぐ保証はない。Phase C の審査、最終品質ゲート、PR とマージは統括担当。
+
+## iss-00807 Phase C 最終品質ゲート（合格）
+
+合格コミットは 1c19236b9dea647cab345a7e3ac2d64fca2cf6bb。第2回の追加審査後に一度停止し、下記の統括判断で同じ候補を合格とした。記録専用コミットなし。
+
+- 起点 66b22984d8db2db85a841d8227c30865e5843c80。Phase B の df61be5da に origin/main 1374ecc8c（PR #823、取得時 #824 未収録）を競合なく merge した。変更のある配布文書・skill 5点は dogfood とバイト一致。
+- 試行 1 は 8877e555a0ee109d3424a8ee477e5d27990c10a0。主審合格 0、追加 10（P1 2件）。make lint 0、uv run pytest tests/ 0（6771 passed、7 skipped）。
+- 試行 2 は 1c19236b9dea647cab345a7e3ac2d64fca2cf6bb。主審合格 0、追加 10（P1 1件）。make lint 0、uv run pytest tests/ 0（6779 passed、7 skipped）。前後の HEAD、digest は一致。
+- 証跡は各 attempts/01、attempts/02 の review.check.json、review-secondary.check.json、各 .meta.json、tests/manifest.json、tests/manifest.check.json。両回とも全範囲確認。主審 anthropic / subscription / claude-opus-5-5 high、追加 openai / subscription / gpt-6.3-astra high。Gemini 4 Neon は両回とも queue_timeout、未送信、exit 20（gemini-not-obtained.md）。試験環境は UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。
+- FQG-002 は統括承認の逸脱として presentation/envelope.py を修正範囲に追加。実操作のパスを維持し、JSON と通常表示で伏字後に不正バイトをエスケープする。診断を補った試験で8件 Red、修正後は版診断込み65件 Green。追加審査で closed。
+- FQG-001 は統括回答済み。既存の Linux bind mount の扱いは iss-00826（GitHub #826）へ移管し、本件で mountinfo 検査を追加しない。例として /work/cache が /external に bind 済みなら /external/new の直指定は旧版の字面検査でも通る。現行の祖先 dev/ino 比較でも /work は現れない。さらに旧版で拒否した途中リンクから /external を経由できるため、移管後も追加審査は R-02 未達の P1（still_open）と判定した。主審は同じ制約を P2 と判定。P3 は字面だけが保護領域内で実体が外部の別名に対する拒否試験の不足。CUE 変更なし。
+
+証跡の基点は `.workbench/final-quality-gate/iss-00807/`。
+
+### 統括の最終判断（第2回の停止を解除）
+
+> Coordinator decision on FQG-001: it is rebutted, not open. Evidence from your closure.md: with /work/cache bind-mounted at /external, the old lexical check already accepted /external/new given directly. A middle symlink that resolves into /external therefore reaches only real destinations the old version already accepted, so iss-00807 does not widen the set of accepted real backup locations; it only accepts another spelling of them. The bind-mount gap itself is pre-existing and handled in iss-00826 (#826). The deciding reviewer (Opus high) passed round 2 and rated it P2; the additional reviewer P1 is answered with this evidence, which the review contract allows.
+
+追加審査の原記録（exit 10、still_open）は保存した。統括が受け入れる実際の退避先の集合を基準に FQG-001 へ反論し、ゲートで未処理の P0/P1 は0件となった。既存の bind mount の検出は未実装で、#826 で扱う。P3 は後続試験として、保護領域内のリンクが外部を指すときも指定の字面で拒否されることを確認する。今回の候補に試験やコミットは追加しない。
