@@ -80,3 +80,6 @@ update の明示先だけ実親と保護根の識別子を記録し、作成時�
 
 - `uv run pytest tests/integration/test_issue807_backup.py -k 'help or confirmation or missing_worktree' --tb=short -q` は Red で終了1、4件失敗。help と引数不足の説明、prunable・locked の復旧案内が不足。修正後は同じコマンドで終了0、4件合格。
 - update の help・JSON・通常表示に条件と例を追加。作成前のエラーだけを分類し、作成後の partial と他の操作を維持。配布文書と inventory に変更なし。コードの移動・改名に伴う参照変更なし。
+- S-02 のコミットは `df61be5daac8b2e1b7703f95dd3085248e8d2422`。自動生成された本文の「必須化」は差分のある適用で従来から必須だった引数の案内を指す。未指定計画・差分なし適用の条件は変えていない。
+- `uv run pytest tests/unit/application/test_issue807_backup.py tests/unit/infra/test_issue440_g4_migration_backup.py tests/integration/test_issue807_backup.py tests/integration/test_issue413_assets.py tests/integration/test_issue413_wheel.py tests/integration/test_issue764_installation.py -q --tb=short` は終了0、187件合格。T-05〜08 と既存回帰を含む。新規 wheel を隔離環境へ非 editable 導入した外部 console で内部への別名を拒否し、外部への別名で旧 shim の保全と実パスを確認した。
+- 変更5ファイルの ruff format、ruff check --fix は終了0。`make lint` は終了0（ruff check、ruff format --check 700ファイル、mypy 618ファイル）。
