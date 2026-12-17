@@ -3,9 +3,9 @@
   "id": "t-2csh",
   "title": "工程表の見本の第9版：エージェントの点の色（3点）をこのまま実装してよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-17T04:21:44Z",
-  "updated_at": "2026-12-17T04:21:44Z",
+  "updated_at": "2026-12-17T15:51:10Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -42,7 +42,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T15:51:10Z",
+    "by": "human",
+    "role": null,
+    "choice": "all-a",
+    "note": "本人の回答（12-18）：3点とも推奨（a）どおり。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-17T04:21:44Z",
@@ -51,6 +58,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T15:51:10Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "本人の回答（12-18）：3点とも推奨（a）どおり。",
       "fields": []
     }
   ]
