@@ -22,6 +22,7 @@ import stat
 from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
+from spec_dock.runtime.application.dashboard_answer import admission, answer_input, answer_route
 from spec_dock.runtime.application.dashboard_documents import (
     ScopeDocuments,
     document_details,
@@ -231,6 +232,12 @@ class DashboardHttp:
 
     # --- Entry -------------------------------------------------------------------------------------------------
 
+    def answer_length(self, path: str, headers: Sequence[tuple[str, str]]) -> tuple[int, int] | None:
+        parts = _segments(path.rstrip("/"))
+        if parts is None or not answer_route(parts):
+            return None
+        return admission(headers, self.origins())
+
     def handle(self, request: Request) -> Response:
         if not self._host_allowed(request.header("host")):
             return self._plain(421, "misdirected request: this host name is not served")
@@ -242,6 +249,14 @@ class DashboardHttp:
         if parts is None:
             return self._plain(400, "bad path")
         if request.method == "POST":
+            if answer_route(parts):
+                status, length = admission(request.headers.items(), self.origins())
+                if status != 200:
+                    return self._plain(status, "invalid request")
+                args = answer_input(parts, request.body)
+                if request.query or length != len(request.body) or args is None:
+                    return self._plain(400, "invalid answer")
+                return self._plain(405, "method not allowed")
             if len(parts) == 7 and parts[:3] == ["api", "v1", "r"] and parts[6] == "seen":
                 return self._seen(request, parts[3], parts[4], parts[5])
             response = self._plain(405, "method not allowed")

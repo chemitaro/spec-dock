@@ -67,7 +67,36 @@ class _Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def _dispatch(self) -> None:
-        split = urlsplit(self.path)
+        try:
+            split = urlsplit(self.path)
+        except ValueError:
+            self.send_error(400)
+            return
+        if self.command == "POST":
+            check = self.app.answer_length(split.path, list(self.headers.items()))
+            if check is not None:
+                self.close_connection = True
+                status, length = check
+                if (
+                    self.requestline.split()[1] != split.path
+                    or split.path.endswith("/")
+                    or not split.path.startswith("/")
+                ):
+                    self.send_error(400)
+                    return
+                if status != 200:
+                    self.send_error(status)
+                    return
+                self.connection.settimeout(5)
+                try:
+                    body = self.rfile.read(length)
+                except OSError:
+                    return
+                if len(body) != length:
+                    self.send_error(400)
+                    return
+                self._respond(split.path, "", body)
+                return
         if self.path.startswith("//") or split.scheme or split.netloc:
             split = urlsplit("/" + self.path.lstrip("/"))  # never read an absolute-form target as a host
         body = b""
@@ -80,11 +109,14 @@ class _Handler(BaseHTTPRequestHandler):
                 self.send_error(413)
                 return
             body = self.rfile.read(length)
+        self._respond(split.path or "/", split.query, body)
+
+    def _respond(self, path: str, query: str, body: bytes) -> None:
         headers = {key.lower(): value for key, value in self.headers.items()}
         request = Request(
             self.command,
-            split.path or "/",
-            parse_qs(split.query, keep_blank_values=True),
+            path,
+            parse_qs(query, keep_blank_values=True),
             headers,
             body,
             peer=self.client_address[0],
