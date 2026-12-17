@@ -3,9 +3,9 @@
   "id": "t-qz93",
   "title": "工程表の見本の第8版（決まった見た目）をこのまま実装してよいか（解釈13点）",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-17T04:10:47Z",
-  "updated_at": "2026-12-17T04:10:47Z",
+  "updated_at": "2026-12-17T04:13:29Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -43,7 +43,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T04:13:29Z",
+    "by": "human",
+    "role": null,
+    "choice": "as-is",
+    "note": "2026-12-17 本人が第8版をこのまま承認（K-1〜K-13 も描いたとおり、推奨どおり実装）。CTO 経由、msg_658605cf3f1b。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-17T04:10:47Z",
@@ -52,6 +59,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T04:13:29Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "2026-12-17 本人が第8版をこのまま承認（K-1〜K-13 も描いたとおり、推奨どおり実装）。CTO 経由、msg_658605cf3f1b。",
       "fields": []
     }
   ]
