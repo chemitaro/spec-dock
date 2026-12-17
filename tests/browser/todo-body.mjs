@@ -107,6 +107,15 @@ async function setup(s, info) {
           window.setTimeout=(fn,ms,...args)=>later(fn,ms===30000?60:ms,...args);
         }
         if(${scenario === "untrusted"} && location.pathname==="/todo-body") {
+          // Some Chrome builds check inline handlers even in detached SVG documents.
+          window.parsedHandlers = [];
+          const parse = DOMParser.prototype.parseFromString;
+          DOMParser.prototype.parseFromString = function(...args) {
+            const doc = parse.apply(this, args);
+            for (const element of doc.querySelectorAll("[onload],[onclick]"))
+              parsedHandlers.push(element.localName);
+            return doc;
+          };
           addEventListener("DOMContentLoaded", () => {
             window.fakes = [];
             for (const [source, origin] of [[self, new URL(location.href).origin], [parent, "https://other.invalid"]]) {
@@ -499,7 +508,7 @@ try {
       const head='<svg xmlns="http://www.w3.org/2000/svg" width="50" height="60" viewBox="0 0 50 60">';
       const line='<path style="stroke:#123456;stroke-width:2;fill:none;unknown:1" d="M1 2 L40 30"/>';
       const safe=head+'<text x="1" y="12">題</text>'+line+'</svg>';
-      const node=safeSvg(safe);
+      const node=safeSvg(safe.replace("題", "題 onload=文字"));
       if(node.querySelector("[style],[unknown]")||node.querySelector("path").getAttribute("stroke-width")!=="2") throw Error("style");
       for(const fill of ['<path d="M1 2 L40 30 L1 25 Z"/>','<polygon points="1,2 40,30 1,25"/>']) {
         if(!safeSvg(safe.replace(line,fill))) throw Error("lost visible fill");
@@ -508,6 +517,8 @@ try {
         ...['<path d="M1 2 L40 30"/>','<path d="M1 1 L2 2 L30 30 Z"/>','<polyline points="1,1 2,2 3,3"/>',
           '<polygon points="1,2 40,30"/>'].map(x=>safe.replace(line,x)),
         ...['<script/>','<image/>','<use/>','<foreignObject/>','<a/>','<animate/>','<g xmlns="urn:bad"/>','<g onload="x"/>','<g href="x"/>','<g style="fill:url(x)"/>'].map(x=>safe.replace('</svg>',x+'</svg>')),
+        safe.replace('<svg ', '<svg onload="window.ran=true" '),
+        safe.replace('</svg>', '<g\\n onclick = "window.ran=true"/></svg>'),
         ...["scale(0)","scale(1 0)","matrix(1 2 2 4 0 0)","translate(600 0)"].map(t=>
           safe.replace('<text','<g transform="'+t+'"><text').replace('</svg>','</g></svg>')),
         '<!DOCTYPE svg>'+safe,'<?x foo?>'+safe,safe.replace('M1 2','M1e999 2'),safe.replace('stroke:#123456','stroke:none'),
@@ -517,6 +528,7 @@ try {
       frame
     );
     assert.deepEqual(bad, []);
+    assert.deepEqual(await evaluate("window.parsedHandlers", frame), []);
     assert(
       await evaluate(`(async()=>{
       const f=document.querySelector(".td-body iframe"),h=f.height;

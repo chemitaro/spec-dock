@@ -519,6 +519,9 @@ function attribute(key, value) {
 }
 function safeSvg(markup) {
   if (typeof markup !== "string" || /<!(?:DOCTYPE|ENTITY)|<\?/i.test(markup)) throw Error("xml");
+  // Chrome can check event handlers against CSP while parsing a detached SVG.
+  // Reject them before parsing, skipping quoted values and text outside tags.
+  if (/<(?:[^<>"']|"[^"]*"|'[^']*')*\son[a-z]+\s*=/i.test(markup)) throw Error("attribute");
   const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
   const root = doc.documentElement;
   if (
