@@ -317,6 +317,14 @@ def check_inputs(browser, base, output, width, view, state):
         assert other.evaluate("el=>el.classList.contains('is-poff')")
     observe("closed", False)
     page.screenshot(path=output / f"{prefix}-selected.png")
+    if not cross and not touch:
+        search = page.locator(".sd-search input")
+        search.fill("B-alpha")
+        page.wait_for_selector(".sd-search__list:not([hidden])")
+        key("Escape")
+        assert search.get_attribute("aria-expanded") == "false"
+        observe("search-closed", False)
+        box.focus()
     if touch:
         menu = page.locator('[data-act="view"]')
         menu.click()
@@ -427,9 +435,14 @@ def check_inputs(browser, base, output, width, view, state):
     page.wait_for_selector('[data-code="panel-doc-failed"]')
     page.unroute("**/scopes/iss-00004*")
     if gantt:
-        page.locator("[data-detail-retry]").click()
+        page.locator("[data-detail-retry]").press("Enter")
         page.wait_for_selector(".pn-body:not(:has(.pn-loading))")
         assert not page.locator("[data-detail-retry]").count()
+        key("Escape")
+        observe("retry-closed", False)
+        assert box.evaluate("el=>el===document.activeElement")
+        key("Enter")
+        observe("retry-reopened", True)
         page.locator("[data-collapse]").click()
     else:
         heading = area.locator('.gx-fh[data-id="epic-00002"]')
@@ -470,7 +483,8 @@ def check_inputs(browser, base, output, width, view, state):
         write_snapshot(state, replace(data, repository="github.com/o/alpha"))
         page.evaluate('document.dispatchEvent(new Event("visibilitychange"))')
 
-    box.press("Enter")
+    with page.expect_response(pattern):
+        box.press("Enter")
     with page.expect_response(pattern):
         refresh(chain("new"))
     assert not panel.count()
@@ -479,6 +493,15 @@ def check_inputs(browser, base, output, width, view, state):
     with page.expect_response(pattern):
         refresh(chain("newer"))
     panel.get_by_text("B-newer", exact=True).first.wait_for()
+    if gantt:
+        key("Escape")
+        assert not panel.count() and selected.count() == 1
+        key("Escape")
+        selected.wait_for(state="detached")
+        with page.expect_response(pattern):
+            box.press("Enter")
+        box.press("Enter")
+        panel.wait_for()
     refresh(snapshot(node(1, "initiative"), node(2, "epic", parent=1), node(6, "issue", parent=2)))
     box.wait_for(state="detached")
     panel.wait_for(state="detached")

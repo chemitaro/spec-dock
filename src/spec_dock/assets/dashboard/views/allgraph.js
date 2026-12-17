@@ -23,6 +23,8 @@ import * as CV from "./graph/command_view.js";
 import { bindViewInput } from "./graph/view_input.js";
 import { bindViewMenu } from "./graph/view_menu.js";
 import { splitNotices } from "./allgraph/notices.js";
+import { memoryFor } from "./_shared/agents_logic.js";
+import { mem } from "./_shared/agents_tab.js";
 import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";
 import { createOrcaWatch, markAgentAt, markIds, paintOrcaMarks } from "./_shared/orca_marks.js";
 import { slotWorktree } from "./_shared/orca_logic.js";
@@ -56,6 +58,7 @@ const A = {
   docRevision: null,
   cleanup: false, // the panel shows a repository's cleanup list: {repo, list}
   pn: null,
+  panelRepo: null,
   legend: false,
   s: 1,
   tx: 0,
@@ -663,6 +666,7 @@ function dispose() {
   orcaWatch.stop();
   A.pn?.destroy();
   A.pn = null;
+  A.panelRepo = null;
 }
 
 function stopGesture(event) {
@@ -1487,6 +1491,11 @@ function renderPanel() {
     delete A.el.gx.dataset.panel;
     return;
   }
+  // Agent memory is keyed by Scope ID within one repository, even after hide().
+  if (A.panelRepo !== A.sel.repo) {
+    memoryFor(mem, null);
+    A.panelRepo = A.sel.repo;
+  }
   A.pn.show({ ctx: repoCtx(A.sel.repo), scope: s, doc: A.path?.doc ?? null, docState: A.docState, byId: r.ix.byId });
   A.el.gx.dataset.panel = "open";
 }
@@ -1553,6 +1562,7 @@ function onClick(event) {
 function onKey(event) {
   if (!A.el) return;
   if (event.key === "Escape") {
+    if (event.target?.closest?.(".sd-search")) return; // The search handles its own Escape.
     if (A.menu?.isOpen()) return; // the menu's own Esc (graph/view_menu.js) closes it
     if (A.legend) {
       A.legend = false;

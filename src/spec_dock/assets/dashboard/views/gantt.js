@@ -117,6 +117,10 @@ function mount(root, ctx) {
   }
   function move(event) { if (drag != null) setWidth(drag+event.clientX); }
   function endDrag() { drag = null; }
+  // Replacing the focused row or retry button leaves the document body focused.
+  function bodyEscape(event) {
+    if (event.key === "Escape" && event.target === document.body && !event.defaultPrevented && !menu.isOpen()) keydown(event);
+  }
   function keydown(event) {
     if (event.target.hasAttribute("data-resize") && ["ArrowLeft","ArrowRight"].includes(event.key)) {
       event.preventDefault();
@@ -147,7 +151,7 @@ function mount(root, ctx) {
     root.querySelector(".gt-detail")?.replaceChildren();
   }
   function closeDetail() {
-    const restore = root.querySelector(".gt-detail")?.contains(document.activeElement);
+    const restore = document.activeElement === document.body || root.querySelector(".gt-detail")?.contains(document.activeElement);
     detailOpen = false;
     panel?.hide();
     if (restore) root.querySelector(`[data-row="${selected.id}"] ${pick.col ? ".gt-box" : ".gt-name"}`)?.focus({preventScroll:true});
@@ -341,6 +345,7 @@ function mount(root, ctx) {
     pointerup:event=>{ trackPress(event); press=null; },
     pointercancel:()=>{ moved=true; press=null; },lostpointercapture:endDrag};
   for (const [name,fn] of Object.entries(handles)) root.addEventListener(name,fn);
+  document.addEventListener("keydown", bodyEscape);
   root.addEventListener("keydown", keydown);
   root.addEventListener("click", click);
   return {
@@ -369,6 +374,7 @@ function mount(root, ctx) {
       token = null;
       resize?.disconnect();
       if (frame) cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", bodyEscape);
       root.removeEventListener("keydown", keydown);
       root.removeEventListener("click", click);
     },

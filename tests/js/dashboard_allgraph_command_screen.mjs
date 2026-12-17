@@ -142,6 +142,7 @@ function snap(root) {
     selected: world.querySelectorAll(".is-sel").map((el) => el.dataset.id),
     panel: {
       open: panel.classList.contains("is-open"),
+      detailHref: panel.querySelector("a.is-primary")?.getAttribute("href") ?? null,
       agent: panel.dataset.cmdAgent ?? null,
       iframe: iframe ? { id: idOf(iframe), src: iframe.getAttribute("src") } : null,
       tab: panel.querySelector('[aria-selected="true"]')?.dataset?.pnTab ?? null,

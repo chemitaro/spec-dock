@@ -205,6 +205,18 @@ RUNS: list[dict[str, Any]] = [
         "steps": [{"summary": CROSS}, {"summary": FLAT}],
     },
     {
+        "name": "repository-agent",
+        "scope": {"id": "iss-00002"},
+        "orca": {"summary": CROSS},
+        "repos": REPOS,
+        "docs": DOCS,
+        "steps": [
+            {"tap": '[data-repo="github.com/o/c"] [data-id="iss-00002"] .orca-mark'},
+            {"tap": '[data-repo="github.com/o/a"] .gx-box[data-id="iss-00002"]'},
+            {"tap": '[data-repo="github.com/o/a"] .gx-box[data-id="iss-00002"]'},
+        ],
+    },
+    {
         "name": "phone-mark",
         "scope": {"id": "iss-00002"},
         "width": 390,
@@ -707,3 +719,11 @@ def test_phone_mark_opens_an_already_selected_scope(runs: dict[str, Any]) -> Non
     assert not selected["panel"]["open"] and not closed["panel"]["open"]
     for shot in (opened, reopened):
         assert shot["panel"]["open"] and shot["panel"]["bodyTab"] == "agents"
+
+
+def test_repository_agent_does_not_follow_the_same_id_to_another_repo(runs: dict[str, Any]) -> None:
+    _, marked, selected, opened = runs["repository-agent"]
+    assert "c-own" in marked["panel"]["detailHref"]
+    assert not selected["panel"]["open"]
+    assert opened["panel"]["open"]
+    assert "agent=" not in opened["panel"]["detailHref"]

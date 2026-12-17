@@ -914,6 +914,7 @@ function onClick(event) {
 function onKey(event) {
   if (!V.el) return;
   if (event.key === "Escape") {
+    if (event.target?.closest?.(".sd-search")) return; // The search handles its own Escape.
     if (V.menu?.isOpen()) return; // the menu's own Esc (view_menu.js) closes it
     if (V.legend) {
       V.legend = false;
