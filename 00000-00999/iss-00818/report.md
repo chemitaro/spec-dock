@@ -44,3 +44,12 @@ Phase A の3 CUE の SHA-256 は上記と一致。選択 iss-00818、親 epic-00
 ### S-01 / T-01
 
 304bf0be39611a87f1e76b478a0a15b223728f09。uv run pytest tests/integration/test_dashboard_repositories.py -k issue818 は変更前に親直後の子がなく exit 1。途中で再描画後の scrollTop 消失を検出し DOM の置換前に保存。除外群の試験期待値を API の末尾 / に合わせ、最終 exit 0（1 passed）。人工14件、除外5件、長名3件、390×480、1440×900、5秒更新、個別遷移、埋込を実 Chrome で検査。uv run pytest -q tests/unit/infra/test_dashboard_allgraph_route.py は9 passed。uv run ruff check、uv run ruff format --check、uv run mypy は新設 Python 試験が対象。以上と spec-dock scope check iss-00818 --json は各 exit 0、Scope の指摘なし。
+
+### S-02 / T-02
+
+fc3dc5bb52ad81ed1b67325a843e8fee4c91da41。uv run pytest tests/integration/test_dashboard_repositories.py -k issue818 はボタン未実装で2 failed（exit 1）、変更後と再描画待ちの改善後は各2 passed（exit 0）。人工登録14件・9件で検証。1440×900の明色と390×844の暗色、タッチ選択、矢印・Enter・Escape、外側クリック、長い名前、種別・タグ・closed と詳細から戻ったときの repo、解除、対象外の0件と embed、個別一覧と回答欄を検査。S-01 の5秒更新は要素の置換を待って確認。既存のボタン禁止試験は一覧の選択専用ボタン1個だけを許容し、回答以外の書き込み禁止を維持。
+
+- uv run pytest -q tests/unit/infra/test_dashboard_todos_js.py tests/integration/test_dashboard_todo_body.py -k 'not issue818 and (turn_list or next_unanswered or partial_todo_list or dashboard_todos_js)' は14 passed、12 deselected、exit 0。
+- uv run ruff check、uv run ruff format --check、uv run mypy は変更した Python 試験2件で各 exit 0。spec-dock scope check iss-00818 --json は exit 0、valid=true、errors と warnings は空。
+- make lint は exit 0（ruff、format 704件、mypy 622件）。ログは .workbench/implement/iss-00818/lint.log。
+- CUE 変更、配布先への導入、実在タスクの操作、サービス管理、常駐 Dashboard への接続なし。コードの移動・改名に伴う参照書き換えなし。819 の実際の共有処理は後続。上の帯の excludedRepositories は人工入力で確認。Chrome は require_escalated の初回が approval policy never で実行前拒否のため、制限なしの通常環境で一時プロファイルと指定フラグ、CDP Browser.close を使用。

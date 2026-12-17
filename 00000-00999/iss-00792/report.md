@@ -42,3 +42,27 @@ review-run 0.5.0 の spec 審査。下表の審査ファイルは /Volumes/990p2
 
 - `[P2] R-01の「名前・語を変えても同じ」がD-01/D-02の制限と食い違う`
 - `[P3] D-02の免除境界（命令語の列挙・<<include>>の大小文字）が閉じていない`
+
+## Phase B 実装（2026-12-18）
+
+chemitaro/iss-00792 の開始点 e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6 は clean。上記の CUE 3点の SHA-256 は開始時・実装後とも一致。direct selection は iss-00792、親は epic-00781 と init-00780。Phase A 基点以降の #784 による画面と試験の追加を保持し、入力検査の契約に変更なし。担当は impl（gpt-6.3-astra medium）。
+
+- S-01 は 0cada09cab82eda970c578d7297f253c6725960a。両フェンスの実 iframe で許可・拒否を照合し、描画器呼出しの全原文が許可例だけになることを確認。製品差分は body.js の prohibited のみ。例外を判定するときは関係行全体と各一致位置を確認する。元の % 関数検査、描画処理、CSP、隔離、SVG 検査に変更なし。
+- S-02 は c854244a96d256992de1a9c3101cc00d0513bc60。試験のみ。1.2026.6 で単独5例と複合ラベルの SVG、文字、寸法、線と矢印、囲み付き原文を確認。禁止・構文不正を挟んでも後続の図と前後の文、選択肢を表示。禁止のみで vendor 要求0。偽 SVG の onload・onerror は解析0、script・href・診断は公開0。部品欠落・期限超過を含む回帰、遷移先・通信先・保存 bytes を検査。人工カタログ、port 0、専用 Chrome、CDP Browser.close を使用。
+- D-01/02 に従い例外は単純な矢印行に限定。完全な小文字の `<<include>>` のみ免除。命令語は include 系・define 系・条件・反復・関数等を列挙して拒否する。汎用の構文解析ではなく、複雑な表記では誤検知が残る。コードの移動・改名、配布変更はなし。
+
+### 試験記録
+
+環境は UV_PYTHON=3.11、UV_PROJECT_ENVIRONMENT=.venv-py311。依頼により全件と lint は最後の1回。開始時は対象試験で確認。require_escalated は approval policy never で起動前に拒否され、danger-full-access の通常実行で検証した。
+
+| コマンド | 結果 |
+|---|---|
+| `uv run pytest tests/integration/test_dashboard_todo_body.py -k diagrams` | 開始時 exit 0、1 passed |
+| `uv run pytest tests/integration/test_dashboard_todo_body.py -k diagram_filter` | Red exit 1、両フェンスで日本語のみの例を除く4例と複合例等を誤拒否。実装後 exit 1 は x@endnote@endnote の双方が英字直後であるため、独立した @endnote の拒否例へ訂正。Green exit 0、1 passed |
+| `uv run pytest tests/integration/test_dashboard_todo_body.py` | S-01 exit 0、16 passed。S-02 exit 0、17 passed。ともに skip なし |
+| `uv run pytest tests/integration/test_dashboard_todo_body.py -k "diagrams or recovery"` | exit 0、3 passed |
+| `uv run pytest tests/unit/application/test_dashboard_http.py -k todo_body_is_a_fixed_opaque_document` | exit 0、2 passed |
+| `uv run ruff check tests/integration/test_dashboard_todo_body.py` | 初回 exit 1、リスト結合を展開に直し両手順 exit 0 |
+| `uv run ruff format tests/integration/test_dashboard_todo_body.py`、`uv run mypy tests/integration/test_dashboard_todo_body.py` | 各 exit 0 |
+| `spec-dock scope check iss-00792 --json` | exit 0、checked・valid とも true、エラー・警告・指摘なし。サービス管理3コマンドの身代わりを PATH 先頭で確認 |
+| `make lint` | exit 0、ruff check・format check・mypy 合格 |
