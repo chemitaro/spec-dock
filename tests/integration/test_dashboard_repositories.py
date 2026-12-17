@@ -11,9 +11,11 @@ from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW
 from tests.support.dashboard_site import register, sample, write_snapshot
+from tests.unit.application.test_dashboard_todos import put
 
 
-def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("count", [14, 9])
+def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int) -> None:
     isolate_user_state(monkeypatch, tmp_path)
     node = shutil.which("node")
     chrome = (
@@ -24,17 +26,20 @@ def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     if not node or not Path(chrome).is_file() or int(subprocess.check_output([node, "-v"])[1:].split(b".")[0]) < 22:
         pytest.skip("Requires Node >=22 and Chrome. Verify on the same SHA before release.")
     state = tmp_path / "state"
-    for index in range(14):
+    for index in range(count):
         name = f"repo-{index:02}" + ("x" * 90 if index in (2, 5, 8) else "")
         key = f"github.com/example/{name}"
         checkout = tmp_path / ("00/child" if index == 7 else str(index).zfill(2))
         register(state, key, checkout / "catalog")
+        put(checkout / "catalog", "t-0001", tags=["nav"])
         write_snapshot(state, sample(key))
     server = DashboardServer(state, port=0, probe=Probe(None))
     server.site.now = lambda: NOW
     server.start()
     try:
         script = Path(__file__).parents[1] / "browser" / "repositories.mjs"
-        subprocess.run([node, str(script), chrome, f"http://127.0.0.1:{server.port}"], check=True, timeout=90)
+        subprocess.run(
+            [node, str(script), chrome, f"http://127.0.0.1:{server.port}", str(count)], check=True, timeout=90
+        )
     finally:
         server.stop()
