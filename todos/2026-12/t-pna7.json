@@ -3,9 +3,9 @@
   "id": "t-pna7",
   "title": "横断の画面の repository の絞り込み・並べ替え・表示しない：見本の第1版の13問を推奨どおりにしてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-17T04:23:58Z",
-  "updated_at": "2026-12-17T04:23:58Z",
+  "updated_at": "2026-12-17T04:32:43Z",
   "origin": {
     "by": "agent",
     "role": "SpecDock の統括"
@@ -45,7 +45,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-17T04:32:43Z",
+    "by": "human",
+    "role": null,
+    "choice": "all-a",
+    "note": "2026-12-17 本人が見本の第1版をこのまま承認（13問すべて推奨の A）。CTO 経由、msg_c2aba805890c。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-17T04:23:58Z",
@@ -54,6 +61,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-17T04:32:43Z",
+      "by": "human",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "2026-12-17 本人が見本の第1版をこのまま承認（13問すべて推奨の A）。CTO 経由、msg_c2aba805890c。",
       "fields": []
     }
   ]
