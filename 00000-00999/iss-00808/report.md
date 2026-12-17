@@ -67,3 +67,12 @@ Phase A の仕様審査は初回合格。所管の共有先で台帳なしを確
 | git diff --cached --check | 0 |
 
 実装時の最終検査はコミット直前の同一内容で実施。コミット後 clean。仕様との差、実装上の未解決事項なし。Phase A の Gemini は stale で2回とも未送信。実環境への適用なし。最終品質ゲート・PR・マージは統括の後続作業。
+
+## Phase C 最終品質ゲート
+
+起点 8fa924ce41fea3faaa64f200ae96da312c14591a から合格コミット e0f345400c5705e55205cc8dd6013c43cf0badda までの全差分を第1回で検証した。4162df130 に origin/main 66b22984d（PR #822）を競合なく merge した。前後の HEAD・clean digest と campaign 外の Workbench 一覧は一致した。record_paths は空で記録コミットなし。
+
+- attempts/01/review.json、review.meta.json、review.check.json、review.validation.json は Anthropic claude-opus-5-5 high、subscription。依頼書の high を plan.cue の medium に優先。全観点を審査し exit 0、指摘なし。
+- attempts/01/review-secondary.json、review-secondary.meta.json、review-secondary.check.json、review-secondary.validation.json は OpenAI gpt-6.3-astra high、subscription。全観点を審査し exit 0。P0/P1 なし。P2 FQG-001 は main 由来の tests/browser/topbar.py で一時 HOME により既定の WebKit が見つからない場合がある。情報として残す。P3 なし。
+- Gemini 4 Neon は未取得。attempts/01/google.log と gemini/failed-runs/ に STALLED、worktree_changed、late、exit 20。CLI は sent、review-run は unknown。回答・follow_up なし。queue gate は stalled、recover は queue_timeout（attempts/01/recover.log）。gemini/state.json の pending 1、依頼 rr-600ba080d90f4fd88b1c6654c4875a89-quality-gate-r1-google を保全。再送せず、後続は recover のみ。遅着時は別途統括へ報告。
+- attempts/01/tests/manifest.json、manifest.check.json は exit 0。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 で make lint は exit 0、uv run pytest tests/ は exit 0（6753 passed, 7 skipped in 5054.49s）。
