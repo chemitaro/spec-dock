@@ -9,6 +9,15 @@ function mode(doc, ctx) {
       !Array.isArray(doc.todo.history) || !doc.derived || !doc.derived.answer_state) return null;
   if (doc.warnings_detail?.some(w => w.code === "TODO_CONFLICT_COPY")) return null;
   const group = groupOf(doc);
+  const event = doc.todo.history[doc.derived.answer_index];
+  const last = doc.todo.history.findLast(answerEvent);
+  if (group === "pending" && event !== last) return null;
+  if (group === "collected" && (last?.action !== "answer_collected" ||
+      last.collection_id !== doc.derived.collection_id)) return null;
+  if (doc.derived.answer_state === "none" && last) return null;
+  if (group === "pending" && ["answered", "answer_edited"].includes(event?.action) &&
+      typeof event.note === "string") return "訂正";
+  if (group === "collected" && event && doc.derived.collection_id) return "追記";
   if (["later", "blocking", "soon", "overdue"].includes(group)) return "回答";
   return null;
 }
@@ -32,7 +41,9 @@ function confirmed(doc, ctx, previous, text) {
     doc.todo.status === "answered" && doc.derived?.answer_state === "pending" &&
     doc.derived.answer_index === previous.todo.history.length &&
     doc.todo.history.length === previous.todo.history.length + 1 &&
-    event?.action === "answered" && event.by === "human" && event.note === text &&
+    event?.action === (previous.derived.answer_state === "pending" ? "answer_edited" : "answered") &&
+    event.by === "human" && event.note === text && doc.todo.resolution === null &&
+    doc.derived.effective_status === "answered" &&
     /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(event.at);
 }
 
@@ -52,12 +63,13 @@ export function mountAnswer(page, ctx, doc, hooks) {
   const label = mode(doc, ctx);
   if (!label) return null;
   slot.innerHTML = `<label for="td-answer">${label}</label><textarea id="td-answer" rows="5"></textarea>
-    <small>秘密情報は書かないでください。回答は GitHub のリポジトリの公開範囲で共有され、訂正前の文も履歴に残ります。</small>
+    <small>Enter は改行です。送信はボタンを押したときだけです。秘密情報は書かないでください。回答は GitHub のリポジトリの公開範囲で共有され、訂正前の文も履歴に残ります。</small>
     <div role="status"></div><div class="td-compare"></div>`;
   const input = slot.querySelector("textarea");
   const notice = slot.querySelector("[role=status]");
   const compare = slot.querySelector(".td-compare");
-  const send = button(label, "td-send");
+  if (label === "訂正") input.value = doc.todo.history[doc.derived.answer_index].note;
+  const send = button(label === "回答" ? label : label + "を送る", "td-send");
   slot.insertBefore(send, notice);
   const dock = document.createElement("div");
   dock.className = "td-dock";
@@ -84,7 +96,7 @@ export function mountAnswer(page, ctx, doc, hooks) {
     row.append(pick);
     const line = choice(doc.todo.options[index]);
     pick.onclick = () => {
-      if (busy || blocked || composing) return;
+      if (busy || blocked || composing || disposed) return;
       const value = input.value;
       const split = value.indexOf("\n");
       const rest = selected !== null ? (split < 0 ? "" : value.slice(split)) : value ? "\n" + value : "";
@@ -96,6 +108,10 @@ export function mountAnswer(page, ctx, doc, hooks) {
     };
     return { pick, line };
   });
+  if (label === "訂正") {
+    const index = choices.findIndex(item => item.line === input.value.split("\n", 1)[0]);
+    if (index >= 0) selected = index;
+  }
   function update() {
     for (const [index, { pick }] of choices.entries()) {
       pick.disabled = busy || blocked;
@@ -126,6 +142,9 @@ export function mountAnswer(page, ctx, doc, hooks) {
     update();
     compare.replaceChildren();
     if (!latest || latest.repository !== ctx.repository || latest.todo?.id !== ctx.route.todo.toLowerCase() || !Array.isArray(latest.todo.history)) return;
+    if (latest.warnings_detail?.some(w => w.code === "TODO_CONFLICT_COPY")) {
+      notice.textContent = "衝突の写しがあります。todo check で両方を確認し、統合後に再読してください。";
+    }
     const history = document.createElement("pre");
     history.textContent = latest.todo.history.map(e => [e.at, e.by, e.action, e.note].join(" ")).join("\n");
     const discard = button("下書きを破棄して最新の詳細を表示", "td-discard");
@@ -133,14 +152,18 @@ export function mountAnswer(page, ctx, doc, hooks) {
     compare.append("最新の履歴", history, discard);
     if (mode(latest, ctx)) {
       const resume = button("履歴と照合して編集を再開", "td-resume");
-      resume.onclick = () => hooks.replace(latest, input.value);
+      resume.onclick = () => {
+        const collected = latest.derived.collection_id !== doc.derived.collection_id;
+        hooks.replace(latest, collected ? null : input.value, null, collected ? input.value : null);
+      };
       compare.append(resume);
     }
   }
   send.onclick = async () => {
     update();
-    if (send.disabled || busy || blocked || composing) return;
+    if (send.disabled || busy || blocked || composing || disposed) return;
     const text = input.value;
+    dirty = true;
     busy = true;
     hooks.start();
     update();
@@ -186,6 +209,12 @@ export function mountAnswer(page, ctx, doc, hooks) {
         stop(latest, latest ? "保存前に最新の履歴と下書きを照合してください。" : "再読できません。下書きを保護しています。");
       return true;
     },
+    keep(value) {
+      const previous = document.createElement("pre");
+      previous.textContent = value;
+      compare.append("回収前の下書き（コピー用）", previous);
+      dirty = true;
+    },
     restore(value) {
       input.value = value;
       input.oninput();
@@ -197,4 +226,40 @@ export function mountAnswer(page, ctx, doc, hooks) {
       window.removeEventListener("beforeunload", unload);
     },
   };
+}
+
+const actions = new Set(["answered", "answer_edited", "answer_collected"]);
+
+export function answerEvent(entry) {
+  return actions.has(entry.action);
+}
+
+export function answerHistory(doc) {
+  const events = doc.todo.history?.filter(answerEvent) || [];
+  if (!events.length) return "";
+  const items = events.map((event, index) => {
+    const who = `<time datetime="${esc(event.at)}">${esc(localTime(event.at))}</time> ${esc(event.by)}`;
+    if (event.action === "answer_collected") {
+      return `<li class="td-receipt">${who} が回収・ここまでを反映中</li>`;
+    }
+    const old = events[index + 1]?.action === "answer_edited";
+    const target = index === events.length - 1 && doc.derived?.answer_state === "pending";
+    const badge = old ? "旧版" : target ? '<b class="td-target">回収の対象</b>' : "";
+    const note = esc(event.note);
+    return `<li>${event.action === "answer_edited" ? "訂正" : "回答"} ${who} ${badge}<p>${old ? "<del>" + note + "</del>" : note}</p></li>`;
+  });
+  return `<section class="td-answers"><h2 class="sd-sec">回答の履歴</h2><ol>${items.join("")}</ol></section>`;
+}
+
+export function answerNotice(doc) {
+  const group = groupOf(doc);
+  if (group === "pending") {
+    const event = doc.todo.history?.[doc.derived.answer_index];
+    if (event) return `<p class="td-notice"><b>回答済み・回収待ち</b><br>${esc(localTime(event.at))} に保存。担当が回収するまで訂正できます。</p>`;
+  }
+  if (group === "collected") {
+    const receipt = doc.todo.history?.findLast(e => e.action === "answer_collected");
+    if (receipt) return `<p class="td-notice td-collected"><b>回収済み・対応中</b><br>${esc(localTime(receipt.at))} に ${esc(receipt.by)} が回収。追記を送ると再び回収待ちになります。</p>`;
+  }
+  return "";
 }

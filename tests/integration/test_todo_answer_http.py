@@ -123,10 +123,16 @@ def linked(
 
 def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
     world, server = linked
-    first = added(world, "--title", "問い")
+    from tests.cli_runtime.test_issue550_todo_aggregate import other_catalog
+    from tests.support.dashboard_site import register
+
+    first = added(world, "--title", "問い", "--kind", "checklist", "--item", "子")
     key = first["todo"]["id"]
     route = ROUTE.replace("t-0001", key)
     path = world.catalog / first["path"]
+    other = other_catalog(world, "second", [path])
+    register(server.state_root, "github.com/example/second", other)
+    before_other = (other / first["path"]).read_bytes()
     before = len(world.changesets())
     text = "  甲\n😃 \n"
     body = json.dumps({"text": text, "revision": first["revision"]}).encode()
@@ -138,6 +144,11 @@ def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
     assert saved["todo"]["history"][-1]["note"] == text
     assert saved["todo"]["status"] == "answered"
     assert saved["todo"]["resolution"] is None
+    assert saved["todo"]["subtasks"] == first["todo"]["subtasks"]
+    assert (other / first["path"]).read_bytes() == before_other
+    assert post(server.port, route.replace("/repo/", "/second/"), body)[0] != 200
+    assert (other / first["path"]).read_bytes() == before_other
+    assert todo(world, "list", "--status", "answered")[1]["data"]["result"]["items"][0]["todo"] == saved["todo"]
     with urlopen(f"http://127.0.0.1:{server.port}" + route.removesuffix("/answer"), timeout=10) as response:
         assert json.load(response)["revision"] == saved["revision"]
     assert todo(world, "show", key)[1]["data"]["result"]["revision"] == saved["revision"]
@@ -244,6 +255,84 @@ def test_browser_answer(linked: tuple[WriteWorld, DashboardServer], width: int) 
         "other=別案",
     )
     key = first["todo"]["id"]
+    added(world, "--title", "別の親")
     browser(server, "answer", [key, width])
     saved = todo(world, "show", key)[1]["data"]["result"]
-    assert saved["todo"]["history"][-1]["note"] == "other（別案）\n メモ\n\n"
+    assert saved["todo"]["history"][-1]["note"] == "<img onerror=alert(1)> 訂正"
+    assert saved["todo"]["history"][-2]["note"] == "other（別案）\n メモ\n\n"
+
+
+def test_handoff(linked: tuple[WriteWorld, DashboardServer]) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tests.integration.test_dashboard_todo_body import browser
+
+    world, server = linked
+    first = added(world, "--title", "どちらを選ぶか", "--option", "a=案甲", "--option", "b=案乙")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+
+    def write(text: str, version: str) -> tuple[int, bytes]:
+        return post(server.port, route, json.dumps({"text": text, "revision": version}).encode())
+
+    def show() -> dict[str, Any]:
+        return todo(world, "show", key)[1]["data"]["result"]
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(lambda _: write("甲", first["revision"])[0], range(2)))
+    assert sorted(results) == [200, 409]
+    old = show()["revision"]
+    assert write("乙", old)[0] == 200
+    assert todo(world, "collect", key, "--expect-revision", old)[0] != 0
+    browser(server, "handoff", [key, "訂正", "乙", "丙", 1, 0])
+    pending = show()
+    assert [event["note"] for event in pending["todo"]["history"][-3:]] == ["甲", "乙", "丙"]
+    assert len({event["at"] for event in pending["todo"]["history"][-3:]}) == 1
+    assert todo(world, "collect", key, "--expect-revision", pending["revision"])[0] == 0
+    assert write("競合", pending["revision"])[0] == 409
+    receipt = show()["derived"]["collection_id"]
+    browser(server, "handoff", [key, "追記", "", "丁", 2, 1])
+    assert show()["todo"]["history"][-1]["note"] == "丁"
+    assert todo(world, "done", key, "--by", "agent", "--expect-collection", receipt)[0] != 0
+    assert todo(world, "collect", key)[0] == 0
+    current = show()
+    for action in [("done", "--by", "agent"), ("cancel", "--reason", "取消")]:
+        assert todo(world, action[0], key, *action[1:], "--expect-collection", receipt)[0] != 0
+    assert todo(world, "done", key, "--by", "agent", "--expect-collection", current["derived"]["collection_id"])[0] == 0
+    assert write("古い追記", current["revision"])[0] == 409
+    browser(server, "handoff", [key, None, "", None, 2, 2])
+    assert todo(world, "reopen", key)[0] == 0
+    browser(server, "handoff", [key, "追記", "", None, 2, 2])
+
+
+def test_snoozed_and_misplaced(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import todo_commands
+    from spec_dock.runtime.infra.catalog_lock import CatalogLock
+
+    world, server = linked
+    clock = Clock()
+    monkeypatch.setattr(todo_common, "utc_now", clock)
+    first = added(world, "--title", "延期")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    path = world.catalog / first["path"]
+    code, result = todo(world, "snooze", key, "--until", "1d")
+    assert code == 0
+    body = json.dumps({"text": "甲", "revision": result["data"]["result"]["revision"]}).encode()
+    before = path.read_bytes(), world.changesets()
+    assert post(server.port, route, body)[0] == 409
+    clock.advance(days=2)
+    monkeypatch.setattr(todo_commands, "CATALOG_LOCK_TIMEOUT", 0.05)
+    with CatalogLock(world.catalog, timeout=1):
+        assert post(server.port, route, body)[0] == 503
+    other = path.parent.parent / "2026-10" / path.name
+    other.parent.mkdir()
+    path.rename(other)
+    assert post(server.port, route, body)[0] == 503
+    path.symlink_to(other)
+    assert post(server.port, route, body)[0] != 200
+    path.unlink()
+    other.rename(path)
+    assert before == (path.read_bytes(), world.changesets())
+    assert post(server.port, route, body)[0] == 200
+    assert json.loads(path.read_bytes())["snooze_until"] is None

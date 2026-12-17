@@ -187,7 +187,7 @@ function intercept(p, s) {
       s
     );
   }
-  if (scenario === "answer" && s === page && method === "POST" &&
+  if (["answer","handoff"].includes(scenario) && s === page && method === "POST" &&
       url === base + "/api/v1" + path + "/" + data[0] + "/answer")
     return send("Fetch.continueRequest", { requestId: p.requestId }, s);
   if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
@@ -261,8 +261,8 @@ async function capture(name) {
   const { data } = await send("Page.captureScreenshot");
   writeFileSync(process.env.TODO_SHOTS + "/" + name + ".png", Buffer.from(data, "base64"));
   writeFileSync(process.env.TODO_SHOTS + "/" + name + ".json", JSON.stringify({
-    requests, dom: await evaluate("document.querySelector('.td-page').outerHTML"),
-    boxes: await evaluate("Array.from(document.querySelectorAll('.td-card,.td-due,.td-options li,.td-counts>div'), e=>e.getBoundingClientRect().toJSON())")
+    requests, draft: await evaluate("document.querySelector('textarea')?.value"), dom: await evaluate("document.querySelector('.td-page').outerHTML"),
+    boxes: await evaluate("Array.from(document.querySelectorAll('.td-card,.td-due,.td-options li,.td-counts>div,.td-panel,.td-dock,.td-send,textarea,.td-answers li'), e=>e.getBoundingClientRect().toJSON())")
   }));
 }
 try {
@@ -270,13 +270,55 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "handoff") {
+    const [id,label,initial,text,deleted,lines] = data;
+    for (const width of [1440,390]) {
+      await viewport(width);
+      await openDetail(id);
+      await until("document.querySelector('.td-cover')");
+      assert.equal(await evaluate("document.querySelector('.td-answer label')?.textContent ?? null"),label);
+      assert.equal(await evaluate("document.querySelectorAll('.td-answers del').length"),deleted);
+      assert.equal(await evaluate("document.querySelectorAll('.td-receipt').length"),lines);
+      assert.equal(await evaluate("document.querySelectorAll('.td-target').length"),Number(label==="訂正"));
+      if (!label) {
+        assert(!await evaluate("!!document.querySelector('textarea,.td-dock,.td-pick')"));
+        continue;
+      }
+      assert.equal(await evaluate("document.querySelector('textarea').value"),initial);
+      await evaluate("document.querySelector('textarea').focus();document.querySelector('.td-panel').scrollIntoView()");
+      await capture("answer-"+(label==="訂正"?"pending":lines===1?"collected":"reopened")+"-"+width);
+    }
+    if (text) {
+      await evaluate(`(()=>{
+        const input=document.querySelector("textarea");
+        input.value=${JSON.stringify(text)};
+        input.dispatchEvent(new Event("input"));
+        document.querySelector(".td-send").click();
+      })()`);
+      await until("document.querySelector('.td-saved')?.textContent.includes('保存しました')");
+      assert.equal(await evaluate("document.querySelector('.td-target').parentElement.querySelector('p').textContent"),text);
+    }
+  }
   if (scenario === "answer") {
     const [id,width] = data;
     await viewport(width);
     await openDetail(id);
     await until("document.querySelector('.td-cover')");
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 1);
+    await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
+    await evaluate("window.reading=document.querySelector('.td-body iframe')");
+    if (width === 1440) {
+      assert(await evaluate(`(()=>{
+        const panel=document.querySelector(".td-panel"), main=document.querySelector("#view");
+        main.scrollTop=500;
+        const rect=panel.getBoundingClientRect();
+        main.scrollTop=800;
+        return Math.abs(rect.top-panel.getBoundingClientRect().top)<1 && rect.bottom<=main.getBoundingClientRect().bottom &&
+          rect.left>=document.querySelector(".td-body").getBoundingClientRect().right;
+      })()`), "answer panel must stay visible beside long body");
+    }
     if (width === 390) {
+      assert(await evaluate("Math.abs(document.querySelector('.td-dock').getBoundingClientRect().bottom-innerHeight)<1"));
       await evaluate("document.querySelector('.td-dock button').click()");
       assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
     }
@@ -288,6 +330,12 @@ try {
       return input.value==="both（両方に送る（2週間））\\n メモ\\n\\n" && choices[0].ariaPressed==="true";
     })()`));
     await capture("answer-typing-"+width);
+    if (width === 390) {
+      await send("Emulation.setDeviceMetricsOverride", {width,height:400,deviceScaleFactor:1,mobile:true});
+      await evaluate("document.querySelector('.td-send').scrollIntoView({block:'center'})");
+      assert(await evaluate("document.querySelector('.td-send').getBoundingClientRect().bottom<=innerHeight"));
+      await viewport(width);
+    }
     assert(await evaluate(`(()=>{
       const field=window.draft=document.querySelector("textarea");
       field.setSelectionRange(2,4);
@@ -320,11 +368,76 @@ try {
     await until("document.querySelector('.td-resume')");
     assert(await evaluate("draft.readOnly && document.querySelector('.td-send').disabled"), "invalid 200 must stop editing");
     await evaluate("document.querySelector('.td-resume').click()");
+    await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
     assert.equal(await evaluate("document.querySelector('textarea').value"), "other（別案）\n メモ\n\n");
     assert.equal(posts(),0);
     await evaluate("document.querySelector('.td-send').click(); document.querySelector('.td-send').click()");
     await until("document.querySelector('.td-cover').innerText.includes('回答済み・回収待ち')");
     assert.equal(posts(),1);
+    await until("document.querySelector('.td-answer label')?.textContent==='訂正'");
+    await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
+    assert(await evaluate(`(()=>{
+      const field=document.querySelector("textarea");
+      document.querySelector(".td-pick").click();
+      return field.value==="both（両方に送る（2週間））\\n メモ\\n\\n";
+    })()`), "edit replaces only the original selection");
+    await evaluate(`(()=>{
+      const native=fetch;
+      window.fetch=async(url,...args)=>{
+        const response=await native(url,...args);
+        if (!url.endsWith("/answer")) return response;
+        window.fetch=native;
+        await response.text();
+        throw new TypeError("lost response");
+      };
+      const input=document.querySelector("textarea");
+      input.value="<img onerror=alert(1)> 訂正";
+      input.dispatchEvent(new Event("input"));
+      document.querySelector(".td-send").click();
+    })()`);
+    await until("document.querySelector('.td-discard')");
+    assert(await evaluate("document.querySelector('.td-compare pre').textContent.includes('<img onerror=alert(1)> 訂正') && !document.querySelector('.td-compare img')"));
+    await evaluate("document.querySelector('.td-discard').click()");
+    await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
+    await until("document.querySelector('.td-target')?.parentElement.textContent.includes('訂正')");
+    assert(!await evaluate("!!document.querySelector('.td-answers img')"));
+    assert(await evaluate("reading===document.querySelector('.td-body iframe')"));
+    assert.equal(posts(),2);
+    // A failed poll must leave the exact textarea and selection in place.
+    await evaluate(`(()=>{
+      window.field=document.querySelector("textarea");
+      field.value="下書き";
+      field.dispatchEvent(new Event("input"));
+      field.focus(); field.setSelectionRange(1,2);
+      const native=fetch;
+      window.fetch=(url,...args)=> {
+        if (!url.endsWith(location.pathname)) return native(url,...args);
+        window.fetch=native;
+        return Promise.reject(Error("offline"));
+      };
+      document.dispatchEvent(new Event("visibilitychange"));
+    })()`);
+    await until("field.readOnly");
+    assert(await evaluate("field===document.activeElement && field.selectionStart===1 && field.selectionEnd===2 && !document.querySelector('.td-resume')"));
+    await evaluate("document.dispatchEvent(new Event('visibilitychange'))");
+    await until("document.querySelector('.td-resume')");
+    await evaluate("document.querySelector('.td-resume').click()");
+    await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
+    assert.equal(await evaluate("document.querySelector('textarea').value"),"下書き");
+    await until("document.querySelector('.td-next')");
+    // Resolve the POST only after the user has left and opened another parent.
+    await evaluate(`(()=>{
+      const native=fetch;
+      window.fetch=(url,...args)=>url.endsWith("/answer") ? new Promise(resolve=>window.finishPost=resolve) : native(url,...args);
+      document.querySelector(".td-send").click();
+      window.confirm=()=>true;
+      document.querySelector(".td-next").click();
+    })()`);
+    await until("document.querySelector('.td-cover h1')?.textContent==='別の親'");
+    await evaluate("finishPost(new Response('{}',{status:200}))");
+    await sleep(100);
+    assert(await evaluate("document.querySelector('textarea').value==='' && !document.querySelector('textarea').readOnly"));
+    assert.equal(posts(),2);
   }
   if (scenario === "partial") {
     await go("/todos");

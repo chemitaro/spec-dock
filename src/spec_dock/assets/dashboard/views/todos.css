@@ -119,3 +119,14 @@
   [data-view="todos"] .td-page:has(.td-dock) { padding-bottom: calc(32px + var(--dock-space, 80px)); }
   [data-view="todos"] .td-page:not(:has(.td-panel:focus-within)) .td-dock { position: fixed; display: flex; gap: 12px; align-items: center; bottom: 0; left: 0; right: 0; z-index: 4; font-size: 13px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
 }
+[data-view="todos"] {
+  & .td-notice { margin: 0 0 12px; padding: 12px; border-left: 4px solid var(--ds-accent); background: var(--ds-accent-soft); border-radius: 6px; font-size: 14px; }
+  & .td-collected { border-color: #269563; background: color-mix(in srgb, #269563 12%, var(--ds-surface)); }
+  & .td-answers ol { padding: 0; list-style: none; font-size: 13px; }
+  & .td-answers li { margin-top: 12px; color: var(--ds-muted); }
+  & .td-answers p { margin: 4px 0; white-space: pre-wrap; font-size: 14px; color: var(--ds-fg); }
+  & .td-answers del { color: var(--ds-muted); }
+  & .td-target { color: var(--ds-accent); }
+  & .td-receipt { padding-top: 10px; border-top: 2px solid #269563; font-weight: 700; }
+  & .td-jump { flex: 1; }
+}
