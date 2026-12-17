@@ -113,3 +113,18 @@ def test_checkout_guidance(
             assert 'uv tool install --reinstall "$WHEEL"' in step and "spec-dock --version" in step
         else:
             assert "installation show" in step and "権限" in step
+
+
+@pytest.mark.parametrize("reading", [True, False])
+def test_checkout_older_freeze_guidance(tmp_path: Path, reading: bool) -> None:
+    from spec_dock.runtime.domain.installation_version import compare_versions
+
+    version = compare_versions("0.9.18", b"0.9.17\n")
+    item = version_guidance.version_diagnostic(tmp_path, version, reading=reading, can_update=True)
+    for text in (item.message, str(item.details["next_step"])):
+        assert "共有先に台帳がないと確認できた場合と、正常な台帳に対象行がない場合は未凍結として進める。" in text
+        assert "凍結・破損・矛盾・競合・確認不能なら変更を止める。" in text
+        assert "凍結・未確認" not in text
+        assert ("installation show" in text) == reading
+        assert ("改変" in text) == reading
+        assert "承認" in text and '--backup-dir "$BACKUP" --yes' in text
