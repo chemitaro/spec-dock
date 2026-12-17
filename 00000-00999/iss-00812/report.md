@@ -42,3 +42,13 @@ Gemini は late=true、follow_up=[]。検証済み回答なし。予約の gate 
 ## Residual Risks / Follow-ups
 
 見本の基準位置は `/Volumes/990p2t/workspace/company-os/tools/spec-dock/.workbench/coordinate/gantt-layout`。T-04 の閉じた帯の点どうしの再確認は 813 合流後。812 単体では対象ペアと現行で接続可能な線を確認する。実装時は 811 合流後の選択処理と試験を照合する。
+
+## Phase B 実装
+
+基点 chemitaro/iss-00812、c3aa33a098df1ed450f3fc6c41183b95ac5971ac clean。active、3 CUE の SHA-256、impl gpt-6.3-astra medium は指定どおり。811 と重なるのは gantt.js、tests/js/dashboard_gantt.mjs、tests/browser/gantt.py・gantt.mjs。移動や改名なし。初回 require_escalated はホストの approval policy Never で起動前拒否。統括回答 msg_fb03cf41be52 により danger-full-access の通常呼び出しで実行。サービス管理3種を身代わりにして launchctl の解決を確認。Chrome 起動は MacAppCodeSignClone 無効、CDP Browser.close。390px はタッチ相当の試験を含む。実機ではない。
+
+以下 UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。関連は uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py、単体は uv run pytest -q tests/unit/presentation/test_dashboard_gantt_view.py。wheel は plan.cue の mktemp、uv build、uv venv、uv pip install、隔離環境の python -m tests.browser.gantt "$d" を順に実行。出力は .workbench/gantt.<末尾> の log、PNG・JSON。基点の関連22件と wheel 40y1Aw は exit 0。依頼により全 pytest と make lint は最後のみ。
+
+### S-01
+
+単体 exit 1（別欄2対期待0）→ 親と同列の代理は親の .gt-end を共有して exit 0。wheel IxmGci exit 1（青 rgb(26, 86, 196)）→ 工程表の --ln を light-dark で指定。関連 -k crossing_repositories 3件、関連25件、wheel N96SND は exit 0。T-01〜03 は2登録と3範囲、B と A の分岐、Epic・Initiative の開閉、同一行の別欄、追跡時の待ち・終了、明暗の stroke/fill と幾何を確認。既存の全辺照合、循環、可変幅、537件計測を維持。390px 暗色の折り畳み PNG では旧統括線が重なるため S-02 で再確認。対象 Python の uv run ruff check、uv run mypy は exit 0、uv run ruff format --check は改行1か所で exit 1、uv run ruff format tests/browser/gantt.py で整形。
