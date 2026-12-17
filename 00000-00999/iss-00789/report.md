@@ -81,3 +81,10 @@ chemitaro/iss-00789、基点 8fa924ce41fea3faaa64f200ae96da312c14591a clean、3�
 - S-02　uv run pytest -q tests/integration/test_dashboard_todo_body.py -k turn_list は帯が空で失敗（exit 1）→1件合格（exit 0）。fixture の期限と題の上限を修正。実 GET で回答・訂正・回収も検証。U は escape 検査1件失敗後に修正し414件、I 13件合格。make lint は import 順を修正後合格（各最終 exit 0）。list-a-{390,1440}.png と同名 JSON に DOM・通信・座標。件数6/2/4/3、24時間以内1、最長超過16時間、5 Scope、回収待ち2・対応中1。回収待ちは絶対時刻で期限を示し残り時間の誤表示を回避。ホストの approval policy never が require_escalated を拒否したため、既に danger-full-access の通常実行で隔離 Chrome を使用。
 - S-02 commit 483e409349b1249c8a67513f678ee36126ab7f92。
 - S-03　uv run pytest -q tests/integration/test_dashboard_todo_body.py -k 'decision or old_todo' 2件失敗（exit 1）→2件合格。U 414件、I 13件合格。時刻差の追加反例は uv run pytest -q tests/unit/infra/test_dashboard_todos_js.py -k groups_filters が「あと3時間」で失敗（exit 1）→1件合格。期限判定と時計が食い違えば絶対時刻を使用。I の 'decision or old_todo or turn_list' 3件と make lint 再合格（各成功 exit 0）。detail-a・detail-old・options の両幅を記録。推奨枠2px、通常1px、理由1件、選択済み別案・推奨なし・部分欠落を確認。番号の分断・前付けは既存 components で続き番号2と原文を確認し、隔離側は無変更。
+- S-03 commit d65059c9703916f64dede60cd0643b470989ddd4。
+- S-04　uv run pytest -q tests/integration/test_dashboard_todo_body.py -k next_unanswered は末尾の差込なしで1件失敗（exit 1）→1件合格。追加 -k 'next_unanswered or narrow_detail' は2件合格。U 414件、I 14件（Chrome、skip 0）、make lint 合格（各 exit 0）。横断同一ID、末尾から先頭、個別・直リンク、embed、repo/tag/kind/closed、回答差込両方、未確定・欠落・逆順・失敗復帰を照合。通信は既存 CDP 遮断とサーバー観測、両カタログの todos bytes 不変。next-390、long-{390,1440} も保存。
+
+### 判断と引継ぎ
+
+- D-03 の起点はビュー内。app.js が別 repo に location.assign で移動してメモリを破棄するため、横断から別文書に渡る瞬間だけ history.pushState と reload で許可済みフィルタを渡し、新しいビューの初期化で replaceState(null) して消す。Navigation API の state は実測で遷移後 null だった。任意の戻り URL、Web Storage、共通 JS/CSS・HTTP の変更なし。直接開くと個別。再読込前に新文書の初期化が失敗すれば履歴にフィルタが残り得る。
+- 見本8枚の SHA-256 は Phase A と一致。実測は使い捨てのデータで、見本と同じ指定箇所を比較。幅ごとの配置と色・枠・折返しを確認、文面・データ・共通ヘッダー・回答側は異なる。見本の外部保管と Epic の割当表は統括所管のまま。ブラウザーなしの skip は合格根拠にしていない。担当は決定1〜4・9と8のページ、次の未回答、帯の取付位置。回答処理と帯の中身は784。dogfood への静的更新なし。
