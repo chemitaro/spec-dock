@@ -1187,8 +1187,10 @@ def _help_spec(leaf: str) -> HelpSpec:
         preconditions += " " + _VERSION_HELP[leaf]
         if leaf in {"work finish", "installation update", "installation uninstall", "canonical sync"}:
             preconditions += (
-                " Before requesting or planning changes, verify the shared freeze-ledger.json with the owner."
-                " If frozen or unconfirmed, do not proceed."
+                " Before requesting, assigning, planning or making changes, check the owner's shared freeze-ledger.json."
+                " If the ledger is confirmed absent or a valid ledger has no matching row, proceed as unfrozen."
+                " Stop changes if frozen, corrupt, contradictory, conflicted or unverifiable."
+                " Consult the coordinator or, if none, the user when unsure."
             )
         preconditions += " See spec-dock/docs/migration.md (static資産の更新・削除)."
     return HelpSpec(
