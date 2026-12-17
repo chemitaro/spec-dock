@@ -485,6 +485,19 @@ RUNS: list[dict[str, Any]] = [
         "steps": [{"tap": BAND}, {"grab": True}, {"sheet": {"on": ".panel .pn-head b", "dy": -800}}],
     },
     {
+        "name": "phone-mark",
+        "scope": {"id": "iss-00021"},
+        "width": 390,
+        "height": 844,
+        "orca": {"summary": FIVE},
+        "steps": [
+            {"tap": '.gx-box[data-id="iss-00021"]'},
+            {"tap": '[data-orca-scope="iss-00021"] [data-agent-id="a-own21"]'},
+            {"key": "Escape"},
+            {"tap": '[data-orca-scope="iss-00021"] [data-agent-id="a-own21"]'},
+        ],
+    },
+    {
         "name": "mark",
         "orca": {"summary": FIVE},
         "steps": [
@@ -1128,3 +1141,12 @@ def test_a_reader_without_command_summary_drops_the_lines_at_once(runs: dict[str
     off = holdless[1]
     assert off["layers"] == _plain(off["layers"]) and off["cmd"] is None and off["band"] is None
     assert holdless[2]["band"] is not None and holdless[2]["lines"].keys() == holdless[0]["lines"].keys()
+
+
+def test_phone_mark_opens_an_already_selected_scope(runs: dict[str, Any]) -> None:
+    _, selected, opened, closed, reopened = runs["phone-mark"]
+    for shot in (selected, opened, closed, reopened):
+        assert shot["selected"] == ["iss-00021"]
+    assert not selected["panel"]["open"] and not closed["panel"]["open"]
+    for shot in (opened, reopened):
+        assert shot["panel"]["open"] and shot["panel"]["bodyTab"] == "agents"

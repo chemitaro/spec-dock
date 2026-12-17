@@ -31,6 +31,7 @@ const page = install({
     if (!m) return json({ error: { message: "not found" } }, 404);
     const [, key, op] = m;
     const doc = run.docs[key];
+    if (run.scope && m[3] === run.scope.id) return json({scope:run.scope, details:{}});
     if (op === "revision") return json({ revision: doc?.revision ?? null });
     if (op === "structure") return doc ? json(doc) : json({ error: { message: "not found" } }, 404);
     return json({ error: { message: "not found" } }, 404);
