@@ -100,11 +100,13 @@ def version_diagnostic(
         step = "spec-dock installation init --help で前提を確認"
     elif (reading or can_update or location) and version.relation == "checkout_older":
         condition = (
-            f"spec-dock installation show --target {argument} --json で照合。凍結・未確認・改変を除き更新可能と確認した対象だけ"
+            f"spec-dock installation show --target {argument} --json で照合。改変を除き更新可能と確認した対象だけ"
             if reading or location
-            else "凍結・未確認を除く更新対象なら"
+            else "更新対象なら"
         )
         step = (
+            "共有先に台帳がないと確認できた場合と、正常な台帳に対象行がない場合は未凍結として進める。"
+            "凍結・破損・矛盾・競合・確認不能なら変更を止める。未確認の点は統括（いなければ利用者）に照合を依頼。"
             f"{condition} spec-dock installation update --target {argument} --dry-run で確認、"
             '承認後は --dry-run を --backup-dir "$BACKUP" --yes に変更。BACKUP は全 worktree・Git 管理領域・パッケージ領域外の物理親に置く未使用の絶対パス'
         )
