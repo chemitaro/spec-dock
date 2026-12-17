@@ -599,7 +599,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "canonical status": "A schema-4 workspace in a clone with a main checkout; it never contacts GitHub or the remote.",
     "installation show": "The selected target must be one exact Git worktree root; no workspace or control record is required.",
     "installation init": "PATH must be a Git worktree root eligible for initial installation.",
-    "installation update": "A schema-4 worktree-writer workspace and known static hashes are required. Changes need a new external --backup-dir under an existing physical parent and --yes; --dry-run writes nothing. Modified or unknown files require manual merge.",
+    "installation update": "A schema-4 worktree-writer workspace and known static hashes are required. Changes need --yes and --backup-dir with an absolute path, an existing external parent outside all worktrees, Git metadata and the installed package and its environment, and an unused final name. Parent links resolve to the real directory. --dry-run writes nothing. Modified or unknown files require manual merge.",
     "installation uninstall": "Use a schema-4 worktree-writer workspace. Remove only known static hashes after a new external --backup-dir and --yes; --dry-run writes nothing. Modified files stop before changes.",
     "canonical check": "A Git checkout containing the commit (default HEAD); no catalog, network or GitHub token is required, and a schema-3 declaration is reported as one problem. Any problem in the commit tree returns exit 7 with each path and its next step.",
     "canonical sync": "Without --registered: a schema-4 checkout whose catalog is linked. --registered needs no project and reads the registry of --state-root (default ${XDG_STATE_HOME:-~/.local/state}/spec-dock). --loop needs --registered and --detach needs --loop."
@@ -724,7 +724,11 @@ def _example(leaf: str) -> str:
         return "spec-dock installation init /absolute/worktree --yes"
     if leaf == "installation show":
         return "spec-dock installation show --target /absolute/worktree"
-    if leaf in ("installation update", "installation uninstall"):
+    if leaf == "installation update":
+        return (
+            "spec-dock installation update --target /absolute/worktree --backup-dir /absolute/external/new-backup --yes"
+        )
+    if leaf == "installation uninstall":
         return f"spec-dock {leaf} --target /absolute/worktree --backup-dir /absolute/backup --yes"
     if leaf == "scope delete":
         return "spec-dock scope delete <scope-id> --backup-dir /absolute/backup --yes"

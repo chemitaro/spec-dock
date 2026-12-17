@@ -30,6 +30,7 @@ from spec_dock.runtime.infra.git_cli import worktree_list
 from spec_dock.runtime.infra.git_process import GitProcessError
 from spec_dock.runtime.infra.json_store import open_guarded_directory
 from spec_dock.runtime.infra.migration_backup import (
+    BackupDestinationError,
     BackupTree,
     MigrationBackupIncomplete,
     VerifiedBackup,
@@ -145,6 +146,9 @@ def update_static_assets(
             0,
         )
     if not namespace.dry_run and (backup is None or not namespace.yes):
+        if not uninstall:
+            reason = "missing --backup-dir" if backup is None else "missing --yes"
+            raise _backup_error(f"{reason}. Changes require --backup-dir ABS and --yes")
         raise ValueError("static installation changes require --backup-dir ABS and --yes")
     data["backup_path"] = str(backup) if backup is not None else None
     verified: VerifiedBackup | None = None
@@ -210,6 +214,10 @@ def update_static_assets(
                 verify=verify,
                 expected_parent=destination.parent_identity if destination else None,
             )
+    except BackupDestinationError as error:
+        if uninstall:
+            raise
+        raise _backup_error(str(error)) from error
     except MigrationBackupIncomplete as error:
         data.update({"backup_verified": error.backup_verified, "restore_verified": error.restore_verified})
         return _incomplete(
@@ -392,6 +400,21 @@ def _read_static_file(path: Path) -> FileSnapshot:
         raise
 
 
+def _backup_error(reason: str) -> ValueError:
+    return ValueError(
+        f"{reason}. Use --backup-dir with an absolute path without '..', an existing external parent"
+        " outside all worktrees, Git metadata and the installed package and its environment,"
+        " and an unused final name, for example /absolute/external/new-backup."
+    )
+
+
+def _root_error(root: Path) -> ValueError:
+    return _backup_error(
+        f"cannot verify protected root {root}. Changing the backup path alone cannot fix this."
+        " Restore access to the root or check its registration with git worktree list --porcelain before retrying"
+    )
+
+
 def _identity(info: os.stat_result) -> tuple[int, int]:
     return info.st_dev, info.st_ino
 
@@ -406,16 +429,16 @@ class UpdateBackup:
     def verify(self) -> None:
         identities = _check_external(self.path, self.protected)
         if identities != self.root_identities:
-            raise ValueError("protected root changed during backup")
+            raise _backup_error("protected root changed during backup")
         try:
             descriptor = open_guarded_directory(self.path.parent)
             try:
                 if _identity(os.fstat(descriptor)) != self.parent_identity:
-                    raise ValueError("backup parent changed")
+                    raise _backup_error("backup parent changed")
             finally:
                 os.close(descriptor)
         except (OSError, RuntimeError) as error:
-            raise ValueError("backup parent changed") from error
+            raise _backup_error("backup parent changed") from error
 
 
 def _overlap(path: Path, root: Path) -> bool:
@@ -426,7 +449,7 @@ def _check_external(path: Path, roots: tuple[Path, ...]) -> tuple[tuple[int, int
     try:
         ancestors = {_identity(parent.stat()) for parent in path.parents}
     except (OSError, RuntimeError) as error:
-        raise ValueError("backup parent unavailable") from error
+        raise _backup_error("backup parent unavailable") from error
     identities = []
     for root in roots:
         try:
@@ -435,9 +458,9 @@ def _check_external(path: Path, roots: tuple[Path, ...]) -> tuple[tuple[int, int
             if not stat.S_ISDIR(info.st_mode) or _identity(root.stat()) != _identity(info):
                 raise ValueError("invalid protected directory")
         except (OSError, RuntimeError, ValueError) as error:
-            raise ValueError(f"cannot verify protected root {root}") from error
+            raise _root_error(root) from error
         if _overlap(path, resolved) or _identity(info) in ancestors:
-            raise ValueError("backup overlaps a protected area")
+            raise _backup_error("backup overlaps a protected area")
         identities.append(_identity(info))
     return tuple(identities)
 
@@ -449,31 +472,31 @@ def update_backup_destination(
         return None
     requested = Path(value)
     if not requested.is_absolute() or ".." in requested.parts or not requested.name:
-        raise ValueError("invalid backup path")
+        raise _backup_error("invalid backup path")
     try:
         package = Path(__file__).resolve(strict=True).parents[2]
     except (OSError, RuntimeError) as error:
-        raise ValueError(f"cannot verify protected root {Path(__file__).parents[2]}") from error
+        raise _root_error(Path(__file__).parents[2]) from error
     protected = (*roots, context.root, context.common_dir, Path(sys.prefix), package)
     if any(_overlap(requested, root) for root in protected):
-        raise ValueError("backup overlaps a protected area")
+        raise _backup_error("backup overlaps a protected area")
     try:
         parent = requested.parent.resolve(strict=True)
         descriptor = open_guarded_directory(parent)
         try:
             identity = _identity(os.fstat(descriptor))
             if identity != _identity(requested.parent.stat()):
-                raise ValueError("backup parent changed")
+                raise _backup_error("backup parent changed")
             try:
                 os.lstat(requested.name, dir_fd=descriptor)
             except FileNotFoundError:
                 pass
             else:
-                raise ValueError("backup destination already exists")
+                raise _backup_error("backup destination already exists")
         finally:
             os.close(descriptor)
     except (OSError, RuntimeError) as error:
-        raise ValueError("backup parent unavailable") from error
+        raise _backup_error("backup parent unavailable") from error
     path = parent / requested.name
     return UpdateBackup(path, identity, protected, _check_external(path, protected))
 

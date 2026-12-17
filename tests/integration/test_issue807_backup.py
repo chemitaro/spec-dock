@@ -12,6 +12,8 @@ import pytest
 from spec_dock.cli import main
 from spec_dock.runtime.application import direct_static_update as update
 from spec_dock.runtime.infra import migration_backup
+from spec_dock.runtime.infra.git_cli import worktree_list
+from spec_dock.runtime.infra.git_process import run_git
 from spec_dock.runtime.infra.tree_backup import tree_digest
 from tests.integration.test_issue413_assets import uninitialized_worktree
 
@@ -129,6 +131,7 @@ def test_creation_boundary(
     if race not in ("alias", "publish"):
         assert tree_digest(target) == before
     if code == 3:
+        assert_guidance(result["error"]["message"])
         if race == "taken":
             assert backup.read_bytes() == b"other"
         else:
@@ -177,3 +180,112 @@ def test_invalid_destinations(
         for flag in ("--dry-run", "--yes"):
             invoke(target, capsys, 3, "--backup-dir", str(path), flag)
             assert tree_digest(tmp_path) == before
+
+
+def assert_guidance(message: str) -> None:
+    normalized = " ".join(message.split())
+    for phrase in (
+        "--backup-dir",
+        "absolute path",
+        "existing external parent",
+        "unused",
+        "/absolute/external/new-backup",
+        "worktrees",
+        "Git",
+        "package",
+    ):
+        assert phrase in normalized
+    assert "dummy-secret" not in normalized
+
+
+def test_update_help(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["installation", "update", "--help"]) == 0
+    assert_guidance(capsys.readouterr().out)
+
+
+def rejection(target: Path, capsys: pytest.CaptureFixture[str], reason: str, *args: str) -> None:
+    message = invoke(target, capsys, 3, *args)["error"]["message"]
+    assert_guidance(message)
+    assert reason in message
+    if reason.endswith("/linked"):
+        assert "Changing the backup path alone cannot fix this" in message
+        assert "Restore access" in message and "git worktree list --porcelain" in message
+    assert main(["installation", "update", "--target", str(target), *args]) == 3
+    output = capsys.readouterr()
+    assert_guidance(output.out + output.err)
+    assert message in output.out + output.err
+
+
+def test_confirmation_and_diagnostics(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    before = tree_digest(target)
+    backup = tmp_path / "saved"
+    args = ["--backup-dir", str(backup)]
+    plan = invoke(target, capsys, 0, "--dry-run")
+    data = plan["data"]["result"]
+    assert plan["status"] == "planned" and data["backup_path"] is None
+    assert data["required_apply_arguments"] == ["--backup-dir ABS", "--yes"]
+    for flags in ([], ["--yes"], args):
+        rejection(target, capsys, "--yes", *flags)
+    assert not backup.exists()
+    backup.write_text("dummy-secret")
+    for path, reason in [
+        (Path("relative"), "invalid"),
+        (tmp_path / "missing/new", "unavailable"),
+        (backup, "already exists"),
+        (target / "saved", "overlaps"),
+    ]:
+        rejection(target, capsys, reason, "--backup-dir", str(path), "--yes")
+    assert tree_digest(target) == before and backup.read_text() == "dummy-secret"
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_missing_worktree(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], locked: bool) -> None:
+    linked = tmp_path / "linked"
+    moved = tmp_path / "offline"
+    run_git(
+        target,
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "fixture",
+        mutation=True,
+    )
+    run_git(target, "worktree", "add", "-b", "linked", str(linked), mutation=True)
+    if locked:
+        run_git(target, "worktree", "lock", str(linked), mutation=True)
+    parent = tmp_path / "outside"
+    parent.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(parent)
+    for changed in (True, False):
+        linked.rename(moved)
+        entry = next(item for item in worktree_list(target) if item.path == linked)
+        assert entry.locked if locked else entry.prunable
+        before = tree_digest(tmp_path)
+        assert invoke(target, capsys, 0, "--dry-run")["status"] == "planned"
+        for base in (parent, alias):
+            for flag in ("--dry-run", "--yes"):
+                rejection(target, capsys, str(linked), "--backup-dir", str(base / "new"), flag)
+        assert tree_digest(tmp_path) == before
+        moved.rename(linked)
+        if changed:
+            result = invoke(target, capsys, 0, "--backup-dir", str(alias / "saved"), "--yes")
+            assert result["status"] == "succeeded"
+    assert invoke(target, capsys, 0)["status"] == "unchanged"
+    invoke(target, capsys, 3, "--backup-dir", str(parent / "saved"))
+    assert not (parent / "new").exists()
+
+
+def test_uninstall_keeps_physical_parent_rule(target: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    alias = tmp_path / "alias"
+    alias.symlink_to(tmp_path)
+    args = ["installation", "uninstall", "--target", str(target), "--yes", "--json", "--backup-dir"]
+    before = tree_digest(target)
+    assert main([*args, str(alias / "saved")]) == 3
+    assert json.loads(capsys.readouterr().out)["effects"] == [] and tree_digest(target) == before
+    assert main([*args, str(tmp_path / "saved")]) == 0
+    assert (tmp_path / "saved/static" / SHIM).is_file()
