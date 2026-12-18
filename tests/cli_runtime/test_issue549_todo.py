@@ -930,3 +930,180 @@ def test_check_missing_content(
         assert output.err.count("warning [TODO_CONTENT_MISSING]") == len(expected)
         assert "TODO_CONTENT_MISSING" not in output.out
         assert saved_state(world) == before
+
+
+def test_clear_decision_fields(world: WriteWorld, clock: Clock) -> None:
+    for first, flags, keys in (
+        (True, ("--clear-options",), []),
+        (False, ("--clear-options",), []),
+        (False, ("--clear-options", "--clear-recommendation") * 2, []),
+        (False, ("--clear-recommendation",) * 2, ["a", "b"]),
+        (False, ("--option", "c=C", "--clear-recommendation"), ["c"]),
+    ):
+        item = added(world, "--title", "判断", "--kind", "decide", *DECISION)
+        original = item["todo"]
+        task = original["id"]
+        update: tuple[str, ...] = ("update", task)
+        if first:
+            update += ("--kind", "check")
+        else:
+            code, converted = todo(world, *update, "--kind", "check")
+            assert code == 0
+            for field in ("options", "recommendation"):
+                assert converted["data"]["result"]["todo"][field] == original[field]
+        code, payload = todo(world, *update, *flags)
+        assert code == 0 and payload["status"] == "succeeded", payload
+        record = payload["data"]["result"]["todo"]
+        assert record["kind"] == "check" and record["recommendation"] is None
+        assert [option["key"] for option in record["options"]] == keys
+        assert record == json.loads((world.catalog / item["path"]).read_bytes())
+        assert record == todo(world, "show", task)[1]["data"]["result"]["todo"]
+
+
+def test_clear_history(world: WriteWorld, clock: Clock) -> None:
+    item = added(world, "--title", "確認", "--kind", "check", *DECISION)
+    expected = item["todo"]
+    for second, (flag, fields, note) in enumerate(
+        (
+            ("--clear-recommendation", ["recommendation"], None),
+            ("--clear-options", ["options"], "整理"),
+            ("--clear-options", [], None),
+            ("--clear-options", [], "確認済み"),
+        ),
+        1,
+    ):
+        clock.advance(seconds=1)
+        before = saved_state(world)
+        expected["recommendation"] = None
+        if flag == "--clear-options":
+            expected["options"] = []
+        if fields or note:
+            expected["updated_at"] = stamp = f"2026-11-04T01:00:0{second}Z"
+            expected["history"].append({
+                "action": "updated",
+                "target": None,
+                "at": stamp,
+                "by": "human",
+                "role": None,
+                "note": note,
+                "fields": fields,
+            })
+        args = ("update", expected["id"], flag) + (("--note", note) if note else ())
+        for flags, status in ((("--dry-run",), "planned"), ((), "succeeded" if fields or note else "unchanged")):
+            code, payload = todo(world, *args, *flags)
+            assert code == 0 and payload["status"] == status
+            assert payload["effects"] == [{"kind": "todo", "status": status, "target": item["path"]}]
+            assert payload["data"]["result"]["todo"] == expected
+            if status == "succeeded":
+                assert json.loads((world.catalog / item["path"]).read_bytes()) == expected
+            else:
+                assert saved_state(world) == before
+
+
+def test_clear_conflicts(world: WriteWorld, clock: Clock) -> None:
+    task = added(world, "--title", "確認", "--kind", "check", *DECISION)["todo"]["id"]
+    update = ("update", task, "--note", "未保存", "--title", "別名")
+    added(world, "--parent", task, "--title", "子")
+    child = ("update", task + ".1")
+    setting: tuple[str, ...]
+    for flag in ("--clear-options", "--clear-recommendation"):
+        rejected(world, (*child, flag), [], "subtask")
+        rejected(world, (*child, flag, *RECOMMEND), [], "subtask")
+        for setting in (("--recommend", ""), ("--reason", ""), RECOMMEND):
+            for args in ((flag, *setting), (*setting, flag)):
+                rejected(world, (*update, *args), [], "recommendation")
+    for setting in (("--option", ""), (*OPTIONS, *RECOMMEND)):
+        for args in (("--clear-options", *setting), (*setting, "--clear-options")):
+            rejected(world, (*update, *args), [], "options")
+    rejected(world, (*update, "--option", ""), [], "options")
+    rejected(world, (*update, "--recommend", "", "--reason", ""), [], "recommendation.key")
+    rejected(world, (*update, "--option", "c=C"), [], "recommendation.key")
+    assert todo(world, *child, "--title", "子改題", "--note", "変更")[0] == 0
+
+
+def test_clear_decision_and_resolution_guards(world: WriteWorld, clock: Clock) -> None:
+    task = added(world, "--title", "判断", "--kind", "decide", *DECISION)["todo"]["id"]
+    update = ("update", task, "--note", "確認")
+    for actor in (("--by", "human"), ("--by", "agent", "--role", "担当")):
+        rejected(world, (*update, *actor, "--clear-options"), ["options", "recommendation"], "options")
+        rejected(world, (*update, *actor, "--clear-recommendation"), ["recommendation"], "recommendation")
+    old = legacy(world, kind="decide")["todo"]["id"]
+    rejected(world, ("update", old, "--clear-options"), ["body", "options", "recommendation"], "body")
+    assert todo(world, "snooze", task, "--until", "1d")[0] == 0
+    rejected(world, (*update, "--clear-recommendation"), ["recommendation"], "recommendation")
+    assert todo(world, *update, "--kind", "check")[0] == 0
+    rejected(world, (*update, "--kind", "decide", "--clear-options"), ["options", "recommendation"], "options")
+    assert todo(world, "done", task, "--choice", "a")[0] == 0
+    rejected(world, (*update, "--clear-options"), [], "resolution.choice")
+    code, result = todo(world, *update, "--clear-recommendation")
+    assert code == 0 and result["data"]["result"]["todo"]["resolution"]["choice"] == "a"
+    code, reopened = todo(world, "reopen", task)
+    assert code == 0
+    history = reopened["data"]["result"]["todo"]["history"]
+    assert history[-1]["resolution"]["choice"] == "a"
+    code, cleared = todo(world, *update, "--clear-options")
+    assert code == 0 and cleared["data"]["result"]["todo"]["history"][:-1] == history
+
+
+@pytest.mark.parametrize("decision", [False, True])
+def test_clear_answer_guards(world: WriteWorld, clock: Clock, decision: bool) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    args = ("--kind", "decide", *DECISION) if decision else ("--kind", "check")
+    task = added(world, "--title", "問", *args)["todo"]["id"]
+    repo = GithubRepository("example", "repo")
+
+    def show() -> dict[str, Any]:
+        return todo(world, "show", task)[1]["data"]["result"]
+
+    def answer(note: str) -> None:
+        assert save_answer(world.catalog, repo, task, note, show()["revision"], recheck=lambda: True).exit_code == 0
+
+    def blocked(*argv: str, error: str = "TODO_ANSWER_STATE") -> None:
+        before = saved_state(world)
+        for flags in ((), ("--dry-run",)):
+            code, payload = todo(world, *argv, *flags)
+            assert code == 3 and payload["error"]["code"] == error, payload
+            assert saved_state(world) == before
+
+    update = ("update", task, "--clear-options")
+    answer("甲")
+    answer("乙")
+    blocked(*update)
+    blocked("update", task, "--clear-recommendation", "--note", "未保存")
+    code, collected = todo(world, "collect", task, "--expect-revision", show()["revision"])
+    assert code == 0
+    first = collected["data"]["result"]
+    old = first["derived"]["collection_id"]
+    assert first["todo"]["history"][first["derived"]["answer_index"]]["note"] == "乙"
+    if decision:
+        blocked(*update, "--note", "未保存")
+        blocked("update", task, "--clear-recommendation")
+    else:
+        before = saved_state(world)
+        code, unchanged = todo(world, *update)
+        assert code == 0 and unchanged["status"] == "unchanged" and saved_state(world) == before
+        code, noted = todo(world, *update, "--note", "確認済み")
+        assert code == 0 and noted["status"] == "succeeded"
+        current = show()
+        assert current["todo"]["history"][:-1] == first["todo"]["history"]
+        assert current["todo"]["history"][-1]["fields"] == []
+        for key in ("answer_state", "answer_index", "collection_id"):
+            assert current["derived"][key] == first["derived"][key]
+    answer("丙")
+    blocked(*update)
+    assert todo(world, "collect", task)[0] == 0
+    latest = show()["derived"]["collection_id"]
+    assert latest != old
+    for action, extras in (("done", ("--by", "agent", "--record", "log.md")), ("cancel", ("--reason", "中止"))):
+        close = (action, task, *extras, "--expect-collection")
+        blocked(*close, old, error="TODO_ANSWER_STALE")
+        assert todo(world, *close, latest)[0] == 0
+        if decision:
+            blocked(*update)
+        assert todo(world, "reopen", task)[0] == 0
+        assert show()["derived"]["collection_id"] == latest
+        blocked(*update, "--title", "変更")
+        if decision:
+            blocked(*update)
