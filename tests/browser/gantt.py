@@ -34,6 +34,24 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLOTS = {4: "epic", 22: "epic", 58: "iss", 59: "iss", 218: "iss", 219: "iss"}
 
 
+SLOTS.update({50: "epic", **dict.fromkeys((221, 303, 507, 512, 513), "iss")})
+
+
+def staff():
+    return snapshot(
+        node(1, "initiative"),
+        node(4, "epic", parent=1),
+        node(58, "issue", parent=4, title="長い題名" * 50),
+        node(22, "epic", parent=1),
+        node(221, "issue", parent=22),
+        node(303, "issue", parent=22),
+        node(50, "epic", parent=1),
+        node(507, "issue", parent=22),
+        node(512, "issue", parent=50, blocked_by=(507,)),
+        node(513, "issue", parent=50, blocked_by=(507,)),
+    )
+
+
 def worktree(n):
     return {"path": f"/example/{n}", "branch": f"branch-{n}"}
 
@@ -628,6 +646,12 @@ def check_commands(browser, base, output, width):
                 }""",
         ),
     )
+    page.goto(f"{base}/r/github.com/o/staff/gantt")
+    page.wait_for_function("()=>!!window.publish")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    page.evaluate("window.checkStaff()")
+    page.screenshot(path=output / f"staff-{width}.png")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")
@@ -635,8 +659,6 @@ def check_commands(browser, base, output, width):
     page.locator("[data-expand]").click()
     page.evaluate("window.publishTeam()")
     page.wait_for_selector('[data-agents="58"]')
-    for n in (4, 58, 59, 218, 219):
-        page.locator(f'[data-agents="{n}"]').click()
     page.wait_for_function("()=>document.querySelectorAll('.gt-marks .orca-mark').length===6")
     evidence = []
 
@@ -665,9 +687,10 @@ def check_commands(browser, base, output, width):
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-toggle="4"]').click()
     verify(["p>a", "p>b", "p>c"], 0)
-    page.locator('[data-agents="4"]').click()
-    verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
-    page.locator('[data-agents="4"]').click()
+    page.locator('[data-agents="4"] button').first.click()
+    assert page.locator(".gt-person").count() == 4
+    verify(["p>a", "p>b", "p>c"], 0)
+    page.keyboard.press("Escape")
     verify(["p>a", "p>b", "p>c"], 0)
     page.screenshot(path=output / f"commands-{width}.png")
     page.evaluate("window.offline()")
@@ -955,6 +978,7 @@ def main():
             ("cross", crossing()),
             ("twin", crossing(False)),
             ("colors", colors()),
+            ("staff", staff()),
             ("progress", progress_observation()),
             ("crowd", congestion()),
             ("cycle", _cycle_structure()),

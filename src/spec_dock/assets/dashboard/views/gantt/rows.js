@@ -1,6 +1,6 @@
 import { counts } from "./selection.js";
 import { descendants, boxShell, frameShell, scopeMark } from "../graph/draw.js";
-import { humanCount, idleText } from "../graph/marks.js";
+import { asMark, humanCount, idleText, prMark, wtMark } from "../graph/marks.js";
 import { esc, STATES } from "../../core/ui.js";
 
 export function scale(max, width = () => 48) {
@@ -128,7 +128,7 @@ export function visible(chart, open) {
     rows.push(row);
     owners.set(n.number, row);
   }
-  return { rows, owners };
+  return { rows, owners, axis:chart.axis, byNumber:chart.byNumber };
 }
 
 export const spanStyle = ({left,width}) => `left:${left}px;width:${width}px`;
@@ -238,12 +238,17 @@ function rowHtml(row, chart, open) {
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button>` : "";
   const meter = n?.summary && progress(n,chart.max);
   const s = byId.get(n?.id), human = s && humanCount(s).count;
+  const pending = n?.incoming.filter(e=>{
+    const from = chart.byNumber.get(e.from);
+    return from.id ? from.state !== "done" : !(from.kind==="external" && from.lifecycle==="closed");
+  }).length;
   const title = n ? `<span class="gt-name" ${n.id ? 'role="button"' : ""} tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}${meter?.label || ""}">
     <b>#${n.number}</b><span class="gt-title">${esc(n.title || n.kind)}</span>
     ${meter?.html || ""}
     ${s ? scopeMark(s,byId) : ""}
+    ${s ? `<span class="gt-meta">${prMark(s.pr)}${wtMark(s.worktrees?.[0]?.branch || s.worktrees?.[0]?.path || (s.state==="doing" ? s.branch : null))}${asMark(s.assurance)}</span>` : ""}
     ${human ? `<small>人 ${human}</small>` : ""}
-    <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
+    <span class="gt-counts">←${short(pending)} →${short(n.outgoing.length)}</span></span>` : group(row);
   const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span> <span class="gt-context"></span></div>` : "";
   const stage = n?.col ?? axis.max;
   let frame = "", band = "";
@@ -267,10 +272,10 @@ function rowHtml(row, chart, open) {
   const box = s ? boxShell(s," gt-box gt-end",`tabindex="0" role="button" aria-label="#${n.number} ${esc(n.title)}"`,contents)
     : `<div class="gt-box gt-end">${contents}</div>`;
   return `<div class="gt-unit"><div class="gt-row${row.faded ? " gt-faded" : ""}" data-row="${esc(key)}" ${attrs} data-kind="${n?.kind || "group"}" data-st="${n?.state ?? "unknown"}">
-    <div class="gt-label" style="padding-left:${3+depth*10}px">${toggle}${title}<strong class="gt-note"></strong>${tip}</div>
-    <div class="gt-track">${frame}${band}<div class="gt-extra"></div><span class="gt-anchor"></span>
+    <div class="gt-label" style="padding-left:${3+depth*10}px">${toggle}${title}<span class="gt-marks sd-orca"></span><strong class="gt-note"></strong>${tip}</div>
+    <div class="gt-track">${frame}${band}<span class="gt-dots" aria-hidden="true"></span><div class="gt-extra"></div><span class="gt-anchor"></span>
     <div class="gt-cell" style="${spanStyle(axis.interval(stage,stage))}">${band || (!n && !row.closed) ? "" : box}</div></div></div>
-    <div class="gt-tray" style="margin-left:calc(var(--label) + ${axis.ends[stage-1]}px)"></div></div>`;
+    </div>`;
 }
 
 export function sizeFrames(root,layout) {

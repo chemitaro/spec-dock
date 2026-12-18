@@ -1,4 +1,3 @@
-import { markIds } from "../_shared/orca_marks.js";
 import { bandRowHeight, commandModel, commandPairs, placeAgents } from "../graph/command.js";
 import { layersHtml, orderOf, paintBandMarks } from "../graph/command_view.js";
 import { unscopedItems } from "../graph/unscoped.js";
@@ -18,7 +17,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   const held = state && ctx.orca.status() !== "ok";
   const history = root.querySelector(".gt-history");
   history.textContent = held ? "前回の観測（指揮のみ）" : "";
-  if (!state) {
+  if (!state || state.failed) {
     host.innerHTML = "";
     host.lastLayers = null;
     spacer.style.height = "0px";
@@ -50,18 +49,14 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
     const el = elements.get(n.id);
     const r = measure(el.querySelector(".gt-end"), origin);
     Object.assign(n,{x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h});
-    const slot = el.closest(".gt-unit").querySelector(".gt-marks");
-    if (!slot || held) continue;
-    const ids = markIds(slot), marks = [...slot.querySelectorAll(".orca-mark")];
-    if (ids?.length !== marks.length) continue;
-    // A wrapped mark has its own upper edge, independent of its row and neighbours.
-    marks.forEach((m,i)=>{
-      const r = measure(m,origin), id = ids[i];
+    if (held) continue;
+    for (const dot of el.querySelectorAll(".gt-dot")) {
+      const r = measure(dot,origin), id = dot.dataset.agentId;
       const node = {id,type:"box",x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h};
       nodes.push(node);
       spots.set(node,[{id,...r}]);
       places.set(id,{kind:"mark",node});
-    });
+    }
   }
   const top = spacer.getBoundingClientRect().top-origin.top+18;
   // Membership belongs to the observed scope, even when a folded row hosts other agents.

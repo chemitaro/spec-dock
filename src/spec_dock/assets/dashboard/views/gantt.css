@@ -57,8 +57,6 @@
 .gt-box em { color:var(--ds-warn); font-weight:bold; }
 .gt-agents button { padding:0; font-size:9px; }
 .gt-sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-.gt-tray { position:relative; z-index:3; width:min(132px,calc(100% - var(--label))); margin-bottom:0; }
-.gt-tray .gt-marks { display:flex; max-width:100%; padding:2px 0; }
 .gx .gt-frame { position:absolute; top:0; padding:0; pointer-events:none; border-radius:5px; }
 .gx.gt-scroll .gt-frame[data-st] { border-color:var(--st); background:transparent; }
 .gt-frame[data-open="false"] { visibility:hidden; }
@@ -131,3 +129,17 @@
 .gt-anchor .gt-hidden { position:absolute; top:5px; z-index:3; }
 .gt-links.gt-tracing .gt-link:not(.gt-traced) { opacity:.12; }
 .gt-world .gt-traced:not(.gt-link) { outline:2px solid var(--ds-accent); }
+.gt-dot { position:absolute; pointer-events:none; z-index:5; width:6px; height:6px; border-radius:50%; background:var(--ds-text); }
+.gt-label .gt-marks,.gt-meta { display:inline-flex; align-items:center; flex:none; gap:2px; }
+.gt-label .gt-marks button { padding:0; border:0; display:flex; align-items:center; font-size:10px; }
+.gt-marks .orca-mark-time { display:none; }
+.gt-meta:empty,.gt-marks:empty { display:none; }
+@container parent-name (width < 265px) { .gt-meta { display:none; } }
+@container gantt (width < 600px) { .gt-meta { display:none; } }
+.gt-roster { position:absolute; right:0; top:0; z-index:15; width:min(360px,100%); max-height:55%; overflow:auto; padding:8px; background:var(--ds-bg); overflow-wrap:anywhere; }
+.gt-detail:has(.is-open) .gt-roster { position:relative; width:100%; max-height:20vh; flex:none; }
+.gt-detail:has(.is-open) { display:flex; flex-direction:column; min-height:0; }
+.gt-detail .sd-pn.is-open { min-height:0; }
+.gt-person { padding:4px; }
+.gt-person:focus { outline:2px solid var(--ds-accent); outline-offset:-2px; }
+@container app (max-width:640px) { .gt-detail:has(.is-open) { display:contents; } }

@@ -187,14 +187,14 @@ function checkLines(folded=false,expected=null) {
   const id=find('[data-highlight="selected"]').dataset.number;
   const ids=paths.map(p=>p.parentElement.dataset.id).sort();
   const pairs={58:["a4>a58"],59:["a4>a59"],60:[],218:["a22>a218"]};
-  if(id==="58") for(const mark of all('.gt-marks [data-agent-id^="waiting-"]')) pairs[58].push("a58>"+mark.dataset.agentId);
+  if(id==="58") for(const mark of all('.gt-dot[data-agent-id^="waiting-"]')) pairs[58].push("a58>"+mark.dataset.agentId);
   check(ids.join()===pairs[id].sort().join(),"command IDs "+id+" "+ids);
   const yellow=matchMedia("(prefers-color-scheme: dark)").matches?"rgb(255, 240, 77)":"rgb(138, 129, 0)";
   for(const el of all(".gx-cmd .cl-line,.gx-cmd .cl-base")) check(getComputedStyle(el).stroke===yellow,"command color");
   for (const path of paths) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
-      const mark = find(`.gt-marks [data-agent-id="${id}"]`);
+      const mark = find(`.gt-dot[data-agent-id="${id}"]`);
       const box = mark || find(`[data-number="${id.slice(1)}"] .gt-end`) || (folded && find('[data-number="4"] .gt-end'));
       check(box,"command box "+id);
       const p = point(path,i);
@@ -256,13 +256,15 @@ window.checkScale=async uneven=>{
   const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
     all(".gt-link").map(el=>el.dataset.pairs)];
   const before=signature();
-  // Make the marks wrap, forcing a block-size change and a second measurement.
-  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-marks");
+  // A crowded Issue keeps its original height.
+  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-dots");
   window.news(true,6);
-  await until(()=>slot().querySelectorAll(".orca-mark").length===7,"more agents");
+  await until(()=>slot().querySelectorAll(".gt-dot").length===7,"more agents");
   await frame(); await frame();
-  const marks=slot().querySelectorAll(".orca-mark");
-  check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
+  const marks=slot().querySelectorAll(".gt-dot");
+  check(marks[6].getBoundingClientRect().top===marks[0].getBoundingClientRect().top,"one line");
+  check(marks[0].closest(".gt-unit").getBoundingClientRect().height===22,"fixed row");
+  check(find('[data-agents="58"] [data-more]').textContent===(innerWidth<600?"+6":"+4"),"overflow");
   checkLines();
   checkFrames();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
@@ -273,7 +275,7 @@ window.checkScale=async uneven=>{
   hit('[data-number="218"] .gt-name');
   await until(()=>picked(218),"restore selection");
   window.news();
-  await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
+  await until(()=>slot().querySelectorAll(".gt-dot").length===1,"fewer agents");
   await frame(); await frame();
   checkLines();
   checkFrames();
@@ -320,16 +322,15 @@ window.checkFold=async phase=>{
   }
 };
 window.restoreColors=async()=>{
-  const button = find('[data-agents="58"]');
+  const button = find('[data-agents="58"] button');
   button.focus();
   button.click();
-  await until(()=>find('[data-agents="58"]').ariaExpanded==="false","toggle marks");
-  check(document.activeElement===find('[data-agents="58"]'),"lost focus");
+  await until(()=>find(".gt-person")===document.activeElement,"focus person");
+  hit("[data-close-roster]");
+  check(document.activeElement===button,"lost focus");
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
   await until(()=>!find(".gt-link") && commands()===0,"escape");
   check(!find(".gx-cmd-top [data-id],.cr"),"stale command layer");
-  hit('[data-agents="58"]');
-  await until(()=>find('[data-agents="58"]').ariaExpanded==="true","restore marks");
   window.geometry();
   find('[data-number="58"]').scrollIntoView({block:"center"});
   await frame();
@@ -348,7 +349,7 @@ window.density=async()=>{
   for(let i=0;i<8;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
   await frame();
   const m=densityMetrics();
-  check(m.marks===0 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
+  check(m.marks===6 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
   check(all(".gt-row").every(el=>el.getBoundingClientRect().height===22),"row height");
   return m;
 };
@@ -371,7 +372,7 @@ function densityMetrics(){
 
 window.openMarks=async()=>{
   const started=performance.now();
-  for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
+  check(all(".gt-dot").length===6,"one dot per agent");
   await until(()=>commands()===0&&all(".gt-marks .orca-mark").length===6,"six individual marks");
   await frame();
   if(all(".gt-row[data-number]").length===537){
@@ -712,4 +713,56 @@ window.teamAudit=async ([ids,arrows])=>{
   check(edges.length===arrows && (!arrows || edges[0]==="58→218"),"team dependencies "+edges);
   if(!ids.length) check(!find(".cr,.gx-cmd-top [data-id]"),"stale team");
   return {pairs,inputs:window.teamInput,edges,selected:find('[data-highlight="selected"]')?.dataset.number,marks:all(".gt-marks .orca-mark").length};
+};
+
+window.checkStaff = async () => {
+  const counts = [[4,1],[58,2],[221,1],[303,1],[507,1],[512,3],[513,2]];
+  const publish = groups=>window.publish({
+    schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
+    worktrees:groups.map(([n,count])=>({id:"w"+n,path:"/example/"+n,project:{id:"p"},
+      agents:Array.from({length:count},(_,i)=>({id:n+"-"+i,name:"<member "+i+">",mark:"working"}))})),
+  });
+  const expected = counts.flatMap(([n,count])=>Array.from({length:count},(_,i)=>n+"-"+i)).sort();
+  const rect = el=>el.getBoundingClientRect();
+  const row = n=>find(`[data-number="${n}"]`);
+  const audit = async () => {
+    await frame(); await frame();
+    check(all(".gt-dot").map(el=>el.dataset.agentId).sort().join()===expected.join(),"all 11 IDs");
+    for (const dot of all(".gt-dot")) {
+      const r=rect(dot), owner=dot.closest(".gt-row"), box=rect(owner.querySelector(".gt-box"));
+      const tick=rect(find(`[data-column="${dot.dataset.col}"]`));
+      check(rect(owner.closest(".gt-unit")).height===22 && r.width===6,"dot size");
+      check(Math.abs(r.top+3-box.top)<1 || Math.abs(r.top+3-box.top-8)<1,"dot top");
+      check(r.left>=tick.left && r.right<=tick.right && getComputedStyle(dot).pointerEvents==="none","dot bounds");
+      const label=owner.querySelector(".gt-label");
+      check(rect(label.querySelector(".gt-marks")).right<=rect(label).right,"label overflow");
+    }
+  };
+  publish(counts);
+  await audit();
+  hit('[data-toggle="1"]');
+  await audit();
+  const dots = [...row(50).querySelectorAll(".gt-dot")].map(rect);
+  check(dots.length===5 && dots[4].top===dots[0].top+8,"four plus one");
+  const col=rect(find('[data-column="2"]'));
+  dots.forEach((r,i)=>check(Math.abs(r.left+3-(col.left+col.width/2+(i===4?0:i-1.5)*9))<1,"band center"));
+  hit('[data-agents="50"] [data-more]');
+  check(all(".gt-person").length===5 && find(".gt-roster").textContent.includes("経過 不明"),"all names");
+  hit("[data-close-roster]");
+  hit("[data-expand]");
+  await audit();
+  check(row(4).querySelector(".gt-dot").dataset.col===row(4).dataset.stage,"own last");
+  for (const n of [2,3,4,5,12]) {
+    publish([[58,n]]);
+    await frame(); await frame();
+    const marks=row(58).querySelectorAll(".gt-marks .orca-mark"), max=innerWidth<600?2:4;
+    check(marks.length===(n>max?max-1:n),"left limit "+n);
+    if (n>max) check(row(58).querySelector("[data-more]").textContent==="+"+(n-max+1),"remaining");
+    const dots=[...row(58).querySelectorAll(".gt-dot")].map(rect);
+    check(dots.length===n && dots.every((r,i)=>!i || r.left>=dots[i-1].right-.1),"crowded issue");
+  }
+  hit('[data-toggle="4"]');
+  await frame(); await frame();
+  const crowded=[...row(4).querySelectorAll(".gt-dot")].map(rect);
+  check(crowded.length===12 && crowded[8].bottom<=rect(row(4).querySelector(".gt-band")).bottom+1,"crowded band");
 };
