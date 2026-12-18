@@ -16,8 +16,8 @@ assurance: {
 
 purpose: "正本の保存中に Git が時間切れになっても、次の保存を妨げる lock を残しにくくし、残ったときは書き手を守って復旧できるようにする。"
 background: "12月18日に二つの正本で保存が止まった。一例では空の index.lock の作成から GIT_FAILED の記録まで8秒。周期全体の約60秒から失敗したコマンドは分からない。"
-includes: ["0.9.20 の正本用 Git 実行、同期、status と同期ログ"]
-excludes: ["自動削除、強制解除コマンド、監視サービス変更、他の Git 実行系、一時 index の残骸の復旧、過去の障害の断定"]
+includes: ["正本用 Git 実行、同期、status と同期ログ"]
+excludes: ["版上げ（別 Issue）","自動削除、強制解除コマンド、監視サービス変更、他の Git 実行系、一時 index の残骸の復旧、過去の障害の断定"]
 requirements: {
  "R-01": {title: "時間切れでも Git に片付ける機会を与える", acceptance: ["実 Git が実 index をロックして待つ条件で、期限後に終了要求に応じれば lock が消え、次の書き込みが通る。応じなくても2秒の猶予後に強制終了して直下の子を回収する。", "どちらも timed_out=true、returncode=null、uncertain は mutation と一致。期限後の成功終了も成功扱いせず再送しない。通常の入出力・許可終了値は変えない。"]}
  "R-02": {title: "手動と登録同期の双方で保存中の Git を守る", acceptance: ["有効な正本で index.lock だけがあるとき、持ち主あり・なし・不明、空・非空、新旧を問わず CANONICAL_GIT_IN_PROGRESS。繰り返しても既存 lock の同一性と内容、index、HEAD、未保存ファイルが変わらない。", "担当者が排他下で残骸を退避した後の同期で、保存対象の追記が正本 HEAD に一度だけ入り、保留中の変更は入らない。"]}

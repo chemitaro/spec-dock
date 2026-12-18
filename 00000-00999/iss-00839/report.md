@@ -12,7 +12,7 @@ ID: "iss-00839"
 
 ## Phase A　仕様と実験
 
-0.9.19 の 132c1013d24f5dc09d2b324e9b73e1cfbe84440d を起点に 0.9.20 を設計。実装、work start、実環境の復旧は未実施。scope check は CUE v0.17.1 で valid、エラー・警告なし。HTMLParser で ds-source 一つと説明順を確認。ブラウザ描画は未検証。
+0.9.19 の 132c1013d24f5dc09d2b324e9b73e1cfbe84440d を起点に 時間切れ対策を設計。版上げは別 Issue。実装、work start、実環境の復旧は未実施。scope check は CUE v0.17.1 で valid、エラー・警告なし。HTMLParser で ds-source 一つと説明順を確認。ブラウザ描画は未検証。
 
 ### 再現
 
