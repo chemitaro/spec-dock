@@ -37,7 +37,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "4da6956edb901b0b4f4c387213794e58ef3d2f238707f690e3fc91942564896a",
+      "sha256": "7e551f49e24913ba71d75f73d43a7b5d11a8d7839b21b15e8a2e0cf49920fa76",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -58,7 +58,8 @@
         "59e39efe6f496b45f9008a445fc3abdfd3f618f91b1a2a5e24f6b75fdfe17000",
         "bb9d585306f9d404d05d75707e1ffa1aabe0c728396f58653c64692da79a2299",
         "2f30d4453e2715c8ee714c0bb0ad4fdd1c7b9f4def486bf552f19521216e3d56",
-        "4eb169a2979e3406804ce9fd7e20ed1a219676625cf4e2605c6e00f1b7410496"
+        "4eb169a2979e3406804ce9fd7e20ed1a219676625cf4e2605c6e00f1b7410496",
+        "4da6956edb901b0b4f4c387213794e58ef3d2f238707f690e3fc91942564896a"
       ]
     },
     {
@@ -470,7 +471,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "48d35fba9d50bc28298771d5035d3e9235c0746398856701c1874192a05c65f6",
+      "sha256": "14bfda875a7eaac726ca63c7d215f84aa6303c151acb4058ed88b0742e361354",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -530,7 +531,8 @@
         "3c5c0f29f3c4091b1840aa6059a3108dd71aa7d4cca6584c17967822a6000239",
         "1661dc69a1f1e1a38e55630b5de264fa8332bf1b7f520b0cbf5fd80032c6acbf",
         "f45ed7472fe4af2c75d6a54780b33055398e3e87b788151336a455f601ab398b",
-        "fbbbbe5cf0e61936c084d6702c010e6559c56bce46eb861ac7dee72077beb8b2"
+        "fbbbbe5cf0e61936c084d6702c010e6559c56bce46eb861ac7dee72077beb8b2",
+        "48d35fba9d50bc28298771d5035d3e9235c0746398856701c1874192a05c65f6"
       ]
     },
     {
@@ -665,12 +667,13 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b",
+      "sha256": "85bf4ed9bc9a7b9c41b7536e9740e267d99d35855eb0171669427cdc719f0e53",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
         "fce675f168ced68ec44a9c517509e7d400141e7bd6ea16f0c13d08b34f995169",
-        "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122"
+        "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122",
+        "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b"
       ]
     },
     {
