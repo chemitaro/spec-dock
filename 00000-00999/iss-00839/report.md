@@ -64,3 +64,9 @@ D-03 は _cycle の全体で Git が時間切れを通知し、例外の個別�
 - uv run pytest tests/unit/infra/test_canonical_git.py -q -k real_index は lock 残留で exit 1 → 1件 exit 0。-k reaps は3件 exit 0。TERM 無視・遅い成功・孫の pipe を確認。
 - uv run pytest tests/cli_runtime/test_issue839_canonical.py -q --tb=short は1件 exit 0。update-ref 後の reset を強制終了しても次周期の HEAD は同一。T-02 は T-01 の実装後に追加し初回から成功。
 - uv run pytest tests/unit/infra/test_canonical_git{,_sync}.py tests/cli_runtime/test_issue839_canonical.py -q は48件 exit 0。対象の uv run mypy と ruff check は整形・import 修正後に合格。単調時計の計測は通知先を含めて S-03 で実装する。
+
+### S-02 b1c5e0001831abf3b23c73f8d0e60ac2c0aef7b9
+
+- uv run pytest tests/cli_runtime/test_issue839_canonical.py -q --tb=short で -k exclusive は絶対パスなし exit 1 → 1件 exit 0、-k 'unreadable or legacy' は GIT_FAILED と旧削除案内の漏れで exit 1 → 2件 exit 0。テストの型・lint 修正後 -k legacy も exit 0。対象5ファイルの uv run ruff check と uv run mypy は exit 0。
+- uv run pytest tests/cli_runtime/test_issue839_canonical.py tests/cli_runtime/test_issue430_canonical_{sync,status}.py tests/unit/infra/test_canonical_git_sync.py -q --tb=short は94件 exit 0。管理者役が静止後の lock だけを退避し保存と保留を確認。実在の lock は操作していない。
+- Python HTMLParser で explanation.html の ds-source 1個と書き込み停止・排他・canonical sync の順を確認、exit 0。身代わりを PATH 先頭で確認後 spec-dock scope check iss-00839 --json は valid、exit 0。
