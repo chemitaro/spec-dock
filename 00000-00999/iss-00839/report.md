@@ -70,3 +70,10 @@ D-03 は _cycle の全体で Git が時間切れを通知し、例外の個別�
 - uv run pytest tests/cli_runtime/test_issue839_canonical.py -q --tb=short で -k exclusive は絶対パスなし exit 1 → 1件 exit 0、-k 'unreadable or legacy' は GIT_FAILED と旧削除案内の漏れで exit 1 → 2件 exit 0。テストの型・lint 修正後 -k legacy も exit 0。対象5ファイルの uv run ruff check と uv run mypy は exit 0。
 - uv run pytest tests/cli_runtime/test_issue839_canonical.py tests/cli_runtime/test_issue430_canonical_{sync,status}.py tests/unit/infra/test_canonical_git_sync.py -q --tb=short は94件 exit 0。管理者役が静止後の lock だけを退避し保存と保留を確認。実在の lock は操作していない。
 - Python HTMLParser で explanation.html の ds-source 1個と書き込み停止・排他・canonical sync の順を確認、exit 0。身代わりを PATH 先頭で確認後 spec-dock scope check iss-00839 --json は valid、exit 0。
+
+### S-03 857fd499e7d9dbe3544ee3d91ef63dc65f9ea185
+
+- uv run pytest tests/cli_runtime/test_issue839_canonical.py -q -k timeout_log_routes --tb=short は専用行の欠落と結果未確定の案内不足で10件 exit 1 → 10件 exit 0。通常失敗との比較、同時実行、例外後の通知解除、ログ書込失敗、lock 停止の案内を加え uv run pytest tests/cli_runtime/test_issue839_canonical.py -q --tb=short は27件 exit 0。対象の uv run ruff check、uv run mypy も exit 0。
+- make lint は1回、exit 2。ruff check と mypy は合格、ruff format --check は canonical_git.py のリスト整形1件で exit 1。uv run ruff format src/spec_dock/runtime/infra/canonical_git.py を実行し Python ast.dump の前後一致を確認。uv run ruff check src/spec_dock tests、uv run ruff format --check src/spec_dock tests、uv run mypy src/spec_dock tests を個別に再確認し全て exit 0。make lint 自体の再実行なし。
+- uv run pytest tests/ は1回、exit 0。6886件中6879 passed、7 skipped、4909.78秒。ログはこの worktree の .workbench/implement/iss-00839/full.log。実行開始後の変更は上記の AST 不変の整形のみ。
+- 3件の CUE の SHA-256 は第2回と再一致。版変更、移動・改名、実在の lock の操作、push なし。計測の実装順以外に仕様との差は確認していない。強制終了後の残存物は自動削除せず、孫の停止は保証しない。Phase C・PR は統括担当。
