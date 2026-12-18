@@ -571,10 +571,15 @@ def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> Opera
     by, role = _actor(namespace)
     todo_id = normalize_id(namespace.id)
     target = _target(todo_id)
+    clear_recommendation = namespace.clear_options or namespace.clear_recommendation
     if target is not None:
         given = [name for name in _UPDATE_TASK_ONLY if getattr(namespace, name, None) not in (None, [])]
-        if given:
+        if given or clear_recommendation:
             raise _invalid("subtask", "takes only --title and --note")
+    if namespace.clear_options and namespace.option is not None:
+        raise _invalid("options", "cannot combine --option with --clear-options")
+    if clear_recommendation and (namespace.recommend is not None or namespace.reason is not None):
+        raise _invalid("recommendation", "cannot set and clear a recommendation together")
     due = _when(namespace.due, now, "due")
     body = _body(namespace)
     options = _options(namespace.option)
@@ -611,6 +616,10 @@ def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         ):
             if value is not None:
                 changes[name] = value
+        if namespace.clear_options:
+            changes["options"] = []
+        if clear_recommendation:
+            changes["recommendation"] = None
         found = current.get("scopes")
         scopes: dict[str, list[object]] = found if isinstance(found, dict) else {}
         edited_scopes = {

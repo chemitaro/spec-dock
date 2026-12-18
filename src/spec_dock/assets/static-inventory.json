@@ -37,7 +37,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "d5778f2ae211df7e7e22ef6ff2f49e9a2a0d9e805b290016fb951daa8e6a2816",
+      "sha256": "d8cd8f53452bd437a1fe24780f8ee241091243afc6b6011cdb21a6742199f39d",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -60,7 +60,9 @@
         "2f30d4453e2715c8ee714c0bb0ad4fdd1c7b9f4def486bf552f19521216e3d56",
         "4eb169a2979e3406804ce9fd7e20ed1a219676625cf4e2605c6e00f1b7410496",
         "4da6956edb901b0b4f4c387213794e58ef3d2f238707f690e3fc91942564896a",
-        "39b0da1bfba82aa6520fa7879c0e39dcd98d5801c756e86045d7eafaf0311d58"
+        "39b0da1bfba82aa6520fa7879c0e39dcd98d5801c756e86045d7eafaf0311d58",
+        "d5778f2ae211df7e7e22ef6ff2f49e9a2a0d9e805b290016fb951daa8e6a2816",
+        "7e551f49e24913ba71d75f73d43a7b5d11a8d7839b21b15e8a2e0cf49920fa76"
       ]
     },
     {
@@ -474,7 +476,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "a871754c4b4f29d70a9393e84cccdaa1e06e6ac239e90c8721c7f18669c14d18",
+      "sha256": "e50190791889b6cfc26cb4f4b72a55ad8a128457dbf920556c59050af192ff1a",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -535,7 +537,9 @@
         "1661dc69a1f1e1a38e55630b5de264fa8332bf1b7f520b0cbf5fd80032c6acbf",
         "f45ed7472fe4af2c75d6a54780b33055398e3e87b788151336a455f601ab398b",
         "fbbbbe5cf0e61936c084d6702c010e6559c56bce46eb861ac7dee72077beb8b2",
-        "48d35fba9d50bc28298771d5035d3e9235c0746398856701c1874192a05c65f6"
+        "48d35fba9d50bc28298771d5035d3e9235c0746398856701c1874192a05c65f6",
+        "a871754c4b4f29d70a9393e84cccdaa1e06e6ac239e90c8721c7f18669c14d18",
+        "14bfda875a7eaac726ca63c7d215f84aa6303c151acb4058ed88b0742e361354"
       ]
     },
     {
@@ -670,13 +674,15 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "f3b1b457aa8a04891e0266d626e2ae6e0a6e89bea952c7fdf876ac02fd899e1d",
+      "sha256": "555e71e2dfc67a90df55081b763dbbf3b56520befc2e0b321a78edefb73a6479",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
         "fce675f168ced68ec44a9c517509e7d400141e7bd6ea16f0c13d08b34f995169",
         "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122",
-        "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b"
+        "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b",
+        "f3b1b457aa8a04891e0266d626e2ae6e0a6e89bea952c7fdf876ac02fd899e1d",
+        "85bf4ed9bc9a7b9c41b7536e9740e267d99d35855eb0171669427cdc719f0e53"
       ]
     },
     {
