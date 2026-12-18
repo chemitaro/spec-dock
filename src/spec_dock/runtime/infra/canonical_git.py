@@ -106,11 +106,7 @@ def run_catalog_git(
             tail = [f"--pathspec-from-file={spec_file}", "--pathspec-file-nul"]
         argv = (git, "-C", str(cwd), *options, *args, *tail)
         try:
-            completed = subprocess.run(argv, capture_output=True, check=False, env=env, input=input, timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            stderr = error.stderr if isinstance(error.stderr, bytes) else b""
-            stdout = error.stdout if isinstance(error.stdout, bytes) else b""
-            raise GitProcessError(argv, stderr, None, uncertain=mutation, stdout=stdout, timed_out=True) from error
+            completed = _execute(argv, env, input, timeout, mutation)
         except OSError as error:
             raise GitProcessError(argv, str(error).encode(), None) from error
         if completed.returncode not in returncodes:
@@ -125,6 +121,38 @@ def run_catalog_git(
     finally:
         if spec_file is not None:
             Path(spec_file).unlink()
+
+
+def _execute(
+    argv: tuple[str, ...], env: Mapping[str, str], payload: bytes | None, timeout: float, mutation: bool
+) -> GitOutput:
+    with subprocess.Popen(
+        argv,
+        env=env,
+        stdin=subprocess.PIPE if payload is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        try:
+            try:
+                stdout, stderr = child.communicate(payload, timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                if child.poll() is None:
+                    child.terminate()
+                try:
+                    stdout, stderr = child.communicate(timeout=2.0)
+                except subprocess.TimeoutExpired as last:
+                    # A descendant can keep the pipes open even after Git exits.
+                    if child.poll() is None:
+                        child.kill()
+                    child.wait()
+                    stdout, stderr = last.output or error.output or b"", last.stderr or error.stderr or b""
+                raise GitProcessError(argv, stderr, None, uncertain=mutation, stdout=stdout, timed_out=True) from error
+            return GitOutput(child.returncode, stdout, stderr)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
 
 def _text(output: GitOutput) -> str:
