@@ -17,3 +17,17 @@ def target_problem(value: object) -> str | None:
     if not isinstance(value, str) or not _TARGET.fullmatch(value):
         return "unsupported"
     return None
+
+
+STATUSES = frozenset({
+    "sender_not_configured",
+    "sender_invalid",
+    "no_target",
+    "unsupported",
+    "accepted",
+    "missing",
+    "launch_error",
+    "rejected",
+    "timeout",
+    "unknown",
+})

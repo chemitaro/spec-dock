@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, suppress
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 from typing import TYPE_CHECKING
 
-from spec_dock.runtime.domain.answer_notification import valid_sender
+from spec_dock.runtime.domain.answer_notification import STATUSES, valid_sender
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -22,8 +24,15 @@ SENDER = Path("dashboard/orca-sender.json")
 def _directory(path: Path, *, create: bool = False) -> Iterator[int]:
     if create:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.mkdir(mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    root = os.open(path.parent, flags)
+    try:
+        if create:
+            with suppress(FileExistsError):
+                os.mkdir(path.name, mode=0o700, dir_fd=root)
+        fd = os.open(path.name, flags, dir_fd=root)
+    finally:
+        os.close(root)
     try:
         info = os.fstat(fd)
         if info.st_uid != os.geteuid() or info.st_mode & 0o022:
@@ -98,3 +107,27 @@ def read_sender(root: Path) -> str | None:
     if data.keys() != {"sender"} or not isinstance(value, str) or not valid_sender(value):
         raise ValueError
     return value
+
+
+def _record_path(root: Path, revision: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9]{64}", revision):
+        raise ValueError
+    return root / "answer-notifications" / (revision + ".json")
+
+
+def record_notification(root: Path, revision: str, status: str) -> None:
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _write(_record_path(root, revision), {"revision": revision, "status": status, "at": at})
+
+
+def notification_status(root: Path, revision: str) -> str:
+    data = _read(_record_path(root, revision))
+    if data.keys() != {"revision", "status", "at"} or data["revision"] != revision:
+        raise ValueError
+    status, at = data["status"], data["at"]
+    if not isinstance(status, str) or status not in STATUSES or not isinstance(at, str):
+        raise ValueError
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", at):
+        raise ValueError
+    datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+    return status

@@ -104,3 +104,15 @@ def test_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert invoke() == "timeout"
     with pytest.raises(ProcessLookupError):
         os.kill(int(log.read_text()), 0)
+
+
+def test_sender_root_link(tmp_path: Path) -> None:
+    root = tmp_path / "root"
+    real = tmp_path / "real"
+    configure_sender(real, SESSION)
+    root.symlink_to(real, target_is_directory=True)
+    with pytest.raises(OSError):
+        read_sender(root)
+    with pytest.raises(OSError):
+        configure_sender(root, None)
+    assert read_sender(real) == SESSION
