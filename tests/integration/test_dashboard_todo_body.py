@@ -256,8 +256,24 @@ def diagram(source: str, lang: str = "plantuml id=seq") -> str:
     return f"```{lang}\n@startuml\n{source}\n@enduml\n```"
 
 
+def test_only_prohibited_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    blocks = [diagram("A -> B: metadata: data:x"), diagram("A -> B: <<include>>\n!include x", "puml")]
+    decision(world, "t-0001", "\n\n".join(blocks))
+    before = files(world.catalog)
+    browser(dashboard, "denied", blocks)
+    assert files(world.catalog) == before
+
+
 def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
+    labels = [*LABELS, " ".join(LABELS)]
+    examples = [
+        diagram("Alice -> Bob: " + labels[0]),
+        diagram("Alice -> Bob: metadata: data:x"),
+        diagram("not a valid diagram here"),
+        *(diagram("Alice -> Bob: " + label, "puml") for label in labels[1:]),
+    ]
     blocks = [
         "前の文",
         diagram("Alice -> Bob: Hello! 50% 完了"),
@@ -270,12 +286,123 @@ def test_diagrams(server: tuple[WriteWorld, DashboardServer]) -> None:
         diagram("Alice -> Bob: <img:https://example.invalid/x>"),
         diagram("Alice -> Bob: [[https://example.invalid/x]]"),
         diagram("[Client] --> [Server]", "puml"),
+        *examples,
         "後の文",
         "```plantuml id=open\nAlice -> Bob: 未閉鎖",
     ]
     decision(world, "t-0001", "\n\n".join(blocks))
     before = files(world.catalog)
-    browser(dashboard, "diagrams", None)
+    browser(dashboard, "diagrams", [examples, [labels[0], None, None, *labels[1:]]])
+    assert files(world.catalog) == before
+
+
+LABELS = ["<<include>>", "metadata: ok", "x@endnote", "語 ! 語", "word ! word"]
+
+
+def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    allowed = [
+        *(
+            "Alice -> Bob: " + label
+            for label in [
+                *LABELS,
+                " ".join(LABELS),
+                "metadata: ok 語 ! メール",
+                "確認 ! データ <<include>>",
+                "50% off (today only)",
+                "75% savings (US)",
+                "% date()",
+                "Hello! 50% 完了",
+            ]
+        ),
+        "\tOrder_2-->Auth9:\tmetadata: metadata: A@startnote x@endnote 語 ! word ! 次",
+        "Alice -> Bob: Done! Exit now",
+        "Alice -> Bob: Warning! If it fails, retry",
+        "note right of Alice: Saved! Return to menu",
+        "title Hello! Log in",
+        "(Login) ..> (Auth) : <<include>>",
+        "A -> B: <<include>> <<include>>\nB --> A: word ! reply",
+    ]
+    blocked = [
+        *(
+            "Alice -> Bob:" + command
+            for command in [
+                "!include_once x",
+                "!InClUdEuRl x",
+                "!define X",
+                "! if x",
+                "!foreach x",
+                "!function f",
+                "ok:!pragma x",
+                "x!includeurl y",
+                "x!define X",
+                "Done ! Exit now",
+            ]
+        ),
+        *(
+            "Alice -> Bob: metadata: " + label
+            for label in [
+                "!include x",
+                "!InClUdEuRl x",
+                "!include_once x",
+                "!import x",
+                "!define X",
+                "語 ! include x",
+                "word ! DEFINE x",
+                "word ! pragma x",
+                "word ! theme x",
+                "%date ()",
+                "%load_json(x)",
+                "%load_yaml (x)",
+                "<<include>>include",
+                "import",
+                "url",
+                "sprite",
+                "load_json",
+                "load_yaml",
+                "[[x]]",
+                "<img:x>",
+                "<image x>",
+                "<svg>",
+                "<a href=x>",
+                "http:x",
+                "HTTPS:x",
+                "ftp:x",
+                "file:x",
+                "data:x",
+                "javascript:x",
+                "jar:x",
+                "custom://x",
+                r"\\host",
+                "x@endnote @startgantt",
+                "x@endnote @endnote",
+                "x@endnote-data:x",
+                "word ! word_name",
+                "word ! $x",
+                "x'comment",
+                "x\\",
+                '"x"',
+                "x\x01",
+                "x\u2028y",
+                "x\u2029y",
+            ]
+        ),
+        "A -> B: <<include>>\r\n\t!DeFiNe X",
+        "\t! anything",
+        "@startmindmap",
+        "@endgantt",
+        "A -> B: metadata: ok\ninclude",
+        "A -> B: word !\nword",
+        "A -> (B): metadata:",
+        "A <- B: metadata:",
+        "include -> B: metadata:",
+        "A -> B: <<include>>\n!include_once local",
+    ]
+    cases = [(source, denied) for denied, rows in [(False, allowed), (True, blocked)] for source in rows]
+    blocks = [diagram(source, lang) for lang in ("plantuml", "puml") for source, _ in cases]
+    decision(world, "t-0001", "\n\n".join(blocks))
+    before = files(world.catalog)
+    browser(dashboard, "filter", cases * 2)
     assert files(world.catalog) == before
 
 
@@ -317,9 +444,24 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
 
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
-    cases = ["ok", "broken", "diagnostic", "timeout", "callback", "throw", "invisible", "ok"]
+    cases = [
+        "ok",
+        "broken",
+        "diagnostic",
+        "timeout",
+        "callback",
+        "throw",
+        "invisible",
+        "onload",
+        "onerror",
+        "script",
+        "href",
+        "ok",
+    ]
     decision(world, "t-0001", "\n\n".join(diagram(case) for case in cases))
+    before = files(world.catalog)
     browser(dashboard, "recovery", cases)
+    assert files(world.catalog) == before
 
 
 def test_untrusted_body(server: tuple[WriteWorld, DashboardServer]) -> None:
