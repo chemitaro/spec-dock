@@ -7,7 +7,7 @@ assurance: {
 }
 purpose: "本人が判断の根拠を横に見比べ、依頼者が配布ガイドだけで同じ形の問いを書けるようにする。"
 background: "discussions/origin.md。0.9.19 の本文枠は最大760px。配布ガイドの判断例は表や図を含むが、部品の構文を示していない。"
-includes: ["0.9.20 向け。種類を問わず Dashboard の親 todo 詳細の本文と配布の todo.md、その検証。"]
+includes: ["0.9.20 向け。種類を問わず Dashboard の親 todo 詳細の本文と配布の todo.md、同じ判断例を載せる配布 SKILL.md と両方の写し、その検証。"]
 excludes: ["版上げ、共有 questions.md、新しい構文、回答・保存・通知の仕様変更、常駐環境への適用"]
 requirements: {
  "R-01": {
@@ -30,7 +30,7 @@ requirements: {
  }
  "R-05": {
   title: "配布先にも同じ案内が届く"
-  acceptance: ["新しい wheel の新規導入先と対象 worktree の spec-dock/docs/todo.md が配布元とバイト一致し、inventory の検査と写しの一致試験が通る。"]
+  acceptance: ["新しい wheel の新規導入先と対象 worktree の spec-dock/docs/todo.md と .agents/skills/spec-dock/SKILL.md がそれぞれ配布元とバイト一致し、両文書の判断例（本文とコマンドを含む）が全文一致し、inventory の検査と写しの一致試験が通る。"]
  }
 }
 failures: {
