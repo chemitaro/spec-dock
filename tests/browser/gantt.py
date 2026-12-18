@@ -129,6 +129,61 @@ def use_alternating_widths(page):
     page.wait_for_selector(".gt-world")
 
 
+def check_parent_band(browser, base, output, width, theme):
+    touch = width == 390
+    page = browser.new_page(viewport={"width": width, "height": 844 if touch else 900}, has_touch=touch)
+    page.emulate_media(color_scheme=theme)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.set_default_timeout(5000)
+    page.add_init_script(path=HERE / "gantt.mjs")
+    page.goto(f"{base}/r/github.com/o/colors/gantt")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    row = page.locator('[data-number="1"]')
+    band = row.locator(".gt-band")
+    shade = page.locator(".gt-col-shade")
+    for col in (1, 3, 2):
+        if col == 3:
+            # Move the dedicated agent button onto its child rows before tapping the last column.
+            row.locator("[data-toggle]").click()
+            page.wait_for_selector('[data-number="4"]')
+            assert not band.locator("[data-agents]").count()
+        activate = band.tap if touch else band.click
+        page.locator(".gt-scroll").evaluate("el=>el.scrollTo(0,0)")
+        assert band.bounding_box()["y"] >= page.locator(".gt-axis").bounding_box()["y"] + 22
+        activate(position={"x": 48 * (col - 1) + 19, "y": 8})
+        page.wait_for_selector(f'.gt-col-shade[data-col-key="{col}"]')
+        assert row.get_attribute("data-highlight") == "selected"
+        assert page.evaluate(
+            """col=>{
+            const rect=s=>document.querySelector(s).getBoundingClientRect();
+            const tick=rect(`[data-column="${col}"]`), shade=rect(".gt-col-shade");
+            return tick.x===shade.x && tick.width===shade.width &&
+                rect(".gt-row-shade").y===rect('[data-number="1"]').y;
+        }""",
+            col,
+        )
+        if col == 2:
+            page.screenshot(path=output / f"band-{width}-{theme}.png")
+            row.locator(".gt-name").click()
+            page.wait_for_selector(".sd-pn.is-open")
+            assert shade.get_attribute("data-col-key") == "2"
+            page.locator(".sd-pn.is-open .pn-close").focus()
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".sd-pn.is-open", state="detached")
+            assert band.evaluate("el=>el===document.activeElement")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".gt-col-shade", state="detached")
+    for key in ("Enter", "Space"):
+        band.press(key)
+        page.wait_for_selector('.gt-col-shade[data-col-key="3"]')
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".gt-col-shade", state="detached")
+    assert not errors
+    page.close()
+
+
 def check_selection(page, output, capture):
     row = page.locator('[data-number="34"]')
     row.scroll_into_view_if_needed()
@@ -203,12 +258,18 @@ def check_progress(page, base, output, capture, width, theme):
     page.wait_for_selector('.gx-frame.is-sel[data-id="epic-00021"]')
     capture(output / f"{name}-graph-selected.png")
     page.goto(url + "gantt")
-    page.evaluate("window.checkRange('all')")
+    page.wait_for_selector(".gt-world")
+    with page.expect_response("**/progress/gantt?range=all") as response:
+        page.evaluate("window.checkRange('all')")
+    children = [n for n in response.value.json()["gantt"]["nodes"] if n["parent"] == 41]
+    assert [n["state"] for n in children] == ["doing", "done", "done", "done"]
     page.locator("[data-expand]").click()
     page.wait_for_selector('[data-number="22"]')
     page.evaluate("window.progressReady()")
+    assert page.locator(".gt-axis .gt-label").bounding_box()["width"] == (440 if width == 1440 else 216)
     results = page.evaluate("window.progressAudit", reference)
     assert len(results) == 14
+    assert page.locator('[data-number="40"] .gt-fraction').text_content() == "3/4"
     for kind in ("init-", "epic-"):
         assert {entry["st"] for key, entry in results.items() if key.startswith(kind)} == {
             "ready",
@@ -228,10 +289,13 @@ def check_progress(page, base, output, capture, width, theme):
         """()=>getComputedStyle(document.querySelector('[data-number="21"] .gt-box')).opacity==="0.45" """
     )
     page.evaluate("window.progressAudit", reference)
-    page.evaluate("window.checkRange('next')")
+    with page.expect_response("**/progress/gantt?range=next") as response:
+        page.evaluate("window.checkRange('next')")
+    assert [n["number"] for n in response.value.json()["gantt"]["nodes"] if n["parent"] == 41] == [42]
     page.locator("[data-expand]").click()
     page.wait_for_selector('[data-number="41"]')
-    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "1/4"
+    assert page.locator('[data-number="41"] .gt-area path').get_attribute("data-st") == "doing"
+    assert page.locator('[data-number="41"] .gt-fraction').inner_text() == "3/4"
     page.evaluate("window.progressAudit", reference)
     page.evaluate("window.checkRange('all')")
     page.locator("[data-expand]").click()
@@ -689,6 +753,7 @@ def exercise(browser, base, output, state):
                 (output / f"{name}.json").write_text(json.dumps(result))
                 capture(output / f"{name}.png")
         check_progress(page, base, output, capture, width, theme)
+        check_parent_band(browser, base, output, width, theme)
         page.goto(f"{base}/r/github.com/o/colors/gantt")
         page.wait_for_selector(".gt-world")
         help_button = page.get_by_role("button", name="凡例", exact=True)
