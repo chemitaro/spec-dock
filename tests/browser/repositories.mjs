@@ -67,7 +67,7 @@ async function until(expression) {
 }
 const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
 async function key(key) {
-  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, windowsVirtualKeyCode: { Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[key] });
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, windowsVirtualKeyCode: { Tab: 9, Enter: 13, Escape: 27, ArrowUp: 38, ArrowDown: 40 }[key] });
   await send("Input.dispatchKeyEvent", { type: "keyUp", key });
 }
 async function checkMenu(id, count) {
@@ -141,6 +141,19 @@ async function checkSwitcher() {
     const name = "example/repo-" + String(i + 9).padStart(2, "0");
     return [true, "/r/github.com/" + name + "/", name];
   }));
+  await send("Page.navigate", { url: base + "/r/github.com/example/repo-00/board" });
+  await until('!!document.querySelector(".sd-board-page a.sd-card")');
+  await evaluate('document.querySelector(".sd-board-page a.sd-card").click()');
+  await until('document.querySelector(".sd-pn.is-open")?.getBoundingClientRect().top < 215');
+  await evaluate('document.querySelector("#repo-btn").focus()');
+  await key("ArrowUp");
+  assert.ok(await evaluate(`(() => {
+    const link = ${last};
+    const r = link.getBoundingClientRect();
+    return link.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  })()`), "the open detail sheet must not cover the last repository");
+  await key("Tab");
+  assert.equal(await evaluate('document.querySelector("#repo-btn").ariaExpanded'), "false");
   await send("Page.navigate", { url: base + "/?embed=1" });
   await until('location.search === "?embed=1" && !!document.querySelector("#repo-btn")');
   assert.ok(await evaluate('!document.querySelector("#repo-btn").offsetWidth'));
@@ -174,6 +187,9 @@ async function checkTodos() {
   await key("ArrowUp");
   assert.ok(await evaluate('document.activeElement === document.querySelector("#td-repo-menu li:last-child a")'));
   await key("Escape");
+  await key("ArrowUp");
+  await key("Tab");
+  assert.equal(await evaluate(button + ".ariaExpanded"), "false");
   await size(390, 844);
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true });

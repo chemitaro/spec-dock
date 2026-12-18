@@ -154,9 +154,13 @@ function eachOpenMenu(action) {
     action(menu.previousElementSibling, menu);
   }
 }
-document.addEventListener("click", (event) => eachOpenMenu((button, menu) => {
-  if (!button.contains(event.target) && !menu.contains(event.target)) closeMenu(button, menu);
-}));
+function closeOutsideMenus(event) {
+  eachOpenMenu((button, menu) => {
+    if (!button.contains(event.target) && !menu.contains(event.target)) closeMenu(button, menu);
+  });
+}
+document.addEventListener("click", closeOutsideMenus);
+document.addEventListener("focusin", closeOutsideMenus);
 document.defaultView?.addEventListener("resize", () => eachOpenMenu(positionMenu));
 
 // The foreground `serve` keeps running after a package update (iss-00530); ask for a restart (iss-00535 R-05).

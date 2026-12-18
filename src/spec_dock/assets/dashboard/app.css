@@ -176,6 +176,7 @@ svg.ds-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentCo
   background: color-mix(in srgb, var(--ds-bg) 92%, transparent);
   -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px);
 }
+.top:has(.repo-menu:not([hidden])) { z-index: 40; }
 .brand__link { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; white-space: nowrap; color: var(--ds-text); text-decoration: none; }
 .brand__mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--ds-accent); color: var(--ds-on-accent); font-size: 12px; font-weight: 700; }
 .repo { position: relative; min-width: 0; }
