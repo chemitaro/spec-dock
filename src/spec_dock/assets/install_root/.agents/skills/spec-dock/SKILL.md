@@ -96,8 +96,110 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 - `todo update` は親もサブタスクも `--note` だけで履歴に1件追記します。`--note` が未指定で欄に変更がなければ `unchanged` です。`--dry-run` は更新予定を表示し、保存しません。親の種類・本文・選択肢・推奨を指定すると、同じ値でも更新後が `decide` なら判断材料をすべて検査します。未指定欄は保持し、選択肢の指定は全置換です。推奨キーと理由は一緒に指定します。題名や期限だけの変更は対象外です。
 - `todo check` は有効な親（`open` と `snoozed`）の本文不足と、`decide` の選択肢不足・推奨なしを親ごとに1件の `TODO_CONTENT_MISSING` で知らせます。警告だけなら終了0です。
 - 束：1回の会話で全部の答えが返らない2つ以上の項目は、あらかじめ `--kind checklist` と `--item` で束にして登録する（束にも既定の期限が付く）。答えを受けるたびにサブタスクを閉じ、返事の終わりに `spec-dock todo show <親>` で残りを示す。1回の会話で終わる複数の問いは束にしない。
-- 閉じる：答えを受けた担当が `spec-dock todo done <ID> --record <原文の記録>` で閉じ、原文の記録（ファイルか URL）へのリンクを残す。統括は、始めるときに `spec-dock todo list` を読み、答えが出たのに閉じていないものを閉じる。
+- 閉じる：画面の回答歴がない親（会話など画面の外で答えを受けたもの）は、答えを受けた担当が `spec-dock todo done <ID> --record <原文の記録>` で閉じ、原文の記録（ファイルか URL）へのリンクを残す。Dashboard で答えた親は、下の「担当の回収と完了」の順で回収してから閉じる。統括は、始めるときに `spec-dock todo list` を読み、答えが出たのに閉じていないものを閉じる。
 - 守ること：秘密の値を書かない（操作のコマンドは書いてよい）。Claude Code の隔離セッション（`--worktree`）では、仕様と同じく読むだけにし、登録は統括に頼む。
+
+本人は Dashboard の親の詳細で根拠を読んで答え、担当はどの版を受け取って反映したかを回収 ID で確かめて閉じる。手順の全体は `spec-dock/docs/todo.md` の「本人に答えてもらう」と同じ。
+
+### 答えてもらう前に
+
+- 届く範囲：Dashboard の回答は、届いた経路で人（`human`）の答えとして保存します。本人の認証はありません。待ち受けが `127.0.0.1` だけか、`--tailscale` なら ACL などで本人の端末だけが届くことを先に確かめます。
+- 版：回答歴のある記録は旧版の CLI では読めません。初めて答えてもらう前に、全部の端末の CLI と Dashboard を対応する版にそろえ、常駐を起動し直します。各作業先の静的文書（`spec-dock/docs/`、`.agents/skills/`）は `spec-dock installation show` で別に照らします。
+- 保存と公開：保存の成功は、このPCのカタログに書けたという意味です。GitHub には直接投稿しません。既存の canonical の同期で、訂正前の文も同じリポジトリの公開範囲に残り得ます。
+- 秘密：本文にも回答にも秘密の値を書きません。画面で伏せた値は、原文と照らします。
+
+### 本人の答え方
+
+- 答えるのは Dashboard の親の単独の詳細画面（`/r/<host>/<owner>/<name>/todos/<親 ID>`）だけです。種類（`decide` 以外も）と登録者（人もエージェントも）を問いません。束（`checklist`）は親で答え、サブタスクの画面からは親の詳細へ案内します。
+- 自由文で答えます。選択肢の札は入力の補助です。Enter は改行で、送るのはボタンを押したときだけです。
+- 担当が回収する前は、最新の答えを訂正できます。回収の後は追記になり、前の答えは履歴に残ります。
+- 埋め込み（`?embed=1` や枠の中）の画面は見るだけで、親の詳細を別のタブで開いて答えます。
+- 送った応答が見えないときは再送せず、画面を読み直して履歴を確かめます。
+
+### 担当の回収と完了
+
+ここが、回答歴のある親の閉じ方です。画面の回答歴がない親（会話など画面の外で答えを受けたもの）は、上の「閉じる」の `todo done ID --record` で閉じ、回収 ID を付けません。
+
+1. 着手と再開のとき：`spec-dock todo list --status answered --all-repositories --json`（回収待ち。`derived.answer_state` が `pending`）と、`spec-dock todo list --status open --all-repositories --json`（`derived.answer_state` が `collected` の回収済みで未完了）の2つを読みます。既定の絞り込みは `open` です。`counts.answered` は絞り込み前の数です。`repositories` の `status`（`unreadable`、`duplicate`）と警告を見て、空の一覧だけで判断しません。登録簿にない作業先（`canonical link --no-schedule`）は、そのチェックアウトで個別に `todo list` を読みます。
+2. 対象の照合：`items` の `repository` と `ref` を確かめ、`spec-dock todo show REF --json` と、対象のチェックアウトの `spec-dock todo show ID --json` を突き合わせます。
+3. 回収：回収待ちなら、`show` の `data.result.revision` で `spec-dock todo collect ID --expect-revision HEX --json` を実行します。回収は親 ID だけで、`REF` とサブタスクでは回収できません。成功した `data.result` の `todo.history[derived.answer_index].note`（受け取った原文）と `derived.collection_id`（回収 ID）を組で保持します。版を省くと処理したときの最新版を受け取ります。`--dry-run` の予定や一覧の値を回収 ID に使いません。回収すると親は `open` に戻ります。
+4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
+5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID` です。初めの答えの後は、延期と問いの差し替えはできません。
+6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
+
+### 判断の依頼の例（decide）
+
+本文は次の6つの見出しをこの順に書いたファイルにします。表、図（PlantUML のシーケンス図と構成図）、長い資料へのリンクを入れ、資料を開かなくても判断できるようにします。例の通知先、数字、Scope、URL は架空です。
+
+~~~markdown
+## 1. 決めること
+
+障害の通知先を、チャットの専用チャンネルにするか、今のメールのままにするか。
+
+## 2. 背景・事実・出典
+
+- 先月の夜間の障害2件は、気づくまで平均40分かかった（運用の記録）。
+- 今の通知はメールだけで、当番の受信箱でほかのメールに埋もれる。
+- 比べた結果の全文：[通知先の比較資料](https://example.com/notify/comparison)
+
+```plantuml
+@startuml
+participant 監視 as M
+participant 通知先 as N
+actor 当番 as O
+M -> N : 障害を知らせる
+N -> O : 通知
+O -> M : 確かめて対応する
+@enduml
+```
+
+## 3. 各案の費用・危険・戻しやすさ・仕事への影響
+
+| 案 | 費用 | 危険 | 戻しやすさ | 仕事への影響 |
+|---|---|---|---|---|
+| a チャット | 月0円 | ミュートで見落とす | 設定1行で戻せる | 当番の手順に1つ足す |
+| b メール | 月0円 | 今と同じく埋もれる | 変更なし | 変わらない |
+
+```plantuml
+@startuml
+component 監視
+component チャット
+component メール
+監視 --> チャット : a
+監視 --> メール : b
+@enduml
+```
+
+## 4. 分析と推奨の理由
+
+a を勧める。費用は同じで、気づくまでの時間を縮められ、合わなければ設定1行で b に戻せる。
+
+## 5. 止まる仕事・続ける仕事
+
+- 止まる：iss-00042 の通知の実装。
+- 続ける：監視の設定の見直しと、当番の手順書の下書き。
+
+## 6. 期限と回答後の担当・行動
+
+- 期限：登録から2日。
+- 回答後：統括が回収し、iss-00042 の担当に通知先の実装を割り当てる。
+~~~
+
+登録は、本文のファイル、期限、止める Scope の3つだけを自分の値に置き換えて実行します。`SCOPE` はこのリポジトリに実在する Scope にします。期限に過去の時刻を書くと `TODO_INVALID` です。
+
+```sh
+BODY_FILE=/absolute/path/notify-decision.md   # 上の本文を保存したファイル
+DUE=2d                                        # 30m、4h、2d、YYYY-MM-DD、時間帯つきの ISO 8601
+SCOPE=iss-00042                               # 答えが出るまで止める Scope
+spec-dock todo add --by agent --role coordinator --kind decide \
+  --title "障害の通知先を決める" --body-file "$BODY_FILE" \
+  --option a=チャットの専用チャンネル --option b=今のメールのまま \
+  --recommend a --reason "費用は同じで見落としが減り、設定1行で戻せる" \
+  --due "$DUE" --effort 10m --blocks "$SCOPE" \
+  --reply-to "Dashboard の、このリポジトリの人のタスクの、この親の詳細画面" --json
+```
+
+登録後は、返された `data.result.todo.id`（親 ID）を使います。本人には、このリポジトリの Dashboard の親の詳細 `/r/<host>/<owner>/<name>/todos/<親 ID>` を伝え、親 ID で回収と完了をします。
 
 ## Documents and Artifacts
 
