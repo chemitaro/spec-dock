@@ -826,6 +826,33 @@ window.checkVertical = async () => {
     return p(.5).x-p(0).x;
   });
   check(bends[0]*bends[1]<0,"separate curves");
+  // Force a narrow viewport with room to scroll the same column to either edge.
+  const scroll=find(".gt-scroll"), world=find(".gt-world");
+  const before=scroll.style.cssText, original=world.style.cssText;
+  scroll.style.cssText+=";width:280px!important;max-width:280px;min-width:0";
+  world.style.cssText+=";--label:216px;min-width:720px";
+  const x=()=>find('.gt-dot[data-agent-id="boss"]').getBoundingClientRect().left+3;
+  const left=()=>find(".gt-axis .gt-label").getBoundingClientRect().right;
+  const right=()=>scroll.getBoundingClientRect().left+scroll.clientWidth;
+  await frame(); await frame();
+  for (const edge of [left, right]) {
+    const target=edge()+(edge===left?6:-6);
+    scroll.scrollLeft+=x()-target;
+    await frame(); await frame(); await frame();
+    check(Math.abs(x()-target)<1,"horizontal fixture "+[x(),target,scroll.scrollLeft,scroll.clientWidth,scroll.scrollWidth,left(),right()]);
+    const routes=all(".gx-cmd .cl-glow");
+    check(routes.length===2,"both paths after scroll");
+    const offsets=routes.map(path=>{
+      const at=t=>path.getPointAtLength(path.getTotalLength()*t).matrixTransform(path.getScreenCTM()).x;
+      for(let i=0;i<=100;i++) check(at(i/100)>=left() && at(i/100)<=right(),"curve clipped by fixed column or viewport");
+      return at(.5)-x();
+    });
+    check(Math.abs(offsets[0]-offsets[1])>1,"separate at edge");
+  }
+  scroll.style.cssText=before;
+  world.style.cssText=original;
+  scroll.scrollLeft=0;
+  await frame(); await frame();
 };
 
 window.reassign = () => sendStaff([[4,{id:"p",mark:"working"}],

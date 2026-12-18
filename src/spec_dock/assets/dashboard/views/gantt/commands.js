@@ -67,7 +67,10 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
   const axis = world.querySelector(".gt-axis");
   const ceiling = axis.getBoundingClientRect().bottom-origin.top;
-  connectDots(model.links,dots,origin.width,ceiling);
+  const scroll = root.querySelector(".gt-scroll");
+  const visibleLeft = axis.querySelector(".gt-label").getBoundingClientRect().right-origin.left;
+  const visibleRight = scroll.getBoundingClientRect().left-origin.left+scroll.clientWidth;
+  connectDots(model.links,dots,origin.width,ceiling,visibleLeft,visibleRight);
   const html = layersHtml(model);
   const next = html.cmd + html.top + html.band;
   const changed = host.lastLayers !== next;
@@ -82,7 +85,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
 
 // Keep the graph model for membership, Unscoped and retained observations.
 // Only live dot-to-dot curves have the Gantt's fixed rise and column spacing.
-function connectDots(links, dots, width, ceiling) {
+function connectDots(links, dots, width, ceiling, visibleLeft, visibleRight) {
   const families = new Map();
   for (const link of links) {
     const a = dots.get(link.parent), b = dots.get(link.child);
@@ -103,7 +106,10 @@ function connectDots(links, dots, width, ceiling) {
     if (group.length===1 && Math.abs(group[0].a.x-group[0].b.x)>=0.01) continue;
     group.sort((a,b)=>a.link.child<b.link.child ? -1 : 1);
     group.forEach(({link,a,b,y},i)=>{
-      const left = Math.min(a.x,b.x), right = width-Math.max(a.x,b.x);
+      const lo = Math.min(a.x,b.x), hi = Math.max(a.x,b.x);
+      // If both dots are visible, keep the entire Bezier hull inside the exposed track.
+      const visible = lo>=visibleLeft && hi<=visibleRight;
+      const left = lo-(visible ? visibleLeft : 0), right = (visible ? visibleRight : width)-hi;
       const both = Math.min(left,right)>=20;
       const sign = (right>=left ? 1 : -1)*(both && i%2 ? -1 : 1);
       const room = sign>0 ? right : left;
