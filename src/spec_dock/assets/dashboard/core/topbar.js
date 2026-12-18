@@ -31,12 +31,15 @@ export function renderTop(target, mobileTabs, state) {
         ([view, path, label, icon]) =>
           `<a class="tab" role="tab" data-nav href="${esc(withEmbed(path, route.embed))}" aria-selected="${current === view}">${ic(icon)}<span>${label}</span></a>`,
       ).join("");
-  const items = (repositories || [])
-    .map(
-      (item) =>
-        `<li><a role="menuitem" href="${esc(item.path)}"${item.repository === repo ? ' aria-current="page"' : ""}>${ic("folder")}<span>${esc(item.owner)}/${esc(item.name)}</span></a></li>`,
-    )
-    .join("");
+  const previous = target.querySelector("#repo-menu");
+  const open = previous?.hidden === false;
+  const scrollTop = previous?.scrollTop;
+  const focused = open && previous.contains(document.activeElement) ? document.activeElement.href : null;
+  const links = (rows) => repositoryRows(rows).map(({ item, depth }) =>
+    repositoryLink(item.path, item.owner + "/" + item.name, depth, item.repository === repo)).join("");
+  const excluded = state.excludedRepositories || [];
+  const items = links(repositories || []) + (excluded.length
+    ? `<li class="repo-separator" role="separator">横断から外したリポジトリ</li>${links(excluded)}` : "");
   const name = repo ? repo.split("/").slice(1).join("/") : "すべてのリポジトリ";
   const snapshot = data?.snapshot;
   const age = snapshot?.age_seconds == null ? null : snapshot.age_seconds + Math.max(0, (performance.now() - (state.loadedAt || 0)) / 1000);
@@ -45,7 +48,7 @@ export function renderTop(target, mobileTabs, state) {
   target.innerHTML =
     `<span class="brand embed-hide"><a href="/" class="brand__link" aria-label="横断の概況"><span class="brand__mark">S</span><span class="brand__name">SpecDock</span></a></span>` +
     `<div class="repo embed-hide">` +
-    `<button type="button" class="repo-btn" id="repo-btn" aria-haspopup="menu" aria-expanded="false">${ic(repo ? "folder" : "globe")}<span>${esc(name)}</span>${ic("chevronDown")}</button>` +
+    `<button type="button" class="repo-btn" id="repo-btn" aria-controls="repo-menu" aria-haspopup="menu" aria-expanded="false">${ic(repo ? "folder" : "globe")}<span>${esc(name)}</span>${ic("chevronDown")}</button>` +
     `<ul class="repo-menu" id="repo-menu" role="menu" hidden><li><a role="menuitem" href="/">${ic("globe")}<span>すべてのリポジトリ</span></a></li>${items}</ul>` +
     `</div>` +
     (tabs ? `<nav class="tabs" role="tablist" aria-label="画面の切り替え">${tabs}</nav>` : "") +
@@ -62,21 +65,103 @@ export function renderTop(target, mobileTabs, state) {
   mobileTabs.hidden = !tabs;
   const button = target.querySelector("#repo-btn");
   const menu = target.querySelector("#repo-menu");
-  button.addEventListener("click", () => {
-    const open = menu.hidden;
-    menu.hidden = !open;
-    button.setAttribute("aria-expanded", String(open));
-  });
+  bindRepositoryMenu(button, menu);
+  if (open) {
+    showMenu(button, menu);
+    if (focused) {
+      const link = [...menu.querySelectorAll("a")].find((item) => item.href === focused);
+      (link || button).focus({ preventScroll: true });
+    }
+    menu.scrollTop = scrollTop;
+  }
 }
 
-// One listener for the page: a click outside the switcher closes its menu.
-document.addEventListener("click", (event) => {
-  const menu = document.getElementById("repo-menu");
-  if (menu && !menu.hidden && !event.target.closest(".repo")) {
-    menu.hidden = true;
-    document.getElementById("repo-btn")?.setAttribute("aria-expanded", "false");
+// The listing supplies only the nearest parent. A missing parent starts a new root.
+export function repositoryRows(items) {
+  const keys = new Set(items.map((item) => item.repository));
+  const children = new Map();
+  for (const item of items) {
+    const parent = keys.has(item.parent) ? item.parent : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(item);
   }
-});
+  const rows = [];
+  function visit(parent, depth) {
+    const siblings = children.get(parent) || [];
+    siblings.sort((a, b) => a.repository.localeCompare(b.repository));
+    for (const item of siblings) {
+      rows.push({ item, depth });
+      visit(item.repository, depth + 1);
+    }
+  }
+  visit(null, 0);
+  return rows;
+}
+
+export function repositoryLink(path, label, depth, current) {
+  return `<li><a role="menuitem" href="${esc(path)}" style="--depth:${depth}"${current ? ' aria-current="page"' : ""}>${ic("folder")}<span>${esc(label)}</span></a></li>`;
+}
+
+function positionMenu(button, menu) {
+  const rect = button.getBoundingClientRect();
+  menu.style.setProperty("--menu-left", rect.left + "px");
+  menu.style.setProperty("--menu-top", Math.min(rect.bottom + 6, innerHeight / 2) + "px");
+}
+
+function showMenu(button, menu) {
+  positionMenu(button, menu);
+  menu.hidden = false;
+  button.setAttribute("aria-expanded", "true");
+}
+
+function closeMenu(button, menu) {
+  menu.hidden = true;
+  button.setAttribute("aria-expanded", "false");
+}
+
+export function bindRepositoryMenu(button, menu) {
+  function open(last) {
+    showMenu(button, menu);
+    const links = menu.querySelectorAll("a");
+    links[last ? links.length - 1 : 0].focus();
+  }
+  button.addEventListener("click", () => menu.hidden ? open(false) : closeMenu(button, menu));
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) closeMenu(button, menu);
+  });
+  function onKey(event) {
+    if (event.key === "Escape" && !menu.hidden) {
+      closeMenu(button, menu);
+      button.focus();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const up = event.key === "ArrowUp";
+      if (event.target === button) open(up);
+      else {
+        const links = [...menu.querySelectorAll("a")];
+        const index = links.indexOf(event.target);
+        links[(index + (up ? -1 : 1) + links.length) % links.length].focus();
+      }
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  button.addEventListener("keydown", onKey);
+  menu.addEventListener("keydown", onKey);
+}
+
+function eachOpenMenu(action) {
+  for (const menu of document.querySelectorAll(".repo-menu:not([hidden])")) {
+    action(menu.previousElementSibling, menu);
+  }
+}
+function closeOutsideMenus(event) {
+  eachOpenMenu((button, menu) => {
+    if (!button.contains(event.target) && !menu.contains(event.target)) closeMenu(button, menu);
+  });
+}
+document.addEventListener("click", closeOutsideMenus);
+document.addEventListener("focusin", closeOutsideMenus);
+document.defaultView?.addEventListener("resize", () => eachOpenMenu(positionMenu));
 
 // The foreground `serve` keeps running after a package update (iss-00530); ask for a restart (iss-00535 R-05).
 export function restartNotice(server) {
