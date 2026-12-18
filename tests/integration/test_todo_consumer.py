@@ -16,8 +16,9 @@ import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 from uuid import UUID
+from zipfile import ZipFile
 
 import pytest
 
@@ -31,6 +32,7 @@ from tests.unit.application.test_dashboard_todos import put
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+LOCAL = build_opener(ProxyHandler({}))
 OLD = "42e65fb6d296ebf47fed87f65513da06cc3c2161"
 MAIN = "github.com/example/repo"
 OTHER = "github.com/example/other"
@@ -56,6 +58,23 @@ def build(work: Path, old: bool) -> Path:
     ).split()
     assert Path(origin).is_relative_to(venv) and wheel.name.startswith(f"spec_dock-{version}-")
     print("old" if old else "candidate", version, hashlib.sha256(wheel.read_bytes()).hexdigest(), wheel.stat().st_size)
+    # The console may accept loopback traffic, but must never initiate an external connection.
+    guard = Path(origin).parents[1] / "sitecustomize.py"
+    guard.write_text("""import sys
+from pathlib import Path
+
+def audit(event, args):
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        address = args[1] if event == "socket.connect" else args[0]
+        if isinstance(address, tuple):
+            address = address[0]
+        if address not in ("127.0.0.1", "::1", "localhost"):
+            with (Path.home() / "requests").open("a") as record:
+                print(event, address, file=record)
+            raise PermissionError(event)
+
+sys.addaudithook(audit)
+""")
     return venv / "bin/spec-dock"
 
 
@@ -110,7 +129,7 @@ class Consumer:
         payload = json.loads(proc.stdout)
         return payload if code else payload["data"]["result"]
 
-    def install(self, name: str) -> Path:
+    def install(self, name: str, upgrade: bool = False) -> Path:
         repo = self.root / name
         repo.mkdir()
 
@@ -120,7 +139,10 @@ class Consumer:
         git("init", "-q", "--initial-branch=main")
         git("config", "user.name", "Fixture")
         git("config", "user.email", "fixture@example.invalid")
-        self.call(repo, "installation", "init", str(repo), "--yes")
+        self.call(repo, "installation", "init", str(repo), "--yes", old=upgrade)
+        if upgrade:
+            update(self, repo)
+        assert_static(repo)
         git("add", "-A")
         git("commit", "-qm", "installed")
         remote = self.root / (name + ".git")
@@ -206,12 +228,14 @@ def snapshot(cat: Path) -> dict[Path, bytes]:
     }
 
 
+@pytest.mark.parametrize("upgrade", [False, True], ids=["new", "updated"])
 @pytest.mark.parametrize("width", [390, 1440])
-def test_consumer(tmp_path: Path, wheels: tuple[Path, Path], width: int) -> None:
+def test_consumer(tmp_path: Path, wheels: tuple[Path, Path], width: int, upgrade: bool) -> None:
     c = Consumer(tmp_path, wheels)
-    repo = c.install("repo")
+    repo = c.install("repo", upgrade)
     other = c.install("other")
     with servers(c) as (base, material):
+        distribution(c, repo, base)
         exercise(c, repo, other, width, base, material)
 
 
@@ -221,6 +245,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
     body = body.replace("iss-00042", "iss-00002").replace("https://example.com/notify/comparison", material)
     file.write_text(body)
     values = {"$BODY_FILE": str(file), "$DUE": "2d", "$SCOPE": "iss-00002"}
+    assert {arg for arg in args if "$" in arg} == values.keys()
     assert args.pop() == "--json"
     result = c.call(repo, "todo", "add", *(values.get(a, a) for a in args))
     initial = result["todo"]
@@ -240,6 +265,8 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
     original = json.loads(parent.read_bytes())
     original["future_field"] = "preserve"
     parent.write_text(json.dumps(original, ensure_ascii=False))
+    unrelated = put(cat, "t-zzzz" if key != "t-zzzz" else "t-yyyy", action="done")
+    saved = unrelated.read_bytes()
     untouched = snapshot(second)
     api = f"/api/v1/r/{MAIN}/todos/{key}"
     a, b, d = "甲\n最初", "乙\n訂正", "丙\n追記"
@@ -249,7 +276,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
         record = json.loads(parent.read_bytes())
         shown = c.call(repo, "todo", "show", key)
         ref = c.call(c.root, "todo", "show", f"example/repo/{key}")
-        with urlopen(base + api, timeout=10) as response:
+        with LOCAL.open(base + api, timeout=10) as response:
             detail = json.load(response)
         assert record["future_field"] == "preserve" and record["subtasks"] == initial["subtasks"]
         assert marker.read_text() == "package spec\n"
@@ -266,6 +293,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
         for item in (shown, ref, detail):
             assert item["todo"] == record and item["revision"] == shown["revision"]
             view = item["derived"]
+            assert view["collection_id"] == next((uid for _, _, uid in reversed(events) if uid), None)
             assert view["answer_state"] == state and view["blocking"] == (status != "done")
             assert view["answer_index"] == max(
                 (i for i, e in enumerate(history) if e["action"] in ("answered", "answer_edited")), default=None
@@ -281,7 +309,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
             assert (MAIN in rows) == (status == selected)
             if MAIN in rows:
                 assert rows[MAIN]["ref"] == shown["ref"] and rows[MAIN]["derived"] == shown["derived"]
-        assert snapshot(second) == untouched
+        assert unrelated.read_bytes() == saved and snapshot(second) == untouched
         browser(
             c,
             base,
@@ -364,7 +392,7 @@ def faults(c: Consumer, base: str, cat: Path, key: str, width: int, body: str) -
     wrong = put(cat, next(ids))
     before = snapshot(cat)
     route = f"/api/v1/r/{MAIN}/todos/{wrong.stem}"
-    with urlopen(base + route, timeout=10) as response:
+    with LOCAL.open(base + route, timeout=10) as response:
         version = json.load(response)["revision"]
     assert (
         post(
@@ -388,3 +416,104 @@ def faults(c: Consumer, base: str, cat: Path, key: str, width: int, body: str) -
     listing = c.call(c.root, "todo", "list", "--all-repositories", "--status", "answered")
     assert any(row["status"] == "unreadable" and row["problem"] for row in listing["repositories"])
     assert any(row["todo"]["id"] == old.stem for row in listing["items"])
+
+
+ASSETS = ROOT / "src/spec_dock/assets"
+
+
+def inventory(assets: Path) -> dict[str, Any]:
+    return {r["path"]: r for r in json.loads((assets / "static-inventory.json").read_bytes())["files"]}
+
+
+def assert_static(repo: Path) -> None:
+    for name, row in inventory(ASSETS).items():
+        data = (repo / name).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == row["sha256"], name
+        assert data == (ASSETS / row["source"]).read_bytes()
+
+
+def tree(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in root.rglob("*")
+        if ".git" not in p.relative_to(root).parts and p.is_file()
+    }
+
+
+def update(c: Consumer, repo: Path) -> None:
+    previous = inventory(c.old.parents[2] / "source/src/spec_dock/assets")
+    current = inventory(ASSETS)
+    assert previous.keys() == current.keys()
+    (repo / "notes.txt").write_text("利用者の記録")
+    before = tree(repo)
+    changed = {}
+    for name, row in current.items():
+        digest = hashlib.sha256(before[name]).hexdigest()
+        assert digest == previous[name]["sha256"]
+        if not row["init_only"] and digest != row["sha256"]:
+            assert digest in row["known_old_sha256"]
+            changed[name] = before[name]
+    backup = c.root / "backup"
+    args = ("installation", "update", "--target", str(repo))
+    plan = c.call(repo, *args, "--backup-dir", str(backup), "--dry-run")
+    assert changed and set(plan["planned_paths"]) == changed.keys()
+    assert tree(repo) == before and not backup.exists()
+    result = c.call(repo, *args, "--backup-dir", str(backup), "--yes")
+    assert result["backup_verified"] and result["restore_verified"]
+    assert set(result["changed_paths"]) == changed.keys() and tree(backup / "static") == changed
+    after = tree(repo)
+    assert after.keys() == before.keys() and {k for k in after if after[k] != before[k]} == changed.keys()
+    again = c.call(repo, *args, "--dry-run")
+    assert (
+        not again.get("planned_retired_paths")
+        and not again.get("planned_paths")
+        and not any(again[k] for k in ("created_paths", "changed_paths", "retired_paths"))
+    )
+    assert tree(repo) == after
+    print("backup", sorted(changed), "replan=0")
+
+
+def distribution(c: Consumer, repo: Path, base: str) -> None:
+    dashboard = ASSETS / "dashboard"
+    routes = {
+        "/assets/" + p.relative_to(dashboard).as_posix(): p for p in dashboard.rglob("*") if p.suffix in (".js", ".css")
+    }
+    vendor = ASSETS / "vendor"
+    manifest = json.loads((vendor / "manifest.json").read_bytes())
+    package = next(p for p in manifest["packages"] if p["name"] == "@plantuml/core")
+    assert (package["version"], package["license"]) == ("1.2026.6", "MIT")
+    for entry in manifest["files"]:
+        name = entry["path"]
+        if name.startswith("plantuml/"):
+            assert hashlib.sha256((vendor / name).read_bytes()).hexdigest() == entry["sha256"]
+            if name.endswith(".js"):
+                routes["/vendor/" + name] = vendor / name
+    marked = ASSETS / "spec_dock/design-system/vendor/marked.umd.js"
+    assert b"marked v18.0.14" in marked.read_bytes()
+    routes["/ds/vendor/marked.umd.js"] = marked
+    licenses = [vendor / package["directory"] / "LICENSE", marked.with_name("marked.LICENSE.md")]
+    copies = set(tree(repo).values())
+    sizes = []
+    for console in (c.old, c.cli):
+        (wheel,) = (console.parents[2] / "source/dist").glob("*.whl")
+        with ZipFile(wheel) as archive:
+            sizes.append((wheel.stat().st_size, sum(i.file_size for i in archive.infolist())))
+            if console == c.old:
+                continue
+            assert len(archive.namelist()) == len(set(archive.namelist()))
+            for p in licenses:
+                data = archive.read("spec_dock/assets/" + p.relative_to(ASSETS).as_posix())
+                assert data == p.read_bytes() and b"Permission is hereby granted" in data and b"MIT" in data
+            scripts = [archive.read(n) for n in archive.namelist() if n.endswith(".js")]
+            for url, path in routes.items():
+                data = path.read_bytes()
+                assert archive.read("spec_dock/assets/" + path.relative_to(ASSETS).as_posix()) == data
+                if path != marked:
+                    assert data not in copies
+                if path.name in ("plantuml.js", "viz-global.js", "marked.umd.js"):
+                    assert scripts.count(data) == 1
+                with LOCAL.open(base + url, timeout=10) as response:
+                    assert response.read() == data, url
+    print(
+        "compressed/expanded", sizes, "delta", tuple(b - a for a, b in zip(*sizes, strict=True)), "routes", len(routes)
+    )
