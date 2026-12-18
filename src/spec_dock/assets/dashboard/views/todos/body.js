@@ -434,7 +434,8 @@ function prohibited(source) {
   const grouped = /^[ \t]*\([a-z]\w*\)[ \t]*(?:--?>|\.\.>)[ \t]*\([a-z]\w*\)[ \t]*:/i;
   const ordinary = /^(?:[\p{L}\p{N} \t_.,:!-]|<<include>>|@(?:start|end))*$/iu;
   const betweenWords = /(?<=[\p{L}\p{N}][ \t]+)![ \t]+[a-zA-Z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ーｰ]+(?=[ \t.,:-]|$)/uy;
-  const directive = /![ \t]*(?:include\w*|import|define\w*|enddefinelong|undef|pragma|theme|if|ifdef|ifndef|else|elseif|endif|while|endwhile|foreach|endfor|endforeach|function|endfunction|procedure|endprocedure|return|local|global|assert|log|dump_memory|unquoted|startsub|endsub|exit)\b/i;
+  // Keep literal directives blocked even mid-word, but preserve punctuation like "Done! Exit".
+  const directive = /!(?:include\w*|import|define\w*)\b|(?:^|[\s:])![ \t]*(?:include\w*|import|define\w*|enddefinelong|undef|pragma|theme|if|ifdef|ifndef|else|elseif|endif|while|endwhile|foreach|endfor|endforeach|function|endfunction|procedure|endprocedure|return|local|global|assert|log|dump_memory|unquoted|startsub|endsub|exit)\b/i;
   if (directive.test(source)) return true;
   // Only these four legacy matches can qualify for an exception. Check the entire line.
   for (const line of source.split(/\r?\n/)) {

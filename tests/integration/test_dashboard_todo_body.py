@@ -316,6 +316,10 @@ def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
             ]
         ),
         "\tOrder_2-->Auth9:\tmetadata: metadata: A@startnote x@endnote 語 ! word ! 次",
+        "Alice -> Bob: Done! Exit now",
+        "Alice -> Bob: Warning! If it fails, retry",
+        "note right of Alice: Saved! Return to menu",
+        "title Hello! Log in",
         "(Login) ..> (Auth) : <<include>>",
         "A -> B: <<include>> <<include>>\nB --> A: word ! reply",
     ]
@@ -330,6 +334,9 @@ def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
                 "!foreach x",
                 "!function f",
                 "ok:!pragma x",
+                "x!includeurl y",
+                "x!define X",
+                "Done ! Exit now",
             ]
         ),
         *(
