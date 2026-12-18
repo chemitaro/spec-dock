@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
@@ -25,20 +25,47 @@ const child = spawn(
     "--disable-extensions",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     "--user-data-dir=" + profile,
-    "--remote-debugging-port=0",
+    "--remote-debugging-pipe",
     "about:blank",
   ],
-  { stdio: "ignore" }
+  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }
 );
-let endpoint;
-for (let i = 0; i < 200 && !endpoint; i++) {
-  await sleep(50);
-  try {
-    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
-    endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
-  } catch {}
+// CDP pipes are available from spawn, including while the first command is stalled.
+const [, , , commands, replies] = child.stdio;
+let closed = false;
+const finished = new Promise((resolve) => {
+  child.once("error", (error) => console.error(error));
+  child.once("close", () => {
+    closed = true;
+    resolve();
+  });
+});
+let closing;
+async function cleanup() {
+  outer?.close();
+  if (!closed && commands.writable) {
+    commands.end(JSON.stringify({ id: ++serial, method: "Browser.close" }) + "\0");
+  }
+  // The scenario deadline may already have fired. Never signal Chrome or remove a live profile.
+  const closeDeadline = setTimeout(() => {
+    writeSync(2, `Browser.close timeout pid=${child.pid} profile=${profile}\n`);
+    process.exit(3);
+  }, Number(process.env.TODO_CLOSE_MS || 15000));
+  await finished;
+  clearTimeout(closeDeadline);
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
 }
-await once(endpoint, "open");
+function stop() {
+  closing ??= cleanup();
+  return closing;
+}
+async function abortRun() {
+  console.error("Browser scenario interrupted or timed out");
+  await stop();
+  process.exit(1);
+}
+const deadline = setTimeout(abortRun, Number(process.env.TODO_TIMEOUT_MS || 100000));
+process.once("SIGTERM", abortRun);
 let serial = 0,
   page,
   frame,
@@ -56,14 +83,31 @@ function send(method, params = {}, sessionId = page) {
     setTimeout(() => {
       if (pending.has(id)) reject(Error(method + " timeout"));
     }, 25000).unref();
-    endpoint.send(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }));
+    if (closed || closing || !commands.writable) return reject(Error("Browser disconnected"));
+    commands.write(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }) + "\0");
   });
 }
-endpoint.onmessage = ({ data: line }) => {
+function disconnected() {
+  for (const call of pending.values()) call.reject(Error("Browser disconnected"));
+  pending.clear();
+}
+commands.on("error", disconnected);
+replies.on("error", disconnected);
+replies.on("end", disconnected);
+finished.then(disconnected);
+let buffer = "";
+replies.setEncoding("utf8");
+replies.on("data", (chunk) => {
+  const messages = (buffer + chunk).split("\0");
+  buffer = messages.pop();
+  for (const message of messages) receive(message);
+});
+function receive(line) {
   const { id, result, error, method, params: p, sessionId: s } = JSON.parse(line);
   if (id) {
     const call = pending.get(id);
     pending.delete(id);
+    if (!call) return;
     if (error) call.reject(Error(error.message));
     else call.resolve(result);
   } else if (method === "Target.attachedToTarget") {
@@ -85,7 +129,7 @@ endpoint.onmessage = ({ data: line }) => {
     errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
   else if (method === "Runtime.bindingCalled") violations.push(JSON.parse(p.payload));
   else if (method === "Fetch.requestPaused") intercept(p, s);
-};
+}
 const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 async function setup(s, info) {
   if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
@@ -149,7 +193,21 @@ async function setup(s, info) {
 let missing = "";
 function intercept(p, s) {
   const { url, method } = p.request;
+  if (scenario === "consumer" && s === page && url === base + "/api/v1" + path + "/" + data.id + "/answer") {
+    if (p.responseStatusCode) {
+      data.responses.push(p.responseStatusCode);
+      if (data.mode === "lost") return send("Fetch.failRequest", {requestId:p.requestId,errorReason:"Failed"},s);
+      return send("Fetch.continueResponse",{requestId:p.requestId},s);
+    }
+    if (method === "POST") {
+      requests.push([method,url]);
+      return send("Fetch.continueRequest",{requestId:p.requestId,interceptResponse:true},s);
+    }
+  }
   requests.push([method, url]);
+  if (scenario === "consumer" && data.mode === "race" && [...popups.values()].includes(s) && url.startsWith(base + "/") &&
+      (method === "GET" || url.endsWith("/seen") || url.endsWith("/answer")))
+    return send("Fetch.continueRequest",{requestId:p.requestId},s);
   if ([...popups.values()].includes(s)) {
     if (method === "GET" && url === allowedMaterial) {
       allowedMaterial = null;
@@ -300,6 +358,13 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "consumer") {
+    data.responses = [];
+    const { exercise } = await import("./todo-consumer.mjs");
+    await exercise(data, {go, path, viewport, openDetail, until, evaluate, send, sleep, requests,
+      inside: expression => evaluate(expression, frame),
+      allow: url => { allowedMaterial = url; }, popups});
+  }
   if (scenario === "framed" || scenario === "subtask") {
     await openDetail(data + (embedded ? "" : ".1"));
     await until("document.querySelector('.td-answer a')");
@@ -1190,7 +1255,7 @@ try {
     assert.deepEqual(resources.filter(url => !expected.includes(url)), []);
   }
   assert.deepEqual(errors, []);
-  if (scenario === "narrow")
+  if (["narrow","consumer"].includes(scenario))
     assert(
       violations.every(
         ([rule, uri, source]) =>
@@ -1198,17 +1263,13 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing", "filter"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
   throw e;
 } finally {
-  const exit = once(child, "exit");
-
-  await send("Browser.close", {}, null).catch(() => {});
-  outer?.close();
-  endpoint.close();
-  await exit;
-  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  await stop();
+  clearTimeout(deadline);
+  process.off("SIGTERM", abortRun);
 }

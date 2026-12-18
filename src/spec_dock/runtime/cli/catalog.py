@@ -189,7 +189,7 @@ HELP_EFFECTS: dict[str, str] = {
     "canonical unregister": "Remove only a retired checkout’s registration and sync state.",
     "canonical remove": "Remove this clone's catalog, links and sync registration after confirming nothing is unsaved.",
     "dashboard summary": "Read one repository's dashboard summary (specdock.dashboard-summary/v1), with its human-task counts, from local files; no changes.",
-    "dashboard serve": "Serve the read-only dashboard of every shown registered repository in the foreground until Ctrl-C or SIGTERM.",
+    "dashboard serve": "Serve the dashboard of every shown registered repository in the foreground until Ctrl-C or SIGTERM.",
     "dashboard hide": "Mark one repository hidden from the dashboard; the periodic sync continues.",
     "dashboard show": "Remove the hidden mark of one repository; the dashboard settings may still hide it.",
     "dashboard list": "List the registered repositories, whether each is shown or hidden and why (mark, settings and their source), and the server URL; no changes.",
@@ -1009,11 +1009,12 @@ def _help_spec(leaf: str) -> HelpSpec:
         )
         writes = (
             "<state root>/dashboard/server.lock (held while running), server.json (removed on stop) and"
-            " seen.json when a dashboard page records what was seen."
+            " seen.json when a dashboard page records what was seen. The standalone parent detail saves submitted"
+            " parent answers in the selected catalog under todos/."
         )
         does_not = (
-            "Does not contact GitHub or the network, write the catalog, the repository or the registry, change"
-            " the Tailscale configuration, or listen on 0.0.0.0."
+            "Does not contact GitHub or the network, write repository files outside the catalog,"
+            " modify the registry, change the Tailscale configuration, or listen on 0.0.0.0."
         )
         json_data = (
             "On stop: already_running=false, stopped, urls {local, tailscale}, repositories. When a server already"
