@@ -36,7 +36,11 @@ def test_the_only_task_write_is_a_parent_answer() -> None:
     for path in (VIEWS / "todos.js", VIEWS / "todos" / "logic.js", ASSETS / "core" / "api.js"):
         text = path.read_text()
         assert not re.search(r"https?://(?!x\")", text.replace("^https?:\\/\\/", "")), path
-        assert "<button" not in text or path.name == "api.js", path  # no buttons: nothing to complete or snooze
+        if path.name != "api.js":
+            # The list has only a menu trigger, never a completion or snooze action.
+            buttons = re.findall(r"<button[^>]*>", text)
+            assert len(buttons) == (1 if path.name == "todos.js" else 0)
+            assert all('type="button"' in tag and 'id="td-repo-btn"' in tag for tag in buttons)
     api = (ASSETS / "core" / "api.js").read_text()
     tail = api[api.index("// The human tasks") :]
     assert tail.count("method:") == 1 and 'method: "POST"' in tail

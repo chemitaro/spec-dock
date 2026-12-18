@@ -3,6 +3,7 @@
 // コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
 import { answerEvent, answerHistory, answerNotice, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
+import { bindRepositoryMenu, repositoryLink, repositoryRows } from "../core/topbar.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
 import { emptyState, newTabLink } from "./_shared/parts.js";
@@ -244,13 +245,22 @@ function rowProblems(rows) {
   return notes.join("");
 }
 
+function repositoryFilter(ctx, rows, selected) {
+  const parents = new Map(ctx.repositories.map((item) => [item.repository, item.parent]));
+  const choices = repositoryRows(rows.filter((row) => row.repository).map(({ repository }) =>
+    ({ repository, parent: parents.get(repository) })));
+  const href = (key) => ctx.href(withParam(ctx.route.path, "repo", key));
+  const label = selected ? repoName(selected) : `すべて（${choices.length}件）`;
+  const items = choices.map(({ item, depth }) =>
+    repositoryLink(href(item.repository), repoName(item.repository), depth, selected === item.repository)).join("");
+  return `<div class="td-repo"><button type="button" class="repo-btn" id="td-repo-btn" aria-controls="td-repo-menu" aria-haspopup="menu" aria-expanded="false"><span>リポジトリ：${esc(label)}</span>${ic("chevronDown")}</button>` +
+    `<ul class="repo-menu" id="td-repo-menu" role="menu" hidden><li><a role="menuitem" href="${esc(href(null))}"${selected ? "" : ' aria-current="page"'}>${ic("globe")}<span>すべて</span></a></li>${items}</ul></div>`;
+}
+
 function controls(ctx, items, rows, options) {
   const path = ctx.route.path;
   const link = (name, value, label, on) => `<a role="button" data-nav href="${esc(ctx.href(withParam(path, name, on ? null : value)))}" aria-pressed="${on}">${label}</a>`;
-  const repos = ctx.repository ? [] : (rows || []).map((row) => row.repository).filter(Boolean);
-  const repoSeg = repos.length > 1
-    ? `<span class="sd-seg" role="group" aria-label="リポジトリ"><a role="button" data-nav href="${esc(ctx.href(withParam(path, "repo", null)))}" aria-pressed="${!options.repo}">すべて</a>${repos.map((repo) => link("repo", repo, esc(repoName(repo)), options.repo === repo)).join("")}</span>`
-    : "";
+  const repoSeg = ctx.repository ? "" : repositoryFilter(ctx, rows, options.repo);
   const kinds = kindsOf(items);
   const kindSeg = kinds.length > 1 || options.kind
     ? `<span class="sd-seg" role="group" aria-label="種類"><a role="button" data-nav href="${esc(ctx.href(withParam(path, "kind", null)))}" aria-pressed="${!options.kind}">すべて</a>${kinds.map((kind) => link("kind", kind, esc(KIND_WORDS[kind]), options.kind === kind)).join("")}</span>`
@@ -479,6 +489,8 @@ function draw(root, ctx) {
     root.innerHTML = `<div class="sd-page td-page">${content}</div>`;
     S.page = root.firstElementChild;
     S.page.addEventListener("click", carryFilters);
+    const filter = S.page.querySelector("#td-repo-btn");
+    if (filter) bindRepositoryMenu(filter, S.page.querySelector("#td-repo-menu"));
   }
   drawNext();
   const slot = root.querySelector(".td-body");
