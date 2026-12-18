@@ -22,6 +22,8 @@ def pair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capture
 class InterruptedGit:
     """Substitute only the selected Popen, without starting a real mutation."""
 
+    stdout = stderr = None
+
     def __init__(self, argv: tuple[str, ...], *, forced: bool = False) -> None:
         self.args = argv
         self.returncode: int | None = None
@@ -260,6 +262,7 @@ def test_timeout_log_routes(
     if route == "baseline":
         (catalog_state_dir(pair.state_root, catalog) / "state.json").unlink()
     forced = route == "save"
+    pushes = interrupt(monkeypatch, "push") if route in {"forward", "adopt"} and not ordinary else []
     calls = interrupt(monkeypatch, command, forced=forced, ordinary=ordinary)
     item = catalog_result(pair.sync(pair.a)[1])
     assert len(calls) == 1
@@ -267,6 +270,7 @@ def test_timeout_log_routes(
         assert calls[0].returncode == 128
         assert "timed_out=true" not in (pair.state_root / "canonical-sync.log").read_text()
         return
+    assert not pushes
     assert (item["error"]["code"] if item["error"] else None) == code
     if route in {"forward", "adopt"}:
         assert "timed out" in item["error"]["message"] and "unknown" in item["error"]["message"]
@@ -353,3 +357,41 @@ def test_log_failure_keeps_git_error(pair: SyncPair, monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(canonical_sync, "append_log", unavailable)
     interrupt(monkeypatch, "reset")
     assert catalog_result(pair.sync(pair.a)[1])["error"]["code"] == "GIT_FAILED"
+
+
+@pytest.mark.parametrize("registered_first", [False, True])
+def test_same_catalog_contention(pair: SyncPair, monkeypatch: pytest.MonkeyPatch, registered_first: bool) -> None:
+    import os
+
+    from spec_dock.runtime.infra import canonical_git
+
+    assert pair.run(pair.a, "canonical", "link")[0] == 0
+    catalog = pair.catalog(pair.a)
+    admin = canonical_git.read_gitdir(catalog)
+    assert admin is not None
+    lock = admin / "index.lock"
+    note = pair.write(pair.a, "note.md", "pending")
+    pair.advance(31)
+    index = (admin / "index").read_bytes()
+    head = git(catalog, "rev-parse", "HEAD")
+    first, second = (("--registered",), ()) if registered_first else ((), ("--registered",))
+    original = canonical_git.operation_in_progress
+    contenders = []
+
+    def overlap(directory: Path) -> str | None:
+        # Enter the other CLI while the first cycle is inspecting this very lock.
+        monkeypatch.setattr(canonical_git, "operation_in_progress", original)
+        contenders.append(catalog_result(pair.sync(pair.a, *second)[1]))
+        return original(directory)
+
+    monkeypatch.setattr(canonical_git, "operation_in_progress", overlap)
+    with lock.open("xb") as owner:
+        owner.write(b"busy")
+        owner.flush()
+        result = catalog_result(pair.sync(pair.a, *first)[1])
+        assert result["error"]["code"] == "CANONICAL_GIT_IN_PROGRESS"
+        (other,) = contenders
+        assert other["result"] == "skipped" and other["skipped_reason"] == "cycle_busy"
+        assert os.path.samestat(os.fstat(owner.fileno()), lock.lstat()) and lock.read_bytes() == b"busy"
+        assert (admin / "index").read_bytes() == index and git(catalog, "rev-parse", "HEAD") == head
+        assert note.read_text() == "pending"

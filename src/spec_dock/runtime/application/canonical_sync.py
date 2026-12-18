@@ -699,7 +699,7 @@ def _merge(run: _Run) -> None:
                 f"Git {mode} timed out. The result is unknown.",
                 "Check spec-dock canonical status and the sync log before taking action.",
             )
-            return
+            raise _Stop from error
         message = error.stderr.decode("utf-8", errors="replace").strip()
         run.fail(CANONICAL_SYNC_BLOCKED, message or "the merge would overwrite local files", SYNC_BLOCKED_NEXT_STEP)
         return

@@ -334,7 +334,7 @@ def test_timeout_lets_git_release_the_real_index(repo: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("mode", ["ignore", "late", "pipes"])
+@pytest.mark.parametrize("mode", ["ignore", "late", "pipes", "closed"])
 def test_timeout_reaps_only_git_and_keeps_partial_output(tmp_path: Path, mode: str) -> None:
     import os
     import time
@@ -348,10 +348,11 @@ def test_timeout_reaps_only_git_and_keeps_partial_output(tmp_path: Path, mode: s
         "def finish(*args):\n"
         "    os.write(2, b'late')\n"
         "    sys.exit(0)\n"
-        "signal.signal(signal.SIGTERM, signal.SIG_IGN if mode == 'ignore' else finish)\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN if mode in ('ignore', 'closed') else finish)\n"
         f"open({str(pid)!r}, 'a').write(str(os.getpid()))\n"
         "os.write(1, sys.stdin.buffer.read())\n"
         "os.write(2, b'early')\n"
+        "if mode == 'closed': os.close(1); os.close(2)\n"
         "if mode == 'pipes':\n"
         "    if os.fork(): sys.exit(0)\n"
         "    time.sleep(4)\n"

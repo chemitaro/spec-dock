@@ -214,7 +214,17 @@ def _execute(
                         child.kill()
                         forced = True
                     child.wait()
-                    stdout, stderr = last.output or error.output or b"", last.stderr or error.stderr or b""
+                    # A timeout in wait() after EOF omits the buffers from TimeoutExpired.
+                    # Only finish communicate when no descendant can still hold either pipe open.
+                    if (
+                        child.stdout is not None
+                        and child.stdout.closed
+                        and child.stderr is not None
+                        and child.stderr.closed
+                    ):
+                        stdout, stderr = child.communicate()
+                    else:
+                        stdout, stderr = last.output or error.output or b"", last.stderr or error.stderr or b""
                 sink = _timeout_sink.get()
                 if sink is not None:
                     sink(GitTimeout(_operation(args), timeout, time.monotonic() - started, forced))
