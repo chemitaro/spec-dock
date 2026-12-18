@@ -54,3 +54,8 @@ scope check valid、エラー・警告・所見なし。基点 132c1013d24f5dc09
 ## Phase B 実装開始（S-01、S-02）
 
 統括の回答 msg_c71f88faf432 により、実装セッションの通常運用として計画の low より高い gpt-6.3-astra medium を使用。計画は変更しない。基点 132c1013d24f5dc09d2b324e9b73e1cfbe84440d は clean、第2回の CUE 3点の SHA-256 と一致。S-03 は別の UI 担当、S-04 と最終全件確認はその後の再派遣で行う。
+
+### S-01 572e7dcd64e5f628d2b8b6fcacfd5622eff721a2
+
+全試験で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 make lint 0、uv run pytest tests/ 0（6848 passed, 7 skipped、4862.06秒）。ログ .workbench/implement/iss-00832/start.md。
+送信元 CLI、専用ファイル、宛先と送信元の許可形式、固定 argv と2秒制限を追加。Red は uv run pytest tests/cli_runtime/test_dashboard_sender.py -q が1（未登録）、uv run pytest tests/unit/infra/test_orca_handoff.py -q が2（未実装）。両者の初回結合は1、dry-run 共通項目を許容し指定の2項目を検査。Green は uv run pytest -q tests/cli_runtime/test_dashboard_sender.py tests/unit/infra/test_orca_handoff.py tests/unit/commands/test_issue765_routes.py tests/cli_runtime/test_{cli_vnext_contract,help_completion_vnext,issue440_schema3_stops,issue440_g1_contract,issue436_every_command}.py --tb=short が0（148 passed, 7 skipped）。変更18ファイルの uv run ruff check、uv run ruff format --check、uv run mypy は0。配布文書の87件目と版の確認表 independent、配布・consumer 照合は S-03、S-04 で確認。
