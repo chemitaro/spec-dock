@@ -14,8 +14,16 @@ from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import put
 
 
+def test_issue819_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_dashboard(tmp_path, monkeypatch, 14, "issue819")
+
+
 @pytest.mark.parametrize("count", [14, 9])
 def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    run_dashboard(tmp_path, monkeypatch, count, "issue818")
+
+
+def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, case: str) -> None:
     isolate_user_state(monkeypatch, tmp_path)
     node = shutil.which("node")
     chrome = (
@@ -35,11 +43,18 @@ def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coun
         write_snapshot(state, sample(key))
     server = DashboardServer(state, port=0, probe=Probe(None))
     server.site.now = lambda: NOW
+    copy = tmp_path / "other"
+    shutil.copytree(state, copy)
     server.start()
+    other = DashboardServer(copy, port=0, probe=Probe(None))
+    other.start()
     try:
         script = Path(__file__).parents[1] / "browser" / "repositories.mjs"
         subprocess.run(
-            [node, str(script), chrome, f"http://127.0.0.1:{server.port}", str(count)], check=True, timeout=90
+            [node, str(script), chrome, f"http://127.0.0.1:{server.port}", str(count), case,
+             f"http://127.0.0.1:{other.port}"],
+            check=True, timeout=90,
         )
     finally:
+        other.stop()
         server.stop()

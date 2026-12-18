@@ -358,6 +358,7 @@ SCREEN_FILES = (
     "core/api.js",
     "core/embed.js",
     "core/route.js",
+    "core/repositories.js",
     "core/topbar.js",
     "core/ui.js",
     "views/index.js",

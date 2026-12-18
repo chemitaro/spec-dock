@@ -12,14 +12,17 @@ const results = new Map(); // repository -> {structure, failure, loadedAt}
 let timer = null;
 let mounted = null; // {root, ctx}
 let loading = null;
+let generation = 0;
 
-async function load(repositories) {
+async function load(repositories, token) {
   await Promise.all(
     repositories.map(async (item) => {
       try {
         const structure = await api.structure(item.repository, null);
+        if (token !== generation) return;
         results.set(item.repository, { structure, failure: null, loadedAt: performance.now() });
       } catch (error) {
+        if (token !== generation) return;
         results.set(item.repository, { structure: null, failure: error.message, loadedAt: performance.now() });
       }
       if (mounted) draw(mounted.root, mounted.ctx); // draw each card as soon as it arrives
@@ -29,8 +32,9 @@ async function load(repositories) {
 
 function refresh(ctx) {
   if (loading) return loading;
-  loading = load(ctx.repositories).finally(() => {
-    loading = null;
+  const token = generation;
+  loading = load(ctx.repositories, token).finally(() => {
+    if (token === generation) loading = null;
   });
   return loading;
 }
@@ -139,6 +143,9 @@ export default {
   dispose() {
     clearInterval(timer);
     timer = null;
+    generation++;
+    loading = null;
+    results.clear();
     mounted = null;
   },
 };

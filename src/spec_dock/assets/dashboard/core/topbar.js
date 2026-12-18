@@ -31,6 +31,9 @@ export function renderTop(target, mobileTabs, state) {
         ([view, path, label, icon]) =>
           `<a class="tab" role="tab" data-nav href="${esc(withEmbed(path, route.embed))}" aria-selected="${current === view}">${ic(icon)}<span>${label}</span></a>`,
       ).join("");
+  const filter = !repo && state.projection;
+  const panel = filter ? target.querySelector("#repo-panel") : null;
+  const focus = panel?.contains(document.activeElement) && document.activeElement;
   const previous = target.querySelector("#repo-menu");
   const open = previous?.hidden === false;
   const scrollTop = previous?.scrollTop;
@@ -53,6 +56,7 @@ export function renderTop(target, mobileTabs, state) {
     `</div>` +
     (tabs ? `<nav class="tabs" role="tablist" aria-label="画面の切り替え">${tabs}</nav>` : "") +
     `<div class="top__right">` +
+    (filter ? '<button id="repo-filter" aria-label="表示するリポジトリ" aria-controls="repo-panel"></button>' : "") +
     `<div class="search-slot" id="search-slot"></div>` +
     (repo
       ? `<span class="iconbtn changes" title="前回見たときからの変化" aria-label="前回から変化 ${changes}件">${ic("bell")}${changes ? `<span class="num">${changes}</span>` : ""}</span>`
@@ -61,6 +65,7 @@ export function renderTop(target, mobileTabs, state) {
       ? `<span class="status"${stale ? ' data-state="stale"' : ""} title="GitHub から構造を取得した時刻${snapshot?.fetched_at ? `：${esc(snapshot.fetched_at)}` : ""}"><span>${snapshot?.fetched_at ? esc(ago(age)) : "取得なし"}<span class="status__w">に取得</span></span></span>`
       : "") +
     `</div>`;
+  if (filter) renderFilter(target, state, panel, focus);
   mobileTabs.innerHTML = tabs;
   mobileTabs.hidden = !tabs;
   const button = target.querySelector("#repo-btn");
@@ -190,3 +195,79 @@ export function renderNotices(target, data, error, server) {
     .join("");
   target.hidden = notices.length === 0;
 }
+
+// Retain the controls across projections so a check never interrupts typing or scrolling.
+function filterPanel(state) {
+  const panel = document.createElement("section");
+  panel.id = "repo-panel";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "表示するリポジトリ");
+  panel.innerHTML = `<strong>表示するリポジトリ <span id="repo-count"></span></strong>
+    <input type="search" id="repo-search" aria-label="名前で検索" placeholder="名前で検索">
+    <div><button id="repo-all">すべて選ぶ</button> <button id="repo-none">すべて外す</button></div>
+    <div id="repo-choices"></div>`;
+  const search = panel.querySelector("#repo-search");
+  search.oninput = () => {
+    for (const label of panel.querySelectorAll("label")) {
+      label.hidden = !label.textContent.toLowerCase().includes(search.value.toLowerCase());
+    }
+  };
+  panel.querySelector("#repo-all").onclick = () => state.choose(true);
+  panel.querySelector("#repo-none").onclick = () => state.choose(false);
+  panel.onchange = ({ target }) => {
+    if (target.type === "checkbox") state.choose(target.checked, target.value);
+  };
+  panel.onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    panel.hidden = true;
+    const button = document.getElementById("repo-filter");
+    button.setAttribute("aria-expanded", "false");
+    button.focus();
+  };
+  return panel;
+}
+
+function renderFilter(target, state, panel, focus) {
+  const { all, count, total, keys } = state.projection;
+  const button = target.querySelector("#repo-filter");
+  const filtered = count < total;
+  button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 4h20l-8 9v6l-4 2v-8Z"/></svg>` +
+    (filtered ? `${count}/${total}` : "");
+  button.disabled = !total;
+  panel ??= filterPanel(state);
+  if (!total) panel.hidden = true;
+  button.after(panel);
+  button.setAttribute("aria-expanded", String(!panel.hidden));
+  button.onclick = () => {
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) panel.querySelector("input").focus();
+  };
+  panel.querySelector("#repo-count").textContent = `${count}/${total}`;
+  const choices = panel.querySelector("#repo-choices");
+  const signature = JSON.stringify(all.map(({ repository, parent }) => [repository, parent]));
+  if (choices.dataset.list !== signature) {
+    choices.dataset.list = signature;
+    choices.innerHTML = repositoryRows(all).map(({ item, depth }) =>
+      `<label style="--depth:${depth}"><input type="checkbox" value="${esc(item.repository)}"><span>${esc(item.owner + "/" + item.name)}</span></label>`).join("");
+    panel.querySelector("#repo-search").oninput();
+  }
+  for (const box of choices.querySelectorAll("input")) box.checked = keys.has(box.value);
+  if (focus && !panel.hidden) {
+    const next = focus.isConnected ? focus : [...choices.querySelectorAll("input")].find((box) => box.value === focus.value);
+    (next || panel.querySelector("input")).focus({ preventScroll: true });
+  }
+}
+
+function dismissFilter(event) {
+  const panel = document.getElementById("repo-panel");
+  const button = document.getElementById("repo-filter");
+  if (panel && !panel.hidden && !event.composedPath().includes(panel) && !event.composedPath().includes(button)) {
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+document.addEventListener("pointerdown", dismissFilter);
+document.addEventListener("focusin", dismissFilter);
