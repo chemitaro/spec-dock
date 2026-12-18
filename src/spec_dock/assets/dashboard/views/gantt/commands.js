@@ -44,7 +44,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   const width = Math.max(300,world.clientWidth-left-16);
   const height = items.length ? bandRowHeight(items,{lead,width})+32 : 0;
   spacer.style.height = String(height)+"px";
-  const origin = world.getBoundingClientRect(), spots = new Map();
+  const origin = world.getBoundingClientRect(), spots = new Map(), dots = new Map();
   for (const n of byKey.values()) {
     const el = elements.get(n.id);
     const r = measure(el.querySelector(".gt-end"), origin);
@@ -54,6 +54,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
       const r = measure(dot,origin), id = dot.dataset.agentId;
       const node = {id,type:"box",x1:r.x,y1:r.y,x2:r.x+r.w,y2:r.y+r.h};
       nodes.push(node);
+      dots.set(id,{x:r.x+r.w/2,y:r.y});
       spots.set(node,[{id,...r}]);
       places.set(id,{kind:"mark",node});
     }
@@ -64,6 +65,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   const selectedPairs = placed.pairs.filter(({parent,child})=>members.has(parent.id) || members.has(child.id));
   const model = commandModel({pairs:selectedPairs,places,layout:{nodes,width:origin.width,height:origin.height},
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
+  connectDots(model.links,dots,origin.width);
   const html = layersHtml(model);
   const next = html.cmd + html.top + html.band;
   const changed = host.lastLayers !== next;
@@ -74,4 +76,35 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   // The band skeleton does not encode activity. Cache rendered marks by slot instead.
   paintBandMarks(host.querySelector(".gx-band"),model,ctx.orca.marks(),host.markCache ??= new WeakMap());
   if (changed) motion.watch(host);
+}
+
+// Keep the graph model for membership, Unscoped and retained observations.
+// Only live dot-to-dot curves have the Gantt's fixed rise and column spacing.
+function connectDots(links, dots, width) {
+  const vertical = new Map();
+  for (const link of links) {
+    const a = dots.get(link.parent), b = dots.get(link.child);
+    if (!a || !b) continue;
+    const top = Math.min(a.y,b.y);
+    const y = top===0 && a.y===b.y ? 12 : Math.max(0,top-(Math.abs(a.y-b.y)<60 ? 22 : 34));
+    link.from = a;
+    link.to = b;
+    link.d = `M ${a.x} ${a.y} C ${a.x} ${y} ${b.x} ${y} ${b.x} ${b.y}`;
+    if (Math.abs(a.x-b.x)>=0.01) continue;
+    if (!vertical.has(link.parent)) vertical.set(link.parent,[]);
+    vertical.get(link.parent).push({link,a,b,y});
+  }
+  for (const group of vertical.values()) {
+    group.sort((a,b)=>a.link.child<b.link.child ? -1 : 1);
+    group.forEach(({link,a,b,y},i)=>{
+      const left = Math.min(a.x,b.x), right = width-Math.max(a.x,b.x);
+      const both = Math.min(left,right)>=20;
+      const sign = (right>=left ? 1 : -1)*(both && i%2 ? -1 : 1);
+      const room = sign>0 ? right : left;
+      const rank = both ? Math.floor(i/2) : i;
+      const count = both ? Math.ceil(group.length/2) : group.length;
+      const shift = sign*Math.min(22+rank*10,room*(rank+1)/(count+1));
+      link.d = `M ${a.x} ${a.y} C ${a.x+shift} ${y} ${b.x+shift} ${y} ${b.x} ${b.y}`;
+    });
+  }
 }

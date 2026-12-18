@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { Element, install, json, settle } from "./fake_dom.mjs";
+import { Element, hooks, install, json, settle } from "./fake_dom.mjs";
 
 const examples = JSON.parse(readFileSync(0, "utf8"));
 const { band } = examples;
@@ -40,6 +40,8 @@ assert.equal(root.querySelector("[data-help]")?.textContent,"?");
 assert.equal(root.querySelectorAll(".gt-legend").length,0);
 await click("[data-help]");
 assert.equal(root.querySelectorAll(".gt-sample").length,4);
+assert.equal(root.querySelectorAll(".gt-help [data-mark]").length,6);
+assert.match(root.querySelector(".gt-help").textContent,/許可待ち.*入力待ち/);
 root.dispatch("keydown",{key:"Escape"});
 assert.equal(root.querySelector("[data-help]").getAttribute("aria-expanded"),"false");
 assert.equal(root.querySelectorAll("[data-act=\"range\"]").length,6);
@@ -450,6 +452,19 @@ await click('[data-number="58"]');
 assert.deepEqual(commands(),["p>a","p>b"]);
 await click('[data-number="4"]');
 assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+// Both children are vertically aligned at the left limit. Each path must bend independently.
+hooks.rect = el=>el.classList.contains("gt-dot") ?
+  {left:0,top:({p:22,a:44,b:66,c:88})[el.dataset.agentId] ?? 110,width:6,height:6} : null;
+reader.news();
+await tick();
+const curves = root.querySelectorAll(".gx-cmd .cl-glow").map(el=>el.getAttribute("d").match(/-?[0-9.]+/g).map(Number));
+assert.equal(curves.length,3);
+assert.equal(new Set(curves.map(c=>c[2])).size,3);
+for(const [x,y,cx,cy,dx,dy,end] of curves) {
+  assert.deepEqual([x,y,cy,dy,end],[3,22,0,0,3]);
+  assert.ok(cx>3 && dx===cx);
+}
+hooks.rect = null;
 const originalRender = reader.marks().renderAgentMarks;
 reader.marks().renderAgentMarks = ()=>{throw Error("marks unavailable");};
 reader.news();

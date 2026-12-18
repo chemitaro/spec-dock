@@ -34,7 +34,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLOTS = {4: "epic", 22: "epic", 58: "iss", 59: "iss", 218: "iss", 219: "iss"}
 
 
-SLOTS.update({50: "epic", **dict.fromkeys((221, 303, 507, 512, 513), "iss")})
+SLOTS.update({1: "init", 51: "epic", 50: "epic", **dict.fromkeys((221, 303, 507, 512, 513), "iss")})
 
 
 def staff():
@@ -49,6 +49,8 @@ def staff():
         node(507, "issue", parent=22),
         node(512, "issue", parent=50, blocked_by=(507,)),
         node(513, "issue", parent=50, blocked_by=(507,)),
+        node(51, "epic", parent=1),
+        node(514, "issue", parent=51, blocked_by=(507,)),
     )
 
 
@@ -324,7 +326,7 @@ def check_progress(page, base, output, capture, width, theme):
 
 def check_inputs(browser, base, output, width, view, state):
     touch = width == 390
-    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page = browser.new_page(viewport={"width": width, "height": 844 if touch else 850}, has_touch=touch)
     page.set_default_timeout(5000)
     page.add_init_script(path=HERE / "gantt.mjs")
     gantt = view == "gantt"
@@ -617,7 +619,7 @@ def check_inputs(browser, base, output, width, view, state):
 
 def check_commands(browser, base, output, width):
     touch = width == 390
-    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page = browser.new_page(viewport={"width": width, "height": 844 if touch else 850}, has_touch=touch)
     page.set_default_timeout(5000)
     page.add_init_script(path=HERE / "gantt.mjs")
     page.route(
@@ -652,6 +654,13 @@ def check_commands(browser, base, output, width):
     page.evaluate("window.checkRange('all')")
     page.evaluate("window.checkStaff()")
     page.screenshot(path=output / f"staff-{width}.png")
+    for theme in ("light", "dark"):
+        page.emulate_media(color_scheme=theme)
+        result = page.evaluate("window.checkPalette()")
+        (output / f"palette-{width}-{theme}.json").write_text(json.dumps(result))
+        page.screenshot(path=output / f"palette-{width}-{theme}.png")
+    page.evaluate("window.checkVertical()")
+    page.screenshot(path=output / f"vertical-{width}.png")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")

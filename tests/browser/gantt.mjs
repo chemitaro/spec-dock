@@ -766,3 +766,52 @@ window.checkStaff = async () => {
   const crowded=[...row(4).querySelectorAll(".gt-dot")].map(rect);
   check(crowded.length===12 && crowded[8].bottom<=rect(row(4).querySelector(".gt-band")).bottom+1,"crowded band");
 };
+
+function sendStaff(rows) {
+  window.publish({schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
+    worktrees:rows.map(([n,agent])=>({id:"w"+n,path:"/example/"+n,project:{id:"p"},agents:[agent]}))});
+}
+window.checkPalette = async () => {
+  hit("[data-expand]");
+  const marks=["working","blocked","waiting","done","sleeping","unknown","working"];
+  const labels=["作業中","許可待ち","入力待ち","完了","スリープ","不明","監視中"];
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches;
+  const colors=dark?["3ddc84","ffc93c","6f9dff","7f889a","6f7889","b79bff","3ddc84"]:
+    ["0b8a4a","a86e00","2457c5","7d8696","848d9c","7048c0","0b8a4a"];
+  const rgb=hex=>"rgb("+hex.match(/../g).map(x=>parseInt(x,16)).join(", ")+")";
+  sendStaff([4,58,221,303,507,512,513].map((n,i)=>[n,{id:"s"+i,mark:marks[i],agentType:"C",
+    workingMode:i===6?"monitoring":null,elapsedFrom:"2026-11-04T11:47:00Z"}]));
+  await frame(); await frame();
+  const results=[];
+  for (const [i,label] of labels.entries()) {
+    const button=find(`[data-person="s${i}"]`), icon=button.querySelector(".orca-mark");
+    const dot=find(`.gt-dot[data-agent-id="s${i}"]`), style=getComputedStyle(dot);
+    check(style.backgroundColor===rgb(colors[i]) && getComputedStyle(icon).backgroundColor===rgb(colors[i]),"palette "+i);
+    check(style.boxShadow.includes(rgb(dark?"111318":"ffffff")+" 0px 0px 0px 1px") &&
+      style.boxShadow.includes(rgb(dark?"e6e9ef":"1c2230")+" 0px 0px 0px 2px"),"rim "+style.boxShadow);
+    check(icon.innerText==="C" && (marks[i]!=="working" || getComputedStyle(icon).outlineWidth==="1px"),"left mark");
+    button.click();
+    check(find(".gt-person").textContent.includes(label) && find(".gt-person").textContent.includes("経過 3m"),label);
+    hit("[data-close-roster]");
+    results.push([label,style.backgroundColor,style.boxShadow]);
+  }
+  return results;
+};
+window.checkVertical = async () => {
+  sendStaff([[1,{id:"boss",mark:"working"}],[50,{id:"first",mark:"working",parent:{id:"boss"}}],
+    [51,{id:"second",mark:"waiting",parent:{id:"boss"}}]]);
+  hit('[data-number="1"] .gt-name');
+  await until(()=>commands()===2,"two vertical paths");
+  const paths=all(".gx-cmd .cl-glow");
+  const bends=paths.map(path=>{
+    const p=t=>path.getPointAtLength(path.getTotalLength()*t).matrixTransform(path.getScreenCTM());
+    const {parent,child}=path.parentElement.dataset;
+    for (const [i,id] of [parent,child].entries()) {
+      const r=find(`.gt-dot[data-agent-id="${id}"]`).getBoundingClientRect();
+      check(Math.abs(p(i).x-r.left-r.width/2)<1 && Math.abs(p(i).y-r.top)<1,"fixed ends "+id);
+    }
+    check(Math.abs(p(1).x-p(0).x)<1,"same column");
+    return p(.5).x-p(0).x;
+  });
+  check(bends[0]*bends[1]<0,"separate curves");
+};

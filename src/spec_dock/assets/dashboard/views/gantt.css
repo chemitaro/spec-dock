@@ -75,7 +75,7 @@
 .gt-info { font-size:12px; padding:0 10px; color:var(--ds-muted); }
 .gt-info { overflow:auto; max-height:20vh; flex-shrink:0; color:var(--ds-accent-strong); }
 .gt-info details { cursor:pointer; }
-.gt-world .gx-edges.gt-links .gt-link.e { --ln: light-dark(#7d8696, #9aa3b3); }
+.gt-help .gx-edges.gt-sample .e,.gt-world .gx-edges.gt-links .gt-link.e { --ln: light-dark(#7d8696, #9aa3b3); }
 .gt-links { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3; color:var(--ds-accent); overflow:visible; }
 .gt-bundle { display:inline-block; padding:2px 5px; margin:2px; border:1px solid currentColor; border-radius:4px; }
 .gt-row[data-highlight="direct"] .gt-box,.gt-row[data-highlight="selected"] .gt-box { outline:3px solid var(--ds-accent); }
@@ -112,7 +112,8 @@
 .gt-note { max-width:min(35%, max(0px, var(--label) - 216px)); }
 .gt-prereq { height:2px; bottom:0; z-index:2; }
 .gt-stage { display:flex; flex:1; min-height:0; position:relative; }
-.gt-detail:has(.is-open) { width:calc(var(--pn-w) + 10px); }
+.gt-detail:has(.is-open) { width:calc(var(--pn-w) + 10px); display:flex; flex-direction:column; min-height:0; }
+.gt-detail .sd-pn.is-open { position:relative; inset:auto; flex:1; min-height:0; }
 @container app (max-width:640px) {
   .gt-stage { flex-direction:column; }
   .gt-detail:has(.is-open) { display:contents; }
@@ -129,7 +130,7 @@
 .gt-anchor .gt-hidden { position:absolute; top:5px; z-index:3; }
 .gt-links.gt-tracing .gt-link:not(.gt-traced) { opacity:.12; }
 .gt-world .gt-traced:not(.gt-link) { outline:2px solid var(--ds-accent); }
-.gt-dot { position:absolute; pointer-events:none; z-index:5; width:6px; height:6px; border-radius:50%; background:var(--ds-text); }
+.gt-dot { position:absolute; pointer-events:none; z-index:5; width:6px; height:6px; border-radius:50%; background:var(--sd-unknown); box-shadow:0 0 0 1px var(--ds-bg),0 0 0 2px var(--ds-text); }
 .gt-label .gt-marks,.gt-meta { display:inline-flex; align-items:center; flex:none; gap:2px; }
 .gt-label .gt-marks button { padding:0; border:0; display:flex; align-items:center; font-size:10px; }
 .gt-marks .orca-mark-time { display:none; }
@@ -138,8 +139,16 @@
 @container gantt (width < 600px) { .gt-meta { display:none; } }
 .gt-roster { position:absolute; right:0; top:0; z-index:15; width:min(360px,100%); max-height:55%; overflow:auto; padding:8px; background:var(--ds-bg); overflow-wrap:anywhere; }
 .gt-detail:has(.is-open) .gt-roster { position:relative; width:100%; max-height:20vh; flex:none; }
-.gt-detail:has(.is-open) { display:flex; flex-direction:column; min-height:0; }
-.gt-detail .sd-pn.is-open { min-height:0; }
 .gt-person { padding:4px; }
 .gt-person:focus { outline:2px solid var(--ds-accent); outline-offset:-2px; }
-@container app (max-width:640px) { .gt-detail:has(.is-open) { display:contents; } }
+.gt-dot[data-mark="working"] { background:var(--sd-doing); }
+.gt-dot[data-mark="blocked"] { background:var(--sd-blocked); }
+.gt-dot[data-mark="waiting"] { background:var(--sd-ready); }
+.gt-dot[data-mark="done"] { background:var(--sd-done); }
+.gt-dot[data-mark="sleeping"] { background:var(--sd-track); }
+.gt-help .gt-dot { position:static; display:inline-block; margin:0 5px; vertical-align:middle; }
+.gt-world .gx-world > .gx-cmd,.gt-world .gx-world > .gx-cmd-top { z-index:4; }
+.gt-world .gx-cmd .cl-base,.gt-world .gx-cmd .cl:not([data-state="flow"]) .cl-line {
+  stroke-width:2.2; stroke-dasharray:.1 4.2; stroke-linecap:round;
+}
+.gt-world .gx-cmd .cl[data-state="done"] .cl-glow { display:inline; }
