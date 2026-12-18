@@ -215,7 +215,7 @@ def browser(c: Consumer, base: str, key: str, width: int, **data: Any) -> None:
         cwd=c.root,
         env=c.env,
         check=True,
-        # Node owns the deadline and waits for Chrome to exit before returning.
+        # Node enforces separate scenario and browser shutdown deadlines.
     )
 
 
@@ -551,3 +551,46 @@ def test_browser_cleanup_on_startup_failure(tmp_path: Path, stall: bool) -> None
     assert result.returncode != 0
     assert not list(tmp_path.glob("chrome-*"))
     assert (tmp_path / "closed").exists() == stall
+
+
+def test_unresponsive_browser_reports_profile_and_releases_servers(
+    tmp_path: Path, wheels: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    c = Consumer(tmp_path, wheels)
+    c.install("repo")
+    fake = tmp_path / "google-chrome"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, time\n"
+        "stream = b''\n"
+        "while b'Browser.close' not in stream:\n"
+        "    part = os.read(3, 4096)\n"
+        "    if not part: raise SystemExit(2)\n"
+        "    stream += part\n"
+        "pathlib.Path('close-request').write_text(str(os.getpid()))\n"
+        "for _ in range(160):\n"
+        "    if pathlib.Path('release').exists(): break\n"
+        "    time.sleep(0.05)\n"
+        "pathlib.Path('exiting').touch()\n"
+    )
+    fake.chmod(0o755)
+    c.env.update(TODO_TIMEOUT_MS="500", TODO_CLOSE_MS="500")
+    monkeypatch.setenv("PATH", c.env["PATH"])
+    try:
+        with pytest.raises(subprocess.CalledProcessError) as failure, servers(c) as (base, material):
+            browser(c, base, "t-aaaa", 390)
+        assert failure.value.returncode == 3
+        assert not (tmp_path / "exiting").exists()
+        assert not (c.state / "dashboard/server.json").exists()
+        for url in (base, material):
+            with pytest.raises(OSError):
+                LOCAL.open(url, timeout=1)
+        (profile,) = tmp_path.glob("chrome-*")
+        pid = (tmp_path / "close-request").read_text()
+        assert f"Browser.close timeout pid={pid} profile={profile}" in capfd.readouterr().err
+    finally:
+        (tmp_path / "release").touch()
+        deadline = time.monotonic() + 10
+        while not (tmp_path / "exiting").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert (tmp_path / "exiting").exists()

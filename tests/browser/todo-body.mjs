@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, scenario] = process.argv.slice(2);
@@ -46,7 +46,13 @@ async function cleanup() {
   if (!closed && commands.writable) {
     commands.end(JSON.stringify({ id: ++serial, method: "Browser.close" }) + "\0");
   }
+  // The scenario deadline may already have fired. Never signal Chrome or remove a live profile.
+  const closeDeadline = setTimeout(() => {
+    writeSync(2, `Browser.close timeout pid=${child.pid} profile=${profile}\n`);
+    process.exit(3);
+  }, Number(process.env.TODO_CLOSE_MS || 15000));
   await finished;
+  clearTimeout(closeDeadline);
   rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
 }
 function stop() {
