@@ -53,3 +53,10 @@ fc3dc5bb52ad81ed1b67325a843e8fee4c91da41。uv run pytest tests/integration/test_
 - uv run ruff check、uv run ruff format --check、uv run mypy は変更した Python 試験2件で各 exit 0。spec-dock scope check iss-00818 --json は exit 0、valid=true、errors と warnings は空。
 - make lint は exit 0（ruff、format 704件、mypy 622件）。ログは .workbench/implement/iss-00818/lint.log。
 - CUE 変更、配布先への導入、実在タスクの操作、サービス管理、常駐 Dashboard への接続なし。コードの移動・改名に伴う参照書き換えなし。819 の実際の共有処理は後続。上の帯の excludedRepositories は人工入力で確認。Chrome は require_escalated の初回が approval policy never で実行前拒否のため、制限なしの通常環境で一時プロファイルと指定フラグ、CDP Browser.close を使用。
+
+### 再開後の全試験（2026-12-18）
+
+- chemitaro/iss-00818 の fc3dc5bb52ad81ed1b67325a843e8fee4c91da41 で再開。S-01・S-02 と make lint は完了済み。main 3a3e748d7 の追加差分と変更ファイルの重複はなく、git merge-tree で競合なし。マージは行わず、候補を維持した。
+- 再起動前の全試験は tests.log が 2%、tests-resume.log が 17% で中断し、終了値なし。旧プロセス消失を確認後、サービス管理コマンドの身代わりを PATH 先頭で確認。require_escalated は approval policy never で起動前に拒否されたため、通常の制限なし環境で復旧した。
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest tests/ は exit 0。6,817件中 6,810 passed、7 skipped、5338.95秒。skip は tests/cli_runtime/test_help_completion_vnext.py に限られ、T-01・T-02 はともに成功。ログと終了値は .workbench/implement/iss-00818/tests-recovery.log と tests-recovery.exit。
+- git diff --check e68ec9c0d HEAD は exit 0。終了時も clean、3 CUE の SHA-256 は Phase A 記録と一致。仕様との差なし。最終品質ゲート、PR、CI、マージは統括担当。
