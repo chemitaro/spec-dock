@@ -26,6 +26,8 @@ export async function exercise(data, api) {
   await openDetail(id);
   if(mode==="old") await until("document.body.innerText.includes('題だけ') && document.querySelector('textarea')");
   if(mode==="race"){
+    // Both tabs must load the original revision before either submits.
+    await until("document.querySelector('textarea') && document.querySelector('.td-send')");
     const {targetId}=await send("Target.createTarget",{url:await evaluate("location.href")},null);
     for(let i=0;i<120;i++){
       const s=api.popups.get(targetId);

@@ -269,3 +269,29 @@ svg.ds-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentCo
 .sd-orca { display: inline-flex; flex: none; margin-left: auto; }
 .sd-orca:empty { display: none; }
 .tabs, .mtabs { min-width: 0; overflow-x: auto; }
+
+/* Cross-repository selection. The notice row reserves the band's actual height above the graph. */
+#repo-filter, #repo-panel button, .repo-band button {
+  display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 8px;
+  color: var(--ds-accent-strong); background: var(--ds-accent-soft); cursor: pointer; white-space: nowrap;
+}
+#repo-filter:disabled { opacity: .5; }
+#repo-filter[data-filtered=false] { background: transparent; color: var(--ds-muted); }
+.top:has(#repo-panel:not([hidden])) { z-index: 40; -webkit-backdrop-filter: none; backdrop-filter: none; }
+#repo-panel {
+  position: fixed; top: var(--ds-topbar-h); right: 12px; width: min(400px, 96vw); z-index: 41;
+  max-height: calc(100dvh - var(--ds-topbar-h) - 12px); overflow: auto; padding: 16px;
+  background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: 14px;
+  box-shadow: 0 12px 32px #0002; font-size: 14px;
+}
+#repo-search { width: 100%; margin: 12px 0; padding: 8px; background: var(--ds-bg); color: inherit; border: 1px solid var(--ds-border); border-radius: 7px; }
+#repo-choices { margin-top: 10px; }
+#repo-choices label:not([hidden]) { display: flex; gap: 8px; align-items: center; padding: 8px 0 8px min(30%, calc(var(--depth) * 16px)); cursor: pointer; }
+#repo-choices span { overflow-wrap: anywhere; min-width: 0; }
+#repo-choices input:not(:checked) + span { color: var(--ds-muted); }
+.repo-band { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--ds-accent-strong); font-size: 13px; }
+.repo-band[data-empty=true] { background: var(--ds-warn-bg); color: var(--ds-warn-ink); padding: 8px; }
+.repo-empty { text-align: center; font-size: 18px; padding: 32px 16px; }
+@media (max-width: 640px) {
+  #repo-panel { inset: auto 0 0; width: 100%; padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+}
