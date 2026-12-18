@@ -38,8 +38,10 @@ await once(endpoint, "open");
 const exited = once(child, "exit");
 let serial = 0, sessionId;
 const pending = new Map();
+const requests = [];
 endpoint.onmessage = ({data}) => {
-  const { id, result, error } = JSON.parse(data);
+  const { id, result, error, method, params } = JSON.parse(data);
+  if (method === "Network.requestWillBeSent") requests.push(params.request);
   if (!id) return;
   const call = pending.get(id);
   pending.delete(id);
@@ -268,6 +270,24 @@ async function openTab(url, browserContextId) {
 async function checkStorage() {
   const first = sessionId;
   const graph = await openTab(base + "/graph");
+  await send("Network.enable");
+  await size(1440, 900);
+  const fourth = 'document.querySelector(".ax-repo[data-repo$=repo-04]")';
+  await until(fourth + '?.dataset.depth === "3" && !!document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")');
+  await evaluate(`for (let i = 0; i < 2; i++) {
+    document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")
+      .dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+  }`);
+  await until('!!document.querySelector(".gx[data-panel=open]")');
+  await evaluate(`for (const id of ["07","03"]) document.querySelector('#repo-choices input[value$="repo-' + id + '"]').click()`);
+  await until(fourth + '?.dataset.depth === "1" && !document.querySelector(".gx[data-panel=open]")');
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  await until(fourth + '?.dataset.depth === "0"');
+  await evaluate('document.querySelector("#repo-reset").click()');
+  await until(fourth + '?.dataset.depth === "3"');
+  assert.ok(requests.some(request => request.url.endsWith("/structure")));
+  assert.ok(requests.every(request => request.method === "GET" &&
+    !/specdock.repositories|excluded|repo-choices/.test(decodeURIComponent(request.url) + (request.postData || ""))));
   await size(390, 844);
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true });

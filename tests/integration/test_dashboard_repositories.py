@@ -42,6 +42,8 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
         name = f"repo-{index:02}" + ("x" * 90 if index in (2, 5, 8) else "")
         key = f"github.com/example/{name}"
         checkout = tmp_path / ("00/child" if index == 7 else str(index).zfill(2))
+        if case == "issue819" and index in (3, 4):
+            checkout = tmp_path / "00/child/third" / ("fourth" if index == 4 else "")
         register(state, key, checkout / "catalog")
         put(checkout / "catalog", "t-0001", tags=["nav"])
         write_snapshot(state, sample(key))
