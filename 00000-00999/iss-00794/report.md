@@ -63,3 +63,10 @@ uv run pytest tests/cli_runtime/test_issue549_todo.py -k clear_answer_guards -q 
 - uv run pytest tests/unit/infra/test_provider_distribution.py -k wheel_decision -q は help・資産更新前に1件失敗（exit 1）、更新後1件合格（exit 0）。試験内で uv build --wheel、uv venv、uv pip install --no-index --no-deps で隔離した非 editable 環境を作成し、空の一時 Git リポジトリへ installation init。add と update の help の差、配布3資産と正本・dogfood の一致、inventory のハッシュと旧値を確認。文書例の実行は T-01 の人工 ID で確認。
 - uv run pytest tests/cli_runtime -k todo は64件合格、2317件選択外（exit 0）。uv run pytest tests/unit/infra は951件合格（exit 0）。make lint は ruff check、ruff format --check、mypy とも合格（exit 0）。
 - spec-dock scope check iss-00794 --json は checked、valid とも true（exit 0）。外部 CLI 確認時は launchctl・systemctl・loginctl の代替を PATH 先頭に置いた。コード移動・改名なし。実データの変更、既存 consumer の installation update、サービス操作なし。
+
+## Phase B 再開後の全件試験（2026-12-18）
+
+統括指定の 2f16e67b1ac0a544645af24aee2b8c7cbf74a985 で再開。仕様3点の SHA-256 は Phase A と一致。S-01〜03 と make lint は完了済みで再実施なし。再起動前の全件試験はそれぞれ 3% と 17% でログが途切れ、終了値不明。プロセスの消失を確認して復旧した。
+
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest tests/ は 6,821 件中 6,814 件合格、7 件スキップ、失敗なし（exit 0、5401.06 秒）。サービス管理コマンド3種の代替を PATH 先頭に配置。完走ログと終了値は .workbench/implement/iss-00794/pytest-recovery.log、pytest-recovery.exit。
+- git diff --check e68ec9c0d..HEAD は exit 0。作業ツリーは clean。仕様との差は確認されず、レビュー・最終品質ゲート・PR・マージは統括に引き継ぐ。
