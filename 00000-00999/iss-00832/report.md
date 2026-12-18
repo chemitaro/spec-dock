@@ -2,7 +2,7 @@
 種別: レポート（Issue）
 ID: "iss-00832"
 関連GitHub: ["#832"]
-最終更新: "2026-12-18"
+最終更新: "2026-12-19"
 依存: ["requirement.cue", "design.cue", "plan.cue"]
 ---
 
@@ -28,3 +28,25 @@ scope check valid、警告・所見なし。基点 132c1013d、Git clean、基�
 - design.cue a8865a6c0bfaff737258ff8ad049e11c95cfeb71099c3712517ed436da0ba6dc
 - plan.cue e8b3d72192b12a435891f148c3da7ac8d42f7baf615e85354a0cefb87f8b0579
 主審 round-1.json 合格 P2 4件。追加 secondary/round-1.json 不合格 P1 1件。各 round-1.check.json は valid。送信者の誤帰属を review-response.md に記録。Gemini は CUE 3点のみ（説明・議論除外）、gemini/state.json に catalog_changed、exit 20、recoverable=false。再送なし、follow_up 空、gc pending なし。
+
+## 2026-12-19 Phase A 第2回 合格
+
+統括決定 msg_6d0aa49ba0d8 に従い専用送信元を dashboard sender --set で指定し、常に --from を渡す。未設定なら起動せず回答版に理由を記録・表示する。実機の有効化は統括の後続運用。版変更は別 Issue。実装・実送信なし。
+
+scope check valid、エラー・警告・所見なし。基点 132c1013d24f5dc09d2b324e9b73e1cfbe84440d、Git clean、基点との差分なし。下記は審査ディレクトリからの相対パス。
+
+- 主審 anthropic claude-opus-5-5 high は round-2.json、round-2.check.json が valid/pass。P2 は配布 CLI ガイドと consumer の一致試験。
+- 追加 openai gpt-6.3-astra high は secondary/round-2.json、secondary/round-2.check.json が valid/pass。送信者の P1 解消。P2 は任意の --state-root への設定方法。
+- Gemini は初回 catalog_changed で復旧不可。統括指示で理由記録のみ。第2回予約は未送信で取消、gc pending なし。
+- 第1回の packet は packet-1.json と gemini-packet-1.json に保存。対応は review-response.md。
+
+### 第2回の SHA-256
+
+- /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00832/.workbench/spec-review/iss-00832/packet.json d1435f1f5812086603b4ab254d9ae39cf9386b9ba4151edb4afca36eaa0395f7
+- /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00832/.workbench/spec-review/iss-00832/gemini-packet.json b3d316a9a868f57e871348afe1bd74114e285f2e986d2c85d6ced592d830bca7
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/discussions/origin.md 72a23d77408f9e7ce6a7c42f919a499895b35de53890408084b516dd97dcf6cb
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/docs/rules/issue/discussions.md 445d06e9b1c4364fa1f532df9aa99a4a17614f48aa834cdb21057cdf9092827b
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/explanation.html a474249e2522fc35cb71c62c95f8ccdba4b0decbe99c4940bad35c7838073ca2
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/requirement.cue e6c8bf55f32cef5871ba8a66edca6cec30bdbdd8dba4e7a8cacbe72e8176ae6b
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/design.cue 372b44b62bd0cb544dee770787edf37cb3062a0b765430f1f93d15162e162a8f
+- /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/plan.cue 1cad9dc0b73e8cea84494ffaf8a5cd4733782b0c06c420287c3c03cac58bfc72
