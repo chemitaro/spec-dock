@@ -78,3 +78,4 @@ iss-00785 の Phase A は仕様審査初回合格。0.9.19 向け。782 の保�
 - s03i.log の候補 0.9.18 SHA-256 9cf300eab416ef491f11d131304f2f79ae53acbeb2b2186b6d41e8ba0e3dcf07、固定旧版 42e65fb6d296ebf47fed87f65513da06cc3c2161 からの wheel d8c184159554b4489a452828ea185287bff18cd199355df1fc9656e547fa4249。圧縮後 3955269 → 3996827（+41558）、展開 14467227 → 14592788（+125561）bytes。@plantuml/core 1.2026.6、marked 18.0.14、MIT 表示と原本、重複なし、80経路で配信 bytes を検査。
 - 98件の静的資産を照合。旧版からの差分は2 skill と docs の README.md、canonical.md、cli-redesign-guide.html、migration.md、reference_cli.md、todo.md の8件。予行の不変、既知旧版、外部退避の全 bytes、init_only と利用者ファイル保護、再計画0。実装 worktree の同期は S-01 で完了済み。今回の更新操作は使い捨てのみ。CUE 変更、コード移動・改名、追加の仕様差なし。
 - 34ddd1d2734f90dbe0cf6d3c56c351a4d02d2d06 で make lint は exit 0（lint-d.log）。
+- 同一 HEAD で uv run pytest tests/ は exit 0、6830 passed、7 skipped、5175.07秒（full-d.log）。test_todo_consumer.py は4件とも実行・合格。Phase C、PR、マージ、配布は統括の後続作業。
