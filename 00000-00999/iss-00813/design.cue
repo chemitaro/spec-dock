@@ -4,7 +4,7 @@ current: "8fa924ce4 の src/spec_dock/assets/dashboard/views/gantt/agents.js は
 target: "実所属、表示する行と列、指揮の相手を分け、同じエージェントIDを点・左列・詳細・線で使う。"
 design: {
  "D-01": {title: "観測を一度照合し、実所属を保って表示行に写す", satisfies: ["R-01","R-02","R-03","F-01","F-02"], text: """
-  ctx.data の全件 scopes と worktrees、既存 ctx.orca.summary() の worktrees[].agents（id、name、agentType、mark、workingMode、elapsedFrom、elapsedBasis、parent.id）、marks() の buildMarks・renderAgentMarks で足りる。Orca と Dashboard のAPI追加なし。所属は placements の ownWorktrees・matchWorktrees、ローカル先着ID重複除外と曖昧時の除外を維持。byScope と assigned から ID ごとに実Scope・worktree・表示行・列・範囲外フラグを保持。実Scopeを上書きしない。
+  ctx.data の全件 scopes と worktrees、既存 ctx.orca.summary() の worktrees[].agents（id、name（orca-web 730dc8c の summary は返さない。返したときだけ使い、ないときは R-03 の「名前不明」と agentType・ID）、agentType、mark、workingMode、elapsedFrom、elapsedBasis、parent.id）、marks() の buildMarks・renderAgentMarks で足りる。Orca と Dashboard のAPI追加なし。所属は placements の ownWorktrees・matchWorktrees、ローカル先着ID重複除外と曖昧時の除外を維持。byScope と assigned から ID ごとに実Scope・worktree・表示行・列・範囲外フラグを保持。実Scopeを上書きしない。
   統括判断 msg_f5a5c96aa9b2。814の prepare 後の各実ノードの col を使い、visible.owners で最寄りの表示行へ。親自身は自分の末列（閉じた祖先に隠れたときも元の末列）。未定は末尾の未定列。範囲外で列がなければ従来の代理行の末列、done・cleanup集約行なら既存箱。代理なしは既存の Unscoped 判定を維持。
   per-row の全員で buildMarks の max を人数以上にして順序を確定し、列ごとにその順を保つ。Issue 上辺は通常8px間隔、帯は axis.center の左右に9px間隔、各段を中央揃えし下へ8pxずつ。過密ならIssueは1列内1段、帯は4体単位のまま段数を増やし、使用可能幅と高さに合わせ間隔・径・縁を共通比で縮める。数を丸めずIDと中心を分離。点は絶対配置で面のクリップ外、pointer-events:none。旧トレイと展開状態は撤去し選択による高さ変化をなくす。
   """}

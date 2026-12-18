@@ -12,3 +12,7 @@
 - 見本 第9版のエージェントの点の色（C-1〜C-3）を、推奨どおりすべて採用（all-a）。
 - 入力待ちは青。色と対応は orca-web に合わせる。点ごとに 1px の縁と輪を付ける。
 - 実装の条件（第9版の本人の確認）は満たされた。
+
+## 統括の判断（2026-12-18、最終品質ゲート第1回の追加 P1 FQG-001）
+
+orca-web 730dc8c の summary（src/summary/model.ts）の agents には name がない（detail は URL）。この Issue は Orca と Dashboard の API を変えない範囲なので、名前は Orca が返すときだけ出し、返さないときは「名前不明」と agentType と ID を出す契約に改めた（R-03 の受け入れ条件と D-01 を更新）。名前を推測で作らない。orca-web が名前を返すようにするかは、この Issue の外で扱う。
