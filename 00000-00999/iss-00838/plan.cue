@@ -1,41 +1,25 @@
 package spec
 
-// 計画（Issue）。型 specdock/v1。
-// 作業しながら、手順の追加、変更、status の更新を、このファイルに直接書く。
-
-// 目標（任意）。
-// goal: "..."
-
-// 実装の手順。番号（S-01、…）をキーにし、番号の順に並べる。
-// title と realizes（満たす要件・失敗の条件の番号）が必須。
-// status は todo（既定）、doing、done、dropped。after は先に済ませる手順の番号。
-// 1手順を1行に書き、status は title と realizes のすぐ後に置く。status の位置がそろうので一括で書き換えやすく、
-// 同じ手順に status を2つ書く誤りも防げる（同じ値の2つは CUE が黙ってまとめ、違う値なら誤りになる）。
-// すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
-// strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
+goal: "0.9.19 の公開候補を検証し、統括へ引き渡す。"
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "版、移行案内、inventory と旧版からの更新試験", realizes: ["R-01", "R-02", "R-03"], status: "doing", session: "impl", text: "PR #837 の取り込み後に T-01〜03 と指定の4コマンドの成功を確認し、コミットして push する。"}
 }
-
-// テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
-// standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "版4か所と末尾改行を検査", verifies: ["R-01"]}
+	"T-02": {title: "旧版の前置き、見出し順、新節の語、写しのバイトを照合", verifies: ["R-02"]}
+	"T-03": {title: "9件の新旧ハッシュ、隔離 consumer の変更集合と退避、旧版試験を確認", verifies: ["R-03"]}
 }
-
-// 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
-// rollback:     "..."
-// exit:         "..."
-
-// 実行の割り当て（任意）。手順の session は、実装のセッション（impl）を指す。
-// セッションのモデルと推論は起動のときに決まるので、計画で選べるのは、計画の後に起動するセッション（実装担当）の値。
-// 計画を書いたセッション（spec）の値は、事実として記録する。
-// レビューの after は、どの手順の後かを指す。モデルと推論の名前は、どんな文字列でもよい。
-// execution: {
-// 	sessions: {
-// 		spec: {task: "仕様化（起動した側が選んだ値の記録）", model: "...", effort: "...", rationale: "<起動した側と根拠>"}
-// 		impl: {task: "実装", model: "...", effort: "...", rationale: "..."}
-// 	}
-// 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
-// }
+verification: "仕様は自己点検。区切りのレビューなし。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 で検証。統括が別途手配する最終品質ゲートは PR #837 取り込み後の main..S-01 の先端で requirements-closure、test-adequacy、release-rollback を確認する。"
+test_commands: ["make lint", "uv lock --check", "uv run pytest tests/integration -k release", "uv run pytest tests/"]
+record_paths: []
+second_opinion: "none"
+merge:          "agent"
+rollback:       "公開前は候補を取り下げる。導入後は展開を停止し、配布資産を更新した場合は9件を元に戻して 0.9.18 の wheel を再導入する。"
+exit:           "S-01 の push と統括への報告まで。最終品質ゲートと PR は後続担当に引き渡す。"
+execution: {
+	sessions: {
+		spec: {task: "仕様化", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "統括が light の仕様化に指定"}
+		impl: {task: "S-01", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "統括が試験で検証できる版更新を同じセッションに指定"}
+	}
+	reviews: gate: {role: "最終品質ゲート review-run", after: "S-01", provider: "anthropic", model: "claude-opus-5-5", effort: "low"}
+}
