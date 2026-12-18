@@ -59,3 +59,12 @@ scope check valid、エラー・警告・所見なし。基点 132c1013d24f5dc09
 
 全試験で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。基点 make lint 0、uv run pytest tests/ 0（6848 passed, 7 skipped、4862.06秒）。ログ .workbench/implement/iss-00832/start.md。
 送信元 CLI、専用ファイル、宛先と送信元の許可形式、固定 argv と2秒制限を追加。Red は uv run pytest tests/cli_runtime/test_dashboard_sender.py -q が1（未登録）、uv run pytest tests/unit/infra/test_orca_handoff.py -q が2（未実装）。両者の初回結合は1、dry-run 共通項目を許容し指定の2項目を検査。Green は uv run pytest -q tests/cli_runtime/test_dashboard_sender.py tests/unit/infra/test_orca_handoff.py tests/unit/commands/test_issue765_routes.py tests/cli_runtime/test_{cli_vnext_contract,help_completion_vnext,issue440_schema3_stops,issue440_g1_contract,issue436_every_command}.py --tb=short が0（148 passed, 7 skipped）。変更18ファイルの uv run ruff check、uv run ruff format --check、uv run mypy は0。配布文書の87件目と版の確認表 independent、配布・consumer 照合は S-03、S-04 で確認。
+
+### S-02 80aae5af109142bbbe9b9c524fe0e17a793ebc1b
+
+保存成功・排他解放後だけ、確定した親と許可済み Origin から通知。POST、詳細 GET はトップレベル notification {status, recorded}。設定なし・不正は宛先より先に判定。通知例外と版別記録失敗を独立に扱い、履歴、版計算、CLI は維持した。合成 catalog、一時ポートと差し替えた Orca のみを使用。実機設定・送信なし。
+
+- uv run pytest -q tests/integration/test_todo_answer_http.py -k notification --tb=short は Red 1（notification 欠落）→ Green 0（1 passed）。同じコマンドの -k 'notification or incomplete' は0（14 passed）。
+- uv run pytest -q tests/unit/infra/test_orca_handoff.py -k root_link --tb=short は1（state_root 自体がリンクの場合に読めた）。root と子ディレクトリを各々 O_NOFOLLOW で開き、uv run pytest -q tests/unit/infra/test_orca_handoff.py tests/integration/test_todo_answer_http.py -k 'root_link or test_save' --tb=short は0（2 passed）。
+- uv run pytest -q tests/integration/test_todo_answer_http.py tests/unit/application/test_dashboard_{http,todos}.py tests/unit/infra/test_orca_handoff.py tests/cli_runtime/test_dashboard_sender.py --tb=short は0（87 passed）。並行競合、別プロセスの排他取得、同文訂正と回収後追記、失敗別の show と collect、記録不能、別 repo、通知順逆転、応答喪失と再起動を確認。
+- 変更7ファイルで uv run ruff check、uv run ruff format --check、uv run mypy、git diff --cached --check は0。コード移動・改名なし。CUE 3点の再照合一致。仕様との差なし。UI・配布ガイドと inventory は S-03、wheel と変更後の全件は S-04 に残る。tests/integration/test_issue748_distribution.py には実 consumer と provider のガイド一致検査があるため、実 consumer 未更新の条件で確認する。
