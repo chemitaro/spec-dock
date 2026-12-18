@@ -307,6 +307,7 @@ async function checkServer() {
     if (request !== listingRequest) return;
     const changed = state.listError || JSON.stringify(state.listing) !== JSON.stringify(listing.repositories) ||
       state.server?.restart_required !== listing.server?.restart_required;
+    if (!state.loadedList) bridge.setAllowedHosts(listing.server?.embed_hosts);
     state.server = listing.server ?? null;
     state.listing = listing.repositories;
     state.loadedList = true;
@@ -349,7 +350,14 @@ async function boot() {
   }
   render();
   booted = true;
-  preferences.subscribe(() => { if (!state.moving) render(); });
+  preferences.subscribe(() => {
+    if (state.moving) return;
+    if (!state.route.repository || state.route.view === "todos") return render();
+    // Individual screens only need the updated switcher. Keep their live panels mounted.
+    projectListing();
+    renderTop(top, mobileTabs, state);
+    mountSearch(top.querySelector("#search-slot"), { route: state.route, data: state.data, navigate });
+  });
   document.addEventListener("visibilitychange", checkServer);
   window.addEventListener("pageshow", (event) => { if (event.persisted) checkServer(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render); // the OS theme (iss-00593 D-06)

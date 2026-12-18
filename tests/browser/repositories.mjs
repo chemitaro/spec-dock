@@ -300,6 +300,17 @@ async function openTab(url, browserContextId) {
 
 async function checkStorage() {
   const first = sessionId;
+  const gantt = await openTab(base + "/");
+  await send("Page.navigate", {url: base + "/r/github.com/example/repo-00/gantt"});
+  await until('!!document.querySelector(".gt-stage")');
+  await evaluate('window.originalTools = document.querySelector(".gt-tools")');
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  sessionId = gantt;
+  await until('!!document.querySelector(".repo-separator")');
+  assert.ok(await evaluate('originalTools.isConnected'), "the individual Gantt panel stays mounted");
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-reset").click()');
   const graph = await openTab(base + "/graph");
   await send("Network.enable");
   // At this width the ten siblings fit four per row at depth 3 and five at depth 1.
@@ -389,12 +400,43 @@ async function checkStorage() {
     const count = project([{repository:"A"},{repository:"new"}],saved).count;
     return [saved,count];
   })()`), [{excluded:["missing","A"],order:[{parent:null,keys:["missing"]}]},1]);
-  await evaluate(`localStorage.clear(); Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
+  await evaluate(`localStorage.clear(); window.saveItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
     document.querySelector("#repo-filter").click(); document.querySelector("#repo-none").click()`);
   assert.ok(await evaluate('document.body.innerText.includes("保存できません") && !!document.querySelector(".repo-empty")'));
   await evaluate('document.querySelector("#repo-choices input").click()');
   assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 1);
+  await evaluate(`Storage.prototype.setItem = window.saveItem;
+    document.querySelectorAll("#repo-choices input")[1].click()`);
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 2);
+  assert.equal(await evaluate('JSON.parse(localStorage.getItem("specdock.repositories.v1"))?.excluded.length'), 12);
+  assert.ok(await evaluate('!document.body.innerText.includes("保存できません")'));
+  sessionId = graph;
+  await until('document.querySelectorAll(".ax-repo").length === 2');
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-reset").click()');
   await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (window !== parent) {
+      const request = window.fetch;
+      window.fetch = (url, opts) => url === "/api/v1/repositories" && !window.recovered
+        ? Promise.reject(Error("unavailable")) : request(url, opts);
+    }` });
+  await evaluate(`window.replies = [];
+    window.child = document.createElement("iframe");
+    child.src = "/?embed=1";
+    window.addEventListener("message", e => {
+      if (e.source === child.contentWindow && e.data.source === "specdock") replies.push(e.data.type);
+    });
+    document.body.append(child);
+    window.hello = () => child.contentWindow.postMessage({source:"host",v:1,type:"hello"}, location.origin)`);
+  await send("Page.bringToFront");
+  await until('child.contentDocument.body?.innerText.includes("一覧を読めません")');
+  await evaluate("hello()");
+  await evaluate('child.contentWindow.recovered = true; child.contentDocument.dispatchEvent(new Event("visibilitychange"))');
+  await until('child.contentDocument.querySelectorAll(".sd-ov").length === 14');
+  assert.deepEqual(await evaluate("replies"), []);
+  await evaluate("hello()");
+  await until('replies.includes("ready") && replies.includes("navigated")');
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     Storage.prototype.getItem = () => { throw new Error("denied") };
     const request = window.fetch;

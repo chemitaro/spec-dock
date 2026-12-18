@@ -13,10 +13,12 @@ export function repositoryPreferences() {
   const listeners = new Set();
   let prefs = normalize(null);
   let unavailable = false;
+  let pendingExcluded = null;
   function read() {
     try {
       const raw = localStorage.getItem(KEY);
       unavailable = false;
+      pendingExcluded = null;
       try {
         prefs = normalize(JSON.parse(raw));
       } catch {
@@ -44,7 +46,10 @@ export function repositoryPreferences() {
       return () => listeners.delete(listener);
     },
     update(change) {
-      if (!unavailable) read();
+      // Retry each operation, keeping unsaved choices while refreshing other fields.
+      const pending = pendingExcluded;
+      read();
+      if (pending) prefs = { ...prefs, excluded: pending };
       prefs = normalize({ ...prefs, ...change(prefs) });
       if (!unavailable) {
         try {
@@ -53,6 +58,7 @@ export function repositoryPreferences() {
           unavailable = true;
         }
       }
+      if (unavailable) pendingExcluded = prefs.excluded;
       notify();
     },
   };
