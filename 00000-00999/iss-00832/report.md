@@ -80,3 +80,18 @@ ui セッション（claude-opus-5-5 medium、計画の値と一致）。開始�
 - dogfood の写し（統括の回答 msg_602211dd972e の (A)）：候補 wheel を /private/tmp/iss832-s03-3IK9FF/dist に作り、同じ下の venv に導入。launchctl・systemctl・loginctl の身代わりを PATH の先頭に置き command -v launchctl で確認。installation update --target /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00832 --backup-dir /private/tmp/iss832-s03-3IK9FF/backup の --dry-run は planned_paths が docs の3件、--yes は succeeded 0、changed_paths は同じ3件。版は 0.9.19 のまま、.agents の変更なし、3件は provider と同じ bytes。
 - Green：uv run pytest -q tests/unit/infra/ tests/integration/test_cli_docs_vnext.py tests/unit/infra/test_issue511_docs_and_templates.py は0（980 passed）。uv run pytest -q tests/integration/test_todo_answer_http.py tests/integration/test_dashboard_todo_body.py tests/integration/test_issue748_distribution.py tests/unit/application/test_dashboard_http.py tests/unit/application/test_dashboard_todos.py tests/cli_runtime/test_dashboard_sender.py tests/cli_runtime/test_help_completion_vnext.py tests/cli_runtime/test_cli_vnext_contract.py は0（184 passed, 7 skipped）。import 整列後の uv run pytest -q tests/integration/test_todo_answer_http.py -k browser は0（7 passed）。make lint は0、git diff --check は0。
 - 実 Orca・47800・本物の canonical の同期・実 todo に触れていない。コード移動・改名なし。仕様との差なし。全 pytest と wheel の T-06 は S-04 に残る。
+
+### S-04 cd603ae93fd7e110bf157dee9bf00f5bceef645c
+
+S-03 3a8da5e33328f66c9aa703a6b148a1507a0ca10a から開始。開始時 clean、CUE 3点の SHA-256 一致。統括指定の gpt-6.3-astra medium 継続。変更は tests/integration/test_todo_consumer.py のみ。版は 0.9.19 のまま。
+
+T-06 は隔離した新規 wheel の sender help、起動済みの一時サーバーに対する設定反映、配布 logic.js と provider のバイト一致、ブラウザーでの保存直後と再表示の受理文言、stub の argv 全体と1回だけの呼び出し、CLI での回答履歴と pending を検証。HOME、XDG、repo、catalog とポートは使い捨て。launchctl、systemctl、loginctl、orca は PATH 先頭で差し替え。実送信・実機設定・常駐 Dashboard の操作なし。
+
+UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 で実施。
+
+- Red（旧 wheel 0.9.18 を対照）uv run pytest -q tests/integration/test_todo_consumer.py -k answer_notification_wheel --tb=short は exit 1。sender 未対応で help が exit 2。
+- Green（候補 0.9.19）uv run pytest -q tests/integration/test_todo_consumer.py -k answer_notification_wheel --tb=short --show-capture=no は exit 0（1 passed, 7 deselected）。
+- uv run ruff format、uv run ruff check、uv run mypy はそれぞれ tests/integration/test_todo_consumer.py に対し exit 0。git diff --check と git diff --cached --check は exit 0。
+- make lint は exit 0（ruff check、format 715ファイル、mypy 633ファイル）。uv run pytest tests/ は exit 0（6871 passed, 7 skipped、5910.35秒）。各1回。ログは .workbench/implement/iss-00832/s04-lint.log、s04-pytest.log。
+
+仕様との差なし。レビュー、最終品質ゲート、PR、実機の有効化・疎通は統括に引き継ぐ。
