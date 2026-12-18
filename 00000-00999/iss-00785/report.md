@@ -50,6 +50,7 @@ iss-00785 の Phase A は仕様審査初回合格。0.9.19 向け。782 の保�
 - 指定先（この D 実装 worktree）：事前に Git 差分なし、版 0.9.18 一致（relation match）、既知旧版は予定の5件だけ、保全先は全 worktree 外の未使用絶対パス。同じ候補 console で installation show → update --dry-run（予定5件）→ --yes（changed 5、created・retired なし）→ show（relation match、current 以外なし）→ 再計画0件。バックアップ5件は変更前 bytes と一致。dogfood の写しは手で写していない。
 - 再開（2026-12-18、同じ docs セッション、所有者の停止後）：前回の未コミット作業を仕様と照合して保持し、`1e9fc3f59` でコミット。その SHA の全 pytest で `test_issue767_docs.py::test_the_spec_dock_skill_puts_the_ledger_and_diagnostics_first` が失敗（skill の「閉じる」の既存行を書き換えたため。iss-00767 は既存行の保持を検査）。既存行を元に戻し、回答歴がない親だけに使う旨を次の行に分けた（`0a62f9b3c`）。inventory の skill は現行 `d5778f2a…`、直前の未リリース値 `39b0da1b…` を known_old_sha256 に追加（dogfood の写しの静的更新のため）。
 - dogfood の写しの再更新：`0a62f9b3c` の作業ツリーから候補 wheel（0.9.18、SHA-256 `4b54e032ea82fdb95cd492959ead24367bfa0ca39263e6164174bf9abca9ea43`）を /private/tmp の一時 venv に通常導入、import 元は venv の site-packages。launchctl・systemctl・loginctl は終了1の身代わりを PATH 先頭に置き `command -v` で確認。事前 Git 差分なし、show は relation match、dry-run 予定は skill 1件・blockers なし、--yes で changed 1・created/retired なし、再計画0件、バックアップは `39b0da1b…` で変更前と一致。コミット `4b9a00598`。手では写していない。
+- 最終の検証（HEAD `4b9a00598`、UV_PYTHON=3.11）：`make lint` 終了0、`uv run pytest tests/` 終了0（6826 passed、7 skipped）。S-01 の4試験と test_issue767_docs は 32 passed。U（`-k 'todo or distribution'`）は再開前の作業ツリーで 105 passed。
 
 ## CTO への引継ぎ（D-02）
 
