@@ -37,7 +37,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "d8cd8f53452bd437a1fe24780f8ee241091243afc6b6011cdb21a6742199f39d",
+      "sha256": "51ed98c4c4254dad3c5eb96ebbdbc59895c5af85cb03db916e8a420dbfe31c19",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -62,7 +62,8 @@
         "4da6956edb901b0b4f4c387213794e58ef3d2f238707f690e3fc91942564896a",
         "39b0da1bfba82aa6520fa7879c0e39dcd98d5801c756e86045d7eafaf0311d58",
         "d5778f2ae211df7e7e22ef6ff2f49e9a2a0d9e805b290016fb951daa8e6a2816",
-        "7e551f49e24913ba71d75f73d43a7b5d11a8d7839b21b15e8a2e0cf49920fa76"
+        "7e551f49e24913ba71d75f73d43a7b5d11a8d7839b21b15e8a2e0cf49920fa76",
+        "d8cd8f53452bd437a1fe24780f8ee241091243afc6b6011cdb21a6742199f39d"
       ]
     },
     {
@@ -674,7 +675,7 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "555e71e2dfc67a90df55081b763dbbf3b56520befc2e0b321a78edefb73a6479",
+      "sha256": "970334dbd03246c4a046bd13a03b68fe49fa59c15364f17fd946720a4b53edee",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -682,7 +683,8 @@
         "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122",
         "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b",
         "f3b1b457aa8a04891e0266d626e2ae6e0a6e89bea952c7fdf876ac02fd899e1d",
-        "85bf4ed9bc9a7b9c41b7536e9740e267d99d35855eb0171669427cdc719f0e53"
+        "85bf4ed9bc9a7b9c41b7536e9740e267d99d35855eb0171669427cdc719f0e53",
+        "555e71e2dfc67a90df55081b763dbbf3b56520befc2e0b321a78edefb73a6479"
       ]
     },
     {

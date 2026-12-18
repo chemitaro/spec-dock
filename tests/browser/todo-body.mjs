@@ -25,20 +25,41 @@ const child = spawn(
     "--disable-extensions",
     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
     "--user-data-dir=" + profile,
-    "--remote-debugging-port=0",
+    "--remote-debugging-pipe",
     "about:blank",
   ],
-  { stdio: "ignore" }
+  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }
 );
-let endpoint;
-for (let i = 0; i < 200 && !endpoint; i++) {
-  await sleep(50);
-  try {
-    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
-    endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
-  } catch {}
+// CDP pipes are available from spawn, including while the first command is stalled.
+const [, , , commands, replies] = child.stdio;
+let closed = false;
+const finished = new Promise((resolve) => {
+  child.once("error", (error) => console.error(error));
+  child.once("close", () => {
+    closed = true;
+    resolve();
+  });
+});
+let closing;
+async function cleanup() {
+  outer?.close();
+  if (!closed && commands.writable) {
+    commands.end(JSON.stringify({ id: ++serial, method: "Browser.close" }) + "\0");
+  }
+  await finished;
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
 }
-await once(endpoint, "open");
+function stop() {
+  closing ??= cleanup();
+  return closing;
+}
+async function abortRun() {
+  console.error("Browser scenario interrupted or timed out");
+  await stop();
+  process.exit(1);
+}
+const deadline = setTimeout(abortRun, Number(process.env.TODO_TIMEOUT_MS || 100000));
+process.once("SIGTERM", abortRun);
 let serial = 0,
   page,
   frame,
@@ -56,14 +77,31 @@ function send(method, params = {}, sessionId = page) {
     setTimeout(() => {
       if (pending.has(id)) reject(Error(method + " timeout"));
     }, 25000).unref();
-    endpoint.send(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }));
+    if (closed || closing || !commands.writable) return reject(Error("Browser disconnected"));
+    commands.write(JSON.stringify({ id, method, params, sessionId: sessionId || undefined }) + "\0");
   });
 }
-endpoint.onmessage = ({ data: line }) => {
+function disconnected() {
+  for (const call of pending.values()) call.reject(Error("Browser disconnected"));
+  pending.clear();
+}
+commands.on("error", disconnected);
+replies.on("error", disconnected);
+replies.on("end", disconnected);
+finished.then(disconnected);
+let buffer = "";
+replies.setEncoding("utf8");
+replies.on("data", (chunk) => {
+  const messages = (buffer + chunk).split("\0");
+  buffer = messages.pop();
+  for (const message of messages) receive(message);
+});
+function receive(line) {
   const { id, result, error, method, params: p, sessionId: s } = JSON.parse(line);
   if (id) {
     const call = pending.get(id);
     pending.delete(id);
+    if (!call) return;
     if (error) call.reject(Error(error.message));
     else call.resolve(result);
   } else if (method === "Target.attachedToTarget") {
@@ -85,7 +123,7 @@ endpoint.onmessage = ({ data: line }) => {
     errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
   else if (method === "Runtime.bindingCalled") violations.push(JSON.parse(p.payload));
   else if (method === "Fetch.requestPaused") intercept(p, s);
-};
+}
 const auto = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 async function setup(s, info) {
   if (!["page", "iframe"].includes(info.type)) return send("Runtime.runIfWaitingForDebugger", {}, s);
@@ -1163,11 +1201,7 @@ try {
   console.error(e, requests.slice(-8), errors);
   throw e;
 } finally {
-  const exit = once(child, "exit");
-
-  await send("Browser.close", {}, null).catch(() => {});
-  outer?.close();
-  endpoint.close();
-  await exit;
-  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+  await stop();
+  clearTimeout(deadline);
+  process.off("SIGTERM", abortRun);
 }

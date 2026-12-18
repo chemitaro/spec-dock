@@ -215,7 +215,7 @@ def browser(c: Consumer, base: str, key: str, width: int, **data: Any) -> None:
         cwd=c.root,
         env=c.env,
         check=True,
-        timeout=100,
+        # Node owns the deadline and waits for Chrome to exit before returning.
     )
 
 
@@ -259,7 +259,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
     cat = repo / "spec-dock/.canonical"
     parent = cat / result["path"]
     second = other / "spec-dock/.canonical"
-    put(second, key, title="別の親")
+    other_parent = put(second, key, title="別の親")
     marker = cat / "00000-00999/iss-00002/requirement.cue"
     marker.write_text("package spec\n")
     original = json.loads(parent.read_bytes())
@@ -305,9 +305,13 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
                 status == "answered"
             )
             rows = {r["repository"]: r for r in listing["items"]}
+            assert len(rows) == len(listing["items"])
+            if OTHER in rows:
+                assert rows[OTHER]["todo"] == json.loads(other_parent.read_bytes())
             assert (OTHER in rows) == (selected == "open")
             assert (MAIN in rows) == (status == selected)
             if MAIN in rows:
+                assert rows[MAIN]["todo"] == record
                 assert rows[MAIN]["ref"] == shown["ref"] and rows[MAIN]["derived"] == shown["derived"]
         assert unrelated.read_bytes() == saved and snapshot(second) == untouched
         browser(
@@ -517,3 +521,33 @@ def distribution(c: Consumer, repo: Path, base: str) -> None:
     print(
         "compressed/expanded", sizes, "delta", tuple(b - a for a, b in zip(*sizes, strict=True)), "routes", len(routes)
     )
+
+
+@pytest.mark.parametrize("stall", [False, True])
+def test_browser_cleanup_on_startup_failure(tmp_path: Path, stall: bool) -> None:
+    # The fake browser either exits before answering or waits for CDP Browser.close.
+    fake = tmp_path / "browser"
+    fake.write_text(
+        f"#!{sys.executable}\n"
+        "import os, pathlib, sys\n"
+        "if not int(os.environ['STALL']): sys.exit(1)\n"
+        "stream = b''\n"
+        "while b'Browser.close' not in stream:\n"
+        "    part = os.read(3, 4096)\n"
+        "    if not part: sys.exit(2)\n"
+        "    stream += part\n"
+        "pathlib.Path('closed').touch()\n"
+    )
+    fake.chmod(0o755)
+    result = subprocess.run(
+        ["node", ROOT / "tests/browser/todo-body.mjs", fake, "http://127.0.0.1", "consumer"],
+        input="{}",
+        text=True,
+        capture_output=True,
+        cwd=tmp_path,
+        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"], "STALL": str(int(stall)), "TODO_TIMEOUT_MS": "500"},
+        timeout=20,
+    )
+    assert result.returncode != 0
+    assert not list(tmp_path.glob("chrome-*"))
+    assert (tmp_path / "closed").exists() == stall

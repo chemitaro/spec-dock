@@ -68,3 +68,13 @@ def test_a_past_due_in_the_example_is_refused(world: WriteWorld) -> None:
     assert code == 2 and payload["error"]["code"] == "TODO_INVALID"
     todos = world.catalog / "todos"
     assert not todos.exists() or list(todos.rglob("t-*.json")) == []
+
+
+def test_dashboard_help_describes_answer_writes(capsys: pytest.CaptureFixture[str]) -> None:
+    from spec_dock.cli import main
+
+    assert main(["dashboard", "serve", "--help"]) == 0
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "read-only dashboard" not in help_text
+    assert "parent answers" in help_text and "todos/" in help_text and "seen.json" in help_text
+    assert "write the catalog" not in help_text
