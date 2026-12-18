@@ -80,3 +80,12 @@ Gemini の確認記録 `gemini/previews/122f9a72854667c2e437ddff128a8e1b/manifes
 - 814と重なる rows.js では軸と元ノード参照、左欄と点の入れ物、gantt.css は固定行と詳細、gantt.js は操作と通知、commands.js はトレイ撤去に伴う測定先のみ変更。814の帯の集計は維持。旧試験の「展開で印を出して行高を増やす」「同じ帯の線を省く」を常設印・点・固定高に変更。共通パネルの実所属は別に確認。
 - uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py -q は点0/6、一覧0/1、先行4/2を順次確認（各 exit 1 → 0）。外部の終了は lifecycle=closed。部品例外と復帰の追加後も1件合格。uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は25件 exit 0（f1.log）。ruff check はテストの辞書生成を修正、format --check 合格。
 - 初回 wheel は390pxにもPCの+4を期待して exit 1、実測+6に合わせて幅別に検査。再試験 .workbench/gantt.bwj9Sr exit 0（s1b.log）。staff-1440.png / staff-390.png、commands-*.json、density.json 等。11体のID、4+1、12体の密集、詳細と復帰、範囲と再接続を確認。537 Scope、591行の本体13002px、印6、画面例外なし。
+
+S-01 コミット bf0241dee4080fbce08c9bf7e9a559b341ac16b3。作者 chemitaro、親 3a3e748d7。
+
+### S-02
+
+- discussions/origin.md の本人承認 t-2csh all-a、第9版、orca-web 730dc8c の web/embed/agent-marks-view.js・agent-marks.js・agent-marks.css を照合。左は部品既定、点は working（監視含む）・blocked・waiting・done・sleeping・unknown に順に --sd-doing・blocked・ready・done・track・unknown を対応。明暗の地と文字の1pxずつ。凡例の依存線も本体の灰色と一致。
+- uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py -q で凡例0/6と制御点の負値（-1.8、-8.8）を別々に確認し、各 exit 1 → 0。ID順で同列の曲線を分離。812の所属による絞り込みと代替端点は維持。通常詳細で一覧がパネルの下に隠れないようレイアウトを調整。root の幅変更を監視。
+- uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は25件 exit 0（f2.log）。wheel は .workbench/gantt.GwCw8B、SHA-256 7df8215ebef84eb6f2e794e0e428db8cd308bff28c1b71452a752a7bda5349c3、exit 0（s2.log）。各手順ともコミット前の作業ファイルと wheel 内の JS/CSS をバイト照合。run.json の head は手順の親を指す。
+- palette-{1440,390}-{light,dark}.json と PNG で6色と監視、経過と状態語を照合。入力待ちは rgb(36,87,197) / rgb(111,157,255)。縁は #ffffff / #111318、輪は #1c2230 / #e6e9ef。模擬部品は実ロゴの代わりに種類の文字を使用。vertical-*.png は同列2本の両端1px未満、内点が左右に分離。commands-*.json は初期0、58選択2、4選択3、閉じても3、切断中は前回1、復帰後3。実HTTPの依存と選択、キーボード・タッチ、幅変更、スクロール、履歴、例外なしを確認。make lint exit 0（lint.log、ruff check・format・mypy）。
