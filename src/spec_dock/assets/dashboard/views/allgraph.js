@@ -125,10 +125,11 @@ const ROUTES_MAX = 4; // routed results kept per repository (the least recently 
 const ROUTES_MAX_LIGHT = 2; // iss-00696 D-08: on a touch device (arrange, rewrap, arrange still reuses its routing)
 const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
-// Keep an unsaved choice across repository-filter remounts in this document.
-let rangeUnsaved = false;
+// Filtering remounts the graph within the same document. Only the first mount reads storage.
+let rangeInitialized = false;
 function loadPrefs() {
-  if (rangeUnsaved) return;
+  if (rangeInitialized) return;
+  rangeInitialized = true;
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     const range = raw == null ? null : JSON.parse(raw)?.range;
@@ -140,9 +141,8 @@ function loadPrefs() {
 function savePrefs() {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ range: A.range }));
-    rangeUnsaved = false;
   } catch {
-    rangeUnsaved = true;
+    // The current range still applies to this document.
   }
 }
 

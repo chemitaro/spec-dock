@@ -327,17 +327,25 @@ async function checkStorage() {
   await until(fourth + '?.dataset.depth === "0"');
   await evaluate('document.querySelector("#repo-reset").click()');
   await until(fourth + '?.dataset.depth === "3"');
-  await evaluate(`window.saveItem = Storage.prototype.setItem;
-    Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
-    document.querySelector('button[data-act="range"][data-range="all"]').click()`);
   const range = 'document.querySelector(".gx-world").dataset.range';
-  assert.equal(await evaluate(range), "all");
-  await evaluate('document.querySelector("#repo-choices input").click()');
-  assert.equal(await evaluate(range), "all", "range after excluding one repository");
-  await evaluate('document.querySelector("#repo-none").click(); document.querySelector("#repo-reset").click()');
-  assert.equal(await evaluate(range), "all", "range after restoring all repositories");
-  await send("Page.reload");
-  await until('!window.saveItem && document.querySelectorAll(".ax-repo").length === 14');
+  for (const denied of ["setItem", "getItem"]) {
+    await evaluate(`window.testingRange = true;
+      const denyStorage = () => { throw new DOMException("", "SecurityError") };
+      if ("${denied}" === "setItem") Storage.prototype.setItem = denyStorage;
+      document.querySelector('button[data-act="range"][data-range="all"]').click()`);
+    if (denied === "getItem") {
+      assert.equal(await evaluate('JSON.parse(localStorage.getItem("specdock.allgraph.v1")).range'), "all");
+      await evaluate("Storage.prototype.getItem = denyStorage");
+    }
+    assert.equal(await evaluate(range), "all");
+    await evaluate('document.querySelector("#repo-choices input").click()');
+    assert.equal(await evaluate(range), "all", denied + " denied after excluding one repository");
+    await evaluate('document.querySelector("#repo-none").click(); document.querySelector("#repo-reset").click()');
+    assert.equal(await evaluate(range), "all", denied + " denied after restoring all repositories");
+    await send("Page.reload");
+    await until('!window.testingRange && document.querySelectorAll(".ax-repo").length === 14');
+    assert.equal(await evaluate(range), denied === "getItem" ? "all" : "next");
+  }
   assert.ok(requests.some(request => request.url.endsWith("/structure")));
   assert.ok(requests.every(request => request.method === "GET" &&
     !/specdock.repositories|excluded|repo-choices/.test(decodeURIComponent(request.url) + (request.postData || ""))));
