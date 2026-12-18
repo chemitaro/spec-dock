@@ -79,3 +79,32 @@ iss-00785 の Phase A は仕様審査初回合格。0.9.19 向け。782 の保�
 - 98件の静的資産を照合。旧版からの差分は2 skill と docs の README.md、canonical.md、cli-redesign-guide.html、migration.md、reference_cli.md、todo.md の8件。予行の不変、既知旧版、外部退避の全 bytes、init_only と利用者ファイル保護、再計画0。実装 worktree の同期は S-01 で完了済み。今回の更新操作は使い捨てのみ。CUE 変更、コード移動・改名、追加の仕様差なし。
 - 34ddd1d2734f90dbe0cf6d3c56c351a4d02d2d06 で make lint は exit 0（lint-d.log）。
 - 同一 HEAD で uv run pytest tests/ は exit 0、6830 passed、7 skipped、5175.07秒（full-d.log）。test_todo_consumer.py は4件とも実行・合格。Phase C、PR、マージ、配布は統括の後続作業。
+
+## Phase C 最終品質ゲート
+
+記録先は .workbench/final-quality-gate/iss-00785/closure.md。
+
+合格・PR HEAD は a68570dd89d6fae3367ff403753c57fbb025a3a8。記録専用 commit なし。固定 base e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6 から全差分を8観点で確認。f5e9637eb で origin/main 7ee793f74（#831、#833）を統合し、競合した inventory に両親の旧値と統合後の3資産のハッシュを保持した。
+
+|回・HEAD|主審|追加|lint / pytest|
+|---|---|---|---|
+|01 f5e9637eb|0、P2 1件|10、P1 4件とP2 1件|0 / 0|
+|02 9e3671bd1|0、P3 1件|10、P1 1件|0 / 0|
+|03 回復 a68570dd8|0、anthropic api_credit|0、openai subscription|0 / 0|
+
+各 attempts/01、02、03 内の review.json・review.check.json・review.meta.json・review.validation.json と review-secondary.json・review-secondary.check.json・review-secondary.meta.json・review-secondary.validation.json が結果と検証。回復時の主審の形式不備（location 欠落、exit 20）は 03/invalid-format に保存し同条件で主審だけ再実行。両者とも全観点確認、最終 P0/P1 は0。各回の tests/manifest.json と tests/check.json、01.log・02.log は同じ候補の試験。回復回は以下のとおり。
+
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 make lint は exit 0。
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest tests/ は exit 0（6840 passed, 7 skipped）。
+- Gemini は全回 preview.log の unsafe_input（exit 20）により未送信。予約取消済み、gc pending なし。別の原因分析は escalation/external-analysis.md と escalation/claude/answer.md を参照。Gemini の分析は recover 後も送信確認不能、再送なし。
+
+### 指摘と承認
+- 0.9.19 の Dashboard 回答と公開ヘルプの矛盾をなくすため、統括 msg_8dca95e328de の承認で catalog.py のヘルプ文言と試験に範囲を拡張した（主審 P2、追加 FQG-001 P1）。挙動は不変。
+- FQG-002 の登録外検索と照合を両配布物で修正。同じ候補 wheel で隔離 init と更新を検証後、統括承認により当該 worktree だけ D-05 を再実施。todo.md と skill の2件、変更前 bytes と /private/tmp/sd785-c.S7fTVCfg/backup/static の一致、再計画0件。9e3671bd1 に写しも含む。
+- FQG-003 は全段階の横断一覧を両 repository の保存内容と照合。FQG-004 は CDP pipe で起動中も終了を要求。終了要求への無応答は主審 P3、追加 P1。統括 msg_fca8051bd5ef が現行意図内の例外処理と回復1回を承認。15秒の独立期限超過時は PID と専用プロファイルの場所を出して exit 3、シグナルを送らず保全し、Python の両サーバーを停止。無応答後に自力終了する fake で確認。詳細は review-response.md。
+- 残る初回 P2 FQG-005 は todo.md「記録の形」の status に answered の列挙がないこと。手順には明記。未解決の P3 なし。
+- migration.md の #529/#554 注記は test_issue805 が固定する 0.9.18 前文を保ち「版を切り替える前に」に配置。実機 iPhone と本番同期は未検証。
+
+### CTO への追補
+
+登録済みは answered と open の横断検索後、repository・ref を確認し show REF と対象 checkout の show ID を突合。登録外は対象 checkout で spec-dock todo list --status answered --json と spec-dock todo list --status open --json の両方を実行する。pending と collected の未完了を区別し、REF は使わず repository と checkout を確かめ、一覧の親 ID・題名・回答履歴と同じ場所の show ID を照合してから版指定回収に進む。
