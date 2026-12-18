@@ -93,3 +93,10 @@ S-01 コミット bf0241dee4080fbce08c9bf7e9a559b341ac16b3。作者 chemitaro、
 S-02 コミット af2ae7785a73d4d399dee09109d281c96d3b72c5。作者 chemitaro、親 bf0241dee。配布文書、metadata、CUE、共通の画面は変更なし。移動・改名による参照変更なし。
 
 全件 uv run pytest tests/ は Orca 再起動で中断（full.log、6815件収集、12%、PID 57117 消失、終了値なし）。再開時に旧プロセスとログの書き手がいないこと、配布 JS/CSS が合格済みの wheel と一致することを確認。対象25件・lint・wheelは再送せず、未完の全件試験のみ復旧（full-recovery.log、full-recovery.exit）。試験開始後の Git 操作は検証対象と同じ内容のコミット。
+
+### 全件試験と修正
+
+- 復旧した `uv run pytest tests/` は exit 1、6815件中6807合格・7スキップ・1失敗（5351.67秒）。失敗は tests/unit/infra/test_dashboard_orca_views_js.py の test_slot_styles_stay_shared_and_leave_the_marks_to_orca_web。gantt.css の .orca-mark-time を隠す指定が既存の部品の境界に違反した。
+- b1fd959e9db3b2bd0010445f2c8b08ccee037e67 で既存検査を保ち、左の印に渡す写しだけ elapsedFrom を null に変更して CSS 指定を削除。自動生成された件名の「有効化」は詳細欄に限り、左では非表示を維持する。元の観測・詳細・順序には影響なし。
+- `uv run pytest tests/unit/infra/test_dashboard_orca_views_js.py tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py` は46件合格、exit 0（fix.log）。修正版の plan.cue wheel も exit 0（fix-wheel.log、.workbench/gantt.Xibv8x、SHA-256 61c5cb2256ac18a57cf7444b2c469a706aec34a7400aba8975dfd2382a758e32）。左欄で時間がなく詳細に3m、明暗と2幅で確認。loopback HTTP の応答書き込みで BrokenPipeError が1件記録された。ブラウザー側の画面例外なし。git diff --check 3a3e748d7..HEAD は exit 0、clean。
+- 依頼書の全件1回の指定に従い、修正後は対象試験とwheelのみ再確認。最終SHAでの全件合格は未確認。仕様変更なし。最終品質ゲート・レビュー・PR・マージは統括。
