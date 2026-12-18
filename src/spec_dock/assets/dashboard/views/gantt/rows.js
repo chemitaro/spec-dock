@@ -14,6 +14,34 @@ export function scale(max, width = () => 48) {
   };
 }
 
+const states = ["done","doing","ready","blocked","unknown"];
+const emptyCounts = () => states.map(() => 0);
+const sum = values => values.reduce((a,b) => a+b,0);
+
+function aggregate(chart) {
+  const totals = new Map();
+  for (const issue of chart.byId.values()) {
+    if (issue.kind !== "issue") continue;
+    let parent = chart.byId.get(issue.parent_id);
+    for (const kind of ["epic","initiative"]) {
+      if (parent?.kind !== kind) break;
+      if (!totals.has(parent.id)) totals.set(parent.id,emptyCounts());
+      totals.get(parent.id)[states.indexOf(issue.state)]++;
+      parent = chart.byId.get(parent.parent_id);
+    }
+  }
+  for (const n of chart.nodes) if (n.summary) {
+    n.totals = totals.get(n.id) ?? emptyCounts();
+    n.distribution = new Map();
+  }
+  for (const issue of chart.nodes) if (issue.kind === "issue") {
+    for (let n = chart.byNumber.get(issue.parent); n; n = chart.byNumber.get(n.parent)) {
+      if (!n.distribution.has(issue.col)) n.distribution.set(issue.col,emptyCounts());
+      n.distribution.get(issue.col)[states.indexOf(issue.state)]++;
+    }
+  }
+}
+
 export function prepare(chart, open, width) {
   const roots = [], loose = [], outside = [];
   for (const n of chart.nodes) n.children = [];
@@ -45,6 +73,7 @@ export function prepare(chart, open, width) {
     }
   }
   for (const list of [roots, loose]) { list.forEach(visit); list.sort(compare); }
+  aggregate(chart);
   const ids = new Set(chart.nodes.map(n => n.id));
   for (const key of open) if (!ids.has(key.split(":")[0]) && !key.startsWith("root:")) open.delete(key);
   const kids = new Map();
@@ -134,21 +163,71 @@ export function explanation(n,chart) {
   const work = n.summary ? `作業 ${n.start ? chart.columns.get(n.start)+"〜"+chart.columns.get(n.end) : "なし"} ${n.unknown ? "判明分・未定"+n.unknown+"件" : ""} 計算段・完了位置 ${n.stage ?? "未定"}` : `計算段 ${n.stage ?? "未定"}`;
   return `${identity}<br>${esc(STATES[n.state].label)} · ${status} ${diagnosis.join(" ")}
     ${esc(idleText(s,chart.byId))} PR ${esc(s.pr?.state || s.merge || "—")} 後続 ${s.downstream ?? 0} 人 ${human}
-    <br>表示列 ${column} ${summary(n)} ${work}
+    <br>表示列 ${column} ${summary(n)} ${work} ${n.summary ? breakdown(n,chart.max) : ""}
     <br>${counts(n.incoming,"入")} ${counts(n.outgoing,"出")} ${details(n)}`;
 }
 
-function progress({counts,closing}) {
-  const done = counts.completed;
-  const total = done + counts.open + counts["not-planned"] + counts.unknown;
-  const fraction = done+"/"+total;
+function breakdown(n, max) {
+  const describe = values => states.map((st,i)=>STATES[st].label+values[i]).join("、");
+  const columns = [...n.distribution].sort(([a],[b])=>a-b)
+    .map(([col,values])=>`${col>max ? "未定" : col+"列"} ${describe(values)}`);
+  return `全範囲 終了 ${n.totals[0]}/${sum(n.totals)}（${describe(n.totals)}） 表示範囲 ${columns.join(" / ") || "Issue なし"}`;
+}
+
+function progress(n,max) {
+  const {totals,summary:{closing}} = n, total = sum(totals);
+  let start = 0;
+  const arcs = total ? totals.map((count,i)=>{
+    const offset = start / total;
+    start += count;
+    return `<circle class="gt-arc" data-st="${states[i]}" cx="6" cy="6" r="3" pathLength="1"
+      stroke-dasharray="${count/total} 1" stroke-dashoffset="${-offset}" transform="rotate(-90 6 6)"></circle>`;
+  }).join("") : '<circle class="gt-empty" cx="6" cy="6" r="5"></circle>';
   return {
-    label: ` 完了 ${fraction}${closing ? " 閉じ待ち" : ""}`,
-    html: `<span class="gt-progress"><svg class="gt-ring" aria-hidden="true" width="13" height="13" viewBox="0 0 16 16">
-      <circle cx="8" cy="8" r="6"></circle>
-      <circle class="gt-arc" cx="8" cy="8" r="6" pathLength="1" stroke-dasharray="${total ? done/total : 0} 1" transform="rotate(-90 8 8)"></circle>
-      </svg><span class="gt-fraction">${fraction}</span>${closing ? '<span class="gt-closing">閉じ待ち</span>' : ""}</span>`,
+    label: ` ${breakdown(n,max)}${closing ? " 閉じ待ち" : ""}`,
+    html: `<span class="gt-progress"><svg class="gt-ring" aria-hidden="true" width="12" height="12" viewBox="0 0 12 12">
+      ${arcs}</svg><span class="gt-fraction">${totals[0]}/${total}</span>${closing ? '<span class="gt-closing">閉じ待ち</span>' : ""}</span>`,
   };
+}
+
+// Reserve the minimum for small segments, then redistribute only the remaining height.
+function heights(values) {
+  let available = 14, remaining = sum(values);
+  const result = values.map(()=>0);
+  while (remaining) {
+    const small = values.findIndex((v,i)=>v && !result[i] && v*available < 2*remaining);
+    if (small < 0) break;
+    result[small] = 2;
+    available -= 2;
+    remaining -= values[small];
+  }
+  return values.map((v,i)=>result[i] || v*available/remaining);
+}
+
+function area(n,axis,left,width) {
+  if (!n.distribution.size) return "";
+  let current = n.distribution.get(Math.min(...n.distribution.keys()));
+  const columns = [];
+  for (let col=n.first;col<=n.col;col++) {
+    current = n.distribution.get(col) ?? current;
+    columns.push(heights(current));
+  }
+  const cumulative = columns.map(()=>0);
+  const paths = states.map((state,i)=>{
+    if (!columns.some(c=>c[i])) return "";
+    const y = cumulative.map(v=>Math.round(v*1000)/1000);
+    let d = `M0 ${y[0]}`;
+    for (let j=1;j<columns.length;j++) {
+      if (y[j-1]===y[j]) continue;
+      const k = n.first+j-1, x = axis.ends[k]-left;
+      const half = Math.min(12,axis.interval(k,k).width/2,axis.interval(k+1,k+1).width/2,x,width-x);
+      d += ` L${x-half} ${y[j-1]} C${x} ${y[j-1]} ${x} ${y[j]} ${x+half} ${y[j]}`;
+    }
+    d += ` L${width} ${y.at(-1)} V14 H0 Z`;
+    columns.forEach((c,j)=>cumulative[j]+=c[i]);
+    return `<path data-st="${state}" d="${d}"></path>`;
+  });
+  return `<svg class="gt-area" aria-hidden="true" width="${width}" height="14">${paths.join("")}</svg>`;
 }
 
 const short = n => n>999 ? "999+" : n;
@@ -157,20 +236,31 @@ function rowHtml(row, chart, open) {
   const { n, key, depth } = row, { axis, byId } = chart;
   const attrs = n?.id ? `data-number="${n.number}" data-stage="${n.col > chart.max ? "" : n.col}" tabindex="0"` : "";
   const toggle = n?.children.length ? `<button data-toggle="${n.number}" aria-expanded="${open.has(n.id)}" aria-label="#${n.number} の開閉">${open.has(n.id) ? "−" : "＋"}</button>` : "";
-  const meter = n?.summary && progress(n.summary);
+  const meter = n?.summary && progress(n,chart.max);
   const s = byId.get(n?.id), human = s && humanCount(s).count;
   const title = n ? `<span class="gt-name" ${n.id ? 'role="button"' : ""} tabindex="0" aria-label="${esc(n.kind)} #${n.number} ${esc(n.title)}${meter?.label || ""}">
     <b>#${n.number}</b><span class="gt-title">${esc(n.title || n.kind)}</span>
     ${meter?.html || ""}
+    ${s ? scopeMark(s,byId) : ""}
     ${human ? `<small>人 ${human}</small>` : ""}
     <span class="gt-counts">←${short(n.incoming.length)} →${short(n.outgoing.length)}</span></span>` : group(row);
   const tip = n ? `<div class="gt-tip" role="tooltip">${explanation(n,chart)} <span class="gt-staff"></span> <span class="gt-context"></span></div>` : "";
   const stage = n?.col ?? axis.max;
-  let frame = "";
+  let frame = "", band = "";
   if (n?.summary) {
     const a = n.first, z = n.col;
     const span = axis.interval(a,z), pad = 2*depth;
-    frame = frameShell(s," gt-frame",`data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
+    frame = frameShell(s," gt-frame",`data-open="${!!n.children.length && open.has(n.id)}" data-interval="${a}-${z}" style="left:${span.left+pad}px;width:${span.width-2*pad}px"`,"");
+    const left = span.left+pad+3, width = span.width-2*(pad+3);
+    const end = axis.interval(z,z);
+    // Keep the inner edge one pixel from the band bounds, including fractional strokes.
+    const stroke = n.kind==="initiative" ? 1.5 : 1, inset = 1-stroke/2;
+    const rim = `<svg class="gt-outline" aria-hidden="true" width="${width}" height="16">
+      <rect class="gt-rim" x="${inset}" y="${inset}" width="${width-2*inset}" height="${16-2*inset}" rx="4" stroke-width="${stroke}"></rect></svg>`;
+    band = boxShell(s," gt-box gt-band"+(n.distribution.size ? "" : " gt-empty"),
+      `style="left:${left}px;width:${width}px" tabindex="0" role="button" aria-label="#${n.number} ${esc(n.title)}${meter.label}"`,
+      area(n,axis,left+1,width-2) + rim +
+      `<span class="gt-end" style="left:${end.left-left+5}px;width:${end.width-10}px">${n.diagnostics.length ? "<em>!</em>" : ""}<span class="gt-agents"></span></span>`);
   }
   const contents = (s ? scopeMark(s,byId) : "") + (n?.diagnostics.length ? "<em>!</em>" : "")
     + (n && !s ? "" : '<span class="gt-agents"></span>');
@@ -178,8 +268,8 @@ function rowHtml(row, chart, open) {
     : `<div class="gt-box gt-end">${contents}</div>`;
   return `<div class="gt-unit"><div class="gt-row${row.faded ? " gt-faded" : ""}" data-row="${esc(key)}" ${attrs} data-kind="${n?.kind || "group"}" data-st="${n?.state ?? "unknown"}">
     <div class="gt-label" style="padding-left:${3+depth*10}px">${toggle}${title}<strong class="gt-note"></strong>${tip}</div>
-    <div class="gt-track">${frame}<div class="gt-extra"></div><span class="gt-anchor"></span>
-    <div class="gt-cell" style="${spanStyle(axis.interval(stage,stage))}">${!n && !row.closed ? "" : box}</div></div></div>
+    <div class="gt-track">${frame}${band}<div class="gt-extra"></div><span class="gt-anchor"></span>
+    <div class="gt-cell" style="${spanStyle(axis.interval(stage,stage))}">${band || (!n && !row.closed) ? "" : box}</div></div></div>
     <div class="gt-tray" style="margin-left:calc(var(--label) + ${axis.ends[stage-1]}px)"></div></div>`;
 }
 

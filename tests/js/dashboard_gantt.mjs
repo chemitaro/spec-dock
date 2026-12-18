@@ -164,6 +164,11 @@ assert.deepEqual(rows(), [1,6,4,5,2,3]);
 for (const ex of [examples.next, examples.parents]) for (const span of ["all","now","next"]) {
   await show(ex, span);
   await click("[data-expand]");
+  if (ex===examples.parents) {
+    checkProgress(95,"1/1");
+    assert.ok(!root.querySelector('[data-number="95"] .gt-area [data-st="ready"]'));
+    assert.ok(root.querySelector('[data-number="98"] .gt-tip').textContent.includes("#98"));
+  }
   assert.deepEqual(rows().sort((a,b)=>a-b), ex[span].gantt.nodes.filter(n=>n.id).map(n=>n.number));
   assert.equal(root.querySelectorAll(".gt-tick").length-1, leafStages(ex[span].gantt.nodes).length);
 }
@@ -189,25 +194,117 @@ function checkProgress(number,fraction,closing=false) {
   assert.equal(label.querySelector(".gt-fraction").textContent,fraction);
   assert.ok(label.getAttribute("aria-label").includes(fraction));
   const [done,total]=fraction.split("/").map(Number);
-  assert.equal(label.querySelector(".gt-arc").getAttribute("stroke-dasharray"),`${total ? done/total : 0} 1`);
+  assert.equal(label.querySelector(".gt-ring").getAttribute("width"),"12");
+  if(total) assert.equal(label.querySelector(".gt-arc").getAttribute("stroke-dasharray"),`${done/total} 1`);
+  else assert.ok(label.querySelector(".gt-empty"));
   assert.equal(label.querySelectorAll(".gt-closing").length,Number(closing));
   if (closing) assert.equal(label.querySelector(".gt-closing").textContent,"閉じ待ち");
 }
-checkProgress(10,"0/2");
-checkProgress(11,"1/2",true);
+checkProgress(10,"2/2");
+checkProgress(11,"2/2",true);
 checkProgress(14,"0/0");
-checkProgress(21,"1/2");
+checkProgress(21,"2/2");
 checkProgress(30,"2/2",true);
-checkProgress(40,"0/1");
-checkProgress(41,"1/4");
+checkProgress(40,"3/4");
+checkProgress(41,"3/4");
 assert.equal(root.querySelectorAll(".gt-ring").length,14);
 assert.equal(root.querySelectorAll(".gt-closing").length,2);
 assert.equal(root.querySelectorAll(".gt-body .sbar").length,0);
 await click('[data-toggle="11"]');
-checkProgress(11,"1/2",true);
+checkProgress(11,"2/2",true);
 await show(examples.progress,"next");
 await click("[data-expand]");
-checkProgress(41,"1/4");
+checkProgress(41,"3/4");
+const parentRow = n=>root.querySelector(`[data-number="${n}"]`);
+assert.equal(parentRow(41).querySelectorAll(".gt-area path").length,1);
+assert.equal(parentRow(41).querySelector(".gt-area path").dataset.st,"doing");
+const three=structuredClone(examples.counts);
+three.structure.scopes=three.structure.scopes.filter(n=>n.number<=5);
+three.structure.scopes.find(s=>s.number===2).children=["iss-00003","iss-00004","iss-00005"];
+for(const span of ["all","next"]) {
+  const g=three[span].gantt;
+  g.nodes=g.nodes.filter(n=>n.number<=5);
+  g.nodes.find(n=>n.number===2).summary.counts.unknown=0;
+  g.focus=g.focus.filter(f=>f.number<=5);
+  for(const f of g.focus) for(const key of ["indirect","childrenOfPrerequisites"]) f[key]=f[key].filter(n=>n<=5);
+  await show(three,span);
+  checkProgress(1,"2/3");
+  assert.deepEqual(parentRow(1).querySelectorAll(".gt-area path").map(p=>p.dataset.st),
+    span==="all" ? ["done","doing"] : ["doing"]);
+}
+await show(filtered);
+assert.ok(parentRow(1).querySelector(".gt-band.gt-empty"));
+checkProgress(1,"0/1");
+
+// Real paired documents, with controlled stage and state distributions.
+const distribution=structuredClone(examples.join);
+function setIssue(ex,number,stage,state) {
+  Object.assign(ex.all.gantt.nodes.find(n=>n.number===number),{stage,state});
+  ex.structure.scopes.find(s=>s.number===number).state=state;
+}
+for(const [i,st] of ["doing","blocked","blocked","blocked","blocked"].entries())
+  setIssue(distribution,i+3,i<3?1:2,st);
+await show(distribution,"all");
+const areas=()=>parentRow(1).querySelectorAll(".gt-area path").map(p=>[p.dataset.st,p.getAttribute("d")]);
+const foldedAreas=areas();
+assert.deepEqual(foldedAreas.map(([st])=>st),["doing","blocked"]);
+assert.match(foldedAreas[1][1],/L32 4.667 C44 4.667 44 0 56 0/);
+await click("[data-expand]");
+assert.deepEqual(areas(),foldedAreas);
+for (const [i,st] of ["done","doing","ready","blocked","unknown"].entries())
+  setIssue(distribution,i+3,i<3?1:2,st);
+await show(distribution,"all");
+assert.match(areas()[3][1],/^M0 14 L32 14 /);
+const crowded=structuredClone(examples.join);
+const wire=crowded.all.gantt, scopes=crowded.structure.scopes;
+function cloneScope(source,number,parent) {
+  const n=structuredClone(wire.nodes.find(v=>v.number===source));
+  const scope=structuredClone(scopes.find(s=>s.number===source));
+  const id=n.id.split("-")[0]+"-"+String(number).padStart(5,"0");
+  Object.assign(n,{number,id,parent});
+  Object.assign(n.readiness,{number,scope_id:id});
+  Object.assign(scope,{number,id,parent_id:scopes.find(s=>s.number===parent).id});
+  if (n.summary) {
+    n.summary.counts={open:0,completed:0,"not-planned":0,unknown:0};
+    n.summary.empty=true;
+  }
+  const summary=wire.nodes.find(v=>v.number===parent).summary;
+  summary.counts.open++;
+  summary.empty=false;
+  scopes.push(scope);
+  wire.nodes.push(n);
+  wire.focus.push({number,direct:[],indirect:[],childrenOfPrerequisites:[]});
+}
+cloneScope(2,103,1);
+for(let i=8;i<=102;i++) cloneScope(3,i,103);
+for(let i=3;i<=102;i++) setIssue(crowded,i,1,["doing","ready","blocked","unknown"][i-3] ?? "done");
+await show(crowded,"all");
+checkProgress(1,"96/100");
+assert.deepEqual(areas().map(([st,d])=>[st,d.split(" ")[1]]),
+  [["done","0"],["doing","6"],["ready","8"],["blocked","10"],["unknown","12"]]);
+assert.deepEqual(parentRow(1).querySelectorAll(".gt-arc").map(c=>c.getAttribute("stroke-dasharray")),
+  ["0.96 1","0.01 1","0.01 1","0.01 1","0.01 1"]);
+// Empty Epics keep the leading and intermediate leaf columns on the axis.
+for (const [number,stage] of [[104,1],[105,3],[106,4]]) {
+  cloneScope(2,number,1);
+  wire.nodes.at(-1).stage=stage;
+}
+for(let i=3;i<=102;i++) setIssue(crowded,i,i<6?2:5,i===6?"doing":"done");
+await show(crowded,"all");
+assert.deepEqual(areas().map(([st])=>st),["done","doing"]);
+assert.equal(areas()[1][1],"M0 14 L176 14 C188 14 188 12 200 12 L232 12 V14 H0 Z");
+assert.equal(parentRow(1).querySelector(".gt-rim").getAttribute("stroke-width"),"1.5");
+for(const parent of ["epic-00002","init-99999","iss-00003",null]) {
+  const broken=structuredClone(band);
+  broken.structure.scopes.find(s=>s.number===2).parent_id=parent;
+  broken.now.gantt.nodes.find(n=>n.number===2).parent=null;
+  const summary=broken.now.gantt.nodes.find(n=>n.number===1).summary;
+  summary.counts.open=0;
+  summary.empty=true;
+  await show(broken);
+  checkProgress(1,"0/0");
+  checkProgress(2,"0/1");
+}
 await show(examples.join);
 await click("[data-expand]");
 const lines = () => root.querySelectorAll(".gt-link");
@@ -525,8 +622,35 @@ await tick();
 assert.equal(root.innerHTML,disposed);
 timed.stop();
 
-// Compare every bundle with the independent wire representation, including folded peers.
 const { accept } = await load("views/gantt/data.js");
+for (const omitted of [[12],[12,13],[32,33]]) {
+  const {structure,now}=structuredClone(examples.progress);
+  structure.scopes=structure.scopes.filter(s=>!omitted.includes(s.number));
+  // Even a matching truncated children list cannot override the Gantt summary.
+  if (omitted[0]===12) structure.scopes.find(s=>s.number===11).children=
+    structure.scopes.filter(s=>s.parent_id==="epic-00011").map(s=>s.id);
+  assert.throws(()=>accept(now,structure,"now"),/形式/);
+  gantt.dispose();
+  ctx.data=structure;
+  render();
+  await answer(now);
+  assert.ok(root.querySelector("[data-retry]"));
+  assert.equal(root.querySelector(".gt-ring"),null);
+  ctx.data=examples.progress.structure;
+  await click("[data-retry]");
+  await answer(examples.progress.now);
+  checkProgress(10,"2/2");
+}
+assert.doesNotThrow(()=>accept(examples.progress.now,examples.progress.structure,"now"));
+for (const change of [
+  d=>d.scopes.push(d.scopes[0]), d=>d.scopes[0].kind="other", d=>d.scopes[0].state="bad",
+  d=>d.snapshot.fetched_at="earlier", d=>d.repository="other",
+]) {
+  const data=structuredClone(band.structure);
+  change(data);
+  assert.throws(()=>accept(band.now,data,"now"),/形式/);
+}
+// Compare every bundle with the independent wire representation, including folded peers.
 const { prepare, visible } = await load("views/gantt/rows.js");
 const { indexEdges, selection } = await load("views/gantt/selection.js");
 for (const [span,size,total] of [["all",537,985],["now",513,931],["next",420,643]]) {
@@ -626,11 +750,45 @@ await refresh({structure:band.structure,now:empty},"empty");
 assert.equal(root.querySelector(".gt-tick"),null);
 await refresh(examples.progress,"refetched");
 await click("[data-expand]");
-checkProgress(41,"1/4");
+checkProgress(41,"3/4");
 await refresh(examples.join,"repopulated");
 await click("[data-expand]");
 checkProgress(2,"0/5");
 assert.equal(root.querySelector(".gt-col-shade")?.dataset.colKey,undefined);
+
+// Pointer selection follows the original stage through compression. Keys follow the end.
+ctx.stageWidth=i=>i%2 ? 48 : 72;
+await show(examples.join);
+const pressBand=async x=>{
+  parentRow(1).querySelector(".gt-band").dispatch("click",{clientX:x, detail:1});
+  await tick();
+};
+const shaded=()=>root.querySelector(".gt-col-shade")?.dataset.colKey;
+await pressBand(60);
+assert.equal(shaded(),"2");
+await click('[data-number="1"] .gt-name');
+assert.equal(shaded(),"2");
+assert.ok(root.querySelector(".sd-pn.is-open"));
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+assert.equal(shaded(),"2");
+const compressed=structuredClone(examples.join);
+compressed.now.gantt.nodes.find(n=>n.number===3).stage=2;
+await refresh(compressed,"compressed");
+assert.equal(shaded(),"1");
+await refresh(band,"gone");
+assert.equal(shaded(),"1");
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+await show(examples.join);
+await pressBand(10);
+assert.equal(shaded(),"1");
+root.dispatch("keydown",{key:"Escape"});
+await tick();
+parentRow(1).querySelector(".gt-band").dispatch("keydown",{key:" "});
+await tick();
+assert.equal(shaded(),parentRow(1).dataset.stage);
+delete ctx.stageWidth;
 
 // Discarding a response while navigating must allow a retry on return.
 await show(examples.join);
