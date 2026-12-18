@@ -149,7 +149,7 @@ export function paintAgents(root, ctx, layout, narrow) {
         + (shown<marks.length ? `<button data-more>+${marks.length-shown}</button>` : "");
       for (const button of left.querySelectorAll("[data-person]")) {
         const {agent} = state.members.get(button.dataset.person);
-        module.renderAgentMarks(button,{agents:[agent]},{now,max:1,size:"sm"});
+        module.renderAgentMarks(button,{agents:[{...agent,elapsedFrom:null}]},{now,max:1,size:"sm"});
         const icon = button.querySelector(".orca-mark");
         if (!icon || (icon.dataset.agentId && icon.dataset.agentId!==agent.id)) throw Error("mark mismatch");
       }
