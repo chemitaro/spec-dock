@@ -57,3 +57,10 @@ D-03 は _cycle の全体で Git が時間切れを通知し、例外の個別�
 ## Phase B 実装
 
 第2回の CUE 3件の SHA-256 一致を確認。統括指定 ctx_2b0a828d2603 により impl は計画の low から gpt-6.3-astra medium に変更して実行。計画の変更なし。
+
+### S-01 3bba0d708d108c2f7d8461818c2a4a65efa99a8b
+
+全試験共通で UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。依頼どおり全件と lint は最後の1回。開始時 uv run pytest tests/unit/infra/test_canonical_git{,_sync}.py -q は43件 exit 0。
+- uv run pytest tests/unit/infra/test_canonical_git.py -q -k real_index は lock 残留で exit 1 → 1件 exit 0。-k reaps は3件 exit 0。TERM 無視・遅い成功・孫の pipe を確認。
+- uv run pytest tests/cli_runtime/test_issue839_canonical.py -q --tb=short は1件 exit 0。update-ref 後の reset を強制終了しても次周期の HEAD は同一。T-02 は T-01 の実装後に追加し初回から成功。
+- uv run pytest tests/unit/infra/test_canonical_git{,_sync}.py tests/cli_runtime/test_issue839_canonical.py -q は48件 exit 0。対象の uv run mypy と ruff check は整形・import 修正後に合格。単調時計の計測は通知先を含めて S-03 で実装する。
