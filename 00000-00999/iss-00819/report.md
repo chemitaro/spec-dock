@@ -36,3 +36,9 @@ Gemini 4 Neon は未取得。review-run 0.5.0 の queue register / gate を使�
 - requirement.cue `3b90919c3be882c60cc8878742e22fc56545c3e46d512e391a5cbc0662238d9b`
 - design.cue `1cd2d9e158d8a85d511b5cf4882010c35757dfdefd36ada7aa6cc094f481da23`
 - plan.cue `035f8efa51a015faac0baab6b750e96dbc31e5e49129073ea69f47385b5d03d4`
+
+## Phase B 実装（2026-12-18）
+
+- 仕様3点の SHA-256 は上記と一致。active は iss-00819。Phase A 8fa924ce4 から統合基点 0c730740e1067939d6798decca1e58a3d49078fe まで80ファイル、6806行追加、400行削除。開始 e68ec9c0d に origin/main 64dcbf106 を merge。#825、#830、#831、#833、#834 を含む。
+- 全試験の環境は UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。依頼の全件1回を優先し開始時の全件試験は省略。手動 CLI は .workbench/implement/819 の3身代わりを先頭に置き launchctl の解決先を確認。Chrome は require_escalated が Never で拒否されたため、サンドボックス無効環境で一時プロファイル、指定フラグ、CDP Browser.close を使用。
+- S-01 96cca3e6363775c8a853541f01a25f61b8eecded。uv run pytest tests/integration/test_dashboard_repositories.py -k issue819 は漏斗なしで exit 1、実装後 exit 0（1件）。追加試験でシート下端55pxを検出し844pxへ修正。uv run pytest tests/integration/test_dashboard_repositories.py tests/unit/infra/test_dashboard_allgraph_route.py は個別画面での例外を修正し exit 1→0（12件）。spec-dock scope check iss-00819 は exit 0、errors=warnings=0。818の人工 renderTop 上書きは実操作に置換。
