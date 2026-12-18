@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { Element, install, json, settle } from "./fake_dom.mjs";
+import { Element, hooks, install, json, settle } from "./fake_dom.mjs";
 
 const examples = JSON.parse(readFileSync(0, "utf8"));
 const { band } = examples;
@@ -40,6 +40,8 @@ assert.equal(root.querySelector("[data-help]")?.textContent,"?");
 assert.equal(root.querySelectorAll(".gt-legend").length,0);
 await click("[data-help]");
 assert.equal(root.querySelectorAll(".gt-sample").length,4);
+assert.equal(root.querySelectorAll(".gt-help [data-mark]").length,6);
+assert.match(root.querySelector(".gt-help").textContent,/許可待ち.*入力待ち/);
 root.dispatch("keydown",{key:"Escape"});
 assert.equal(root.querySelector("[data-help]").getAttribute("aria-expanded"),"false");
 assert.equal(root.querySelectorAll("[data-act=\"range\"]").length,6);
@@ -94,7 +96,13 @@ outside.now.gantt.nodes.push(
   { ...boundary, number:998, kind:"external", lifecycle:"open", diagnostics:[] },
   { ...boundary, number:997, kind:"external", lifecycle:"closed", diagnostics:[{code:"A", cause:1}, {code:"B", cause:2}] },
 );
+for (const from of [997,997,998,999]) outside.now.gantt.edges.push({
+  from,to:3,declaredBy:3,inherited:false,boundary:from===999?"missing":"external"
+});
 await show(outside);
+await click("[data-expand]");
+assert.equal(root.querySelector('[data-number="3"] .gt-counts').textContent,"←2 →0");
+assert.match(root.querySelector('[data-number="3"] .gt-tip').textContent,/入 4/);
 const outsideStatus = number => root.querySelector(`[data-row="outside-${number}"]`).querySelector(".gt-tip").querySelector("div").textContent;
 assert.equal(outsideStatus(999), "unknown · DEPENDENCY_NOT_IN_SNAPSHOT #999");
 assert.equal(outsideStatus(998), "open");
@@ -425,7 +433,7 @@ const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").ma
 const team = structuredClone(examples.large);
 const assignments = [
   [4,[agent("p","working")]],
-  [58,[agent("a","idle","p"),agent("b","idle","p")]],
+  [58,[{...agent("a","idle","p"),agentType:"Codex"},{...agent("b","idle","p"),name:"山田"}]],
   [218,[agent("c","idle","p")]],
   [59,[agent("d","working")]],
   [219,[agent("e","idle","d")]],
@@ -435,11 +443,63 @@ team.structure.worktrees = {status:"ok",paths:worktrees.map(w=>w.path),items:wor
 for(const s of team.structure.scopes) s.worktrees=worktrees.filter(w=>w.branch==="b"+s.number);
 reader.set({summary:{...summary,worktrees}});
 await show(team,"all");
+const dots = () => root.querySelectorAll(".gt-dot").map(el=>el.dataset.agentId).sort();
+assert.deepEqual(dots(),["a","b","c","d","e","p"]);
+assert.equal(root.querySelector(".gt-tray"),null);
 await click("[data-expand]");
 assert.deepEqual(commands(),[]);
 await click('[data-number="58"]');
 assert.deepEqual(commands(),["p>a","p>b"]);
 await click('[data-number="4"]');
+assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+// Both children are vertically aligned at the left limit. Each path must bend independently.
+hooks.rect = el=>el.classList.contains("gt-dot") ?
+  {left:0,top:({p:22,a:44,b:66,c:88})[el.dataset.agentId] ?? 110,width:6,height:6} : null;
+reader.news();
+await tick();
+const curves = root.querySelectorAll(".gx-cmd .cl-glow").map(el=>el.getAttribute("d").match(/-?[0-9.]+/g).map(Number));
+assert.equal(curves.length,3);
+assert.equal(new Set(curves.map(c=>c[2])).size,3);
+for(const [x,y,cx,cy,dx,dy,end] of curves) {
+  assert.deepEqual([x,y,cy,dy,end],[3,22,0,0,3]);
+  assert.ok(cx>3 && dx===cx);
+}
+// An Epic center and two Issue ends in its column have different x coordinates.
+hooks.rect = el=>el.classList.contains("gt-dot") ?
+  {left:el.dataset.agentId==="p"?100:115,top:({p:60,a:82,b:104,c:126})[el.dataset.agentId] ?? 148,width:6,height:6} : null;
+reader.news();
+await tick();
+const fan = root.querySelectorAll(".gx-cmd .cl-glow").map(el=>el.getAttribute("d").match(/-?[0-9.]+/g).map(Number));
+assert.equal(new Set(fan.map(c=>c[2])).size,3);
+for (const [x,y,cx,cy,dx,dy,end,ey] of fan) {
+  assert.deepEqual([x,y,end],[103,60,118]);
+  if (ey===82) continue;
+  for (let i=1;i<100;i++) {
+    const t=i/100, u=1-t;
+    const px=u**3*x+3*u*u*t*cx+3*u*t*t*dx+t**3*end;
+    const py=u**3*y+3*u*u*t*cy+3*u*t*t*dy+t**3*ey;
+    assert.ok(Math.hypot(px-118,py-85)>4,"avoid the nearer child");
+  }
+}
+hooks.rect = null;
+const originalRender = reader.marks().renderAgentMarks;
+reader.marks().renderAgentMarks = ()=>{throw Error("marks unavailable");};
+reader.news();
+await tick();
+assert.deepEqual(commands(),[]);
+assert.deepEqual(dots(),[]);
+assert.match(root.textContent,/一部の印を表示できません/);
+assert.ok(lines().length);
+await click('[data-agents="58"] [data-more]');
+assert.equal(root.querySelectorAll(".gt-person").length,2);
+assert.match(root.querySelector(".gt-roster").textContent,/経過 不明/);
+assert.match(root.querySelector('[data-member="a"]').textContent,/名前不明.*Codex.* a/);
+assert.match(root.querySelector('[data-member="b"]').textContent,/山田/);
+assert.doesNotMatch(root.querySelector('[data-member="b"]').textContent,/名前不明/);
+await click("[data-close-roster]");
+reader.marks().renderAgentMarks = originalRender;
+reader.news();
+await tick();
 assert.deepEqual(commands(),["p>a","p>b","p>c"]);
 const readCommands = reader.commandSummary;
 reader.commandSummary = ()=>{throw Error("unavailable");};
@@ -452,8 +512,9 @@ reader.news();
 await tick();
 assert.deepEqual(commands(),["p>a","p>b","p>c"]);
 await click('[data-toggle="4"]');
-assert.deepEqual(commands(),["p>c"]);
-await click('[data-agents="4"]');
+assert.deepEqual(root.querySelectorAll('[data-number="4"] .gt-dot').map(el=>el.dataset.agentId).sort(),["a","b","d","p"]);
+assert.deepEqual(commands(),["p>a","p>b","p>c"]);
+await click('[data-agents="4"] button');
 assert.deepEqual(commands(),["p>a","p>b","p>c"]);
 await click('[data-number="22"]');
 assert.deepEqual(commands(),[]);
@@ -472,7 +533,7 @@ await click('[data-number="4"]');
 assert.ok(root.querySelector(".gx-cmd [data-id]"));
 await click('[data-group="epic-00002:done"]');
 assert.match(root.textContent,/配置2体・1体稼働/);
-assert.equal(root.querySelector(".gt-marks"),null);
+assert.equal(root.querySelectorAll(".gt-dot").length,2);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
 await click('[data-group="epic-00002:done"]');
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
@@ -486,9 +547,10 @@ await click("[data-expand]");
 for (const n of [3,5]) assert.match(root.querySelector(`[data-number="${n}"]`).textContent,/配置不明/);
 const placement = n=>root.querySelector(`[data-number="${n}"] .gt-box`).textContent;
 assert.match(placement(4),/配置1体・0体稼働/);
-assert.equal(root.querySelectorAll(".orca-mark").length,0);
-await click('[data-agents="4"]');
-assert.deepEqual(root.querySelectorAll(".orca-mark").map(el=>el.dataset.agentId),["c"]);
+assert.deepEqual(dots(),["c"]);
+await click('[data-agents="4"] button');
+assert.equal(root.querySelectorAll(".gt-person").length,1);
+assert.deepEqual(root.querySelectorAll(".gt-marks .orca-mark").map(el=>el.dataset.agentId),["c"]);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
 const ambiguous=structuredClone(summary);
 ambiguous.worktrees[0].path="/w/3";
@@ -496,13 +558,13 @@ reader.set({summary:ambiguous});
 reader.news();
 await tick();
 await click('[data-number="3"]');
-assert.equal(root.querySelectorAll(".gt-detail .orca-mark").length,0);
+assert.equal(root.querySelectorAll(".gt-detail .sd-pn .orca-mark").length,0);
 await click('[data-number="4"]');
 await click('[data-number="4"]');
-assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
+assert.deepEqual(root.querySelectorAll(".gt-detail .sd-pn .orca-mark").map(el=>el.dataset.agentId),["c"]);
 reader.news();
 await tick();
-assert.deepEqual(root.querySelectorAll(".gt-detail .orca-mark").map(el=>el.dataset.agentId),["c"]);
+assert.deepEqual(root.querySelectorAll(".gt-detail .sd-pn .orca-mark").map(el=>el.dataset.agentId),["c"]);
 const damaged = structuredClone(summary);
 damaged.worktrees[0].agents = null;
 reader.set({summary:damaged});
@@ -512,7 +574,7 @@ assert.match(placement(3),/配置不明/);
 assert.match(placement(4),/配置2体・0体稼働/);
 assert.match(placement(5),/配置0体・0体稼働/);
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
-await click('[data-agents="4"]');
+await click('[data-agents="4"] button');
 assert.equal(root.querySelector(".gx-cmd [data-id]"),null);
 await click('[data-number="4"]');
 assert.ok(root.querySelector('.gx-cmd [data-id="a>c"]'));
@@ -554,8 +616,8 @@ summary.worktrees.pop();
 reader.news();
 await tick();
 const beforeNews = requests.filter(r=>r.url.includes("/gantt?")).length;
-await click('[data-agents="3"]');
-assert.equal(root.querySelectorAll(".orca-mark").length,2);
+await click('[data-agents="3"] button');
+assert.equal(root.querySelectorAll(".gt-person").length,2);
 assert.equal(lines().length,0);
 summary.worktrees[0].agents[1].mark="working";
 reader.news();
@@ -567,7 +629,7 @@ reader.news();
 await tick();
 assert.match(box(5).textContent,/配置1体・0体稼働/);
 assert.match(root.textContent,/一部の配置が不明/);
-assert.equal(root.querySelectorAll(".orca-mark").length,2);
+assert.equal(root.querySelectorAll(".gt-person").length,2);
 for (const status of ["off","loading","unreachable","ok"]) {
   reader.setStatus(status);
   reader.news();
@@ -578,8 +640,8 @@ assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
 assert.deepEqual(commands(), []);
 await click('[data-number="3"]');
 assert.deepEqual(commands(), ["a>b","a>c"]);
-await click('[data-agents="3"]');
-assert.deepEqual(commands(), ["a>c"]);
+await click('[data-agents="3"] button');
+assert.deepEqual(commands(), ["a>b","a>c"]);
 await click('[data-number="4"]');
 assert.deepEqual(commands(), ["a>c"]);
 root.dispatch("keydown",{key:"Escape"});

@@ -187,14 +187,14 @@ function checkLines(folded=false,expected=null) {
   const id=find('[data-highlight="selected"]').dataset.number;
   const ids=paths.map(p=>p.parentElement.dataset.id).sort();
   const pairs={58:["a4>a58"],59:["a4>a59"],60:[],218:["a22>a218"]};
-  if(id==="58") for(const mark of all('.gt-marks [data-agent-id^="waiting-"]')) pairs[58].push("a58>"+mark.dataset.agentId);
+  if(id==="58") for(const mark of all('.gt-dot[data-agent-id^="waiting-"]')) pairs[58].push("a58>"+mark.dataset.agentId);
   check(ids.join()===pairs[id].sort().join(),"command IDs "+id+" "+ids);
   const yellow=matchMedia("(prefers-color-scheme: dark)").matches?"rgb(255, 240, 77)":"rgb(138, 129, 0)";
   for(const el of all(".gx-cmd .cl-line,.gx-cmd .cl-base")) check(getComputedStyle(el).stroke===yellow,"command color");
   for (const path of paths) {
     const {parent,child} = path.parentElement.dataset;
     [parent,child].forEach((id,i)=>{
-      const mark = find(`.gt-marks [data-agent-id="${id}"]`);
+      const mark = find(`.gt-dot[data-agent-id="${id}"]`);
       const box = mark || find(`[data-number="${id.slice(1)}"] .gt-end`) || (folded && find('[data-number="4"] .gt-end'));
       check(box,"command box "+id);
       const p = point(path,i);
@@ -256,13 +256,15 @@ window.checkScale=async uneven=>{
   const signature=()=>[all(".gt-row[data-number]").map(el=>el.dataset.number),picked(218)?.dataset.number,
     all(".gt-link").map(el=>el.dataset.pairs)];
   const before=signature();
-  // Make the marks wrap, forcing a block-size change and a second measurement.
-  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-marks");
+  // A crowded Issue keeps its original height.
+  const slot=()=>find('[data-number="58"]').closest(".gt-unit").querySelector(".gt-dots");
   window.news(true,6);
-  await until(()=>slot().querySelectorAll(".orca-mark").length===7,"more agents");
+  await until(()=>slot().querySelectorAll(".gt-dot").length===7,"more agents");
   await frame(); await frame();
-  const marks=slot().querySelectorAll(".orca-mark");
-  check(marks[6].getBoundingClientRect().top>marks[0].getBoundingClientRect().top,"wrapped marks");
+  const marks=slot().querySelectorAll(".gt-dot");
+  check(marks[6].getBoundingClientRect().top===marks[0].getBoundingClientRect().top,"one line");
+  check(marks[0].closest(".gt-unit").getBoundingClientRect().height===22,"fixed row");
+  check(find('[data-agents="58"] [data-more]').textContent===(innerWidth<600?"+6":"+4"),"overflow");
   checkLines();
   checkFrames();
   check(JSON.stringify(before)===JSON.stringify(signature()),"selection after resize");
@@ -273,7 +275,7 @@ window.checkScale=async uneven=>{
   hit('[data-number="218"] .gt-name');
   await until(()=>picked(218),"restore selection");
   window.news();
-  await until(()=>slot().querySelectorAll(".orca-mark").length===1,"fewer agents");
+  await until(()=>slot().querySelectorAll(".gt-dot").length===1,"fewer agents");
   await frame(); await frame();
   checkLines();
   checkFrames();
@@ -320,16 +322,15 @@ window.checkFold=async phase=>{
   }
 };
 window.restoreColors=async()=>{
-  const button = find('[data-agents="58"]');
+  const button = find('[data-agents="58"] button');
   button.focus();
   button.click();
-  await until(()=>find('[data-agents="58"]').ariaExpanded==="false","toggle marks");
-  check(document.activeElement===find('[data-agents="58"]'),"lost focus");
+  await until(()=>find(".gt-person")===document.activeElement,"focus person");
+  hit("[data-close-roster]");
+  check(document.activeElement===button,"lost focus");
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));
   await until(()=>!find(".gt-link") && commands()===0,"escape");
   check(!find(".gx-cmd-top [data-id],.cr"),"stale command layer");
-  hit('[data-agents="58"]');
-  await until(()=>find('[data-agents="58"]').ariaExpanded==="true","restore marks");
   window.geometry();
   find('[data-number="58"]').scrollIntoView({block:"center"});
   await frame();
@@ -348,7 +349,7 @@ window.density=async()=>{
   for(let i=0;i<8;i++) resize.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowLeft",bubbles:true}));
   await frame();
   const m=densityMetrics();
-  check(m.marks===0 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
+  check(m.marks===6 && m.visible>5 && m.columns>6 && m.height<65854 && m.width<7772,"density");
   check(all(".gt-row").every(el=>el.getBoundingClientRect().height===22),"row height");
   return m;
 };
@@ -371,7 +372,7 @@ function densityMetrics(){
 
 window.openMarks=async()=>{
   const started=performance.now();
-  for(const n of [4,22,58,59,218,219]) hit(`[data-agents="${n}"]`);
+  check(all(".gt-dot").length===6,"one dot per agent");
   await until(()=>commands()===0&&all(".gt-marks .orca-mark").length===6,"six individual marks");
   await frame();
   if(all(".gt-row[data-number]").length===537){
@@ -712,4 +713,174 @@ window.teamAudit=async ([ids,arrows])=>{
   check(edges.length===arrows && (!arrows || edges[0]==="58→218"),"team dependencies "+edges);
   if(!ids.length) check(!find(".cr,.gx-cmd-top [data-id]"),"stale team");
   return {pairs,inputs:window.teamInput,edges,selected:find('[data-highlight="selected"]')?.dataset.number,marks:all(".gt-marks .orca-mark").length};
+};
+
+window.checkStaff = async () => {
+  const counts = [[4,1],[58,2],[221,1],[303,1],[507,1],[512,3],[513,2]];
+  const publish = groups=>window.publish({
+    schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
+    worktrees:groups.map(([n,count])=>({id:"w"+n,path:"/example/"+n,project:{id:"p"},
+      agents:Array.from({length:count},(_,i)=>({id:n+"-"+i,name:"<member "+i+">",mark:"working"}))})),
+  });
+  const expected = counts.flatMap(([n,count])=>Array.from({length:count},(_,i)=>n+"-"+i)).sort();
+  const rect = el=>el.getBoundingClientRect();
+  const row = n=>find(`[data-number="${n}"]`);
+  const audit = async () => {
+    await frame(); await frame();
+    check(all(".gt-dot").map(el=>el.dataset.agentId).sort().join()===expected.join(),"all 11 IDs");
+    for (const dot of all(".gt-dot")) {
+      const r=rect(dot), owner=dot.closest(".gt-row"), box=rect(owner.querySelector(".gt-box"));
+      const tick=rect(find(`[data-column="${dot.dataset.col}"]`));
+      check(rect(owner.closest(".gt-unit")).height===22 && r.width===6,"dot size");
+      check(Math.abs(r.top+3-box.top)<1 || Math.abs(r.top+3-box.top-8)<1,"dot top");
+      check(r.left>=tick.left && r.right<=tick.right && getComputedStyle(dot).pointerEvents==="none","dot bounds");
+      const label=owner.querySelector(".gt-label");
+      check(rect(label.querySelector(".gt-marks")).right<=rect(label).right,"label overflow");
+    }
+  };
+  publish(counts);
+  await audit();
+  hit('[data-toggle="1"]');
+  await audit();
+  const dots = [...row(50).querySelectorAll(".gt-dot")].map(rect);
+  check(dots.length===5 && dots[4].top===dots[0].top+8,"four plus one");
+  const col=rect(find('[data-column="2"]'));
+  dots.forEach((r,i)=>check(Math.abs(r.left+3-(col.left+col.width/2+(i===4?0:i-1.5)*9))<1,"band center"));
+  hit('[data-agents="50"] [data-more]');
+  check(all(".gt-person").length===5 && find(".gt-roster").textContent.includes("経過 不明"),"all names");
+  publish(counts);
+  await audit();
+  check(document.activeElement===find("[data-close-roster]"),"close focus on refresh");
+  hit("[data-close-roster]");
+  hit("[data-expand]");
+  await audit();
+  const name=row(58).querySelector(".gt-name");
+  for (const selector of ['[data-pr="open"][title*="#808"]','[data-mg="ok"]','[data-ci="running"]',
+    '[aria-label="worktree branch-58"]','[aria-label="保証 strict"]','small']) {
+    const item=name.querySelector(selector);
+    check(item && (rect(item).width>0)===(innerWidth>=600),"metadata "+selector);
+    if (innerWidth>=600) check(rect(item).right<=rect(name).right+1,"metadata overflow "+selector);
+  }
+  check(name.querySelector("small").textContent==="人 2" && rect(name.querySelector(".st-ico")).width>0,"human/state");
+  check(rect(name.querySelector(".gt-title")).height<=22,"single line");
+  check(row(4).querySelector(".gt-dot").dataset.col===row(4).dataset.stage,"own last");
+  for (const n of [2,3,4,5,12]) {
+    publish([[58,n]]);
+    await frame(); await frame();
+    const marks=row(58).querySelectorAll(".gt-marks .orca-mark"), max=innerWidth<600?2:4;
+    check(marks.length===(n>max?max-1:n),"left limit "+n);
+    if (n>max) check(row(58).querySelector("[data-more]").textContent==="+"+(n-max+1),"remaining");
+    const dots=[...row(58).querySelectorAll(".gt-dot")].map(rect);
+    check(dots.length===n && dots.every((r,i)=>!i || r.left>=dots[i-1].right-.1),"crowded issue");
+  }
+  hit('[data-toggle="4"]');
+  await frame(); await frame();
+  const crowded=[...row(4).querySelectorAll(".gt-dot")].map(rect);
+  check(crowded.length===12 && crowded[8].bottom<=rect(row(4).querySelector(".gt-band")).bottom+1,"crowded band");
+};
+
+function sendStaff(rows) {
+  window.publish({schema:"orca-web.worktree-summary/v1",connection:{state:"connected"},
+    worktrees:rows.map(([n,agent])=>({id:"w"+n,path:"/example/"+n,project:{id:"p"},agents:[agent]}))});
+}
+window.checkPalette = async () => {
+  hit("[data-expand]");
+  const marks=["working","blocked","waiting","done","sleeping","unknown","working"];
+  const labels=["作業中","許可待ち","入力待ち","完了","スリープ","不明","監視中"];
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches;
+  const colors=dark?["3ddc84","ffc93c","6f9dff","7f889a","6f7889","b79bff","3ddc84"]:
+    ["0b8a4a","a86e00","2457c5","7d8696","848d9c","7048c0","0b8a4a"];
+  const rgb=hex=>"rgb("+hex.match(/../g).map(x=>parseInt(x,16)).join(", ")+")";
+  sendStaff([4,58,221,303,507,512,513].map((n,i)=>[n,{id:"s"+i,mark:marks[i],agentType:"C",
+    workingMode:i===6?"monitoring":null,elapsedFrom:"2026-11-04T11:47:00Z"}]));
+  await frame(); await frame();
+  const results=[];
+  for (const [i,label] of labels.entries()) {
+    const button=find(`[data-person="s${i}"]`), icon=button.querySelector(".orca-mark");
+    const dot=find(`.gt-dot[data-agent-id="s${i}"]`), style=getComputedStyle(dot);
+    check(style.backgroundColor===rgb(colors[i]) && getComputedStyle(icon).backgroundColor===rgb(colors[i]),"palette "+i);
+    check(style.boxShadow.includes(rgb(dark?"111318":"ffffff")+" 0px 0px 0px 1px") &&
+      style.boxShadow.includes(rgb(dark?"e6e9ef":"1c2230")+" 0px 0px 0px 2px"),"rim "+style.boxShadow);
+    check(icon.innerText==="C" && (marks[i]!=="working" || getComputedStyle(icon).outlineWidth==="1px"),"left mark");
+    button.click();
+    check(find(".gt-person").textContent.includes(label) && find(".gt-person").textContent.includes("経過 3m"),label);
+    hit("[data-close-roster]");
+    results.push([label,style.backgroundColor,style.boxShadow]);
+  }
+  return results;
+};
+window.checkVertical = async () => {
+  sendStaff([[1,{id:"boss",mark:"working"}],[50,{id:"first",mark:"working",parent:{id:"boss"}}],
+    [51,{id:"second",mark:"waiting",parent:{id:"boss"}}]]);
+  hit('[data-number="1"] .gt-name');
+  await until(()=>commands()===2,"two vertical paths");
+  const paths=all(".gx-cmd .cl-glow");
+  const bends=paths.map(path=>{
+    const p=t=>path.getPointAtLength(path.getTotalLength()*t).matrixTransform(path.getScreenCTM());
+    const {parent,child}=path.parentElement.dataset;
+    for (const [i,id] of [parent,child].entries()) {
+      const r=find(`.gt-dot[data-agent-id="${id}"]`).getBoundingClientRect();
+      check(Math.abs(p(i).x-r.left-r.width/2)<1 && Math.abs(p(i).y-r.top)<1,"fixed ends "+id);
+    }
+    check(Math.abs(p(1).x-p(0).x)<1,"same column");
+    return p(.5).x-p(0).x;
+  });
+  check(bends[0]*bends[1]<0,"separate curves");
+  // Force a narrow viewport with room to scroll the same column to either edge.
+  const scroll=find(".gt-scroll"), world=find(".gt-world");
+  const before=scroll.style.cssText, original=world.style.cssText;
+  scroll.style.cssText+=";width:280px!important;max-width:280px;min-width:0";
+  world.style.cssText+=";--label:216px;min-width:720px";
+  const x=()=>find('.gt-dot[data-agent-id="boss"]').getBoundingClientRect().left+3;
+  const left=()=>find(".gt-axis .gt-label").getBoundingClientRect().right;
+  const right=()=>scroll.getBoundingClientRect().left+scroll.clientWidth;
+  await frame(); await frame();
+  for (const edge of [left, right]) {
+    const target=edge()+(edge===left?6:-6);
+    scroll.scrollLeft+=x()-target;
+    await frame(); await frame(); await frame();
+    check(Math.abs(x()-target)<1,"horizontal fixture "+[x(),target,scroll.scrollLeft,scroll.clientWidth,scroll.scrollWidth,left(),right()]);
+    const routes=all(".gx-cmd .cl-glow");
+    check(routes.length===2,"both paths after scroll");
+    const offsets=routes.map(path=>{
+      const at=t=>path.getPointAtLength(path.getTotalLength()*t).matrixTransform(path.getScreenCTM()).x;
+      for(let i=0;i<=100;i++) check(at(i/100)>=left() && at(i/100)<=right(),"curve clipped by fixed column or viewport");
+      return at(.5)-x();
+    });
+    check(Math.abs(offsets[0]-offsets[1])>1,"separate at edge");
+  }
+  scroll.style.cssText=before;
+  world.style.cssText=original;
+  scroll.scrollLeft=0;
+  await frame(); await frame();
+};
+
+window.reassign = () => sendStaff([[4,{id:"p",mark:"working"}],
+  [58,{id:"new",mark:"waiting",parent:{id:"p"}}],[218,{id:"a",mark:"working",parent:{id:"p"}}]]);
+
+window.checkCeiling = async () => {
+  sendStaff([[50,{id:"lead",mark:"working"}],[512,{id:"child",mark:"working",parent:{id:"lead"}}],
+    [513,{id:"far",mark:"working",parent:{id:"lead"}}]]);
+  hit('[data-number="50"] .gt-name');
+  await until(()=>commands()===2 && find('.gx-cmd [data-child="far"]'),"two issue ends");
+  const near=find('.gt-dot[data-agent-id="child"]').getBoundingClientRect();
+  const far=find('.gx-cmd [data-child="far"] .cl-glow');
+  for (let i=0;i<=100;i++) {
+    const p=far.getPointAtLength(far.getTotalLength()*i/100).matrixTransform(far.getScreenCTM());
+    check(Math.hypot(p.x-near.left-3,p.y-near.top-3)>4,"path through other child");
+  }
+  hit('[data-toggle="50"]');
+  sendStaff([[50,{id:"lead",mark:"working"}],[512,{id:"child",mark:"working",parent:{id:"lead"}}]]);
+  await until(()=>commands()===1,"folded pair");
+  const scroll=find(".gt-scroll");
+  scroll.style.cssText+=";min-height:0;max-height:64px;height:64px";
+  scroll.style.flex="none";
+  const edge=()=>find(".gt-axis").getBoundingClientRect().bottom;
+  const point=()=>find('.gt-dot[data-agent-id="lead"]').getBoundingClientRect().top;
+  scroll.scrollTop+=point()-edge();
+  await frame(); await frame(); await frame();
+  check(Math.abs(point()-edge())<1,"row below sticky header "+[point(),edge(),scroll.scrollTop,scroll.clientHeight,scroll.scrollHeight]);
+  const path=find(".gx-cmd .cl-glow");
+  const middle=path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM());
+  check(middle.y>edge()+3,"visible folded arc");
 };

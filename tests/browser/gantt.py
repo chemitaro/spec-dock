@@ -34,6 +34,26 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 SLOTS = {4: "epic", 22: "epic", 58: "iss", 59: "iss", 218: "iss", 219: "iss"}
 
 
+SLOTS.update({1: "init", 51: "epic", 50: "epic", **dict.fromkeys((221, 303, 507, 512, 513), "iss")})
+
+
+def staff():
+    return snapshot(
+        node(1, "initiative"),
+        node(4, "epic", parent=1),
+        node(58, "issue", parent=4, title="長い題名" * 50),
+        node(22, "epic", parent=1),
+        node(221, "issue", parent=22),
+        node(303, "issue", parent=22),
+        node(50, "epic", parent=1),
+        node(507, "issue", parent=22),
+        node(512, "issue", parent=50, blocked_by=(507,)),
+        node(513, "issue", parent=50, blocked_by=(507,)),
+        node(51, "epic", parent=1),
+        node(514, "issue", parent=51, blocked_by=(507,)),
+    )
+
+
 def worktree(n):
     return {"path": f"/example/{n}", "branch": f"branch-{n}"}
 
@@ -306,7 +326,7 @@ def check_progress(page, base, output, capture, width, theme):
 
 def check_inputs(browser, base, output, width, view, state):
     touch = width == 390
-    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page = browser.new_page(viewport={"width": width, "height": 844 if touch else 850}, has_touch=touch)
     page.set_default_timeout(5000)
     page.add_init_script(path=HERE / "gantt.mjs")
     gantt = view == "gantt"
@@ -599,7 +619,7 @@ def check_inputs(browser, base, output, width, view, state):
 
 def check_commands(browser, base, output, width):
     touch = width == 390
-    page = browser.new_page(viewport={"width": width, "height": 850}, has_touch=touch)
+    page = browser.new_page(viewport={"width": width, "height": 844 if touch else 850}, has_touch=touch)
     page.set_default_timeout(5000)
     page.add_init_script(path=HERE / "gantt.mjs")
     page.route(
@@ -628,6 +648,33 @@ def check_commands(browser, base, output, width):
                 }""",
         ),
     )
+
+    def staff_metadata(route):
+        response = route.fetch()
+        data = response.json()
+        issue = next(s for s in data["scopes"] if s["number"] == 58)
+        issue.update(
+            pr={"number": 808, "state": "open", "checks": "pending", "mergeable": "mergeable", "is_draft": False},
+            assurance="strict",
+        )
+        issue["todos"]["blocking"] = 2
+        route.fulfill(response=response, json=data)
+
+    page.route("**/staff/structure*", staff_metadata)
+    page.goto(f"{base}/r/github.com/o/staff/gantt")
+    page.wait_for_function("()=>!!window.publish")
+    page.wait_for_selector(".gt-world")
+    page.evaluate("window.checkRange('all')")
+    page.evaluate("window.checkStaff()")
+    page.screenshot(path=output / f"staff-{width}.png")
+    for theme in ("light", "dark"):
+        page.emulate_media(color_scheme=theme)
+        result = page.evaluate("window.checkPalette()")
+        (output / f"palette-{width}-{theme}.json").write_text(json.dumps(result))
+        page.screenshot(path=output / f"palette-{width}-{theme}.png")
+    page.evaluate("window.checkVertical()")
+    page.screenshot(path=output / f"vertical-{width}.png")
+    page.evaluate("window.checkCeiling()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")
@@ -635,8 +682,6 @@ def check_commands(browser, base, output, width):
     page.locator("[data-expand]").click()
     page.evaluate("window.publishTeam()")
     page.wait_for_selector('[data-agents="58"]')
-    for n in (4, 58, 59, 218, 219):
-        page.locator(f'[data-agents="{n}"]').click()
     page.wait_for_function("()=>document.querySelectorAll('.gt-marks .orca-mark').length===6")
     evidence = []
 
@@ -665,14 +710,31 @@ def check_commands(browser, base, output, width):
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-toggle="4"]').click()
     verify(["p>a", "p>b", "p>c"], 0)
-    page.locator('[data-agents="4"]').click()
-    verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
-    page.locator('[data-agents="4"]').click()
+    page.locator('[data-agents="4"] button').first.click()
+    assert page.locator(".gt-person").count() == 4
+    verify(["p>a", "p>b", "p>c"], 0)
+    page.keyboard.press("Escape")
     verify(["p>a", "p>b", "p>c"], 0)
     page.screenshot(path=output / f"commands-{width}.png")
+    page.locator('[data-agents="4"] button').first.click()
     page.evaluate("window.offline()")
     page.wait_for_selector(".gt-history")
     verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
+    page.evaluate("window.reassign()")
+    verify(["p>a", "p>new"], 0)
+    assert sorted(page.locator(".gt-person").evaluate_all("els=>els.map(e=>e.dataset.member)")) == ["new", "p"]
+    assert not page.locator('[data-person="b"],.gt-dot[data-agent-id="b"],[data-member="b"]').count()
+    assert page.locator('[data-number="218"] .gt-dot[data-agent-id="a"]').count() == 1
+    assert page.locator('[data-agents="218"] [data-person="a"]').count() == 1
+    page.keyboard.press("Escape")
+    page.locator('[data-toggle="4"]').click()
+    box.press("Enter")
+    verify(["p>new"], 1)
+    page.locator('[data-agents="58"] [data-person="new"]').click()
+    assert page.locator('[data-member="new"]:focus').count() == 1
+    page.keyboard.press("Escape")
+    page.locator('[data-number="4"] .gt-name').press("Enter")
+    page.locator('[data-toggle="4"]').click()
     page.evaluate("window.publishTeam()")
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-number="220"] .gt-name').press("Enter")
@@ -955,6 +1017,7 @@ def main():
             ("cross", crossing()),
             ("twin", crossing(False)),
             ("colors", colors()),
+            ("staff", staff()),
             ("progress", progress_observation()),
             ("crowd", congestion()),
             ("cycle", _cycle_structure()),
