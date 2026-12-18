@@ -588,3 +588,62 @@ def test_notification_lost_response(
     assert view["todo"]["status"] == "answered"
     assert todo(world, "collect", first["todo"]["id"], "--expect-revision", view["revision"])[0] == 0
     assert len(calls) == 1
+
+
+def test_browser_notification(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import dashboard_answer
+    from spec_dock.runtime.infra import answer_state
+    from tests.integration.test_dashboard_todo_body import browser
+
+    world, server = linked
+    first = added(world, "--title", "secret", "--reply-to", "bot:test", "--option", "a=案甲")
+    key = first["todo"]["id"]
+    hint = "担当は回収待ち一覧から確認できます"
+    words = {
+        "sender_not_configured": "未送信（送信元未設定）",
+        "sender_invalid": "未送信（送信元設定を確認）",
+        "accepted": "Orca が通知を受け付けました",
+        "no_target": "宛先なし",
+        "unsupported": "宛先が対象外",
+        "missing": "Orca なし",
+        "launch_error": "起動失敗",
+        "rejected": "送信失敗",
+        "timeout": "時間切れ・送達不明",
+        "unknown": "通知結果不明",
+    }
+
+    def shown(status: str, *extra: str) -> list[str]:
+        return [words[status], *extra, *([] if status == "accepted" else [hint])]
+
+    plan: list[tuple[str, bool]] = [(status, False) for status in words]
+    steps: list[dict[str, Any]] = [{"saved": shown(s), "reload": shown(s)} for s in words]
+    plan.append(("accepted", True))
+    steps.append({"saved": shown("accepted", "記録できませんでした"), "reload": shown("unknown")})
+    plan.append(("accepted", False))
+    steps.append({"old": True, "saved": shown("unknown"), "reload": shown("accepted")})
+    plan.append(("rejected", False))
+    steps.append({"lost": True, "reload": shown("rejected")})
+    real_handoff, real_record = dashboard_answer._handoff, answer_state.record_notification
+    unrecorded: list[bool] = []
+
+    def handoff(root: Path, saved: dict[str, object], origin: str) -> str:
+        status, fail = plan.pop(0)
+        unrecorded.append(fail)
+        if status == "sender_not_configured":
+            return real_handoff(root, saved, origin)  # nothing configured: the real check decides
+        if status == "unknown":
+            raise RuntimeError("private")
+        return status
+
+    def record(root: Path, revision: str, status: str) -> None:
+        if unrecorded.pop():
+            raise OSError("private")
+        real_record(root, revision, status)
+
+    monkeypatch.setattr(dashboard_answer, "_handoff", handoff)
+    monkeypatch.setattr(answer_state, "record_notification", record)
+    browser(server, "notify", [key, "pending", steps])
+    assert plan == [] and unrecorded == []
+    view = todo(world, "show", key)[1]["data"]["result"]
+    assert todo(world, "collect", key, "--expect-revision", view["revision"])[0] == 0
+    browser(server, "notify", [key, "collected", []])

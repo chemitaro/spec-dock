@@ -1,7 +1,7 @@
 import { answer } from "../../core/api.js";
 import { esc } from "../../core/ui.js";
 import { todoPath } from "../../core/route.js";
-import { groupOf, localTime } from "./logic.js";
+import { groupOf, localTime, notificationWords } from "./logic.js";
 
 function validRevision(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -275,4 +275,17 @@ export function answerNotice(doc) {
     if (receipt) return `<p class="td-notice td-collected"><b>回収済み・対応中</b><br>${esc(localTime(receipt.at))} に ${esc(receipt.by)} が回収。追記を送ると再び回収待ちになります。</p>`;
   }
   return "";
+}
+
+// The notification of the pending answer, apart from the saved answer (iss-00832 D-03). `saved` is the result of a
+// save in this page for the same revision; otherwise the detail's own record of that revision is shown.
+export function answerNotification(doc, saved) {
+  if (doc.derived?.answer_state !== "pending") return "";
+  const fresh = saved != null && saved.revision === doc.revision;
+  const notification = fresh ? saved.notification : doc.notification;
+  const { text, accepted } = notificationWords(notification);
+  const lines = [text];
+  if (fresh && notification?.recorded === false) lines.push("記録できませんでした");
+  if (!accepted) lines.push("担当は回収待ち一覧から確認できます");
+  return `<div class="td-notify" role="status"><b>担当への通知</b>${lines.map(line => `<span>${esc(line)}</span>`).join("")}</div>`;
 }

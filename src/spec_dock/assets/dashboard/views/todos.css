@@ -130,6 +130,8 @@
 }
 [data-view="todos"] {
   & .td-notice { margin: 0 0 12px; padding: 12px; border-left: 4px solid var(--ds-accent); background: var(--ds-accent-soft); border-radius: 6px; font-size: 14px; }
+  & .td-notify { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ds-border); border-radius: 6px; font-size: 13px; }
+  & .td-notify b, & .td-notify span { display: block; }
   & .td-collected { border-color: #269563; background: color-mix(in srgb, #269563 12%, var(--ds-surface)); }
   & .td-answers ol { padding: 0; list-style: none; font-size: 13px; }
   & .td-answers li { margin-top: 12px; color: var(--ds-muted); }

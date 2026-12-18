@@ -268,7 +268,7 @@ function intercept(p, s) {
       s
     );
   }
-  if (["answer","handoff"].includes(scenario) && s === page && method === "POST" &&
+  if (["answer","handoff","notify"].includes(scenario) && s === page && method === "POST" &&
       url === base + "/api/v1" + path + "/" + data[0] + "/answer")
     return send("Fetch.continueRequest", { requestId: p.requestId }, s);
   if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
@@ -586,6 +586,78 @@ try {
     await sleep(100);
     assert(await evaluate("document.querySelector('textarea').value==='' && !document.querySelector('textarea').readOnly"));
     assert.equal(posts(),2);
+  }
+  if (scenario === "notify") {
+    // iss-00832 T-05: the saved answer and its notification are shown apart, right after saving and on reopening.
+    const [id, phase, steps] = data;
+    const posts = () => requests.filter(([method,url])=>method==="POST"&&url.endsWith("/answer")).length;
+    const shown = "Array.from(document.querySelectorAll('.td-notify span'),s=>s.textContent)";
+    const notice = "document.querySelector('.td-notify')";
+    await viewport(1440);
+    await openDetail(id);
+    await until("document.querySelector('.td-cover')");
+    if (phase === "collected") {
+      assert(await evaluate("document.querySelector('.td-cover').innerText.includes('回収済み・対応中')"));
+      assert(!await evaluate(`!!${notice} || document.body.innerText.includes('回収待ち一覧')`));
+    } else {
+      assert(!await evaluate(`!!${notice}`), "nothing was sent before the first answer");
+      for (const [index, step] of steps.entries()) {
+        const text = "回答" + index;
+        await until("document.querySelector('textarea') && !document.querySelector('textarea').readOnly");
+        const before = posts();
+        await evaluate(`(()=>{
+          const native=fetch;
+          window.fetch=async(url,...args)=>{
+            const response=await native(url,...args);
+            if (!url.endsWith("/answer")) return response;
+            window.fetch=native;
+            if (${!!step.lost}) { await response.text(); throw new TypeError("lost response"); }
+            if (!${!!step.old}) return response;
+            const body=await response.json();
+            delete body.notification;
+            return Response.json(body);
+          };
+          const input=document.querySelector("textarea");
+          input.value=${JSON.stringify(text)};
+          input.dispatchEvent(new Event("input"));
+          document.querySelector(".td-send").click();
+          document.querySelector(".td-send").click();
+        })()`);
+        const last = `[...document.querySelectorAll('.td-answers p')].at(-1)?.textContent===${JSON.stringify(text)}`;
+        if (step.lost) {
+          await until("document.querySelector('.td-discard')");
+          await evaluate("document.querySelector('.td-discard').click()");
+          await until(last);
+          assert(!await evaluate("document.querySelector('.td-saved').textContent"));
+        } else {
+          await until(`${last} && document.querySelector('.td-saved').textContent.includes('保存しました')`);
+          assert.deepEqual(await evaluate(shown), step.saved, "after saving " + index);
+        }
+        assert.equal(posts(), before + 1, "one press, one save, no automatic resend");
+        assert.equal(await evaluate(`${notice}.getAttribute('role')`), "status");
+        assert(await evaluate("document.querySelector('.td-cover').innerText.includes('回答済み・回収待ち')"));
+        assert(!await evaluate("document.querySelector('.td-panel').innerText.includes('回収済み')"));
+        await openDetail(id);
+        await until(`document.querySelector('.td-cover') && ${notice}`);
+        assert.deepEqual(await evaluate(shown), step.reload, "after reopening " + index);
+        assert(!await evaluate("document.querySelector('.td-saved').textContent"));
+        assert.equal(posts(), before + 1);
+      }
+      // A detail from an older server has no notification field.
+      await evaluate(`(()=>{
+        const native=fetch;
+        window.fetch=async(url,...args)=>{
+          const response=await native(url,...args);
+          if (!url.endsWith(location.pathname)) return response;
+          const body=await response.json();
+          delete body.notification;
+          return Response.json(body);
+        };
+        document.dispatchEvent(new Event("visibilitychange"));
+      })()`);
+      await until(`${shown}[0]==="通知結果不明"`);
+      await capture("notify-unknown-1440");
+    }
   }
   if (scenario === "partial") {
     await go("/todos");
