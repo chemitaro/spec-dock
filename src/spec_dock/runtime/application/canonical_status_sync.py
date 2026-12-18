@@ -7,13 +7,14 @@ or the remote.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application.canonical_errors import (
+    CANONICAL_GIT_IN_PROGRESS,
     CANONICAL_LINGER_DISABLED,
     CANONICAL_PAUSED,
     CANONICAL_PUSH_AUTH_FAILED,
@@ -27,6 +28,8 @@ from spec_dock.runtime.application.canonical_errors import (
     CANONICAL_SYNC_NOT_CONFIRMED,
     CANONICAL_SYNC_NOT_SCHEDULED,
     CANONICAL_UNPUSHED_STALE,
+    GIT_IN_PROGRESS_NEXT_STEP,
+    INDEX_LOCK_NEXT_STEP,
     LINGER_NEXT_STEP,
     PAUSED_NEXT_STEP,
     PRIVACY_NEXT_STEP,
@@ -118,6 +121,12 @@ class SyncView:
 
     def sync_item(self) -> dict[str, object]:
         state, registry = self.state, self.registry
+        # Replace unsafe advice from older state files in every view, without probing the lock.
+        if state and state.last_error and state.last_error.code == CANONICAL_GIT_IN_PROGRESS:
+            previous = state.last_error
+            is_lock = previous.message.endswith("(index.lock)") or previous.message.endswith("/index.lock")
+            step = INDEX_LOCK_NEXT_STEP if is_lock else GIT_IN_PROGRESS_NEXT_STEP
+            state = state.evolve(last_error=replace(previous, next_step=step))
         kind = registry.scheduler if registry is not None and self.entry is not None else None
         item: dict[str, object] = {
             "status": "ok",

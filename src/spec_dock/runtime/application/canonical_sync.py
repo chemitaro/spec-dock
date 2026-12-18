@@ -36,6 +36,7 @@ from spec_dock.runtime.application.canonical_errors import (
     GIT_IN_PROGRESS_NEXT_STEP,
     GIT_TOO_OLD_RECOVERY,
     GITHUB_UNAVAILABLE_RECOVERY,
+    INDEX_LOCK_NEXT_STEP,
     OS_ACCESS_DENIED,
     PRIVACY_NEXT_STEP,
     PUSH_AUTH_HTTPS_NEXT_STEP,
@@ -357,11 +358,12 @@ def _preconditions(run: _Run) -> None:
         raise _Stop
     operation = canonical_git.operation_in_progress(gitdir)
     if operation is not None:
-        run.fail(
-            CANONICAL_GIT_IN_PROGRESS,
-            f"{catalog} has an unfinished Git operation ({operation})",
-            GIT_IN_PROGRESS_NEXT_STEP,
-        )
+        message = f"{catalog} has an unfinished Git operation ({operation})"
+        step = GIT_IN_PROGRESS_NEXT_STEP
+        if operation == "index.lock":
+            message += f" at {gitdir / operation}"
+            step = INDEX_LOCK_NEXT_STEP
+        run.fail(CANONICAL_GIT_IN_PROGRESS, message, step)
         raise _Stop
     try:
         declared = read_format((catalog / FORMAT_FILE).read_bytes())

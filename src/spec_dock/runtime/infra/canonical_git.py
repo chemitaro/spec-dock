@@ -962,7 +962,13 @@ def ignored_files(catalog: Path, *, git: str = "git", timeout: float = 30.0) -> 
 
 def operation_in_progress(admin_dir: Path) -> str | None:
     """The name of an unfinished Git operation in a worktree's administrative directory, if any."""
-    return next((name for name in _IN_PROGRESS if os.path.lexists(admin_dir / name)), None)
+    for name in _IN_PROGRESS:
+        try:
+            os.lstat(admin_dir / name)
+        except FileNotFoundError:
+            continue
+        return name
+    return None
 
 
 @dataclass(frozen=True)
