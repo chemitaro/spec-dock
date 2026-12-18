@@ -66,3 +66,7 @@ chemitaro/iss-00792 の開始点 e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6 は cl
 | `uv run ruff format tests/integration/test_dashboard_todo_body.py`、`uv run mypy tests/integration/test_dashboard_todo_body.py` | 各 exit 0 |
 | `spec-dock scope check iss-00792 --json` | exit 0、checked・valid とも true、エラー・警告・指摘なし。サービス管理3コマンドの身代わりを PATH 先頭で確認 |
 | `make lint` | exit 0、ruff check・format check・mypy 合格 |
+| `uv run pytest tests/` | exit 0、6,817 件収集、6,810 passed、7 skipped、5492.87 秒。対象の test_dashboard_todo_body.py は 17 件すべて合格 |
+| `git diff --check e68ec9c0d HEAD` | exit 0 |
+
+再起動で全件試験が 5% と 17% で中断し、どちらも終了コードなし。各再開時にプロセスの消失と未完了を確認し、同じ c854244a96d256992de1a9c3101cc00d0513bc60 で 1 回完走した。完走の記録は `.workbench/implement/iss-00792/pytest-recovery.log` と `pytest-recovery.exit`。実装と lint の重複実行なし。作業ツリーは clean。レビュー・最終品質ゲート・PR・マージは統括へ引き継ぐ。
