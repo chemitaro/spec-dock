@@ -70,3 +70,13 @@ Gemini の確認記録 `gemini/previews/122f9a72854667c2e437ddff128a8e1b/manifes
 ## Residual Risks / Follow-ups
 
 813の点の色は第9版の本人確認と原本の照合が実装条件。GPTのP2は旧凡例の説明が計画の検査対象に含まれていない点で、情報として引き継ぐ。実ブラウザーでの人工例の検証、最終品質ゲート、PR、統合は後続担当。
+
+## Phase B 実装（2026-12-18）
+
+基点 3a3e748d7c0bd8d2eca0ac9c939ae5705f1dc2ce、PR #831 取り込み済み。active、作業場所、契約3件の第2回 SHA-256、impl のモデル・推論一致。旧基点では統括判断で未着手。UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。各 wheel は plan.cue の mktemp → uv build --wheel → uv venv --python 3.11 → uv pip install（wheel pytest playwright）→ env/bin/python -m tests.browser.gantt の順。依頼書どおり通常呼び出し。隔離 HOME、人工 HTTP・模擬通知、CDP 終了。ログは .workbench/implement/iss-00813/。基点は下記対象25件・wheel（.workbench/gantt.wUyWDf）とも exit 0（start.md）。lint・全件は依頼書指定により最後に1回。
+
+### S-01
+
+- 814と重なる rows.js では軸と元ノード参照、左欄と点の入れ物、gantt.css は固定行と詳細、gantt.js は操作と通知、commands.js はトレイ撤去に伴う測定先のみ変更。814の帯の集計は維持。旧試験の「展開で印を出して行高を増やす」「同じ帯の線を省く」を常設印・点・固定高に変更。共通パネルの実所属は別に確認。
+- uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py -q は点0/6、一覧0/1、先行4/2を順次確認（各 exit 1 → 0）。外部の終了は lifecycle=closed。部品例外と復帰の追加後も1件合格。uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は25件 exit 0（f1.log）。ruff check はテストの辞書生成を修正、format --check 合格。
+- 初回 wheel は390pxにもPCの+4を期待して exit 1、実測+6に合わせて幅別に検査。再試験 .workbench/gantt.bwj9Sr exit 0（s1b.log）。staff-1440.png / staff-390.png、commands-*.json、density.json 等。11体のID、4+1、12体の密集、詳細と復帰、範囲と再接続を確認。537 Scope、591行の本体13002px、印6、画面例外なし。
