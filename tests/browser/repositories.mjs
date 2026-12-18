@@ -400,6 +400,18 @@ async function checkStorage() {
     const count = project([{repository:"A"},{repository:"new"}],saved).count;
     return [saved,count];
   })()`), [{excluded:["missing","A"],order:[{parent:null,keys:["missing"]}]},1]);
+  assert.deepEqual(await evaluate(`(async () => {
+    const { repositoryPreferences } = await import("/assets/core/repositories.js");
+    const key = "specdock.repositories.v1";
+    localStorage.setItem(key, JSON.stringify({excluded:["missing","C"],order:[{parent:null,keys:["C"]}]}));
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = () => { throw new Error("denied") };
+    const store = repositoryPreferences();
+    store.update(({excluded}) => ({excluded:[...excluded,"A"]}));
+    Storage.prototype.getItem = get;
+    store.update(({excluded}) => ({excluded:[...excluded,"B"]}));
+    return JSON.parse(localStorage.getItem(key));
+  })()`), {excluded:["missing","C","A","B"],order:[{parent:null,keys:["C"]}]});
   await evaluate(`localStorage.clear(); window.saveItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
     document.querySelector("#repo-filter").click(); document.querySelector("#repo-none").click()`);
   assert.ok(await evaluate('document.body.innerText.includes("保存できません") && !!document.querySelector(".repo-empty")'));
@@ -432,10 +444,10 @@ async function checkStorage() {
   await send("Page.bringToFront");
   await until('child.contentDocument.body?.innerText.includes("一覧を読めません")');
   await evaluate("hello()");
+  await evaluate("new Promise(resolve => setTimeout(resolve, 100))");
+  assert.deepEqual(await evaluate("replies"), []);
   await evaluate('child.contentWindow.recovered = true; child.contentDocument.dispatchEvent(new Event("visibilitychange"))');
   await until('child.contentDocument.querySelectorAll(".sd-ov").length === 14');
-  assert.deepEqual(await evaluate("replies"), []);
-  await evaluate("hello()");
   await until('replies.includes("ready") && replies.includes("navigated")');
   await send("Page.addScriptToEvaluateOnNewDocument", { source: `
     Storage.prototype.getItem = () => { throw new Error("denied") };

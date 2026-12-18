@@ -13,12 +13,11 @@ export function repositoryPreferences() {
   const listeners = new Set();
   let prefs = normalize(null);
   let unavailable = false;
-  let pendingExcluded = null;
+  const pendingExcluded = new Map();
   function read() {
     try {
       const raw = localStorage.getItem(KEY);
       unavailable = false;
-      pendingExcluded = null;
       try {
         prefs = normalize(JSON.parse(raw));
       } catch {
@@ -36,6 +35,7 @@ export function repositoryPreferences() {
     if (event.key !== KEY && event.key !== null) return;
     if (event.storageArea === window.sessionStorage) return;
     read();
+    if (!unavailable) pendingExcluded.clear();
     notify();
   });
   return {
@@ -45,20 +45,30 @@ export function repositoryPreferences() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    update(change) {
-      // Retry each operation, keeping unsaved choices while refreshing other fields.
-      const pending = pendingExcluded;
+    update(change, targets = []) {
+      // A denied read hides even absent repositories. Replay only explicit choices.
       read();
-      if (pending) prefs = { ...prefs, excluded: pending };
-      prefs = normalize({ ...prefs, ...change(prefs) });
+      const before = new Set(prefs.excluded);
+      for (const [key, excluded] of pendingExcluded) {
+        if (excluded) before.add(key);
+        else before.delete(key);
+      }
+      const current = { ...prefs, excluded: [...before] };
+      prefs = normalize({ ...current, ...change(current) });
       if (!unavailable) {
         try {
           localStorage.setItem(KEY, JSON.stringify(prefs));
+          pendingExcluded.clear();
         } catch {
           unavailable = true;
         }
       }
-      if (unavailable) pendingExcluded = prefs.excluded;
+      if (unavailable) {
+        const after = new Set(prefs.excluded);
+        for (const key of targets) pendingExcluded.set(key, after.has(key));
+        for (const key of before) if (!after.has(key)) pendingExcluded.set(key, false);
+        for (const key of after) if (!before.has(key)) pendingExcluded.set(key, true);
+      }
       notify();
     },
   };

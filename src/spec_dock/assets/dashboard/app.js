@@ -28,7 +28,7 @@ const state = {
       const next = new Set(excluded);
       for (const target of targets) show ? next.delete(target) : next.add(target);
       return { excluded: [...next] };
-    });
+    }, targets);
   },
   route: parseRoute(location.href),
   repositories: [],
@@ -124,12 +124,13 @@ function projectListing() {
   state.excludedRepositories = state.projection.excluded;
 }
 
-function render() {
+function render({ headerOnly = false } = {}) {
   projectListing();
   const module = VIEWS[state.route.view] || VIEWS.graph;
   document.title = title();
   renderTop(top, mobileTabs, state);
   mountSearch(top.querySelector("#search-slot"), { route: state.route, data: state.data, navigate }); // iss-00531
+  if (headerOnly) return;
   renderNotices(noticeArea, state.data, state.error, state.server);
   const { count, total } = state.projection;
   const filtered = !state.route.repository && count < total;
@@ -332,7 +333,7 @@ async function boot() {
     state.server = listing.server ?? null;
     bridge.setAllowedHosts(listing.server?.embed_hosts);
   } catch (error) {
-    bridge.setAllowedHosts([]);
+    // Hosts are still unknown. Keep the load-time hello pending until the first successful listing.
     state.listError = `リポジトリの一覧を読めませんでした（${error.message}）。`;
   }
   state.orca = createOrca(state.server?.orca_web ?? null);
@@ -352,11 +353,8 @@ async function boot() {
   booted = true;
   preferences.subscribe(() => {
     if (state.moving) return;
-    if (!state.route.repository || state.route.view === "todos") return render();
-    // Individual screens only need the updated switcher. Keep their live panels mounted.
-    projectListing();
-    renderTop(top, mobileTabs, state);
-    mountSearch(top.querySelector("#search-slot"), { route: state.route, data: state.data, navigate });
+    // Keep individual panels mounted. Task details may need a new cross-repository next item.
+    render({ headerOnly: !!state.route.repository && state.route.view !== "todos" });
   });
   document.addEventListener("visibilitychange", checkServer);
   window.addEventListener("pageshow", (event) => { if (event.persisted) checkServer(); });
