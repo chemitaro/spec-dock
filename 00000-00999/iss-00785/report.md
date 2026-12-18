@@ -64,3 +64,9 @@ iss-00785 の Phase A は仕様審査初回合格。0.9.19 向け。782 の保�
 - 再開：回収済みは全回収区間と実際の反映先から。追記があれば前の ID が残っても pending を先に。別担当の再回収は ID だけ差し替えず未反映分を照合。
 - 完了：反映後、子を処理して `todo done ID --by agent --expect-collection UUID --record PATH`。原文参照は必須、反映の事実は別に確認、`--choice` を推測しない。pending 中は閉じない。取消も `--expect-collection`。初回答後は延期・問いの差替え不可。画面の回答歴がない親は従来どおり `todo done ID --record` で回収 ID なし。
 - 止まったとき：TODO_ANSWER_STALE・TODO_ANSWER_STATE・終了6・応答不明は再送せず show、todo check、canonical status、実体と effects を確認。TODO_CONFLICT_COPY は両原文を保全・統合し、検査が通るまで反映・完了を止める。
+
+## Phase B S-02（2026-12-18）
+
+- d 担当。開始 4b9a005985ae669c3f456f29a19f9cb3c0da90fe、実装 ee022c4f46aec6daf9b86ac86a0ae20d53cd6e2e。仕様3件の SHA-256 と直接選択を再照合。以下 UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。ログは .workbench/implement/iss-00785/。
+- uv run pytest tests/integration/test_todo_consumer.py -xs は本文を missing と仮定して exit 1（red.log）。実本文との比較に直し、登録簿の main_checkout を実際の一時 checkout に修正。競合の判定を送信中の readOnly から照合画面と応答409に修正。uv run pytest tests/integration -k todo -s は exit 0、32 passed、538 deselected（s02.log）。新規候補 wheel 0.9.18 SHA-256 6956116d4bef196bba9529d7f6ccfddaccfaa9fbf1133d33d701584d6a4bca98、旧版 d5a86725477ab9d8b352acc341aba00b4f5f04b3d5c994f762577ddf06fca158。
+- 390、1440 の Chrome で open/none → 甲 pending → 訂正乙 pending → 回収1 collected → 追記丙 pending → 回収2 collected → done/collected。旧版回収、未回収中と旧IDの完了は exit 3 で親と変更記録不変。反映は乙と丙。両先 cue.status=checked。別タブ409、異なる Origin 403、応答喪失後の下書きと1件保存、旧親、壊れた図、第三登録先、旧 reader 拒否も確認。専用 HOME・状態・登録簿・bare origin、--no-schedule、拒否 stub、使い捨て Chrome と PID 一致の一時サーバーを使用。require_escalated 指定は approval policy never で起動前に拒否。ホストが danger-full-access のため通常の隔離試験で実行。
