@@ -80,6 +80,7 @@ def test_vnext_catalog_matches_approved_86_leaf_design() -> None:
         "canonical remove",
         "canonical unregister",
         "dashboard summary",
+        "dashboard sender",
         "dashboard serve",
         "dashboard hide",
         "dashboard show",
@@ -104,7 +105,7 @@ def test_vnext_catalog_matches_approved_86_leaf_design() -> None:
         "completion",
     }
     assert (
-        len(LEAF_PATHS) == 86
+        len(LEAF_PATHS) == 87
     )  # iss-00528 `dashboard summary`; iss-00529 serve, hide, show, list; iss-00530 service; iss-00549 todo
     assert set(LEAF_PATHS) == expected
 

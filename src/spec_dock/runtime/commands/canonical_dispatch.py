@@ -48,6 +48,7 @@ from spec_dock.runtime.application.dashboard_commands import (
     list_repositories,
     mark_checkout,
     mark_named,
+    sender,
     serve,
 )
 from spec_dock.runtime.application.dashboard_service import (
@@ -173,6 +174,7 @@ REPOSITORY_INDEPENDENT_HANDLERS: dict[str, RepositoryIndependentHandler] = {
     "canonical sync": run_registered_sync,
     "canonical unregister": run_unregister,
     "dashboard summary": summarize_named,
+    "dashboard sender": sender,
     "dashboard serve": serve,
     "dashboard hide": mark_named,
     "dashboard show": mark_named,

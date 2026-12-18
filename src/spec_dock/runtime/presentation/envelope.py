@@ -271,6 +271,9 @@ def render_text(
         from spec_dock.runtime.presentation.dashboard_summary import summary_text
 
         stdout_lines.extend(_text_escape(line) for line in summary_text(result.data.result))
+    elif result.command == "dashboard sender" and isinstance(result.data, FamilyData):
+        fields = result.data.result
+        stdout_lines.append(f"configured={str(fields['configured']).lower()} path={_field_text(fields['path'])}")
     elif result.command == "dashboard list" and isinstance(result.data, FamilyData):
         from spec_dock.runtime.presentation.dashboard_summary import list_text
 
