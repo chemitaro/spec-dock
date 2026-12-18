@@ -143,7 +143,21 @@ async function setup(s, info) {
 let missing = "";
 function intercept(p, s) {
   const { url, method } = p.request;
+  if (scenario === "consumer" && s === page && url === base + "/api/v1" + path + "/" + data.id + "/answer") {
+    if (p.responseStatusCode) {
+      data.responses.push(p.responseStatusCode);
+      if (data.mode === "lost") return send("Fetch.failRequest", {requestId:p.requestId,errorReason:"Failed"},s);
+      return send("Fetch.continueResponse",{requestId:p.requestId},s);
+    }
+    if (method === "POST") {
+      requests.push([method,url]);
+      return send("Fetch.continueRequest",{requestId:p.requestId,interceptResponse:true},s);
+    }
+  }
   requests.push([method, url]);
+  if (scenario === "consumer" && data.mode === "race" && [...popups.values()].includes(s) && url.startsWith(base + "/") &&
+      (method === "GET" || url.endsWith("/seen") || url.endsWith("/answer")))
+    return send("Fetch.continueRequest",{requestId:p.requestId},s);
   if ([...popups.values()].includes(s)) {
     if (method === "GET" && url === allowedMaterial) {
       allowedMaterial = null;
@@ -289,6 +303,13 @@ try {
   const { sessionId } = await send("Target.attachToTarget", { targetId: target, flatten: true });
   await setup(sessionId, { targetId: target, type: "page" });
   await send("Target.setAutoAttach", { ...auto, filter: [{ type: "page" }, { exclude: true }] }, null);
+  if (scenario === "consumer") {
+    data.responses = [];
+    const { exercise } = await import("./todo-consumer.mjs");
+    await exercise(data, {go, path, viewport, openDetail, until, evaluate, send, sleep, requests,
+      inside: expression => evaluate(expression, frame),
+      allow: url => { allowedMaterial = url; }, popups});
+  }
   if (scenario === "framed" || scenario === "subtask") {
     await openDetail(data + (embedded ? "" : ".1"));
     await until("document.querySelector('.td-answer a')");
@@ -1128,7 +1149,7 @@ try {
     );
   }
   assert.deepEqual(errors, []);
-  if (scenario === "narrow")
+  if (["narrow","consumer"].includes(scenario))
     assert(
       violations.every(
         ([rule, uri, source]) =>
@@ -1136,7 +1157,7 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "consumer"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
