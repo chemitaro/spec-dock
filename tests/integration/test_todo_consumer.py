@@ -162,7 +162,7 @@ class Consumer:
 
 
 @contextmanager
-def servers(c: Consumer) -> Iterator[tuple[str, str]]:
+def servers(c: Consumer, *, expect_material: bool = True) -> Iterator[tuple[str, str]]:
     config = c.root / "config/spec-dock/config.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('{"schema":"specdock.config/v1","orca_web":{"enabled":false}}')
@@ -192,7 +192,7 @@ def servers(c: Consumer) -> Iterator[tuple[str, str]]:
             base = info["urls"]["local"].rstrip("/")
             assert info["pid"] == proc.pid and base.startswith("http://127.0.0.1:") and not base.endswith(":47800")
             yield base, f"http://127.0.0.1:{server.server_port}/material"
-            assert visits == [("/material", None)]
+            assert visits == ([("/material", None)] if expect_material else [])
         finally:
             server.shutdown()
             thread.join()
@@ -208,9 +208,11 @@ def browser(c: Consumer, base: str, key: str, width: int, **data: Any) -> None:
         or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     )
     print(width, key, data.get("group"), data.get("mode"), flush=True)
+    scenario = "notify" if "notifications" in data else "consumer"
+    payload = [key, "pending", data["notifications"]] if scenario == "notify" else dict(id=key, width=width, **data)
     subprocess.run(
-        ["node", ROOT / "tests/browser/todo-body.mjs", chrome, base, "consumer"],
-        input=json.dumps(dict(id=key, width=width, **data)),
+        ["node", ROOT / "tests/browser/todo-body.mjs", chrome, base, scenario],
+        input=json.dumps(payload),
         text=True,
         cwd=c.root,
         env=c.env,
@@ -594,3 +596,42 @@ def test_unresponsive_browser_reports_profile_and_releases_servers(
         while not (tmp_path / "exiting").exists() and time.monotonic() < deadline:
             time.sleep(0.05)
         assert (tmp_path / "exiting").exists()
+
+
+def test_answer_notification_wheel(tmp_path: Path, wheels: tuple[Path, Path]) -> None:
+    """T-06: the installed CLI, server and browser assets share one private state root."""
+    c = Consumer(tmp_path, wheels)
+    help_text = subprocess.check_output([c.cli, "dashboard", "sender", "--help"], cwd=tmp_path, env=c.env, text=True)
+    assert "--set HANDLE" in help_text and "--clear" in help_text
+    repo = c.install("repo")
+    stub = tmp_path / "orca"
+    assert shutil.which("orca", path=c.env["PATH"]) == str(stub)
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$HOME/handoffs"\n')
+    parent = c.call(repo, "todo", "add", "--title", "private", "--reply-to", "bot:fixture")
+    key = parent["todo"]["id"]
+    with servers(c, expect_material=False) as (base, _):
+        configured = c.call(repo, "dashboard", "sender", "--set", "term_fixture")
+        assert configured == {"configured": True, "path": str(c.state / "dashboard/orca-sender.json")}
+        with LOCAL.open(base + "/assets/views/todos/logic.js", timeout=10) as response:
+            assert response.read() == (ASSETS / "dashboard/views/todos/logic.js").read_bytes()
+        accepted = ["Orca が通知を受け付けました"]
+        browser(c, base, key, 1440, notifications=[{"saved": accepted, "reload": accepted}])
+        shown = c.call(repo, "todo", "show", key)
+        assert shown["derived"]["answer_state"] == "pending"
+        assert shown["todo"]["history"][-1]["note"] == "回答0"
+        assert (tmp_path / "handoffs").read_text().splitlines() == [
+            "orchestration",
+            "send",
+            "--environment",
+            "local",
+            "--from",
+            "term_fixture",
+            "--to",
+            "bot:fixture",
+            "--type",
+            "handoff",
+            "--subject",
+            "SpecDock に回答があります",
+            "--body",
+            f"{MAIN} {key} の最新の回答を確認してください。 {base}/r/{MAIN}/todos/{key}",
+        ]
