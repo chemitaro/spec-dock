@@ -405,6 +405,37 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 2. 外部の新しい退避先を指定し、`spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。差分を PR にまとめ、検査後に本体を切り替えます。各作業ツリーで `spec-dock --version` が 0.9.18、`installation show` の relation が `match`、再予行で変更なしと確かめてから再開します。
 3. 0.9.17 に戻すときは展開を止め、対象ごとに編集を保全し、退避先の `static/` と照合して更新の PR 全体を取り消します。9件すべての復元と検証済みの 0.9.17 の wheel を組み合わせて再検査します。旧 CLI の `installation update` で逆向きに更新しないでください。
 
+## 0.9.19 への更新
+
+### Dashboard で本人が答える（#782・#783・#784・#785・#789）
+
+0.9.18 以前は会話で受けていた答えを、本人が「人のタスク」の親の単独の詳細画面から保存できます。期限や止まる仕事を一覧で確認し、本文の図、選択肢、推奨と理由を読み比べて答えます。担当が回収する前は訂正でき、回収した後は追記できます。訂正前の内容も同期先に残り得ます。
+
+`dashboard serve` のヘルプも回答の保存を案内します。本人認証はありません。回答を受ける前に、待ち受けを `127.0.0.1` に限るか、Tailscale の ACL などで本人の端末だけが接続できることを確認してください。
+
+1. 担当は `todo list --status answered` で回収待ちを、`todo list --status open` で回収済みの未完了を確認します。新しい `todo collect` で CLI は全86コマンドになりました。
+2. 親の `todo show` で版を確認し、`todo collect ID --expect-revision HEX --json` で回収します。成功時の回答原文と回収 ID を対で保持します。
+3. 反映後、サブタスクを処理し、`todo done ID --by agent --expect-collection UUID --record PATH` に回収 ID と原文の参照を渡します。追記が届いたら再度回収して反映します。[人のタスクの手順](todo.md#本人に答えてもらう)と配布スキル、[CLI 参照](reference_cli.md)も更新しました。
+
+### 編集と画面の変更
+
+- 判断を確認に変えるときは `todo update ID --kind check --clear-options` で選択肢と推奨を外せます。`--clear-recommendation` は推奨と理由だけを外します。回答後の選択肢と推奨は変更できません（#794）。
+- todo 本文の PlantUML では通常の矢印ラベルを命令と取り違えにくくしました。危険な命令は引き続き拒否します。複雑な表記では誤拒否が残る場合があります（#792）。
+- 上部タブの余分なスクロールバーをなくし、依存グラフは必要なときに詳細を開けます（#810・#811）。工程表では選択した仕事の依存線をたどれます。親の進捗は帯と左の固定列の円で確認できます（#812・#814）。
+- 工程表の点、左列、詳細でエージェントの配置を、統括との線、配色と凡例で指揮関係を確認できます。名前は Orca が返した場合だけ表示し、なければ「名前不明」と種類、ID を表示します（#813）。
+- リポジトリ切替メニューは階層表示になり、タスク一覧でも長い名前や末尾のリポジトリを選びやすくなりました（#818）。
+
+### 更新と復旧
+
+下の「版を切り替える前に」に従い、作業を区切ります。所管の最新の共有先で台帳がない、または正常な台帳に対象行がないと確認できれば未凍結です。凍結・破損・矛盾・競合・確認不能の先は更新から外します（#808）。
+
+0.9.18 から変わる配布資産は `.agents/skills/spec-dock/SKILL.md`、`.agents/skills/spec-dock-grill-with-docs/SKILL.md`、`spec-dock/docs/README.md`、`spec-dock/docs/canonical.md`、`spec-dock/docs/cli-redesign-guide.html`、`spec-dock/docs/reference_cli.md`、`spec-dock/docs/todo.md`、`spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の9件です。
+
+1. 独立した環境に検証済みの 0.9.19 の wheel を導入します。その CLI で `spec-dock installation show --project "$ROOT" --json` を確認し、許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` の変更予定を照合します。
+2. `spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。退避先は既存の親の下の未使用の絶対パスです。途中のリンクを解決した実体がすべての作業ツリー、Git 管理領域、導入したパッケージとその環境の外にあることを確認します（#807）。
+3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.19、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
+4. 0.9.18 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して9件を復元します。検証済みの 0.9.18 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新せず、未反映の回答は会話で確認してください。
+
 ## 新規導入
 
 ```sh

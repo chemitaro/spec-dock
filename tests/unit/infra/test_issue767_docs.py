@@ -129,7 +129,9 @@ def test_migration_keeps_history_and_puts_the_guide_before_the_commands() -> Non
     current = DOCS.joinpath("migration.md").read_text("utf-8")
     base = ASSETS_767["spec-dock/docs/migration.md"][1].read_text("utf-8")
     before, release, after = current.partition("## 0.9.18 への更新\n")
-    notes, introduction, tail = after.partition("## 新規導入\n")
+    notes, next_release, following = after.partition("## 0.9.19 への更新\n")
+    assert next_release and not re.search(r"^## ", notes, re.M)
+    notes, introduction, tail = following.partition("## 新規導入\n")
     assert release and introduction and not re.search(r"^## ", notes, re.M)
     history = before + introduction + tail
     prefix, heading, rest = base.partition(SECTION_HEADING)
