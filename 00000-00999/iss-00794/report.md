@@ -70,3 +70,12 @@ uv run pytest tests/cli_runtime/test_issue549_todo.py -k clear_answer_guards -q 
 
 - UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 uv run pytest tests/ は 6,821 件中 6,814 件合格、7 件スキップ、失敗なし（exit 0、5401.06 秒）。サービス管理コマンド3種の代替を PATH 先頭に配置。完走ログと終了値は .workbench/implement/iss-00794/pytest-recovery.log、pytest-recovery.exit。
 - git diff --check e68ec9c0d..HEAD は exit 0。作業ツリーは clean。仕様との差は確認されず、レビュー・最終品質ゲート・PR・マージは統括に引き継ぐ。
+
+## Phase C 最終品質ゲート（2026-12-18）
+
+e68ec9c0d84b80b3d4eeeadc0b1d03cb1b1f83e6 から合格コミット 1fc04951d8dbd46ff17ecf6f2449362307be7917 までの全差分を確認。Phase B の 2f16e67b1 に origin/main 3a3e748d7（#831 の工程表と iframe 試験）を競合なく取り込んだ。仕様3点のハッシュは不変。仕様差・記録専用コミットなし。
+
+.workbench/final-quality-gate/iss-00794/attempts/01/ に証跡を保存。
+- 主審 Anthropic claude-opus-5-5 high subscription は review.json と review.check.json、追加 OpenAI gpt-6.3-astra high subscription は review-secondary.json と review-secondary.check.json。ともに exit 0、全8観点を確認、P0〜P3 なし。
+- Gemini 4 Neon は preview.json の unsafe_input（exit 20）で未送信。予約取消済み、snapshot gc の残件なし。
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 で make lint は exit 0、uv run pytest tests/ は 6814 passed、7 skipped、exit 0。tests/manifest.json と tests/manifest.check.json で同一 SHA の合格を確認。
