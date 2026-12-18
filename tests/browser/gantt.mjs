@@ -748,9 +748,21 @@ window.checkStaff = async () => {
   dots.forEach((r,i)=>check(Math.abs(r.left+3-(col.left+col.width/2+(i===4?0:i-1.5)*9))<1,"band center"));
   hit('[data-agents="50"] [data-more]');
   check(all(".gt-person").length===5 && find(".gt-roster").textContent.includes("経過 不明"),"all names");
+  publish(counts);
+  await audit();
+  check(document.activeElement===find("[data-close-roster]"),"close focus on refresh");
   hit("[data-close-roster]");
   hit("[data-expand]");
   await audit();
+  const name=row(58).querySelector(".gt-name");
+  for (const selector of ['[data-pr="open"][title*="#808"]','[data-mg="ok"]','[data-ci="running"]',
+    '[aria-label="worktree branch-58"]','[aria-label="保証 strict"]','small']) {
+    const item=name.querySelector(selector);
+    check(item && (rect(item).width>0)===(innerWidth>=600),"metadata "+selector);
+    if (innerWidth>=600) check(rect(item).right<=rect(name).right+1,"metadata overflow "+selector);
+  }
+  check(name.querySelector("small").textContent==="人 2" && rect(name.querySelector(".st-ico")).width>0,"human/state");
+  check(rect(name.querySelector(".gt-title")).height<=22,"single line");
   check(row(4).querySelector(".gt-dot").dataset.col===row(4).dataset.stage,"own last");
   for (const n of [2,3,4,5,12]) {
     publish([[58,n]]);
@@ -814,4 +826,34 @@ window.checkVertical = async () => {
     return p(.5).x-p(0).x;
   });
   check(bends[0]*bends[1]<0,"separate curves");
+};
+
+window.reassign = () => sendStaff([[4,{id:"p",mark:"working"}],
+  [58,{id:"new",mark:"waiting",parent:{id:"p"}}],[218,{id:"a",mark:"working",parent:{id:"p"}}]]);
+
+window.checkCeiling = async () => {
+  sendStaff([[50,{id:"lead",mark:"working"}],[512,{id:"child",mark:"working",parent:{id:"lead"}}],
+    [513,{id:"far",mark:"working",parent:{id:"lead"}}]]);
+  hit('[data-number="50"] .gt-name');
+  await until(()=>commands()===2 && find('.gx-cmd [data-child="far"]'),"two issue ends");
+  const near=find('.gt-dot[data-agent-id="child"]').getBoundingClientRect();
+  const far=find('.gx-cmd [data-child="far"] .cl-glow');
+  for (let i=0;i<=100;i++) {
+    const p=far.getPointAtLength(far.getTotalLength()*i/100).matrixTransform(far.getScreenCTM());
+    check(Math.hypot(p.x-near.left-3,p.y-near.top-3)>4,"path through other child");
+  }
+  hit('[data-toggle="50"]');
+  sendStaff([[50,{id:"lead",mark:"working"}],[512,{id:"child",mark:"working",parent:{id:"lead"}}]]);
+  await until(()=>commands()===1,"folded pair");
+  const scroll=find(".gt-scroll");
+  scroll.style.cssText+=";min-height:0;max-height:64px;height:64px";
+  scroll.style.flex="none";
+  const edge=()=>find(".gt-axis").getBoundingClientRect().bottom;
+  const point=()=>find('.gt-dot[data-agent-id="lead"]').getBoundingClientRect().top;
+  scroll.scrollTop+=point()-edge();
+  await frame(); await frame(); await frame();
+  check(Math.abs(point()-edge())<1,"row below sticky header "+[point(),edge(),scroll.scrollTop,scroll.clientHeight,scroll.scrollHeight]);
+  const path=find(".gx-cmd .cl-glow");
+  const middle=path.getPointAtLength(path.getTotalLength()/2).matrixTransform(path.getScreenCTM());
+  check(middle.y>edge()+3,"visible folded arc");
 };

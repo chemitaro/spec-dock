@@ -433,7 +433,7 @@ const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").ma
 const team = structuredClone(examples.large);
 const assignments = [
   [4,[agent("p","working")]],
-  [58,[agent("a","idle","p"),agent("b","idle","p")]],
+  [58,[{...agent("a","idle","p"),agentType:"Codex"},{...agent("b","idle","p"),name:"山田"}]],
   [218,[agent("c","idle","p")]],
   [59,[agent("d","working")]],
   [219,[agent("e","idle","d")]],
@@ -464,6 +464,23 @@ for(const [x,y,cx,cy,dx,dy,end] of curves) {
   assert.deepEqual([x,y,cy,dy,end],[3,22,0,0,3]);
   assert.ok(cx>3 && dx===cx);
 }
+// An Epic center and two Issue ends in its column have different x coordinates.
+hooks.rect = el=>el.classList.contains("gt-dot") ?
+  {left:el.dataset.agentId==="p"?100:115,top:({p:60,a:82,b:104,c:126})[el.dataset.agentId] ?? 148,width:6,height:6} : null;
+reader.news();
+await tick();
+const fan = root.querySelectorAll(".gx-cmd .cl-glow").map(el=>el.getAttribute("d").match(/-?[0-9.]+/g).map(Number));
+assert.equal(new Set(fan.map(c=>c[2])).size,3);
+for (const [x,y,cx,cy,dx,dy,end,ey] of fan) {
+  assert.deepEqual([x,y,end],[103,60,118]);
+  if (ey===82) continue;
+  for (let i=1;i<100;i++) {
+    const t=i/100, u=1-t;
+    const px=u**3*x+3*u*u*t*cx+3*u*t*t*dx+t**3*end;
+    const py=u**3*y+3*u*u*t*cy+3*u*t*t*dy+t**3*ey;
+    assert.ok(Math.hypot(px-118,py-85)>4,"avoid the nearer child");
+  }
+}
 hooks.rect = null;
 const originalRender = reader.marks().renderAgentMarks;
 reader.marks().renderAgentMarks = ()=>{throw Error("marks unavailable");};
@@ -476,6 +493,9 @@ assert.ok(lines().length);
 await click('[data-agents="58"] [data-more]');
 assert.equal(root.querySelectorAll(".gt-person").length,2);
 assert.match(root.querySelector(".gt-roster").textContent,/経過 不明/);
+assert.match(root.querySelector('[data-member="a"]').textContent,/名前不明.*Codex.* a/);
+assert.match(root.querySelector('[data-member="b"]').textContent,/山田/);
+assert.doesNotMatch(root.querySelector('[data-member="b"]').textContent,/名前不明/);
 await click("[data-close-roster]");
 reader.marks().renderAgentMarks = originalRender;
 reader.news();

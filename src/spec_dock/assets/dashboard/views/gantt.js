@@ -184,11 +184,12 @@ function mount(root, ctx) {
       list.classList.add("gt-roster");
       holder.append(list);
     }
-    const previous = list.contains(document.activeElement) && document.activeElement.dataset.member;
+    const hadFocus = list.contains(document.activeElement);
+    const previous = hadFocus ? document.activeElement.dataset.member : roster?.id;
     list.innerHTML = (roster ? '<button data-close-roster>閉じる</button>' : "") +
       (entries.length ? entries.map(({agent,scope,view,outside})=>
         `<div tabindex="-1" class="gt-person" data-member="${esc(agent.id)}"><span class="gt-logo"></span>
-        #${scope.number}${outside ? "（範囲外）" : ""} ${esc(agent.name || agent.id)}
+        #${scope.number}${outside ? "（範囲外）" : ""} ${esc(agent.name?.trim?.() || `名前不明 · ${agent.agentType || "種類不明"} · ${agent.id}`)}
         ${esc(view?.label || agent.mark || "不明")} · 経過 ${esc(view?.elapsed || "不明")}</div>`).join("")
         : placements && !placements.unknown.has(key) ? "配置0体" : "配置不明");
     const people = [...list.querySelectorAll(".gt-person")];
@@ -198,8 +199,8 @@ function mount(root, ctx) {
       try { ctx.orca.marks().renderAgentMarks(el.querySelector(".gt-logo"),{agents:[agent]},{max:1,size:"sm"}); }
       catch { root.querySelector(".gt-orca").textContent = "一部の印を表示できません"; }
     });
-    if (focus || previous) (people.find(el=>el.dataset.member===(previous || roster?.id)) ??
-      list.querySelector("button"))?.focus();
+    if (focus || hadFocus) (people.find(el=>el.dataset.member===previous) ??
+      list.querySelector("button"))?.focus({preventScroll:!focus});
   }
   function closeDetail() {
     if (roster) {
@@ -313,6 +314,7 @@ function mount(root, ctx) {
     }
     if (focusRange) root.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
     const next = root.querySelector(".gt-scroll");
+    next?.addEventListener("scroll",()=>{ if (selected) paint(); },{passive:true});
     if (scroll && next) {
       next.scrollLeft = left;
       next.scrollTop = top;

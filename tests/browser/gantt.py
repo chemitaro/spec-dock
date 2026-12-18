@@ -648,6 +648,19 @@ def check_commands(browser, base, output, width):
                 }""",
         ),
     )
+
+    def staff_metadata(route):
+        response = route.fetch()
+        data = response.json()
+        issue = next(s for s in data["scopes"] if s["number"] == 58)
+        issue.update(
+            pr={"number": 808, "state": "open", "checks": "pending", "mergeable": "mergeable", "is_draft": False},
+            assurance="strict",
+        )
+        issue["todos"]["blocking"] = 2
+        route.fulfill(response=response, json=data)
+
+    page.route("**/staff/structure*", staff_metadata)
     page.goto(f"{base}/r/github.com/o/staff/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")
@@ -661,6 +674,7 @@ def check_commands(browser, base, output, width):
         page.screenshot(path=output / f"palette-{width}-{theme}.png")
     page.evaluate("window.checkVertical()")
     page.screenshot(path=output / f"vertical-{width}.png")
+    page.evaluate("window.checkCeiling()")
     page.goto(f"{base}/r/github.com/o/colors/gantt")
     page.wait_for_function("()=>!!window.publish")
     page.wait_for_selector(".gt-world")
@@ -702,9 +716,25 @@ def check_commands(browser, base, output, width):
     page.keyboard.press("Escape")
     verify(["p>a", "p>b", "p>c"], 0)
     page.screenshot(path=output / f"commands-{width}.png")
+    page.locator('[data-agents="4"] button').first.click()
     page.evaluate("window.offline()")
     page.wait_for_selector(".gt-history")
     verify(["p>c"], 0, inputs=["p>a", "p>b", "p>c"])
+    page.evaluate("window.reassign()")
+    verify(["p>a", "p>new"], 0)
+    assert sorted(page.locator(".gt-person").evaluate_all("els=>els.map(e=>e.dataset.member)")) == ["new", "p"]
+    assert not page.locator('[data-person="b"],.gt-dot[data-agent-id="b"],[data-member="b"]').count()
+    assert page.locator('[data-number="218"] .gt-dot[data-agent-id="a"]').count() == 1
+    assert page.locator('[data-agents="218"] [data-person="a"]').count() == 1
+    page.keyboard.press("Escape")
+    page.locator('[data-toggle="4"]').click()
+    box.press("Enter")
+    verify(["p>new"], 1)
+    page.locator('[data-agents="58"] [data-person="new"]').click()
+    assert page.locator('[data-member="new"]:focus').count() == 1
+    page.keyboard.press("Escape")
+    page.locator('[data-number="4"] .gt-name').press("Enter")
+    page.locator('[data-toggle="4"]').click()
     page.evaluate("window.publishTeam()")
     verify(["p>a", "p>b", "p>c"], 0)
     page.locator('[data-number="220"] .gt-name').press("Enter")

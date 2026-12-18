@@ -65,7 +65,9 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   const selectedPairs = placed.pairs.filter(({parent,child})=>members.has(parent.id) || members.has(child.id));
   const model = commandModel({pairs:selectedPairs,places,layout:{nodes,width:origin.width,height:origin.height},
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
-  connectDots(model.links,dots,origin.width);
+  const axis = world.querySelector(".gt-axis");
+  const ceiling = axis.getBoundingClientRect().bottom-origin.top;
+  connectDots(model.links,dots,origin.width,ceiling);
   const html = layersHtml(model);
   const next = html.cmd + html.top + html.band;
   const changed = host.lastLayers !== next;
@@ -80,21 +82,25 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
 
 // Keep the graph model for membership, Unscoped and retained observations.
 // Only live dot-to-dot curves have the Gantt's fixed rise and column spacing.
-function connectDots(links, dots, width) {
-  const vertical = new Map();
+function connectDots(links, dots, width, ceiling) {
+  const families = new Map();
   for (const link of links) {
     const a = dots.get(link.parent), b = dots.get(link.child);
     if (!a || !b) continue;
     const top = Math.min(a.y,b.y);
-    const y = top===0 && a.y===b.y ? 12 : Math.max(0,top-(Math.abs(a.y-b.y)<60 ? 22 : 34));
+    // Keep the arc below the sticky axis when both endpoints are visible.
+    const limit = top>=ceiling-1 ? ceiling : 0;
+    const y = a.y===b.y && top-limit<5 ? top+12 : Math.max(limit,top-(Math.abs(a.y-b.y)<60 ? 22 : 34));
     link.from = a;
     link.to = b;
     link.d = `M ${a.x} ${a.y} C ${a.x} ${y} ${b.x} ${y} ${b.x} ${b.y}`;
-    if (Math.abs(a.x-b.x)>=0.01) continue;
-    if (!vertical.has(link.parent)) vertical.set(link.parent,[]);
-    vertical.get(link.parent).push({link,a,b,y});
+    if (!families.has(link.parent)) families.set(link.parent,new Map());
+    const columns = families.get(link.parent);
+    if (!columns.has(b.x)) columns.set(b.x,[]);
+    columns.get(b.x).push({link,a,b,y});
   }
-  for (const group of vertical.values()) {
+  for (const columns of families.values()) for (const group of columns.values()) {
+    if (group.length===1 && Math.abs(group[0].a.x-group[0].b.x)>=0.01) continue;
     group.sort((a,b)=>a.link.child<b.link.child ? -1 : 1);
     group.forEach(({link,a,b,y},i)=>{
       const left = Math.min(a.x,b.x), right = width-Math.max(a.x,b.x);
