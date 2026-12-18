@@ -99,6 +99,7 @@ try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
   if (process.argv[5] === "issue819") {
+    await checkBands();
     await checkSelection();
     await checkStorage();
   } else if (process.argv[5] === "tasks") await checkTaskSelection();
@@ -231,6 +232,36 @@ async function checkTodos() {
   assert.ok(await evaluate('!document.querySelector("#td-repo-btn")'));
 }
 
+async function checkBands() {
+  await size(390, 844);
+  for (const path of ["/", "/graph", "/todos"]) {
+    await send("Page.navigate", { url: base + path });
+    await until(`location.pathname === "${path}" && document.querySelectorAll("#repo-choices input").length === 14`);
+    await evaluate('document.querySelector("#repo-filter").click()');
+    await until('document.querySelector("#repo-panel").getBoundingClientRect().bottom === innerHeight');
+    assert.ok(await evaluate('document.querySelector("#repo-panel").scrollWidth <= innerWidth'));
+    await evaluate('[...document.querySelectorAll("#repo-choices input")].slice(-5).forEach(box => box.click())');
+    const checkBand = async (n) => {
+      assert.equal(await evaluate('document.querySelector("#repo-filter").innerText.trim()'), n + "/14");
+      assert.equal(await evaluate('document.querySelector(".repo-band span").textContent'),
+        "絞り込み中：14件のうち " + n + "件を表示 · 名前順 · このブラウザーのみ");
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    };
+    await checkBand(9);
+    await evaluate('document.querySelector("#repo-none").click()');
+    await checkBand(0);
+    assert.equal(await evaluate('document.querySelector(".repo-empty").innerText'), "表示するリポジトリを選んでいません");
+    await evaluate('document.querySelector("#repo-filter").click()');
+    assert.ok(await evaluate('document.querySelector("#repo-panel").hidden'));
+    await evaluate('document.querySelector("#repo-edit").click()');
+    assert.ok(await evaluate('!document.querySelector("#repo-panel").hidden'));
+    await evaluate('document.querySelector("#repo-choices input").click()');
+    await checkBand(1);
+    await evaluate('document.querySelector("#repo-reset").click()');
+    assert.ok(await evaluate('!document.querySelector(".repo-band, .repo-empty") && !document.querySelector("#repo-filter").innerText.includes("/14")'));
+  }
+}
+
 async function checkSelection() {
   await size(1440, 900);
   await send("Page.navigate", { url: base + "/" });
@@ -271,9 +302,14 @@ async function checkStorage() {
   const first = sessionId;
   const graph = await openTab(base + "/graph");
   await send("Network.enable");
-  await size(1440, 900);
+  // At this width the ten siblings fit four per row at depth 3 and five at depth 1.
+  await size(1120, 900);
+  await send("Page.reload");
+  const wraps = 'window.specdockArrangeAudit().wraps["github.com/example/repo-04"]';
   const fourth = 'document.querySelector(".ax-repo[data-repo$=repo-04]")';
   await until(fourth + '?.dataset.depth === "3" && !!document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")');
+  await until(wraps);
+  const nested = await evaluate(wraps);
   await evaluate(`for (let i = 0; i < 2; i++) {
     document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")
       .dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
@@ -281,10 +317,27 @@ async function checkStorage() {
   await until('!!document.querySelector(".gx[data-panel=open]")');
   await evaluate(`for (const id of ["07","03"]) document.querySelector('#repo-choices input[value$="repo-' + id + '"]').click()`);
   await until(fourth + '?.dataset.depth === "1" && !document.querySelector(".gx[data-panel=open]")');
+  await until(wraps);
+  const promoted = await evaluate(wraps);
+  assert.notEqual(promoted, nested, "promoted repository uses the wider row");
+  await send("Page.reload");
+  await until(fourth + '?.dataset.depth === "1" && ' + wraps);
+  assert.equal(await evaluate(wraps), promoted, "same wrapping as a fresh visit");
   await evaluate('document.querySelector("#repo-choices input").click()');
   await until(fourth + '?.dataset.depth === "0"');
   await evaluate('document.querySelector("#repo-reset").click()');
   await until(fourth + '?.dataset.depth === "3"');
+  await evaluate(`window.saveItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
+    document.querySelector('button[data-act="range"][data-range="all"]').click()`);
+  const range = 'document.querySelector(".gx-world").dataset.range';
+  assert.equal(await evaluate(range), "all");
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  assert.equal(await evaluate(range), "all", "range after excluding one repository");
+  await evaluate('document.querySelector("#repo-none").click(); document.querySelector("#repo-reset").click()');
+  assert.equal(await evaluate(range), "all", "range after restoring all repositories");
+  await send("Page.reload");
+  await until('!window.saveItem && document.querySelectorAll(".ax-repo").length === 14');
   assert.ok(requests.some(request => request.url.endsWith("/structure")));
   assert.ok(requests.every(request => request.method === "GET" &&
     !/specdock.repositories|excluded|repo-choices/.test(decodeURIComponent(request.url) + (request.postData || ""))));
@@ -399,17 +452,44 @@ async function checkTaskSelection() {
   await until('document.querySelectorAll(".td-card").length === 13');
   assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "13");
   await send("Page.bringToFront");
-  await evaluate('document.querySelector(".td-card").click()');
+  await evaluate(`document.querySelector('.td-card[href*="/repo-01/"]').click()`);
   await until('!!document.querySelector("#td-answer") && !!document.querySelector(".td-next")');
-  const next = await evaluate(`window.draft = document.querySelector("#td-answer");
+  // Deliver an old cross-repository list after the selection change, then let the real timer poll.
+  await evaluate(`window.draft = document.querySelector("#td-answer");
     draft.value = "入力中"; draft.dispatchEvent(new Event("input",{bubbles:true}));
-    document.querySelector(".td-next").pathname`);
+    const native = fetch;
+    const item = (repo, id, status="open", kind="todo", tag="nav", overdue=true) => ({
+      repository:"github.com/example/repo-" + repo, todo:{id,kind,status,tags:[tag]},
+      derived:{effective_status:status,answer_state:status === "answered" ? "pending" : "none",overdue}
+    });
+    const items = [
+      item("01","t-0001"), item("03","t-0001"), item("04","t-0002","open","todo","nav",false),
+      item("04","t-0003","answered"), item("04","t-0004","snoozed"),
+      item("04","t-0005","open","check"), item("04","t-0006","open","todo","else"),
+      item("04","t-0007")
+    ];
+    window.reads = 0;
+    window.fetch = (url,...args) => {
+      if (url !== "/api/v1/todos?status=all") return native(url,...args);
+      const response = Response.json({repositories:[],items});
+      if (++reads === 2) return new Promise(resolve => { window.finishOld = () => resolve(response) });
+      return Promise.resolve(response);
+    };
+    document.dispatchEvent(new Event("visibilitychange"))`);
+  const nextPath = 'document.querySelector(".td-next")?.pathname';
+  await until(nextPath + ' === "/r/github.com/example/repo-03/todos/t-0001"');
+  await evaluate('document.dispatchEvent(new Event("visibilitychange"))');
+  await until('!!window.finishOld');
   sessionId = other;
-  await evaluate(`for (const box of document.querySelectorAll("#repo-choices input"))
-    if (${JSON.stringify(next)}.startsWith("/r/" + box.value + "/")) box.click()`);
+  await evaluate(`document.querySelector('#repo-choices input[value$="repo-03"]').click()`);
   sessionId = list;
-  await until(`!!document.querySelector(".td-next") && document.querySelector(".td-next").pathname !== ${JSON.stringify(next)}`);
+  const expected = "/r/github.com/example/repo-04/todos/t-0007";
+  await until(nextPath + ' === "' + expected + '"');
+  const reads = await evaluate('finishOld(); window.reads');
+  assert.equal(await evaluate(nextPath), expected);
   await sleep(5200);
+  assert.ok(await evaluate("window.reads > " + reads));
+  assert.equal(await evaluate(nextPath), expected);
   assert.ok(await evaluate('draft === document.querySelector("#td-answer") && draft.value === "入力中"'));
   assert.deepEqual(await evaluate('Object.fromEntries(new URLSearchParams(document.querySelector(".sd-back").search))'),
     Object.fromEntries(new URLSearchParams(filters)));

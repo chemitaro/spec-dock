@@ -1,5 +1,6 @@
 """Repository choices in a disposable Dashboard (iss-00818)."""
 
+from dataclasses import replace
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +10,7 @@ import pytest
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
-from tests.support.dashboard import NOW
+from tests.support.dashboard import NOW, node as scope_node, snapshot
 from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import put
 
@@ -46,7 +47,11 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
             checkout = tmp_path / "00/child/third" / ("fourth" if index == 4 else "")
         register(state, key, checkout / "catalog")
         put(checkout / "catalog", "t-0001", tags=["nav"])
-        write_snapshot(state, sample(key))
+        structure = sample(key)
+        if case == "issue819" and index == 4:
+            siblings = snapshot(*(scope_node(i, "issue", in_progress=True) for i in range(1, 11)))
+            structure = replace(siblings, repository=key)
+        write_snapshot(state, structure)
     server = DashboardServer(state, port=0, probe=Probe(None))
     server.site.now = lambda: NOW
     copy = tmp_path / "other"
