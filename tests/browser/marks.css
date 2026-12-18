@@ -1,2 +1,8 @@
 .orca-marks { display:inline-flex; flex-wrap:wrap; gap:4px }
 .orca-mark { display:inline-block; font:12px monospace; border-radius:5px; padding:2px 4px; color:white; background:#3262b4 }
+.orca-mark[data-mark="working"] { background:var(--sd-doing); outline:1px solid var(--sd-doing); }
+.orca-mark[data-mark="blocked"] { background:var(--sd-blocked); }
+.orca-mark[data-mark="waiting"] { background:var(--sd-ready); }
+.orca-mark[data-mark="done"] { background:var(--sd-done); }
+.orca-mark[data-mark="sleeping"] { background:var(--sd-track); }
+.orca-mark[data-mark="unknown"] { background:var(--sd-unknown); }

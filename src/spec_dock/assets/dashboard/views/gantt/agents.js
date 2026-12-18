@@ -1,7 +1,7 @@
 import { esc } from "../../core/ui.js";
 import { matchWorktrees, normPath, summaryValid } from "../../core/orca_match.js";
 import { ownWorktrees } from "../graph/command.js";
-import { markIds, paintOrcaMarks } from "../_shared/orca_marks.js";
+
 
 const valid = value => typeof value === "string" && value.trim().length > 0;
 const path = value => valid(value) && value.startsWith("/") ? normPath(value) : null;
@@ -68,6 +68,7 @@ export function placements(data, summary, layout) {
     return s;
   }
   const unknown = new Set([...uncertain].map(id=>layout.owners.get(owner(id)?.number)?.key));
+  const members = new Map();
   for (const [id,matches] of byScope) {
     const list = matches.filter(w=>w.agents.length);
     if (!list.length) continue;
@@ -75,11 +76,15 @@ export function placements(data, summary, layout) {
     const key = layout.owners.get(s?.number)?.key;
     for (const w of list) assigned.set(w,key);
     if (!key) continue;
+    const scope = byId.get(id), row = layout.owners.get(s.number);
+    const col = row.n ? (s.id === id ? layout.byNumber.get(scope.number).col : row.n.col) : layout.axis.max;
+    for (const worktree of list) for (const agent of worktree.agents)
+      members.set(agent.id,{agent,worktree,scope,key,col,outside:s.id !== id});
     if (!buckets.has(key)) buckets.set(key,[]);
     buckets.get(key).push(...list);
     if (s.id !== id) outside.set(key,(outside.get(key)||0)+list.reduce((sum,w)=>sum+w.agents.length,0));
   }
-  return { structure, summary:local, byScope, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
+  return { structure, summary:local, members, byScope, buckets, assigned, outside, unknown, warning:warning || uncertain.size > 0 };
 }
 
 // The shared panel also asks current() for a fresh context on each notification.
@@ -99,7 +104,7 @@ export function panelContext(ctx, layout) {
   return {...ctx,orca,current:()=>panelContext(ctx.current(),layout)};
 }
 
-export function paintAgents(root, ctx, layout, open) {
+export function paintAgents(root, ctx, layout, narrow) {
   const reader = ctx.orca, status = reader?.status() ?? "off";
   const state = status === "ok" ? placements(ctx.data,reader.summary(),layout) : null;
   const label = root.querySelector(".gt-orca");
@@ -109,7 +114,7 @@ export function paintAgents(root, ctx, layout, open) {
     status === "ok" ? "配置の対応情報を取得できません" : "Orca 接続不能";
   for (const slot of root.querySelectorAll(".gt-agents")) {
     const key = slot.closest("[data-row]").dataset.row;
-    const unit = slot.closest(".gt-unit"), tray = unit.querySelector(".gt-tray");
+    const unit = slot.closest(".gt-unit");
     const agents = (state?.buckets.get(key) || []).flatMap(w => w.agents);
     const extra = state?.outside.get(key), unknown = !state || state.unknown.has(key);
     const working = agents.filter(a=>a.mark === "working").length;
@@ -117,27 +122,71 @@ export function paintAgents(root, ctx, layout, open) {
       (unknown ? "一部不明・確認分 " : "") + `配置${agents.length}体・${working}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
     const text = unit.querySelector(".gt-staff");
     if (text) text.textContent = count + " " + agents.map(a=>a.name || a.id).join("、");
-    const expanded = agents.length && open.has(key);
-    const icon = (working ? "●" : "") + (working<agents.length ? "○" : "") + (unknown ? "?" : "");
-    const n = slot.closest("[data-row]").dataset.number;
-    const html = `<span class="gt-sr">${count}</span>` + (agents.length ?
-      `<button data-agents="${esc(n || key)}" data-owner="${esc(key)}" aria-label="${count}" title="${count}" aria-expanded="${expanded}">${icon}</button>` : icon);
-    if (slot.dataset.content !== html) {
-      const focused = slot.contains(document.activeElement);
-      slot.innerHTML = html;
-      slot.dataset.content = html;
-      if (focused) (slot.querySelector("button") ?? slot.closest("[data-row]")).focus({preventScroll:true});
+    slot.innerHTML = `<span class="gt-sr">${count}</span>`;
+    const left = unit.querySelector(".gt-marks"), dots = unit.querySelector(".gt-dots");
+    const focused = left.contains(document.activeElement);
+    const previous = focused && document.activeElement.dataset.person;
+    left.replaceChildren();
+    delete left.dataset.agents;
+    left.removeAttribute("title");
+    dots.replaceChildren();
+    if (!agents.length) {
+      if (unknown) left.textContent = "?";
+      continue;
     }
-    if (expanded && !tray.querySelector(".gt-marks"))
-      tray.innerHTML = `<div class="gt-marks sd-orca" data-orca-scope="${esc(key)}" data-orca-max="all"></div>`;
-    if (!expanded && tray.querySelector(".gt-marks")) tray.replaceChildren();
-  }
-  if (state) {
-    const orca = {status:()=>"ok",marks:()=>reader.marks(),forScope:(_,key)=>state.buckets.get(key) || []};
-    paintOrcaMarks(root.querySelector(".gt-world"),{orca},ctx.data);
-    for (const el of root.querySelectorAll(".gt-marks")) {
-      if (!markIds(el)?.length) label.textContent = "一部の印を表示できません";
+    const row = slot.closest("[data-row]");
+    const group = {agents}, now = Date.now(), max = narrow ? 2 : 4;
+    left.dataset.agents = row.dataset.number || key;
+    left.title = count;
+    try {
+      const module = reader.marks();
+      const {marks} = module.buildMarks(group,{now,max:agents.length});
+      const ids = new Set(agents.map(a=>a.id));
+      if (marks.length!==agents.length || !marks.every(m=>ids.delete(m.id))) throw Error("mark IDs");
+      const shown = marks.length>max ? max-1 : marks.length;
+      left.innerHTML = marks.slice(0,shown).map(m=>
+        `<button data-person="${esc(m.id)}" aria-label="${esc(m.label || m.id)}"></button>`).join("")
+        + (shown<marks.length ? `<button data-more>+${marks.length-shown}</button>` : "");
+      for (const button of left.querySelectorAll("[data-person]")) {
+        const {agent} = state.members.get(button.dataset.person);
+        module.renderAgentMarks(button,{agents:[{...agent,elapsedFrom:null}]},{now,max:1,size:"sm"});
+        const icon = button.querySelector(".orca-mark");
+        if (!icon || (icon.dataset.agentId && icon.dataset.agentId!==agent.id)) throw Error("mark mismatch");
+      }
+      for (const mark of marks) state.members.get(mark.id).view = mark;
+      dots.innerHTML = dotHtml(marks,state.members,layout.axis,!!row.querySelector(".gt-band"));
+    } catch {
+      label.textContent = "一部の印を表示できません";
+      left.innerHTML = `<button data-more>${agents.length}体</button>`;
+      state.failed = true;
     }
+    if (focused) ([...left.querySelectorAll("button")].find(b=>b.dataset.person===previous) ??
+      left.querySelector("[data-more]") ?? row).focus({preventScroll:true});
   }
   return state;
+}
+
+function dotHtml(marks,members,axis,band) {
+  const columns = new Map();
+  for (const mark of marks) {
+    const {col} = members.get(mark.id);
+    if (!columns.has(col)) columns.set(col,[]);
+    columns.get(col).push(mark);
+  }
+  let html = "";
+  for (const [col,list] of columns) {
+    const {width} = axis.interval(col,col);
+    const size = list.length;
+    const scale = band ? Math.min(1,(width-6)/(9*Math.min(4,size)),16/(8*(Math.ceil(size/4)-1)+4))
+      : Math.min(1,(width-10)/(8*size));
+    list.forEach((m,i)=>{
+      const line = band ? Math.floor(i/4) : 0;
+      const x = band ? axis.center(col)+(i%4-(Math.min(4,size-line*4)-1)/2)*9*scale
+        : axis.ends[col]-5-(4+8*(size-1-i))*scale;
+      const y = 3+line*8*scale;
+      html += `<i class="gt-dot" data-agent-id="${esc(m.id)}" data-col="${col}" data-mark="${esc(m.mark)}"
+        style="left:${x}px;top:${y}px;transform:translate(-50%,-50%) scale(${scale})"></i>`;
+    });
+  }
+  return html;
 }

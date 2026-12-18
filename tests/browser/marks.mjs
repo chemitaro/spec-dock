@@ -1,12 +1,21 @@
 export const orderAgents = agents=>agents;
-export const buildMarks = w=>({marks:w.agents});
+const labels={working:"作業中",blocked:"許可待ち",waiting:"入力待ち",done:"完了",sleeping:"スリープ",unknown:"不明"};
+export const buildMarks = w=>({marks:w.agents.map(a=>({...a,
+  label:a.workingMode==="monitoring"?"監視中":labels[a.mark] || "不明",elapsed:a.elapsedFrom?"3m":null}))});
 export function renderAgentMarks(slot,w) {
   const marks=document.createElement("span");
   marks.className="orca-marks";
   for(const a of w.agents){
     const el=document.createElement("span");
     el.className="orca-mark";
-    el.textContent=a.id;
+    el.textContent=a.agentType || a.id;
+    el.dataset.mark=a.mark;
+    if (a.elapsedFrom) {
+      const time=document.createElement("span");
+      time.className="orca-mark-time";
+      time.textContent="3m";
+      el.append(time);
+    }
     el.dataset.agentId=a.id;
     marks.append(el);
   }
