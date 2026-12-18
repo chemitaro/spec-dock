@@ -89,3 +89,7 @@ S-01 コミット bf0241dee4080fbce08c9bf7e9a559b341ac16b3。作者 chemitaro、
 - uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py -q で凡例0/6と制御点の負値（-1.8、-8.8）を別々に確認し、各 exit 1 → 0。ID順で同列の曲線を分離。812の所属による絞り込みと代替端点は維持。通常詳細で一覧がパネルの下に隠れないようレイアウトを調整。root の幅変更を監視。
 - uv run pytest tests/unit/presentation/test_dashboard_gantt_view.py tests/integration/test_dashboard_gantt.py は25件 exit 0（f2.log）。wheel は .workbench/gantt.GwCw8B、SHA-256 7df8215ebef84eb6f2e794e0e428db8cd308bff28c1b71452a752a7bda5349c3、exit 0（s2.log）。各手順ともコミット前の作業ファイルと wheel 内の JS/CSS をバイト照合。run.json の head は手順の親を指す。
 - palette-{1440,390}-{light,dark}.json と PNG で6色と監視、経過と状態語を照合。入力待ちは rgb(36,87,197) / rgb(111,157,255)。縁は #ffffff / #111318、輪は #1c2230 / #e6e9ef。模擬部品は実ロゴの代わりに種類の文字を使用。vertical-*.png は同列2本の両端1px未満、内点が左右に分離。commands-*.json は初期0、58選択2、4選択3、閉じても3、切断中は前回1、復帰後3。実HTTPの依存と選択、キーボード・タッチ、幅変更、スクロール、履歴、例外なしを確認。make lint exit 0（lint.log、ruff check・format・mypy）。
+
+S-02 コミット af2ae7785a73d4d399dee09109d281c96d3b72c5。作者 chemitaro、親 bf0241dee。配布文書、metadata、CUE、共通の画面は変更なし。移動・改名による参照変更なし。
+
+全件 uv run pytest tests/ は Orca 再起動で中断（full.log、6815件収集、12%、PID 57117 消失、終了値なし）。再開時に旧プロセスとログの書き手がいないこと、配布 JS/CSS が合格済みの wheel と一致することを確認。対象25件・lint・wheelは再送せず、未完の全件試験のみ復旧（full-recovery.log、full-recovery.exit）。試験開始後の Git 操作は検証対象と同じ内容のコミット。
