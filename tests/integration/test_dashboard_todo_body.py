@@ -307,6 +307,8 @@ def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
             for label in [
                 *LABELS,
                 " ".join(LABELS),
+                "metadata: ok 語 ! メール",
+                "確認 ! データ <<include>>",
                 "50% off (today only)",
                 "75% savings (US)",
                 "% date()",
@@ -318,6 +320,18 @@ def test_diagram_filter(server: tuple[WriteWorld, DashboardServer]) -> None:
         "A -> B: <<include>> <<include>>\nB --> A: word ! reply",
     ]
     blocked = [
+        *(
+            "Alice -> Bob:" + command
+            for command in [
+                "!include_once x",
+                "!InClUdEuRl x",
+                "!define X",
+                "! if x",
+                "!foreach x",
+                "!function f",
+                "ok:!pragma x",
+            ]
+        ),
         *(
             "Alice -> Bob: metadata: " + label
             for label in [

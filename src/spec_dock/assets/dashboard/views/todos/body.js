@@ -433,15 +433,16 @@ function prohibited(source) {
   const plain = /^[ \t]*[a-z]\w*[ \t]*(?:--?>|\.\.>)[ \t]*[a-z]\w*[ \t]*:/i;
   const grouped = /^[ \t]*\([a-z]\w*\)[ \t]*(?:--?>|\.\.>)[ \t]*\([a-z]\w*\)[ \t]*:/i;
   const ordinary = /^(?:[\p{L}\p{N} \t_.,:!-]|<<include>>|@(?:start|end))*$/iu;
-  const betweenWords = /(?<=[\p{L}\p{N}][ \t]+)![ \t]+[a-zA-Z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+(?=[ \t.,:-]|$)/uy;
-  const directive = /![ \t]+(?:include\w*|import|define\w*|enddefinelong|undef|pragma|theme|if|ifdef|ifndef|else|elseif|endif|while|endwhile|foreach|endfor|endforeach|function|endfunction|procedure|endprocedure|return|local|global|assert|log|dump_memory|unquoted|startsub|endsub|exit)\b/i;
+  const betweenWords = /(?<=[\p{L}\p{N}][ \t]+)![ \t]+[a-zA-Z0-9\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ーｰ]+(?=[ \t.,:-]|$)/uy;
+  const directive = /![ \t]*(?:include\w*|import|define\w*|enddefinelong|undef|pragma|theme|if|ifdef|ifndef|else|elseif|endif|while|endwhile|foreach|endfor|endforeach|function|endfunction|procedure|endprocedure|return|local|global|assert|log|dump_memory|unquoted|startsub|endsub|exit)\b/i;
+  if (directive.test(source)) return true;
   // Only these four legacy matches can qualify for an exception. Check the entire line.
   for (const line of source.split(/\r?\n/)) {
     if (!/\s!\s*[\w$]|data:|\binclude\b|@(?:start|end)(?!uml\b)/i.test(line)) continue;
     const prefix = plain.exec(line) || grouped.exec(line);
     if (!prefix || /\binclude\b|data:/i.test(prefix[0])) return true;
     const label = line.slice(prefix[0].length);
-    if (!ordinary.test(label) || directive.test(label) || /(?<![a-z])(?:data:|@start|@end)/i.test(label)) return true;
+    if (!ordinary.test(label) || /(?<![a-z])(?:data:|@start|@end)/i.test(label)) return true;
     for (const match of label.matchAll(/\binclude\b|!/gi)) {
       if (match[0] === "!") {
         betweenWords.lastIndex = match.index;
