@@ -22,7 +22,7 @@ Darwin、Python 3.12.6、Git 2.56.0。各回 TemporaryDirectory に git init -q�
 
 ### spec-review 第1回
 
-記録先 /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00839/.workbench/spec-review/iss-00839。主審 round-1.json、追加 secondary/round-1.json は審査開始時点で未確定。Gemini は説明資料と origin を除く CUE 3件で preview が worktree_changed（20）。plan.cue と正本 HEAD の blob 不一致を観測。未送信、予約取消済み、snapshot gc pending なし。
+記録先 /Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00839/.workbench/spec-review/iss-00839。主審 round-1.json は exit 10（P1 1件、P2 1件）。Gemini は説明資料と origin を除く CUE 3件で preview が worktree_changed（20）。plan.cue と正本 HEAD の blob 不一致を観測。未送信、予約取消済み、snapshot gc pending なし。
 
 - packet.json SHA-256 f83eecafac9da97191242b0b6931dfcf919097027b3f7e8a2aca2f74ccfaea70
 - gemini-packet.json SHA-256 803938d8b17859ddced83863a67eca6c8ac89e9583910448c2dff9cc777fa4e8
@@ -32,4 +32,24 @@ Darwin、Python 3.12.6、Git 2.56.0。各回 TemporaryDirectory に git init -q�
 - design.cue SHA-256 8887181f1e97dab8030788a447f6671bef52ce47666ca765b37fd2d8e64ae0fa
 - plan.cue SHA-256 ab80f81844677a4bd7d279990b135d0f7666ec53bcc0f3e571fd42aef58382fc
 
-第1回追加 Astra high は secondary/round-1.json、検証済み exit 10。P1 は D-03 で _git_error に届かない時間切れが抜けること。canonical_sync.py の個別捕捉箇所を確認。主審結果と合わせた修正・再審査が必要。合格前。
+第1回追加 Astra high は secondary/round-1.json、検証済み exit 10。P1 は D-03 で _git_error に届かない時間切れが抜けること。canonical_sync.py の個別捕捉箇所を確認。主審も同じ P1。P2 は lexists による検査失敗の見落とし。
+
+### spec-review 第2回　合格
+
+D-03 は _cycle の全体で Git が時間切れを通知し、例外の個別捕捉・抑制に先立って1回だけ記録する。T-05 に fetch、merge、reset、競合解決などの経路表を追加。D-02 は lstat の FileNotFoundError に限り不存在とする。統括指示で版上げと版検証を除外。scope check は valid、エラー・警告なし。仕様4件は正本 HEAD と追跡先 ff040ad107ececc78583d8712015f3f0b0407f5b の blob と一致。
+
+以下のパスは第1回と同じ記録先からの相対パス。両者とも --resume、同一の5文書と実装 HEAD 132c1013d24f5dc09d2b324e9b73e1cfbe84440d。validate-review.py の再検証も成功。
+
+- anthropic claude-opus-5-5 high は round-2.json、round-2.check.json。exit 0、P0〜P3 各0件。
+- openai gpt-6.3-astra high は secondary/round-2.json、secondary/round-2.check.json。exit 0、P0〜P3 各0件。
+- google gemini-web neon は CUE 3件だけ。explanation.html と origin.md は送信対象外。preview で正本 HEAD、各 blob、SHA-256 と全コピーを照合。審査中に正本 HEAD が移動し worktree_changed / catalog_changed、recover でも exit 20、late、invalid。再送なし。gemini/failed-runs/rr-90ae22310c5c4c4fb491d599e9cb53b2-spec-r1-google-4e2a6140a2604b2e8442fc88f11df3a7.json に記録。対象 Scope の内容は不変。元回答の P1 候補「T-04 の資料が未定義」は review-response.md で反論。Phase A で作成済みで、spec-dock/docs/authoring/explanation.md が配置と DOM を定義する。実物の ds-source は1件、本文中の停止・排他・再同期はこの順。ack-late 後の snapshot gc は pending なし。
+
+#### 第2回 SHA-256
+
+- packet-2.json ecbabff5230821f892f687ea10e833dcd06c7779186e6d297cc1b0d4e22d0a84
+- gemini-packet-2.json 73f9c17aa2618debf1ff5a79f5a4e1b49756cde964d17ef6b031f12886ded387
+- explanation.html af7d903d407ea36a002b4e51d88d2022674c69c8fcc18218ffa336e9c5929991
+- origin.md 79819d3396fcbdebcbedf3629922163791905d95873f0802fc9337cd136eb109
+- requirement.cue 43c1f44d7e48acde9b7f5eb4162fa5481d026a8761d7ac9d069ff9c3cf5be1a0
+- design.cue 1eebe024825695c3c907d4da426632ac5066a80cd583eb4029db403c7d4dd570
+- plan.cue 1b5eef72be6020fa03ee487e1ca12a8b06e6ab8da88d81cb028f1ff13fdbe49e

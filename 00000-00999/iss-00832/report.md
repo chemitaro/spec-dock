@@ -50,3 +50,7 @@ scope check valid、エラー・警告・所見なし。基点 132c1013d24f5dc09
 - /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/requirement.cue e6c8bf55f32cef5871ba8a66edca6cec30bdbdd8dba4e7a8cacbe72e8176ae6b
 - /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/design.cue 372b44b62bd0cb544dee770787edf37cb3062a0b765430f1f93d15162e162a8f
 - /Volumes/990p2t/workspace/company-os/tools/spec-dock/spec-dock/.canonical/00000-00999/iss-00832/plan.cue 1cad9dc0b73e8cea84494ffaf8a5cd4733782b0c06c420287c3c03cac58bfc72
+
+## Phase B 実装開始（S-01、S-02）
+
+統括の回答 msg_c71f88faf432 により、実装セッションの通常運用として計画の low より高い gpt-6.3-astra medium を使用。計画は変更しない。基点 132c1013d24f5dc09d2b324e9b73e1cfbe84440d は clean、第2回の CUE 3点の SHA-256 と一致。S-03 は別の UI 担当、S-04 と最終全件確認はその後の再派遣で行う。
