@@ -18,6 +18,10 @@ def test_issue819_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     run_dashboard(tmp_path, monkeypatch, 14, "issue819")
 
 
+def test_issue819_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_dashboard(tmp_path, monkeypatch, 14, "tasks")
+
+
 @pytest.mark.parametrize("count", [14, 9])
 def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int) -> None:
     run_dashboard(tmp_path, monkeypatch, count, "issue818")
@@ -51,9 +55,17 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
     try:
         script = Path(__file__).parents[1] / "browser" / "repositories.mjs"
         subprocess.run(
-            [node, str(script), chrome, f"http://127.0.0.1:{server.port}", str(count), case,
-             f"http://127.0.0.1:{other.port}"],
-            check=True, timeout=90,
+            [
+                node,
+                str(script),
+                chrome,
+                f"http://127.0.0.1:{server.port}",
+                str(count),
+                case,
+                f"http://127.0.0.1:{other.port}",
+            ],
+            check=True,
+            timeout=90,
         )
     finally:
         other.stop()

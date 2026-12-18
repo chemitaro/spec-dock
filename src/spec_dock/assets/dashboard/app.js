@@ -154,11 +154,18 @@ function render() {
     noticeArea.append(line);
     noticeArea.hidden = false;
   }
-  if (!state.route.repository && (filtered && !count || !state.loadedList)) {
+  if (!state.route.repository && ((filtered && !count) || !state.loadedList)) {
     state.view?.dispose?.();
     state.view = null;
     root.dataset.view = "";
     root.innerHTML = filtered ? '<h1 class="repo-empty">表示するリポジトリを選んでいません</h1>' : "";
+    if (filtered && state.route.view === "todos" && state.route.params.has("repo")) {
+      const clear = document.createElement("a");
+      clear.href = href(withParam(state.route.path, "repo", null));
+      clear.dataset.nav = "";
+      clear.textContent = "リポジトリ条件を解除";
+      root.append(clear);
+    }
     return;
   }
   const tree = JSON.stringify(state.repositories.map(({ repository, parent }) => [repository, parent]));

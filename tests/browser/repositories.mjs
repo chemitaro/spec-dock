@@ -99,7 +99,7 @@ try {
   if (process.argv[5] === "issue819") {
     await checkSelection();
     await checkStorage();
-  }
+  } else if (process.argv[5] === "tasks") await checkTaskSelection();
   else {
     if (count === 14) await checkSwitcher();
     await checkTodos();
@@ -327,7 +327,80 @@ async function checkStorage() {
   await send("Page.bringToFront");
   await evaluate('window.recover = true; document.dispatchEvent(new Event("visibilitychange"))');
   await until('document.querySelectorAll(".sd-ov").length === 14');
-  await evaluate('window.recover = false; document.dispatchEvent(new Event("visibilitychange"))');
+  await evaluate(`window.normalFetch = fetch;
+    window.fetch = (url, ...args) => url === "/api/v1/repositories" ?
+      new Promise(resolve => { window.late = resolve }) : normalFetch(url, ...args);
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.fetch = (url, ...args) => url === "/api/v1/repositories" ?
+      Promise.resolve(Response.json({repositories:[]})) : normalFetch(url, ...args);
+    document.dispatchEvent(new Event("visibilitychange"))`);
+  await until('document.querySelector("#repo-filter").disabled && !document.querySelector(".repo-empty")');
+  await evaluate(`window.fetch = normalFetch; document.dispatchEvent(new Event("visibilitychange"))`);
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  await evaluate('late(Response.json({repositories:[]})); window.recover = false; document.dispatchEvent(new Event("visibilitychange"))');
   await until('document.body.innerText.includes("前回の一覧")');
   assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14);
+}
+
+async function checkTaskSelection() {
+  await size(1440, 900);
+  const list = sessionId;
+  const filters = "?kind=todo&tag=nav&closed=1";
+  await send("Page.navigate", {url: base + "/todos" + filters});
+  await until('document.querySelectorAll(".td-card").length === 14');
+  assert.deepEqual(await evaluate(`(async () => {
+    const { selectedTasks, turns } = await import("/assets/views/todos/logic.js");
+    const item = (repository, status="open", kind="todo", tag="nav", overdue=false) => ({
+      repository, todo:{id:"t-0001",kind,status,tags:[tag]},
+      derived:{effective_status:status,answer_state:status === "answered" ? "pending" : "none",overdue}
+    });
+    const doc = selectedTasks({
+      items:[item("A"),item("B"),item("C","open","todo","nav",true),item("A","answered"),
+        item("A","snoozed"),item("C","open","check"),item("C","open","todo","else")],
+      repositories:[{repository:"B",status:"unreadable"},{repository:"A",status:"unreadable"}]
+    },new Set(["A","C"]));
+    const result = turns(doc,{kind:"todo",tag:"nav",closed:true});
+    return [result.unanswered.map(row=>row.repository),result.counts.overdue,
+      result.agent[0].key,result.other[0].key,doc.repositories.map(row=>row.repository)];
+  })()`), [["C","A"],1,"pending","snoozed",["A"]]);
+  await evaluate('document.querySelector("#td-repo-btn").click()');
+  await key("ArrowDown");
+  await sleep(5300);
+  assert.equal(await evaluate('document.activeElement.closest("ul")?.id'), "td-repo-menu");
+  await key("Enter");
+  await until('document.querySelectorAll(".td-card").length === 1');
+  const other = await openTab(base + "/");
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  sessionId = list;
+  await until('document.querySelectorAll(".td-card").length === 0');
+  assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "0");
+  await evaluate('document.querySelector("#td-repo-btn").click()');
+  await key("Enter");
+  await until('document.querySelectorAll(".td-card").length === 13');
+  assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "13");
+  await send("Page.bringToFront");
+  await evaluate('document.querySelector(".td-card").click()');
+  await until('!!document.querySelector("#td-answer") && !!document.querySelector(".td-next")');
+  const next = await evaluate(`window.draft = document.querySelector("#td-answer");
+    draft.value = "入力中"; draft.dispatchEvent(new Event("input",{bubbles:true}));
+    document.querySelector(".td-next").pathname`);
+  sessionId = other;
+  await evaluate(`for (const box of document.querySelectorAll("#repo-choices input"))
+    if (${JSON.stringify(next)}.startsWith("/r/" + box.value + "/")) box.click()`);
+  sessionId = list;
+  await until(`!!document.querySelector(".td-next") && document.querySelector(".td-next").pathname !== ${JSON.stringify(next)}`);
+  await sleep(5200);
+  assert.ok(await evaluate('draft === document.querySelector("#td-answer") && draft.value === "入力中"'));
+  assert.deepEqual(await evaluate('Object.fromEntries(new URLSearchParams(document.querySelector(".sd-back").search))'),
+    Object.fromEntries(new URLSearchParams(filters)));
+  assert.ok(await evaluate('!document.querySelector("#repo-filter")'));
+  sessionId = other;
+  await send("Page.navigate", {url: base + "/todos?repo=github.com%2Fexample%2Frepo-01&tag=nav"});
+  await until('!!document.querySelector(".td-card")');
+  await evaluate('document.querySelector("#repo-none").click()');
+  await until('!!document.querySelector(".repo-empty")');
+  await evaluate('document.querySelector("#view a[data-nav]").click()');
+  await until('location.search === "?tag=nav" && !!document.querySelector(".repo-empty")');
+  await send("Page.navigate", {url: base + "/r/github.com/example/repo-00/todos"});
+  await until('!!document.querySelector(".td-card") && !document.querySelector("#repo-filter")');
 }

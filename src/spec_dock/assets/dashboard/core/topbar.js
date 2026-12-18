@@ -33,6 +33,7 @@ export function renderTop(target, mobileTabs, state) {
       ).join("");
   const filter = !repo && state.projection;
   const panel = filter ? target.querySelector("#repo-panel") : null;
+  const panelScroll = panel?.scrollTop;
   const focus = panel?.contains(document.activeElement) && document.activeElement;
   const previous = target.querySelector("#repo-menu");
   const open = previous?.hidden === false;
@@ -65,7 +66,10 @@ export function renderTop(target, mobileTabs, state) {
       ? `<span class="status"${stale ? ' data-state="stale"' : ""} title="GitHub から構造を取得した時刻${snapshot?.fetched_at ? `：${esc(snapshot.fetched_at)}` : ""}"><span>${snapshot?.fetched_at ? esc(ago(age)) : "取得なし"}<span class="status__w">に取得</span></span></span>`
       : "") +
     `</div>`;
-  if (filter) renderFilter(target, state, panel, focus);
+  if (filter) {
+    renderFilter(target, state, panel, focus);
+    if (panel) panel.scrollTop = panelScroll;
+  }
   mobileTabs.innerHTML = tabs;
   mobileTabs.hidden = !tabs;
   const button = target.querySelector("#repo-btn");
@@ -233,6 +237,7 @@ function renderFilter(target, state, panel, focus) {
   const { all, count, total, keys } = state.projection;
   const button = target.querySelector("#repo-filter");
   const filtered = count < total;
+  button.dataset.filtered = String(filtered);
   button.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M2 4h20l-8 9v6l-4 2v-8Z"/></svg>` +
     (filtered ? `${count}/${total}` : "");
   button.disabled = !total;

@@ -276,7 +276,7 @@ svg.ds-icon { width: 1em; height: 1em; flex: none; fill: none; stroke: currentCo
   color: var(--ds-accent-strong); background: var(--ds-accent-soft); cursor: pointer; white-space: nowrap;
 }
 #repo-filter:disabled { opacity: .5; }
-#repo-filter:has(+ #repo-panel):not(:has(+ #repo-panel input[type=checkbox]:not(:checked))) { background: transparent; color: var(--ds-muted); }
+#repo-filter[data-filtered=false] { background: transparent; color: var(--ds-muted); }
 .top:has(#repo-panel:not([hidden])) { z-index: 40; -webkit-backdrop-filter: none; backdrop-filter: none; }
 #repo-panel {
   position: fixed; top: var(--ds-topbar-h); right: 12px; width: min(400px, 96vw); z-index: 41;
