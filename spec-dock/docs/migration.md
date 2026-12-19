@@ -457,6 +457,7 @@ SpecDock 0.5.0 は、`spec-dock/workspace.json` の `schema_version` が 4 の�
 
 - #844 更新前に、エージェントが呼ぶ `todo add`、`update`、`done`、`snooze`、`cancel`、`reopen` に毎回 `--by agent` を付けてください。`--json`、`--yes`（`-y`）、`--non-interactive` のいずれかを使う場合や標準入力が端末でない場合は、予行でも `--by agent` または `--by human` が必須です。人が対話端末でこれらの指定を使わずに操作すると、従来どおり human として扱います。
 - #854 `work start` は同じ clone の移行前の worktree（schema 3）を照合から外します。古い記録が残っていても開始できます。識別の不一致で止まった場合は `error.details.record_path` と `error.details.worktree_path` で原因の記録と作業ツリーを確認できます。
+- #860 同じ clone の別の worktree で物理識別が一致しない記録は、移行済みかどうかを問わず `work start` が読み飛ばします。記録ごとに警告 `SIBLING_SELECTION_IGNORED` が出て、`record_path` と `worktree_path` を確認できます。
 - #853 回答通知の件名と本文で、本人の回答を Dashboard が中継したことを明示します。
 - #820 Dashboard の全リポジトリ表示では「↑↓」から同じ親の中でドラッグまたは上下ボタンで並べ替えられます。子孫も一緒に移動し、順序はこのブラウザーに保存されます。「名前順に戻す」でも絞り込みは残ります。人のタスクでは候補だけが並び替わり、行と「次の未回答」は急ぐ順のままです。
 

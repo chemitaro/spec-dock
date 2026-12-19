@@ -57,9 +57,10 @@ def test_the_migration_notes_describe_0_9_21_and_the_dogfood_copy_matches() -> N
     assert headings[start : start + 3] == ["0.9.20 への更新", "0.9.21 への更新", "新規導入"]
     [section] = re.findall(r"^## 0\.9\.21 への更新\n(.*?)(?=^## )", text, re.M | re.S)
     for token in (
-        *(f"#{issue}" for issue in (854, 844, 853, 820)),
+        *(f"#{issue}" for issue in (854, 860, 844, 853, 820)),
         "Dashboard",
         "work start",
+        "SIBLING_SELECTION_IGNORED",
         "error.details.record_path",
         "worktree_path",
         "--by agent",

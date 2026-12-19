@@ -439,7 +439,7 @@
     {
       "path": "spec-dock/docs/migration.md",
       "source": "spec_dock/docs/migration.md",
-      "sha256": "f47ffcdbf0ad8136e3ba75c8b37dd80ade66cd0195c8929f808f24614d30dfe8",
+      "sha256": "230ea1499e3ab0a1b11d2c64087e574ae5a8f67c68c2ab98ce2656268b93e022",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
