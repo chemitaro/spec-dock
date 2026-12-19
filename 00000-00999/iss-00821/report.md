@@ -36,3 +36,25 @@ Gemini 4 Neon は未取得。review-run 0.5.0 の queue register / gate を使�
 - requirement.cue `f59012cb834a0bed3ceb4f05b5fa29a68a4809e1a7ce4e1bf7e30475c9ee02d8`
 - design.cue `f0dbb007a59f225c852d20432901ee2ab74b543bf36a5ecf1c7bd26d5e9a9d55`
 - plan.cue `b9eedc52ff2e079b79de9ab625c1899801e19fb817810f7d0e12ff7eca5a6741`
+
+## Phase B 実装（2026-12-19）
+
+統括の依頼（task_76970c90a324）。基点 main `09a7892fd`（818〜820・784 を含む）。phase_a_base `8fa924ce4` からの統合差分は 819・820 の共有口（`core/repositories.js` の `project`・`moveSibling`、`app.js` の `preferences`、`topbar.js` の切り替え）で、仕様の前提どおりに使えた。仕様の SHA-256 は上の記録と一致。本人の決定（2026-12-19）でレビューと最終品質ゲートは行わず、PR の CI（全件の pytest）で判定する。計画の impl は codex gpt-6.3-astra medium だが、統括が claude-opus-5-5 medium で起動した（統括の割り当て）。
+
+### 実装
+
+- S-01：`application/dashboard_settings.py`（新設）、`dashboard_http.py`、`dashboard_site.py`（`listing()` と `hidden_count`）、`infra/dashboard_store.py`（`_apply_mark` を CLI と共用、`update_mark_checked` は CLI と同じ排他の中で登録・設定・印を読み直して照合）。POST は回答の口の `admission` と生の要求行の検査を共用し、道は `/api/v1/settings/repositories` の完全一致だけ。
+- S-02：`views/settings.js`・`settings.css`（新設）、`core/api.js`、`core/route.js`、`core/topbar.js`（歯車、切り替え末尾の「表示しない N件（全体の設定）」）、`app.js`、`core/ui.js`（歯車と鍵の形）、`reference_cli.md` と `static-inventory.json`。
+
+### 仕様との差（小）
+
+- 固定理由は `reason` の符号（`config_hidden`、`config_invalid`、`ambiguous`、`repository_unknown`）で返し、文は画面が持つ（道を返さないため）。
+- 判別できない登録は1件ずつ名前なしの鍵の行（`repository: null`、`revision: null`）。
+- 単独の判定は `window.top === window.self` かつ `embed` なし。`/settings?embed=…` は 404、殻は `frame-ancestors 'none'`。
+- 設定の画面は 5 秒ごとと復帰時に読み直す（送信中・停止中は読まない）。
+
+### 試験
+
+- `uv run pytest tests/integration/test_dashboard_repositories.py -k issue821`：3 passed（T-01 実サーバーと CLI の往復、T-02 生 HTTP の拒否、T-03・T-04 実 Chrome の2プロファイル・埋め込み・二度押し・応答喪失・再取得失敗・409）。
+- `uv run pytest tests/unit/application/test_dashboard_settings.py`：25 passed。
+- 既存の `tests/integration/test_dashboard_*`・`test_todo_answer_http.py`・`test_todo_consumer.py`：88 passed。
