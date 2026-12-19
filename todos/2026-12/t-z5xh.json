@@ -1,0 +1,48 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-z5xh",
+  "title": "【試験】Dashboard の回答通知の疎通（統括の試験、答えないでください）",
+  "kind": "check",
+  "status": "answered",
+  "created_at": "2026-12-19T10:01:44Z",
+  "updated_at": "2026-12-19T10:02:12Z",
+  "origin": {
+    "by": "agent",
+    "role": "coordinator"
+  },
+  "body": "iss-00832 の送信元の設定の疎通を確かめる統括の試験です。統括が答えて完了にします。",
+  "options": [],
+  "recommendation": null,
+  "reply_to": "orca_session_id:81259c1a-a141-4044-baa6-616f1155f0f5",
+  "effort": "1m",
+  "due": "2026-12-19T14:01:44Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-19T10:01:44Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-19T10:02:12Z",
+      "by": "human",
+      "role": null,
+      "action": "answered",
+      "target": null,
+      "note": "統括の疎通の試験の回答です。",
+      "fields": []
+    }
+  ]
+}
