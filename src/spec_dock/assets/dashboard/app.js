@@ -1,7 +1,7 @@
 // The dashboard shell (iss-00529 D-09): routing, API reads, the top band, the 5-second refresh, the "seen"
 // record and the embedding bridge. Screens are separate modules in views/ (see views/index.js); the shell
 // calls their render(root, ctx) whenever the data or the route changes and never knows their insides.
-import { project, repositoryPreferences } from "./core/repositories.js";
+import { moveSibling, project, repositoryPreferences } from "./core/repositories.js";
 import * as api from "./core/api.js";
 import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
@@ -22,9 +22,12 @@ const noticeArea = document.getElementById("notices");
 const preferences = repositoryPreferences();
 const state = {
   listing: [],
-  reorder(order) {
+  reorder(order, parent, from, to) {
     const expected = JSON.stringify(preferences.value.order);
-    preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null);
+    const listing = state.listing;
+    const replay = order === null ? () => null :
+      saved => moveSibling(project(listing, saved), parent, from, to);
+    preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null, [], replay);
   },
   choose(show, key) {
     const targets = key ? [key] : state.listing.map((row) => row.repository);

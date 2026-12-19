@@ -311,7 +311,7 @@ function renderOrder(target, state, restore) {
   let drag;
   function move(key, to) {
     const order = moveSibling(state.projection, parents.get(key), key, to);
-    if (order) state.reorder(order);
+    if (order) state.reorder(order, parents.get(key), key, to);
   }
   button.onclick = () => {
     panel.hidden = !panel.hidden;

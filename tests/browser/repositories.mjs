@@ -638,14 +638,42 @@ async function checkOrder() {
     ["a","notify","devices","keyboard","billing"]);
   assert.ok(await evaluate('document.querySelector(".repo-band").textContent.includes("手動順")'));
   const main = sessionId;
-  await openTab(base + "/graph?embed=1");
-  await until('document.querySelectorAll(".ax-repo").length === 13 && window.specdockArrangeAudit?.()');
-  const frames = () => evaluate('[...document.querySelectorAll(".ax-repo")].slice(0,4).map(el=>el.dataset.repo.split("/").pop())');
-  assert.deepEqual(await frames(),promoted);
-  await evaluate(`document.querySelector('[data-act="arrange"]').click()`);
-  await until('!document.querySelector(\'[data-act="arrange"][aria-busy=true]\')');
-  assert.deepEqual(await frames(),promoted);
-  await evaluate('document.querySelector(\'#repo-choices input[value$="/devices"]\').click()');
+  const restored = ["a","notify","devices","keyboard","billing"];
+  const tasks = await openTab(base + "/todos");
+  const graph = await openTab(base + "/graph?embed=1");
+  async function checkSharedOrder(expected, count) {
+    sessionId = tasks;
+    await until(`document.querySelectorAll("#td-repo-menu a").length === ${count + 1}`);
+    for (const id of ["repo-menu","td-repo-menu"]) {
+      const choices = await evaluate(`[...document.querySelectorAll("#${id} a span")].slice(1).map(el=>el.textContent.split("/").pop())`);
+      assert.deepEqual(choices.slice(0,expected.length),expected);
+      if (count === 13) assert.equal(choices.indexOf("devices"),id === "repo-menu" ? 13 : -1);
+    }
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#repo-choices input")].slice(0,5).map(el=>el.value.split("/").pop())'),restored);
+    sessionId = graph;
+    await until(`document.querySelectorAll(".ax-repo").length === ${count} &&
+      window.specdockArrangeAudit?.()?.busy === false && !!document.querySelector('[data-act="arrange"]:enabled')`);
+    const frames = () => evaluate(`[...document.querySelectorAll(".ax-repo")].slice(0,${expected.length}).map(el=>el.dataset.repo.split("/").pop())`);
+    assert.deepEqual(await frames(),expected);
+    await evaluate(`window.previousArrange = specdockArrangeAudit().last;
+      document.querySelector('[data-act="arrange"]').click()`);
+    await until(`(() => {
+      const a = specdockArrangeAudit();
+      return !a.busy && !a.pending && !a.intent && a.plan?.kind === "fit" &&
+        a.last?.kind === "fit" && a.last !== window.previousArrange && a.last.scale > 0;
+    })()`);
+    assert.deepEqual(await frames(),expected);
+    const boxes = await evaluate("specdockArrangeAudit().frames");
+    const siblings = expected.slice(1).filter(name=>count === 13 || name !== "keyboard");
+    const coords = siblings.map(name=>boxes["github.com/example/"+name]);
+    for (let i=1; i<coords.length; i++) {
+      const [x,y] = coords[i], [,top,right,bottom] = coords[i-1];
+      assert.ok(y >= bottom || (y === top && x >= right), JSON.stringify(coords));
+    }
+  }
+  await checkSharedOrder(promoted,13);
+  await evaluate(`document.querySelector('#repo-choices input[value$="/devices"]').click()`);
+  await checkSharedOrder(restored,14);
   sessionId = main;
   await send("Page.bringToFront");
   await until('document.querySelectorAll(".sd-ov").length === 14');
@@ -676,6 +704,24 @@ async function checkOrder() {
   await size(390,844);
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
   await send("Emulation.setTouchEmulationEnabled",{enabled:true});
+  // Storage becomes readable again after a move. Keep absent slots and unrelated groups.
+  await evaluate(`const key = "specdock.repositories.v1", prefix = "github.com/example/";
+    localStorage.setItem(key, JSON.stringify({excluded:[],order:[
+      {parent:null, keys:["a","absent","repo-06"].map(n=>prefix+n)},
+      {parent:prefix+"a", keys:["notify","devices","billing"].map(n=>prefix+n)}
+    ]}));
+    window.get = Storage.prototype.getItem;
+    Storage.prototype.getItem = () => {throw Error("denied")};
+    document.querySelector("#repo-sort").click();
+    document.querySelector("#repo-order .down").click();
+    Storage.prototype.getItem = window.get;
+    document.querySelector("#repo-choices input").click()`);
+  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem("specdock.repositories.v1")).order.slice(0,2)
+    .map(group=>group.keys.slice(0,3).map(k=>k.split("/").pop()))`),
+    [["repo-06","absent","a"],["notify","devices","billing"]]);
+  await evaluate('localStorage.clear()');
+  await send("Page.reload");
+  await until('document.querySelectorAll(".sd-ov").length === 14');
   await evaluate('Storage.prototype.setItem = () => {throw Error("denied")}');
   await tap("#repo-sort");
   await until('document.querySelector("#repo-order").getBoundingClientRect().bottom === innerHeight');

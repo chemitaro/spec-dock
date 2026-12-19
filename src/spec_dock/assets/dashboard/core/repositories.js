@@ -14,7 +14,7 @@ export function repositoryPreferences() {
   const listeners = new Set();
   let prefs = normalize(null);
   let unavailable = false;
-  let pendingOrder;
+  const pendingOrder = [];
   const pendingExcluded = new Map();
   function read() {
     try {
@@ -37,7 +37,7 @@ export function repositoryPreferences() {
     if (event.key !== KEY && event.key !== null) return;
     if (event.storageArea === window.sessionStorage) return;
     read();
-    if (!unavailable) { pendingExcluded.clear(); pendingOrder = undefined; }
+    if (!unavailable) { pendingExcluded.clear(); pendingOrder.length = 0; }
     notify();
   });
   return {
@@ -47,7 +47,7 @@ export function repositoryPreferences() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    update(change, targets = []) {
+    update(change, targets = [], replayOrder) {
       // A denied read hides even absent repositories. Replay only explicit choices.
       read();
       const before = new Set(prefs.excluded);
@@ -56,7 +56,11 @@ export function repositoryPreferences() {
         else before.delete(key);
       }
       const current = { ...prefs, excluded: [...before] };
-      if (pendingOrder !== undefined) current.order = pendingOrder;
+      // A failed read leaves the page's choices in prefs. After a successful
+      // read replay only the operations, preserving unknown slots and groups.
+      if (!unavailable) {
+        for (const replay of pendingOrder) current.order = replay(current);
+      }
       const patch = change(current);
       if (!patch) {
         prefs = current;
@@ -68,13 +72,16 @@ export function repositoryPreferences() {
         try {
           localStorage.setItem(KEY, JSON.stringify(prefs));
           pendingExcluded.clear();
-          pendingOrder = undefined;
+          pendingOrder.length = 0;
         } catch {
           unavailable = true;
         }
       }
       if (unavailable) {
-        if ("order" in patch) pendingOrder = prefs.order;
+        if ("order" in patch) {
+          if (patch.order === null) pendingOrder.length = 0;
+          pendingOrder.push(replayOrder ?? (saved => change(saved)?.order ?? saved.order));
+        }
         const after = new Set(prefs.excluded);
         for (const key of targets) pendingExcluded.set(key, after.has(key));
         for (const key of before) if (!after.has(key)) pendingExcluded.set(key, false);
