@@ -27,13 +27,14 @@ const child = spawn(
   { stdio: "ignore" }
 );
 let endpoint;
-for (let i = 0; i < 200 && !endpoint; i++) {
+for (let i = 0; i < 600 && !endpoint; i++) { // a loaded CI runner can take over 10 seconds to start Chrome
   await sleep(50);
   try {
     const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
     endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
   } catch {}
 }
+assert.ok(endpoint, "Chrome did not report its DevTools port");
 await once(endpoint, "open");
 const exited = once(child, "exit");
 let serial = 0, sessionId;
