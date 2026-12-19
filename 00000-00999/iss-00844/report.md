@@ -36,3 +36,9 @@ chemitaro/iss-00844 の 91b502579bc46d8213fe377e48eb16b85c1fee23。iss-00847 の
 Gemini 4 Neon は説明 HTML と発端を除く CUE 3点を canonical_head 873b112be476e43d60e1b3dc9234fad46c8b6f2f で照合。自動保存後に予約し、preview 確認と承認後に混雑で期限終了。送信・回答なし。
 
 gemini: queue_timeout wait_id=d47b2f94-1df9-4a31-a303-469580514698 cancelled=yes
+
+## Phase B S-01
+
+- 91b502579 から 10d1bd1ad。仕様3件の SHA-256 は Phase A 記録と一致。iss-00847 のため work start は未実行。
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311 で `uv run pytest tests/cli_runtime/test_issue549_todo.py -k missing_actor -q --tb=short` は変更前 exit 1（6操作と stdin 4件が失敗）、変更後 exit 0（10件）、閉鎖と判定例外を分離後 exit 0（11件）。一時 todos/ のファイル名と bytes、終了2、診断を照合。make lint は exit 0。
+- S-01 の仕様差なし。mac-resources が caution で全件の開始時ベースラインは未取得。統括レビュー後の S-02 で既存の省略呼出しを移行し、最後に全件検証予定。配布資産は未変更。
