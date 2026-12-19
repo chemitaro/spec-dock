@@ -310,7 +310,11 @@ def test_canonical_md_separates_the_version_warning_from_asset_failures() -> Non
 def _base_lines_kept(relative: str) -> str:
     source, fixture, _ = ASSETS_767[relative]
     current = source.read_text("utf-8")
-    missing = [line for line in fixture.read_text("utf-8").splitlines() if line.strip() and line not in current]
+    expected = fixture.read_text("utf-8")
+    if relative == ".agents/skills/spec-dock/SKILL.md":
+        # iss-00844 requires the agent to identify itself when closing a task.
+        expected = expected.replace("todo done <ID> --record", "todo done <ID> --by agent --record")
+    missing = [line for line in expected.splitlines() if line.strip() and line not in current]
     assert missing == [], relative
     return current
 
