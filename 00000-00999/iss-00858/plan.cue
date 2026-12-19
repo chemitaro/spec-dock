@@ -2,7 +2,7 @@ package spec
 
 goal: "0.9.21 の公開候補を検証し、統括へ引き渡す。"
 steps: {
-	"S-01": {title: "版、移行案内、inventory と旧版からの更新試験", realizes: ["R-01", "R-02", "R-03"], status: "pending", session: "impl", text: "T-01〜03 と指定の3コマンドの成功を確認し、コミットして push する。"}
+	"S-01": {title: "版、移行案内、inventory と旧版からの更新試験", realizes: ["R-01", "R-02", "R-03"], status: "done", session: "impl", text: "T-01〜03 と指定の3コマンドの成功を確認し、コミットして push する。"}
 }
 tests: {
 	"T-01": {title: "版4か所と末尾改行を検査", verifies: ["R-01"]}
