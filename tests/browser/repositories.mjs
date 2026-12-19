@@ -705,23 +705,29 @@ async function checkOrder() {
   await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
   await send("Emulation.setTouchEmulationEnabled",{enabled:true});
   // Storage becomes readable again after a move. Keep absent slots and unrelated groups.
-  await evaluate(`const key = "specdock.repositories.v1", prefix = "github.com/example/";
-    localStorage.setItem(key, JSON.stringify({excluded:[],order:[
-      {parent:null, keys:["a","absent","repo-06"].map(n=>prefix+n)},
-      {parent:prefix+"a", keys:["notify","devices","billing"].map(n=>prefix+n)}
-    ]}));
-    window.get = Storage.prototype.getItem;
-    Storage.prototype.getItem = () => {throw Error("denied")};
-    document.querySelector("#repo-sort").click();
-    document.querySelector("#repo-order .down").click();
-    Storage.prototype.getItem = window.get;
-    document.querySelector("#repo-choices input").click()`);
-  assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem("specdock.repositories.v1")).order.slice(0,2)
-    .map(group=>group.keys.slice(0,3).map(k=>k.split("/").pop()))`),
-    [["repo-06","absent","a"],["notify","devices","billing"]]);
-  await evaluate('localStorage.clear()');
-  await send("Page.reload");
-  await until('document.querySelectorAll(".sd-ov").length === 14');
+  for (const [savedRoots, expectedRoots] of [
+    [["a","absent","repo-06"], ["repo-06","absent","a"]],
+    [["repo-06","a","repo-07"], ["repo-06","a","repo-07"]],
+  ]) {
+    await evaluate(`const key = "specdock.repositories.v1", prefix = "github.com/example/";
+      localStorage.setItem(key, JSON.stringify({excluded:[],order:[
+        {parent:null, keys:${JSON.stringify(savedRoots)}.map(n=>prefix+n)},
+        {parent:prefix+"a", keys:["notify","devices","billing"].map(n=>prefix+n)}
+      ]}));
+      window.get = Storage.prototype.getItem;
+      Storage.prototype.getItem = () => {throw Error("denied")};
+      document.querySelector("#repo-sort").click();
+      document.querySelector("#repo-order .down").click();
+      if (!document.querySelector(".sd-ov").dataset.repo.endsWith("/repo-06")) throw Error("move missing");
+      Storage.prototype.getItem = window.get;
+      document.querySelector("#repo-choices input").click()`);
+    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem("specdock.repositories.v1")).order.slice(0,2)
+      .map(group=>group.keys.slice(0,3).map(k=>k.split("/").pop()))`),
+      [expectedRoots,["notify","devices","billing"]]);
+    await evaluate('localStorage.clear()');
+    await send("Page.reload");
+    await until('document.querySelectorAll(".sd-ov").length === 14');
+  }
   await evaluate('Storage.prototype.setItem = () => {throw Error("denied")}');
   await tap("#repo-sort");
   await until('document.querySelector("#repo-order").getBoundingClientRect().bottom === innerHeight');

@@ -137,13 +137,15 @@ export function project(listing, prefs) {
 }
 
 // Replace only occupied slots. Missing siblings keep their position until they return.
-export function moveSibling(projection, parent, from, to) {
+export function moveSibling(projection, parent, from, to, after) {
   const live = projection.siblings.get(parent);
   const next = [...live];
   if (from === to || !next.includes(from) || !next.includes(to)) return null;
-  const index = next.indexOf(to);
+  // On replay the stored order can already place from on the intended side.
+  // Resolve the insertion side on the original screen, never from that stored order.
+  after ??= next.indexOf(from) < next.indexOf(to);
   next.splice(next.indexOf(from), 1);
-  next.splice(index, 0, from);
+  next.splice(next.indexOf(to) + (after ? 1 : 0), 0, from);
   const present = new Set(live);
   let i = 0;
   return projection.order.map(row => row.parent !== parent ? row :

@@ -25,8 +25,10 @@ const state = {
   reorder(order, parent, from, to) {
     const expected = JSON.stringify(preferences.value.order);
     const listing = state.listing;
+    const siblings = state.projection.siblings.get(parent);
+    const after = order !== null && siblings.indexOf(from) < siblings.indexOf(to);
     const replay = order === null ? () => null :
-      saved => moveSibling(project(listing, saved), parent, from, to);
+      saved => moveSibling(project(listing, saved), parent, from, to, after);
     preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null, [], replay);
   },
   choose(show, key) {
