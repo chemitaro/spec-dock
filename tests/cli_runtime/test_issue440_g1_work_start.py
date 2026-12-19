@@ -777,6 +777,22 @@ def test_other_worktree_stale_selection_reserves_scope_id(world: WriteWorld, tmp
     assert git(world.main, "show-ref") == before_refs
 
 
+def test_start_ignores_unmigrated_worktree_after_device_change(world: WriteWorld) -> None:
+    linked = world.worktree("linked")
+    record = select_record(world, "iss-00004", 4, checkout=linked)
+    data = json.loads(record.read_bytes())
+    data["clone_identity"]["device"] = "999999"
+    record.write_text(json.dumps(data))
+    before = record.read_bytes()
+    declaration = linked / "spec-dock/workspace.json"
+    declaration.write_text(json.dumps({**json.loads(declaration.read_bytes()), "schema_version": 3}))
+
+    code, result = world.run("work", "start", "iss-00003", "--base", "HEAD")
+    assert code == 0, result
+    assert result["data"]["started"]
+    assert record.read_bytes() == before
+
+
 def test_same_valid_target_on_same_branch_is_unchanged(world: WriteWorld) -> None:
     code, first = world.run("work", "start", "iss-00003", "--base", "HEAD")
     assert code == 0, first
