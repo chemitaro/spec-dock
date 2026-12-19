@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -55,6 +55,7 @@ class StoredSelection:
     handle: SelectionHandle | None = None
     reason: str | None = None
     observed_handles: tuple[SelectionHandle, ...] = ()
+    validated: tuple[tuple[WorkTarget, SelectionHandle], ...] = ()
 
 
 class WorkTargetStore:
@@ -158,11 +159,20 @@ class WorkTargetStore:
                     problems.append(str(error))
             if problems or len(records) > 1:
                 return StoredSelection(
-                    "invalid", reason="; ".join(problems) or "multiple work targets", observed_handles=tuple(handles)
+                    "invalid",
+                    reason="; ".join(problems) or "multiple work targets",
+                    observed_handles=tuple(handles),
+                    validated=() if problems else tuple(zip(records, handles, strict=True)),
                 )
             if not records:
                 return StoredSelection("empty")
-            return StoredSelection("selected", records[0], handles[0], observed_handles=tuple(handles))
+            return StoredSelection(
+                "selected",
+                records[0],
+                handles[0],
+                observed_handles=tuple(handles),
+                validated=((records[0], handles[0]),),
+            )
         except (OSError, ValueError) as error:
             return StoredSelection("unavailable", reason=str(error))
         finally:
@@ -175,13 +185,17 @@ class WorkTargetStore:
             raise ValueError("invalid publication token")
         if self._root_handle is not None and self._root_handle.identity != record.worktree_identity:
             raise ValueError("work target root physical identity mismatch")
+        if self._root_handle is not None and record.worktree_volume_uuid is not None:
+            if self._root_handle.volume_uuid() != record.worktree_volume_uuid:
+                raise ValueError("work target root volume mismatch")
+            self._root_handle.verify()
         directory_fd = self._open(create=True)
         self._verify_directory(directory_fd)
         if self.read().status != "empty":
             raise FileExistsError("work target directory is not empty")
         stage = f".stage-{token}"
         name = f"target-{token}.json"
-        payload = (json.dumps(asdict(record), ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        payload = (json.dumps(record.payload(), ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
         try:
             with os.fdopen(descriptor, "wb") as stream:

@@ -129,6 +129,20 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         elif VERSION_POLICY.get(("canonical", command)) == "change":
             refusal = change_guidance(context.root)
             if refusal is not None:
+                if (
+                    command == "active clear"
+                    and refusal.code == "SPEC_DOCK_VERSION_MISMATCH"
+                    and refusal.details.get("relation") == "checkout_older"
+                    and namespace.project
+                    and getattr(namespace, "all", False)
+                    and (namespace.dry_run or namespace.yes)
+                    and namespace.from_target is None
+                    and namespace.expect_current is None
+                    and namespace.expect_backend is None
+                ):
+                    from spec_dock.runtime.application.canonical_scope_read import clear_older
+
+                    return render(clear_older(namespace, context, refusal))
                 return render(version_stop(command, refusal))
         result = dispatch_canonical(namespace, context)
     except WorkspaceNotMigrated:

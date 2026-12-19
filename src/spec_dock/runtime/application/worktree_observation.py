@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal
 from spec_dock.runtime.application.project_context import OLD_WRITER_PROTOCOL
 from spec_dock.runtime.application.scope_query import show_scope
 from spec_dock.runtime.domain.selectors import ActiveScopeSelector, parse_scope_selector
+from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.work_target_store import WorkTargetStore
 
 if TYPE_CHECKING:
@@ -85,22 +86,45 @@ def read_selection(
         return SelectionObservation(
             observation.status, record, observation.handle, context.branch, reason=observation.reason
         )
-    if record.clone_identity != context.clone_identity or record.worktree_identity != context.worktree_identity:
-        return SelectionObservation(
-            "invalid", record, observation.handle, context.branch, reason="selection physical identity mismatch"
-        )
+    try:
+        if not saved_matches(context, record):
+            raise ValueError("selection physical identity mismatch")
+    except (OSError, ValueError) as error:
+        return SelectionObservation("invalid", record, observation.handle, context.branch, reason=str(error))
+    return scope_observation(context, views, record, observation.handle)
+
+
+def observe_volumes(context: ProjectContext, saved: WorkTarget | None = None) -> tuple[str | None, str | None]:
+    with DirectoryIdentity(context.common_dir) as common, DirectoryIdentity(context.root) as root:
+        if common.identity != context.clone_identity or root.identity != context.worktree_identity:
+            raise ValueError("project physical identity changed")
+        clone = common.volume_uuid() if saved is None or saved.clone_volume_uuid else None
+        tree = root.volume_uuid() if saved is None or saved.worktree_volume_uuid else None
+        common.verify()
+        root.verify()
+        return clone, tree
+
+
+def saved_matches(context: ProjectContext, record: WorkTarget) -> bool:
+    clone, tree = observe_volumes(context, record)
+    clone_ok = record.matches_side(record.clone_identity, context.clone_identity, record.clone_volume_uuid, clone)
+    tree_ok = record.matches_side(
+        record.worktree_identity, context.worktree_identity, record.worktree_volume_uuid, tree
+    )
+    return clone_ok and tree_ok
+
+
+def scope_observation(
+    context: ProjectContext, views: tuple[ScopeView, ...], record: WorkTarget, handle: SelectionHandle | None
+) -> SelectionObservation:
     matches = [view for view in views if view.id == record.scope_id]
     if len(matches) != 1 or matches[0].github_ref != record.github_ref:
-        return SelectionObservation(
-            "stale", record, observation.handle, context.branch, reason="selected Scope or linkage changed"
-        )
+        return SelectionObservation("stale", record, handle, context.branch, reason="selected Scope or linkage changed")
     try:
         ancestors = ancestors_for(views, matches[0])
     except ValueError as error:
-        return SelectionObservation("stale", record, observation.handle, context.branch, reason=str(error))
-    return SelectionObservation(
-        "selected", record, observation.handle, context.branch, tuple(view.id for view in ancestors)
-    )
+        return SelectionObservation("stale", record, handle, context.branch, reason=str(error))
+    return SelectionObservation("selected", record, handle, context.branch, tuple(view.id for view in ancestors))
 
 
 def resolve_scope(

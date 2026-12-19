@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from spec_dock.runtime.application.canonical_branches import _branch_tip
 from spec_dock.runtime.application.project_context import physical_identity, resolve_context
 from spec_dock.runtime.application.version_guidance import change_guidance, commit_guidance, version_stop
+from spec_dock.runtime.application.worktree_observation import saved_matches
 from spec_dock.runtime.domain.git_ref import parse_commit_oid
 from spec_dock.runtime.infra.git_cli import worktree_list
 from spec_dock.runtime.infra.git_process import GitProcessError, run_git
@@ -381,10 +382,7 @@ def create_native_worktree(namespace: argparse.Namespace, context: ProjectContex
         captured_selection = store.read()
     if captured_selection.status not in ("empty", "selected"):
         raise ValueError("source direct selection cannot be captured for a Git mutation")
-    if captured_selection.record is not None and (
-        captured_selection.record.clone_identity,
-        captured_selection.record.worktree_identity,
-    ) != (context.clone_identity, context.worktree_identity):
+    if captured_selection.record is not None and not saved_matches(context, captured_selection.record):
         raise ValueError("source direct selection physical identity mismatch")
 
     def verify_source() -> None:

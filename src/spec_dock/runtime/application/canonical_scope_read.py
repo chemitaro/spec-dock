@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.active_links import sync_selection_links
 from spec_dock.runtime.application.artifact_query import ArtifactCatalogEntry
+from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
 from spec_dock.runtime.application.canonical_scopes import (
     OFFLINE_MESSAGE,
     check_canonical_scope_expectations,
@@ -19,7 +20,15 @@ from spec_dock.runtime.application.canonical_scopes import (
 from spec_dock.runtime.application.direct_artifact import _view
 from spec_dock.runtime.application.scope_check import read_assurance
 from spec_dock.runtime.application.scope_query import list_scopes
-from spec_dock.runtime.application.worktree_observation import ancestors_for, read_selection, resolve_scope
+from spec_dock.runtime.application.version_guidance import change_guidance, version_stop
+from spec_dock.runtime.application.worktree_observation import (
+    SelectionObservation,
+    ancestors_for,
+    read_selection,
+    resolve_scope,
+    saved_matches,
+    scope_observation,
+)
 from spec_dock.runtime.domain.artifacts import (
     GenericImportedArtifactFilename,
     SequentialArtifactFilename,
@@ -30,10 +39,11 @@ from spec_dock.runtime.domain.artifacts import (
 from spec_dock.runtime.domain.canonical_layout import LINK_RELATIVE
 from spec_dock.runtime.domain.canonical_readiness import evaluate_readiness
 from spec_dock.runtime.domain.dependency_vnext import dependency_listing
-from spec_dock.runtime.infra.git_process import GitProcessError
+from spec_dock.runtime.infra.git_process import GitProcessError, run_git
 from spec_dock.runtime.infra.github_structure import GithubStructureError
+from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.json_store import open_guarded_directory
-from spec_dock.runtime.infra.work_target_store import SelectionRemovalUnknown, WorkTargetStore
+from spec_dock.runtime.infra.work_target_store import SelectionHandle, SelectionRemovalUnknown, WorkTargetStore
 from spec_dock.runtime.presentation.command_data import ActiveData, CanonicalActiveData, DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, OperationResult
 
@@ -44,7 +54,6 @@ if TYPE_CHECKING:
     from spec_dock.runtime.application.canonical_scopes import CanonicalScopes
     from spec_dock.runtime.application.project_context import ProjectContext
     from spec_dock.runtime.application.scope_query import ScopeView
-    from spec_dock.runtime.application.worktree_observation import SelectionObservation
 
 
 def show_scope(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -289,13 +298,12 @@ def clear_active(namespace: argparse.Namespace, context: ProjectContext) -> Oper
             handles = captured.observed_handles if selected_handles is None else selected_handles
             if captured.status == "unavailable":
                 raise ValueError(captured.reason or "selection cannot be read safely")
-            invalid = captured.status == "invalid" or (
-                captured.record is not None
-                and (
-                    captured.record.clone_identity != context.clone_identity
-                    or captured.record.worktree_identity != context.worktree_identity
-                )
-            )
+            invalid = captured.status == "invalid"
+            if captured.record is not None:
+                try:
+                    invalid = not saved_matches(context, captured.record)
+                except (ValueError, OSError):
+                    invalid = True
             if invalid and ((not namespace.yes and not namespace.dry_run) or not captured.observed_handles):
                 raise ValueError("invalid selection requires --all --yes and safely observed regular records")
             if namespace.dry_run:
@@ -499,3 +507,99 @@ def catalog_artifacts(owner: Path, shown: str, scope_id: str) -> tuple[ArtifactC
     finally:
         os.close(descriptor)
     return tuple(sorted(entries, key=lambda item: item.artifact_id))
+
+
+def clear_older(namespace: argparse.Namespace, context: ProjectContext, refusal: Diagnostic) -> OperationResult[object]:
+    command = namespace.command_path
+    step = "この解除に installation update は不要です。旧版での作業開始には版を揃えてください。"
+    warning = Diagnostic(
+        refusal.code,
+        f"package={refusal.details['expected']} checkout={refusal.details['actual']}。{step}",
+        {**refusal.details, "next_step": step},
+    )
+    effects: list[Effect] = []
+    handles: tuple[SelectionHandle, ...] = ()
+    attempting = False
+    try:
+        context.require_writer()
+        with DirectoryIdentity(context.root) as root, WorkTargetStore(context.root, root_handle=root) as store:
+            if not store.read().validated:
+                return version_stop(command, refusal)
+            scopes = load_canonical_scopes(
+                context, timeout=namespace.timeout, link=False, refresh=True, offline=namespace.offline
+            )
+            if scopes.fresh.stale:
+                return version_stop(command, refusal)
+
+            def candidates() -> tuple[SelectionHandle, ...]:
+                root.verify()
+                if root.identity != context.worktree_identity or change_guidance(context.root) != refusal:
+                    raise ValueError("checkout changed")
+                records = store.read().validated
+                if not records:
+                    raise ValueError("no verified records")
+                for record, handle in records:
+                    path = f"spec-dock/.agent/work-target/{handle.basename}"
+                    for args in (("ls-files", "-z"), ("ls-tree", "-z", "HEAD")):
+                        if run_git(context.root, *args, "--", path, timeout=namespace.timeout):
+                            raise ValueError("tracked record")
+                    if not run_git(context.root, "check-ignore", "--", path, timeout=namespace.timeout):
+                        raise ValueError("record is not ignored")
+                    if (
+                        saved_matches(context, record)
+                        or scope_observation(context, scopes.views, record, handle).status != "selected"
+                    ):
+                        raise ValueError("record is not a physical mismatch only")
+                if change_guidance(context.root) != refusal or set(store.read().validated) != set(records):
+                    raise ValueError("checkout or records changed during recovery")
+                return tuple(sorted((h for _, h in records), key=lambda h: h.basename))
+
+            handles = candidates()
+            if namespace.dry_run:
+                observed = read_selection(context, scopes.views, stored=store.read())
+                return OperationResult(
+                    command,
+                    "planned",
+                    ActiveData(observed.view(), observed.ancestors),
+                    0,
+                    effects=tuple(Effect("selection.clear", "planned", h.token) for h in handles),
+                    warnings=(warning,),
+                )
+            for index, handle in enumerate(handles):
+                if candidates() != handles[index:]:
+                    raise ValueError("selection changed")
+                root.verify()
+                attempting = True
+                if store.remove_observed(handle) != "removed":
+                    raise ValueError("selection removal conflict")
+                effects.append(Effect("selection.clear", "succeeded", handle.token))
+            root.verify()
+            if store.read().status != "empty":
+                raise ValueError("selection is not empty")
+    except (ValueError, OSError, RuntimeError, CanonicalCommandError, LookupError) as error:
+        if not attempting:
+            return version_stop(command, refusal)
+        applied = bool(effects) or isinstance(error, SelectionRemovalUnknown)
+        pending = handles[len(effects) :]
+        if pending:
+            effects.append(
+                Effect(
+                    "selection.clear",
+                    "unknown" if isinstance(error, SelectionRemovalUnknown) else "failed",
+                    pending[0].token,
+                )
+            )
+            effects.extend(Effect("selection.clear", "not_attempted", h.token) for h in pending[1:])
+        return OperationResult(
+            command,
+            "partial" if applied else "failed",
+            DiagnosticData(),
+            6 if applied else 5 if isinstance(error, (OSError, RuntimeError)) else 3,
+            effects=tuple(effects),
+            warnings=(warning,),
+            error=Diagnostic("SELECTION_CLEAR_INCOMPLETE", str(error), {}),
+        )
+    empty = SelectionObservation("empty", None, None, context.branch)
+    return OperationResult(
+        command, "succeeded", ActiveData(empty.view(), ()), 0, effects=tuple(effects), warnings=(warning,)
+    )

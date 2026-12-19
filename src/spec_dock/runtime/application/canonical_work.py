@@ -62,6 +62,7 @@ from spec_dock.runtime.application.work_start import (
 from spec_dock.runtime.application.worktree_observation import (
     SelectionObservation,
     WorktreeSelection,
+    observe_volumes,
     read_selection,
 )
 from spec_dock.runtime.domain.canonical_content import FORMAT_FILE
@@ -348,6 +349,7 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
         plan = plan_start(request, context, snapshot, observed)
         branch, tip, create_branch = plan.branch, plan.resolved_tip, plan.create_branch
         selection_plan = plan.selection
+        volumes = observe_volumes(context) if selection_plan.action != "unchanged" else (None, None)
         if selection_plan.action != "unchanged":
             require_directory_publication_support()
         if selection_plan.action in ("replace_same_scope", "switch_scope"):
@@ -422,6 +424,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 assert selection.handle is not None
                 token = selection.handle.token
             else:
+                if observe_volumes(current) != volumes:
+                    raise ValueError("volume changed before Start")
                 mutation_started = True
                 if create_branch:
                     _mutate_git(
@@ -468,13 +472,14 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 _, checkout_inventory = _check_selection(after, views, target, timeout=namespace.timeout)
                 _verify_inventory(after, locked_inventory, checkout_inventory, checkout=True)
                 record = WorkTarget(
-                    "specdock.work-target/v1",
+                    "specdock.work-target/v2" if any(volumes) else "specdock.work-target/v1",
                     target.id,
                     target.github_ref,
                     branch,
                     datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                     context.clone_identity,
                     context.worktree_identity,
+                    *volumes,
                 )
                 with WorkTargetStore(context.root, root_handle=root_handle) as store:
                     root_handle.verify()
@@ -487,6 +492,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                         raise StartPrecondition(
                             "WORKTREE_CHANGED", "worktree is no longer clean before selection change"
                         )
+                    if observe_volumes(after) != volumes:
+                        raise ValueError("volume changed after checkout")
                     if selection.handle is not None and selection.record is not None:
                         if (stop := checkout_stop()) is not None:
                             return stop
@@ -524,6 +531,8 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                     if (stop := checkout_stop()) is not None:
                         return stop
                     phase = "selection.publish"
+                    if observe_volumes(after) != volumes:
+                        raise ValueError("volume changed before publication")
                     handle = store.publish(record, token=proposed_token)
                     token = handle.token
                     try:
