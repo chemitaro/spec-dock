@@ -26,8 +26,9 @@ export async function exercise(data, api) {
   await openDetail(id);
   if(mode==="old") await until("document.body.innerText.includes('題だけ') && document.querySelector('textarea')");
   if(mode==="race"){
-    // Both tabs must load the original revision before either submits.
-    await until("document.querySelector('textarea') && document.querySelector('.td-send')");
+    // The first tab must hold the unanswered revision before the other tab saves.
+    const unanswered = "document.querySelector('.td-answer label')?.textContent === '回答' && document.querySelector('#td-answer')?.readOnly === false";
+    await until(unanswered + " && document.querySelector('.td-send')");
     const {targetId}=await send("Target.createTarget",{url:await evaluate("location.href")},null);
     for(let i=0;i<120;i++){
       const s=api.popups.get(targetId);
@@ -40,6 +41,7 @@ export async function exercise(data, api) {
        field.dispatchEvent(new Event('input'));document.querySelector('.td-send').click()}`,tab);
     for(let i=0;i<100 && !await evaluate("!!document.querySelector('.td-answers p')",tab);i++) await sleep(40);
     assert.equal(await evaluate("document.querySelector('.td-answers p').textContent",tab),text);
+    assert.equal(await evaluate(unanswered), true);
     await evaluate(`{const field=document.querySelector('textarea');field.value='旧版';field.dispatchEvent(new Event('input'));document.querySelector('.td-send').click()}`);
     await until("document.querySelector('.td-compare pre') && document.querySelector('textarea').readOnly");
     assert.deepEqual(responses,[409]);
@@ -67,6 +69,10 @@ export async function exercise(data, api) {
     } else {
       assert.deepEqual(await inside("Array.from(document.querySelectorAll('main h2'),h=>h.textContent)"),data.headings);
       assert(await inside("!!document.querySelector('table') && document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+      // iss-00842 T-04: the example's summary and compare render, and the original keeps the symbols.
+      assert(await inside(`document.querySelector("main>.ds-summary")?.innerText.includes("推奨は a") &&
+        document.querySelectorAll("main>.ds-compare table tbody tr").length===2`));
+      assert.equal(await evaluate("document.querySelector('.td-body details pre').textContent"), data.body);
       assert(await evaluate(`document.querySelector('.td-reason').textContent.includes(${JSON.stringify(data.reason)}) &&
         !!(document.querySelector('.td-reason').compareDocumentPosition(document.querySelector('textarea')) & 4)`));
       assert(!requests.some(([,url])=>url===material));

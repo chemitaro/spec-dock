@@ -97,3 +97,14 @@ def issue791_sandbox() -> Iterator[Path]:
         (root / "tests").mkdir()
         (root / "repro").mkdir()
         yield root
+
+
+@pytest.fixture(autouse=True)  # noqa: RUF076 -- never contact a real Orca session
+def no_live_handoffs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only process tests with a stub-only PATH may opt into the adapter."""
+    from spec_dock.runtime.infra import orca_handoff
+
+    def unexpected(*args: str) -> str:
+        pytest.fail("unexpected Orca handoff")
+
+    monkeypatch.setattr(orca_handoff, "send", unexpected)

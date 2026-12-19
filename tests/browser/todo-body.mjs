@@ -268,7 +268,7 @@ function intercept(p, s) {
       s
     );
   }
-  if (["answer","handoff"].includes(scenario) && s === page && method === "POST" &&
+  if (["answer","handoff","notify"].includes(scenario) && s === page && method === "POST" &&
       url === base + "/api/v1" + path + "/" + data[0] + "/answer")
     return send("Fetch.continueRequest", { requestId: p.requestId }, s);
   if (!url.startsWith(base + "/") || (method !== "GET" && !url.endsWith("/seen"))) {
@@ -586,6 +586,78 @@ try {
     await sleep(100);
     assert(await evaluate("document.querySelector('textarea').value==='' && !document.querySelector('textarea').readOnly"));
     assert.equal(posts(),2);
+  }
+  if (scenario === "notify") {
+    // iss-00832 T-05: the saved answer and its notification are shown apart, right after saving and on reopening.
+    const [id, phase, steps] = data;
+    const posts = () => requests.filter(([method,url])=>method==="POST"&&url.endsWith("/answer")).length;
+    const shown = "Array.from(document.querySelectorAll('.td-notify span'),s=>s.textContent)";
+    const notice = "document.querySelector('.td-notify')";
+    await viewport(1440);
+    await openDetail(id);
+    await until("document.querySelector('.td-cover')");
+    if (phase === "collected") {
+      assert(await evaluate("document.querySelector('.td-cover').innerText.includes('回収済み・対応中')"));
+      assert(!await evaluate(`!!${notice} || document.body.innerText.includes('回収待ち一覧')`));
+    } else {
+      assert(!await evaluate(`!!${notice}`), "nothing was sent before the first answer");
+      for (const [index, step] of steps.entries()) {
+        const text = "回答" + index;
+        await until("document.querySelector('textarea') && !document.querySelector('textarea').readOnly");
+        const before = posts();
+        await evaluate(`(()=>{
+          const native=fetch;
+          window.fetch=async(url,...args)=>{
+            const response=await native(url,...args);
+            if (!url.endsWith("/answer")) return response;
+            window.fetch=native;
+            if (${!!step.lost}) { await response.text(); throw new TypeError("lost response"); }
+            if (!${!!step.old}) return response;
+            const body=await response.json();
+            delete body.notification;
+            return Response.json(body);
+          };
+          const input=document.querySelector("textarea");
+          input.value=${JSON.stringify(text)};
+          input.dispatchEvent(new Event("input"));
+          document.querySelector(".td-send").click();
+          document.querySelector(".td-send").click();
+        })()`);
+        const last = `[...document.querySelectorAll('.td-answers p')].at(-1)?.textContent===${JSON.stringify(text)}`;
+        if (step.lost) {
+          await until("document.querySelector('.td-discard')");
+          await evaluate("document.querySelector('.td-discard').click()");
+          await until(last);
+          assert(!await evaluate("document.querySelector('.td-saved').textContent"));
+        } else {
+          await until(`${last} && document.querySelector('.td-saved').textContent.includes('保存しました')`);
+          assert.deepEqual(await evaluate(shown), step.saved, "after saving " + index);
+        }
+        assert.equal(posts(), before + 1, "one press, one save, no automatic resend");
+        assert.equal(await evaluate(`${notice}.getAttribute('role')`), "status");
+        assert(await evaluate("document.querySelector('.td-cover').innerText.includes('回答済み・回収待ち')"));
+        assert(!await evaluate("document.querySelector('.td-panel').innerText.includes('回収済み')"));
+        await openDetail(id);
+        await until(`document.querySelector('.td-cover') && ${notice}`);
+        assert.deepEqual(await evaluate(shown), step.reload, "after reopening " + index);
+        assert(!await evaluate("document.querySelector('.td-saved').textContent"));
+        assert.equal(posts(), before + 1);
+      }
+      // A detail from an older server has no notification field.
+      await evaluate(`(()=>{
+        const native=fetch;
+        window.fetch=async(url,...args)=>{
+          const response=await native(url,...args);
+          if (!url.endsWith(location.pathname)) return response;
+          const body=await response.json();
+          delete body.notification;
+          return Response.json(body);
+        };
+        document.dispatchEvent(new Event("visibilitychange"));
+      })()`);
+      await until(`${shown}[0]==="通知結果不明"`);
+      await capture("notify-unknown-1440");
+    }
   }
   if (scenario === "partial") {
     await go("/todos");
@@ -1166,6 +1238,102 @@ try {
       await capture("long-" + width);
     }
   }
+  if (scenario === "shipped") {
+    // iss-00842 T-03: the minimal examples copied from the shipped todo.md.
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('末尾') && document.querySelector('figure svg')", true);
+    const expected = {
+      ".ds-details .ds-details__body": "長い経緯",
+      ".ds-summary li": "推奨は a",
+      ".ds-decision__head": "採用2026-12-01",
+      ".ds-decision__rows dd": "見落としが減る",
+      ".ds-cards[data-cols='2'] .ds-card:nth-child(2)": "メールのまま",
+      ".ds-card__badges .ds-badge[data-tone=success]": "推奨",
+      ".ds-pair__box[data-kind=pros]": "早く気づく",
+      ".ds-pair__box[data-kind=cons]": "ミュート",
+      ".ds-compare th.is-rec": "a チャット",
+      ".ds-steps[data-layout=vertical] .ds-step__body": "設定を書く",
+      ".ds-flow-chain__desc": "障害を見つける",
+      ".ds-sources li a": "通知先の比較資料",
+      "main>pre": ":::callout 使えない",
+    };
+    for (const [tone, text] of Object.entries({note: "前提", tip: "読む順", warning: "金曜", danger: "戻らない", success: "通った"}))
+      expected[".ds-callout[data-tone=" + tone + "]"] = text;
+    for (const [selector, text] of Object.entries(expected))
+      assert(await evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`, frame), selector);
+    assert.equal(await evaluate("document.querySelectorAll('main>pre').length", frame), 1);
+    assert.equal(await evaluate("document.querySelectorAll('figure svg').length", frame), 1);
+  }
+  if (scenario === "layout") {
+    // iss-00842 T-01 and T-02. TODO_SHOTS keeps the boxes for the before/after record.
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    const record = {};
+    for (const width of [1440, 1024, 390]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
+      await go(path + "/t-0001");
+      await until("document.querySelector('figure svg') && document.querySelector('main')?.innerText.includes('末尾')", true);
+      await sleep(300);
+      const outer = await evaluate(`(()=>{
+        const box=s=>document.querySelector(s).getBoundingClientRect().toJSON();
+        return {reading:box(".td-reading"), body:box(".td-body"), panel:box(".td-panel"), frame:box(".td-body iframe"),
+          scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
+      })()`);
+      const inner = await evaluate(`(()=>{
+        const box=e=>e.getBoundingClientRect().toJSON(), main=document.querySelector("main");
+        return {main:box(main), font:parseFloat(getComputedStyle(document.documentElement).fontSize),
+          measure:getComputedStyle(document.querySelector("main>p")).maxInlineSize,
+          paragraphs:[...document.querySelectorAll("main>p")].map(box),
+          list:box(document.querySelector("main>ul")),
+          parts:[".ds-cards",".ds-compare","main>.ds-table:not(.ds-compare)","main>pre","figure"].map(s=>box(document.querySelector(s))),
+          scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
+      })()`, frame);
+      record[width] = { outer, inner };
+      if (process.env.TODO_SHOTS) writeFileSync(process.env.TODO_SHOTS + "/layout.json", JSON.stringify(record, null, 1));
+      const facts = JSON.stringify(record[width]);
+      assert(outer.scroll[0] <= outer.scroll[1] && inner.scroll[0] <= inner.scroll[1], facts);
+      assert(near(outer.body.width, outer.reading.width), facts);
+      for (const part of inner.parts) assert(near(part.width, inner.main.width) && near(part.left, inner.main.left), facts);
+      for (const p of [...inner.paragraphs, inner.list]) assert(near(p.left, inner.main.left), facts);
+      if (width === 390) {
+        assert(outer.panel.top >= outer.reading.bottom, facts);
+        // Unchanged narrow layout: no measure, paragraphs use the whole frame.
+        for (const p of inner.paragraphs) assert(near(p.width, inner.main.width), facts);
+      } else {
+        assert(outer.panel.left >= outer.reading.right, facts);
+        // The measure applies only once the frame is wider than the former 726px inner width.
+        for (const p of inner.paragraphs)
+          assert(p.width <= 46 * inner.font + 1 && (inner.main.width > 726 ? p.width < inner.main.width : near(p.width, inner.main.width)), facts);
+      }
+      if (width === 1440) {
+        assert(outer.body.width > 760, facts);
+        for (const part of inner.parts) assert(part.width > 760, facts);
+      }
+      const regions = await evaluate(`(()=>{
+        document.querySelector('figure button').click();
+        return ['main>pre','main>.ds-table:not(.ds-compare) .ds-table__scroll','.ds-diagram__canvas'].map(s=>{
+          const e=document.querySelector(s);
+          e.scrollLeft=e.scrollWidth;
+          return [e.scrollLeft,e.clientWidth,e.scrollWidth];
+        });
+      })()`, frame);
+      assert(regions.every(([x, w, total]) => x > 0 && x + w >= total - 1), JSON.stringify(regions));
+      assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth", frame));
+      assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+      if (width === 390) {
+        assert(await evaluate("Math.abs(document.querySelector('.td-dock').getBoundingClientRect().bottom-innerHeight)<1"));
+        await evaluate("document.querySelector('.td-dock button').click()");
+        assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
+        await evaluate("document.querySelector('.td-body details summary').click()");
+        assert(await evaluate("document.querySelector('.td-body details').open && document.querySelector('.td-body details pre').textContent.endsWith('末尾')"));
+      }
+    }
+    missing = "/todo-body";
+    await viewport(1440);
+    await go(path + "/t-0001?case=failed");
+    await until("document.querySelector('.td-body details[open]')&&!document.querySelector('.td-body iframe')");
+    missing = "";
+  }
   if (scenario === "diagrams") {
     await go(path + "/t-0001");
     await until("document.querySelector('main')?.innerText.includes('後の文')", true);
@@ -1255,7 +1423,7 @@ try {
     assert.deepEqual(resources.filter(url => !expected.includes(url)), []);
   }
   assert.deepEqual(errors, []);
-  if (["narrow","consumer"].includes(scenario))
+  if (["narrow","consumer","layout","shipped"].includes(scenario))
     assert(
       violations.every(
         ([rule, uri, source]) =>
@@ -1263,7 +1431,7 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer", "layout", "shipped"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);

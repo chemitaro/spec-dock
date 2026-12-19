@@ -6,12 +6,15 @@ import json
 from pathlib import Path
 import re
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from spec_dock.runtime.application.canonical_catalog import require_linked
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
 from spec_dock.runtime.application.dashboard_site import DashboardSite
 from spec_dock.runtime.application.project_context import resolve_context
+from spec_dock.runtime.domain.answer_notification import target_problem
 from spec_dock.runtime.domain.todo_record import ID_PATTERN, TodoError, valid_answer
+from spec_dock.runtime.infra import answer_state, orca_handoff
 from spec_dock.runtime.infra.github_structure import GithubRepository, repository_for_checkout
 from spec_dock.runtime.presentation.command_data import FamilyData
 
@@ -111,7 +114,7 @@ def _target(site: DashboardSite, parts: list[str]) -> RegistryEntry:
     raise AnswerFailure(409, "TODO_ANSWER_STALE")
 
 
-def publish(site: DashboardSite, parts: list[str], text: str, revision: str) -> dict[str, object]:
+def publish(site: DashboardSite, parts: list[str], text: str, revision: str, origin: str) -> dict[str, object]:
     from spec_dock.runtime.application.todo_commands import save_answer
 
     entry = _target(site, parts)
@@ -140,4 +143,45 @@ def publish(site: DashboardSite, parts: list[str], text: str, revision: str) -> 
         site.todos.invalidate(catalog)
     if result.status != "succeeded" or not isinstance(result.data, FamilyData):
         raise AnswerFailure(503, "TODO_WRITE_INCOMPLETE")
-    return result.data.result
+    saved = result.data.result
+    return {**saved, "notification": notify(site.state_root, saved, origin)}
+
+
+def _handoff(root: Path, saved: dict[str, object], origin: str) -> str:
+    try:
+        sender = answer_state.read_sender(root)
+    except (OSError, ValueError, RecursionError):
+        return "sender_invalid"
+    if sender is None:
+        return "sender_not_configured"
+    task = saved["todo"]
+    if not isinstance(task, dict):
+        raise ValueError
+    target = task.get("reply_to")
+    problem = target_problem(target)
+    if problem:
+        return problem
+    repository, key = str(saved["repository"]), str(task["id"])
+    route = "/".join(quote(part, safe="") for part in (*repository.split("/"), "todos", key))
+    return orca_handoff.send(sender, str(target), repository, key, f"{origin}/r/{route}")
+
+
+def notify(root: Path, saved: dict[str, object], origin: str) -> dict[str, object]:
+    # Saving has committed. Neither delivery nor local bookkeeping can undo it.
+    try:
+        status = _handoff(root, saved, origin)
+    except Exception:
+        status = "unknown"
+    try:
+        answer_state.record_notification(root, str(saved["revision"]), status)
+    except Exception:
+        return {"status": status, "recorded": False}
+    return {"status": status, "recorded": True}
+
+
+def recorded_notification(root: Path, revision: str) -> dict[str, object]:
+    try:
+        status = answer_state.notification_status(root, revision)
+    except Exception:
+        return {"status": "unknown", "recorded": False}
+    return {"status": status, "recorded": True}

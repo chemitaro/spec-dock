@@ -1,7 +1,7 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は表示中の全リポジトリ（横断の概況と同じ層）、
 // `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。回答は親の詳細だけ。登録・完了・延期の口も、写せる
 // コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
-import { answerEvent, answerHistory, answerNotice, mountAnswer } from "./todos/answer.js";
+import { answerEvent, answerHistory, answerNotice, answerNotification, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
 import { bindRepositoryMenu, repositoryLink, repositoryRows } from "../core/topbar.js";
 import { esc, ic } from "../core/ui.js";
@@ -40,6 +40,7 @@ const S = {
   loading: null,
   timer: null,
   mounted: null, // {root, ctx}
+  saved: null, // {revision, message, notification} of an answer saved in this page
 };
 
 function keyOf(ctx) {
@@ -382,6 +383,7 @@ function oneView(ctx) {
     (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
     (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
     `</div><aside class="td-panel"><div class="td-saved" role="status"></div>${answerNotice(view)}` +
+    (ctx.route.todo.includes(".") ? "" : answerNotification(view, S.saved)) +
     (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
     `<div class="td-answer"></div>${answerHistory(view)}</aside><!-- todo-answer --></div>` +
     kv([
@@ -516,6 +518,9 @@ function draw(root, ctx) {
   } else if (!slot) {
     S.readingKey = S.source = null;
   }
+  // A save's message stays with its revision across rereads; a later revision drops it.
+  const saved = S.page?.querySelector(".td-saved");
+  if (saved && S.saved && S.saved.revision === S.doc?.revision) saved.textContent = S.saved.message;
   if (detail) {
     S.answer = mountAnswer(S.page, ctx, S.doc, {
       start() { S.request++; S.nextRequest++; S.loading = null; S.nextPending = false; },
@@ -525,13 +530,11 @@ function draw(root, ctx) {
         S.loading = null;
         S.doc = doc;
         S.detail = null;
+        if (message) S.saved = { revision: doc.revision, message, notification: doc.notification };
         draw(root, S.mounted.ctx);
         for (const copy of previous ?? []) S.answer?.keep(copy);
         if (draft != null) S.answer?.restore(draft);
-        if (message) {
-          S.page.querySelector(".td-saved").textContent = message;
-          reload(S.mounted.ctx, true);
-        }
+        if (message) reload(S.mounted.ctx, true);
       },
     });
   }
@@ -559,6 +562,7 @@ function render(root, ctx) {
     S.queue = [];
     S.answer?.dispose();
     S.answer = null;
+    S.saved = null;
     S.key = key;
     S.doc = null;
     S.error = null;

@@ -442,6 +442,39 @@ def test_narrow_detail(server: tuple[WriteWorld, DashboardServer]) -> None:
     browser(dashboard, "narrow", [LONG_REPO, long])
 
 
+def test_wide_layout(server: tuple[WriteWorld, DashboardServer]) -> None:
+    """iss-00842 T-01 and T-02: wide parts use the reading column; text keeps its measure."""
+    world, dashboard = server
+    long = "x" * 400
+    paragraph = "長い段落の文です。" * 80
+    body = "\n\n".join([
+        paragraph,
+        ":::cards cols=3\n## 甲\n本文\n## 乙\n本文\n## 丙\n本文\n:::",
+        ":::compare 推奨=乙\n|観点|甲|乙|\n|---|---|---|\n|費用|高い|安い|\n:::",
+        "|列|内容|\n|---|---|\n|長い|" + long + "|",
+        "~~~\n" + long + "\n~~~",
+        diagram("Alice -> Bob: " + "y" * 300),
+        "- 項目一\n- 項目二",
+        paragraph + "末尾",
+    ])
+    decision(world, "t-0001", body)
+    before = files(world.catalog)
+    browser(dashboard, "layout", None)
+    assert files(world.catalog) == before
+
+
+def test_shipped_component_examples(server: tuple[WriteWorld, DashboardServer]) -> None:
+    """iss-00842 T-03: every minimal example copied from the shipped todo.md renders as its component."""
+    from tests.unit.infra.test_issue842_todo_components_doc import examples
+
+    world, dashboard = server
+    block = examples((Path(__file__).resolve().parents[2] / "src/spec_dock/assets/spec_dock/docs/todo.md").read_text())
+    decision(world, "t-0001", block + "\n:::callout 使えない\n原文\n:::\n\n末尾")
+    before = files(world.catalog)
+    browser(dashboard, "shipped", None)
+    assert files(world.catalog) == before
+
+
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
     cases = [
