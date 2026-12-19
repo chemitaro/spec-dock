@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -181,7 +181,7 @@ class WorkTargetStore:
             raise FileExistsError("work target directory is not empty")
         stage = f".stage-{token}"
         name = f"target-{token}.json"
-        payload = (json.dumps(asdict(record), ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+        payload = (json.dumps(record.payload(), ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         descriptor = os.open(stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory_fd)
         try:
             with os.fdopen(descriptor, "wb") as stream:
