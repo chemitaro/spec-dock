@@ -48,6 +48,13 @@ from spec_dock.runtime.application.dashboard_scope_details import (
     read_structure_facts,
     scope_facts,
 )
+from spec_dock.runtime.application.dashboard_settings import (
+    SETTINGS_PATH,
+    SettingsFailure,
+    settings_document,
+    settings_input,
+    update_setting,
+)
 from spec_dock.runtime.application.dashboard_todos import CatalogUnreadable, TodoFilterInvalid, parse_status
 from spec_dock.runtime.application.todo_aggregate import registry_summary_todos
 from spec_dock.runtime.domain.canonical_layout import scope_relative
@@ -189,9 +196,11 @@ class DashboardHttp:
             status, {"schema": API_SCHEMA, "error": {"code": code, "message": message, "next_steps": list(next_steps)}}
         )
 
-    def _html(self, status: int, body: bytes, *, embed: bool, orca_origin: str | None = None) -> Response:
+    def _html(
+        self, status: int, body: bytes, *, embed: bool, orca_origin: str | None = None, ancestors: str | None = None
+    ) -> Response:
         headers = self._base("text/html; charset=utf-8")
-        ancestors = self.embed_ancestors if embed else "'self'"
+        ancestors = ancestors or (self.embed_ancestors if embed else "'self'")
         headers.append(("Content-Security-Policy", f"{shell_csp(orca_origin)}; frame-ancestors {ancestors}"))
         return Response(status, headers, body)
 
@@ -240,6 +249,8 @@ class DashboardHttp:
     # --- Entry -------------------------------------------------------------------------------------------------
 
     def answer_length(self, path: str, headers: Sequence[tuple[str, str]]) -> tuple[int, int] | None:
+        if path == SETTINGS_PATH:
+            return admission(headers, self.origins())  # iss-00821 D-02: the same admission as answers
         parts = _segments(path.rstrip("/"))
         if parts is None or not answer_route(parts):
             return None
@@ -256,6 +267,8 @@ class DashboardHttp:
         if parts is None:
             return self._plain(400, "bad path")
         if request.method == "POST":
+            if request.path == SETTINGS_PATH:
+                return self._settings_update(request)
             if answer_route(parts):
                 status, length = admission(request.headers.items(), self.origins())
                 if status != 200:
@@ -306,6 +319,15 @@ class DashboardHttp:
             return self._shell(request, embed)  # every repository's human tasks (iss-00554 D-04)
         if head == "graph" and not rest:
             return self._shell(request, embed)  # the cross-repository structure (iss-00614 D-01)
+        if head == "settings" and not rest:
+            if "embed" in request.query:
+                return self._plain(404, "not found")  # the settings are never embedded (iss-00821 D-01)
+            asset = screen_asset(["index.html"])
+            if asset is None:
+                return self._plain(500, "the dashboard screens are missing from this installation")
+            return self._html(
+                200, asset.body, embed=False, orca_origin=self._orca(request)["origin"], ancestors="'none'"
+            )
         if head == "r" and len(rest) >= 3:
             if rest[2] == "design-system" and len(rest) > 3:
                 asset = design_system_asset(rest[3:])
@@ -439,6 +461,8 @@ class DashboardHttp:
             return self._json(200, self._repositories(request))
         if parts == ["todos"]:
             return self._todo_list(request, None)
+        if parts == ["settings", "repositories"]:
+            return self._settings(request)
         if parts == ["todos", "revision"]:
             sites = self.site.repositories()
             revision = self.site.todos.revision(sites, self.site.listing_signature())
@@ -480,7 +504,8 @@ class DashboardHttp:
 
     def _repositories(self, request: Request) -> dict[str, object]:
         items = []
-        for site, parent in self.site.nested_repositories():
+        nested, hidden_count = self.site.listing()
+        for site, parent in nested:
             repository = site.repository
             items.append({
                 "repository": site.key,
@@ -498,6 +523,7 @@ class DashboardHttp:
             "schema": API_SCHEMA,
             "repositories": items,
             "unknown_count": self.site.unknown_count(),
+            "hidden_count": hidden_count,  # known keys hidden by a mark or the settings (iss-00821 D-04)
             "marks_unreadable": self.site.marks_unreadable(),
             "server": {
                 "orca_web": self._orca(request),
@@ -625,6 +651,35 @@ class DashboardHttp:
             steps = [error.next_step] if error.next_step else []
             status = 404 if error.code in ("TODO_NOT_FOUND", "TODO_INVALID") else 409
             return self._error(status, error.code, error.message, *steps)
+
+    # --- Settings (iss-00821 D-01〜D-04) ---------------------------------------------------------------------------
+
+    def _settings_failure(self, failure: SettingsFailure) -> Response:
+        return self._error(failure.status, failure.code, "全体の設定を読み直してから操作してください。")
+
+    def _settings(self, request: Request) -> Response:
+        host = (request.header("host") or "").strip().lower()
+        origin = request.header("origin")
+        if request.header(SEEN_HEADER) != "1" or (origin is not None and origin != "http://" + host):
+            return self._plain(403, "forbidden: only the dashboard's own settings page may read this")
+        try:
+            rows = settings_document(self.site.state_root, self.site.user_config)
+        except SettingsFailure as failure:
+            return self._settings_failure(failure)
+        return self._json(200, {"schema": API_SCHEMA, "repositories": rows})
+
+    def _settings_update(self, request: Request) -> Response:
+        status, length = admission(request.headers.items(), self.origins())
+        if status != 200:
+            return self._plain(status, "invalid request")
+        args = settings_input(request.body)
+        if request.query or length != len(request.body) or args is None:
+            return self._plain(400, "invalid setting")
+        try:
+            row = update_setting(self.site.state_root, self.site.user_config, *args, now=self.now())
+        except SettingsFailure as failure:
+            return self._settings_failure(failure)
+        return self._json(200, {"schema": API_SCHEMA, "repository": row})
 
     # --- Seen (D-07) -------------------------------------------------------------------------------------------
 

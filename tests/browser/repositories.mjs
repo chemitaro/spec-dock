@@ -99,7 +99,8 @@ async function checkMenu(id, count) {
 try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
-  if (process.argv[5] === "order") await checkOrder();
+  if (process.argv[5] === "issue821") await checkSettings();
+  else if (process.argv[5] === "order") await checkOrder();
   else if (process.argv[5] === "orderTasks") await checkTaskOrder();
   else if (process.argv[5] === "issue819") {
     await checkBands();
@@ -377,6 +378,7 @@ async function checkStorage() {
   await until('document.querySelectorAll(".sd-ov").length === 13');
   await openTab(process.argv[6] + "/");
   assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14);
+  sessionId = undefined;
   sessionId = undefined;
   const { browserContextId } = await send("Target.createBrowserContext");
   await openTab(base + "/", browserContextId);
@@ -767,4 +769,207 @@ async function checkTaskOrder() {
   sessionId = tasks;
   await until('document.querySelector("#repo-menu a:nth-child(1)") && document.querySelectorAll("#repo-menu a")[1].textContent.includes("repo-01")');
   assert.equal(await evaluate('document.querySelector(".td-next").pathname'),next);
+}
+
+// iss-00821 T-03, T-04: the settings screen, two profiles on one server, the embedded shell and failed writes.
+function NAME(i) { return "example/repo-" + String(i).padStart(2, "0") + ([2, 5, 8].includes(i) ? "x".repeat(90) : ""); }
+function KEY(i) { return "github.com/" + NAME(i); }
+function ROW(i) { return `document.querySelector('tr[data-repo="${KEY(i)}"]')`; }
+function BOX(i) { return `document.querySelector('input[data-repo="${KEY(i)}"]')`; }
+
+async function hiddenLink() {
+  return evaluate('document.querySelector("#repo-menu .repo-hidden")?.textContent ?? null');
+}
+
+async function overviewCards(count) {
+  await until(`document.querySelectorAll(".sd-ov").length === ${count}`);
+}
+
+async function settingsTable(rows) {
+  await until(`document.querySelectorAll(".st-table tbody tr").length === ${rows} && !document.querySelector("[data-sending]")`);
+}
+
+async function toggle(i, hidden) {
+  await evaluate(`${BOX(i)}.click()`);
+  await until(`${ROW(i)}?.dataset.hidden === "${hidden}" && !document.querySelector("[data-sending]") && !${BOX(i)}.disabled`);
+}
+
+async function checkSettings() {
+  const other = process.argv[6];
+  await size(1440, 900);
+  const first = sessionId;
+  await send("Page.navigate", { url: base + "/" });
+  await overviewCards(11);
+  assert.equal(await hiddenLink(), "表示しない 3件（全体の設定）");
+  assert.ok(await evaluate('!!document.querySelector("#settings-link[aria-label=全体の設定]")'), "gear");
+  await evaluate('document.querySelector("#repo-btn").click(); document.querySelector("#repo-menu .repo-hidden a").click()');
+  await until('location.pathname === "/settings"');
+  await settingsTable(14);
+  const table = await evaluate(`(() => {
+    const rows = [...document.querySelectorAll(".st-table tbody tr")];
+    return {
+      keys: rows.map(row => row.dataset.repo),
+      locked: rows.filter(row => row.dataset.locked === "true").map(row => row.dataset.repo),
+      lockedBox: document.querySelector('input[data-repo="${KEY(9)}"]').disabled,
+      reason: document.querySelector('tr[data-repo="${KEY(9)}"] .st-reason').textContent,
+      lockIcon: !!document.querySelector('tr[data-repo="${KEY(9)}"] .st-icon svg'),
+      tags: rows.filter(row => row.querySelector(".st-tag")?.textContent === "表示しない").map(row => row.dataset.repo),
+      faded: getComputedStyle(document.querySelector('tr[data-repo="${KEY(10)}"] .st-name')).opacity,
+      note: document.querySelector(".st-note").textContent,
+      fits: document.documentElement.scrollWidth <= innerWidth,
+      wrapped: rows.filter(row => row.dataset.repo.length > 100 && row.querySelector(".st-name span").offsetHeight > 30).length,
+    };
+  })()`);
+  const order = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13].map(KEY).sort();
+  assert.deepEqual(table.keys, [...order, KEY(9)], "name order, the settings-hidden row last");
+  assert.deepEqual(table.locked, [KEY(9)]);
+  assert.ok(table.lockedBox && table.lockIcon && table.reason.includes("画面からは戻せません"));
+  assert.deepEqual(table.tags.sort(), [KEY(10), KEY(11), KEY(9)].sort());
+  assert.ok(Number(table.faded) < 1, "a hidden row is faded");
+  assert.ok(table.note.includes("すべてのブラウザー") && table.note.includes("登録と同期は続きます"));
+  assert.ok(table.fits);
+  assert.equal(table.wrapped, 3, "long names wrap");
+
+  // A second profile has its own choice and order; the settings reach it on its next listing.
+  sessionId = undefined;
+  const { browserContextId } = await send("Target.createBrowserContext");
+  const second = await openTab(base + "/", browserContextId);
+  await size(1440, 900);
+  await overviewCards(11);
+  await evaluate('document.querySelector("#repo-filter").click(); document.querySelector(\'#repo-choices input[value$="repo-03"]\').click()');
+  await overviewCards(10);
+  await evaluate('document.querySelector("#repo-sort").click(); document.querySelector(\'#repo-order [data-repo$="repo-04"] .up\').click()');
+  await until('document.querySelector("#repo-name-order").disabled === false');
+  const secondOrder = await evaluate('[...document.querySelectorAll(".sd-ov")].map(card => card.dataset.repo)');
+  sessionId = first;
+  await toggle(0, true);
+  await until(`document.querySelector("#repo-btn") && (document.querySelector("#repo-btn").click(), document.querySelector("#repo-menu .repo-hidden")?.textContent === "表示しない 4件（全体の設定）")`);
+  sessionId = second;
+  await send("Page.reload");
+  await overviewCards(9);
+  for (const path of ["/", "/graph", "/todos"]) {
+    await send("Page.navigate", { url: base + path });
+    await until('!!document.querySelector("#repo-filter") && document.querySelectorAll("#repo-choices input").length === 10');
+    const gone = await evaluate(`(() => {
+      document.querySelector("#repo-btn").click();
+      const menu = [...document.querySelectorAll("#repo-menu a")].map(a => a.getAttribute("href"));
+      const choices = [...document.querySelectorAll("#repo-choices input")].map(box => box.value);
+      const order = [...document.querySelectorAll("#repo-order [data-repo]")].map(row => row.dataset.repo);
+      return [...menu, ...choices, ...order, document.querySelector("#view").innerText].join("\\n");
+    })()`);
+    assert.ok(!gone.includes("repo-00") && !gone.includes("repo-10") && !gone.includes("repo-09"), path);
+  }
+  assert.equal((await fetchStatus("/r/github.com/example/repo-00/")), 404);
+  sessionId = first;
+  await toggle(0, false);
+  sessionId = second;
+  await send("Page.navigate", { url: base + "/" });
+  await overviewCards(10);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".sd-ov")].map(card => card.dataset.repo)'), secondOrder,
+    "the second profile's exclusion and order come back");
+  assert.ok(await evaluate('!document.querySelector(\'.sd-ov[data-repo$="repo-03"]\')'));
+
+  // Narrow, dark, touch and keyboard.
+  sessionId = first;
+  await size(390, 844);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await settingsTable(14);
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"), "narrow settings fit");
+  await tap(`input[data-repo="${KEY(10)}"]`);
+  await until(`${ROW(10)}?.dataset.hidden === "false" && !document.querySelector("[data-sending]")`);
+  await evaluate(`${BOX(11)}.focus()`);
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  await until(`${ROW(11)}?.dataset.hidden === "false" && !document.querySelector("[data-sending]")`);
+  assert.equal(await evaluate("document.activeElement.dataset.repo"), KEY(11), "focus stays on the row");
+  await send("Emulation.setEmulatedMedia", { features: [] });
+  await size(1440, 900);
+  await send("Page.navigate", { url: base + "/" });
+  await overviewCards(13);
+  await evaluate('document.querySelector("#repo-btn").click()');
+  assert.equal(await hiddenLink(), "表示しない 1件（全体の設定）");
+
+  // Embedded: neither the gear nor the link nor the settings; another origin cannot write.
+  await send("Page.navigate", { url: base + "/?embed=1" });
+  await overviewCards(13);
+  await evaluate('document.querySelector("#repo-btn").click()');
+  assert.ok(await evaluate('!document.querySelector("#settings-link") && !document.querySelector(".repo-hidden")'));
+  assert.equal(await fetchStatus("/settings?embed=1"), 404);
+  await send("Page.navigate", { url: base + "/" });
+  await overviewCards(13);
+  await evaluate(`const frame = document.createElement("iframe"); frame.id = "probe"; frame.src = "/"; document.body.append(frame); void 0`);
+  await until('!!document.querySelector("#probe").contentDocument?.querySelector("#repo-btn")');
+  assert.ok(await evaluate('!document.querySelector("#probe").contentDocument.querySelector("#settings-link")'), "framed shell");
+  assert.equal(await evaluate(`fetch("${other}/api/v1/settings/repositories", {method: "POST", headers: {"Content-Type": "application/json", "X-SpecDock-Dashboard": "1"}, body: "{}"}).then(() => "sent", () => "refused")`), "refused");
+  assert.equal(await evaluate(`fetch("${other}/api/v1/settings/repositories", {headers: {"X-SpecDock-Dashboard": "1"}}).then(() => "read", () => "refused")`), "refused");
+
+  // Twice pressed, a lost answer and a failed reread: never sent again by itself.
+  await send("Page.navigate", { url: base + "/settings" });
+  await settingsTable(14);
+  await evaluate(`window.posts = 0; const real = window.fetch; window.realFetch = real;
+    window.fetch = (url, init) => { if (init?.method === "POST") window.posts += 1; return real(url, init); }; void 0`);
+  await evaluate(`${BOX(1)}.click(); ${BOX(1)}.click(); void 0`);
+  await until(`${ROW(1)}?.dataset.hidden === "true" && !document.querySelector("[data-sending]")`);
+  assert.equal(await evaluate("window.posts"), 1, "a second press while sending sends nothing");
+  await evaluate(`window.fetch = (url, init) => { if (init?.method === "POST") { window.posts += 1;
+      return window.realFetch(url, init).then(() => { throw new TypeError("lost"); }); } return window.realFetch(url, init); }; void 0`);
+  await evaluate(`${BOX(1)}.click(); void 0`);
+  await until('document.querySelector(".st-warning")?.textContent.includes("反映されたかどうかは分かりません")');
+  assert.ok(await evaluate('[...document.querySelectorAll(".st-table input")].every(box => box.disabled)'), "stopped until reread");
+  assert.equal(await evaluate(`${ROW(1)}.dataset.hidden`), "true", "no success shown");
+  await evaluate(`window.fetch = (url, init) => (String(url).includes("settings") ? Promise.reject(new TypeError("down")) : window.realFetch(url, init)); void 0`);
+  await evaluate('document.querySelector(".st-reread").click(); void 0');
+  await until('document.querySelector(".st-warning")?.textContent.includes("読み直せません")');
+  assert.ok(await evaluate('[...document.querySelectorAll(".st-table input")].every(box => box.disabled)'), "still stopped");
+  await sleep(5500);
+  assert.equal(await evaluate("window.posts"), 2, "never resent");
+  await evaluate(`window.fetch = window.realFetch; document.querySelector(".st-reread").click(); void 0`);
+  await until(`!document.querySelector(".st-warning") && ${ROW(1)}?.dataset.hidden === "false" && !${BOX(1)}.disabled`);
+
+  // A stale row (changed in another tab) is refused with 409 and stops until reread.
+  // Pause this tab's rereads first, so its row stays the one read before the other tab writes.
+  await evaluate(`window.fetch = (url, init) => (init?.method ? window.realFetch(url, init) : Promise.reject(new TypeError("paused"))); void 0`);
+  const stale = await openTab(base + "/");
+  await send("Page.navigate", { url: base + "/settings" });
+  await settingsTable(14);
+  await toggle(2, true);
+  sessionId = first;
+  assert.equal(await evaluate(`${ROW(2)}.dataset.hidden`), "false", "this tab still shows the old row");
+  await evaluate(`window.fetch = window.realFetch; ${BOX(2)}.click(); void 0`);
+  await until('document.querySelector(".st-warning")?.textContent.includes("ほかの場所で状態が変わった")');
+  await evaluate('document.querySelector(".st-reread").click(); void 0');
+  await until(`!document.querySelector(".st-warning") && ${ROW(2)}?.dataset.hidden === "true"`);
+  await toggle(2, false);
+  sessionId = stale;
+  await send("Page.close");
+  await sleep(200);
+
+  // The other server has no settings file: zero hides the link, and every repository can come back.
+  sessionId = first;
+  await send("Page.navigate", { url: other + "/settings" });
+  await settingsTable(14);
+  await toggle(10, false);
+  await toggle(11, false);
+  await send("Page.navigate", { url: other + "/" });
+  await overviewCards(14);
+  await evaluate('document.querySelector("#repo-btn").click()');
+  assert.equal(await hiddenLink(), null, "no link at zero");
+  await send("Page.navigate", { url: other + "/settings" });
+  await settingsTable(14);
+  for (let i = 0; i < 14; i++) await toggle(i, true);
+  await send("Page.navigate", { url: other + "/" });
+  await until('document.querySelector("#repo-btn") && (document.querySelector("#repo-btn").click(), true)');
+  await until('document.querySelector("#repo-menu .repo-hidden")?.textContent === "表示しない 14件（全体の設定）"');
+  await evaluate('document.querySelector("#repo-menu .repo-hidden a").click()');
+  await until('location.pathname === "/settings"');
+  await settingsTable(14);
+  await toggle(4, false);
+  await send("Page.navigate", { url: other + "/" });
+  await overviewCards(1);
+  sessionId = undefined;
+  await send("Target.disposeBrowserContext", { browserContextId });
+}
+
+async function fetchStatus(path) {
+  return evaluate(`fetch("${base}${path}").then(response => response.status)`);
 }

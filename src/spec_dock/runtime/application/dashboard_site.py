@@ -262,6 +262,15 @@ class DashboardSite:
             keys = [key for key in sorted(listing.served) if not listing.visibility[key].hidden]
             return tuple((listing.served[key], listing.nesting.get(key)) for key in keys)
 
+    def listing(self) -> tuple[tuple[tuple[SiteRepository, str | None], ...], int | None]:
+        """`nested_repositories` and, from the same read, how many known keys are hidden (None while unknown)."""
+        with self._lock:
+            listing = self._refresh_listing()
+            keys = [key for key in sorted(listing.served) if not listing.visibility[key].hidden]
+            nested = tuple((listing.served[key], listing.nesting.get(key)) for key in keys)
+            count = None if listing.marks_unreadable else len(listing.served) - len(keys)
+            return nested, count
+
     def unknown_count(self) -> int:
         with self._lock:
             return sum(1 for entry in self._refresh_listing().entries if _parse(entry.repository) is None)

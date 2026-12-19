@@ -1,7 +1,7 @@
 // The top band (Epic D-07, R-03, R-09, R-17): brand and repository switcher (hidden when embedded), the three
 // screen tabs, a search slot (#531 fills it), the change count and the fetch time; notices go below the band.
 import { ago, esc, ic } from "./ui.js";
-import { repositoryPath, todosPath, withEmbed } from "./route.js";
+import { repositoryPath, settingsPath, todosPath, withEmbed } from "./route.js";
 import { moveSibling } from "./repositories.js";
 
 export const TABS = [
@@ -32,7 +32,7 @@ export function renderTop(target, mobileTabs, state) {
         ([view, path, label, icon]) =>
           `<a class="tab" role="tab" data-nav href="${esc(withEmbed(path, route.embed))}" aria-selected="${current === view}">${ic(icon)}<span>${label}</span></a>`,
       ).join("");
-  const filter = !repo && state.projection;
+  const filter = !repo && current !== "settings" && state.projection;
   const panel = filter ? target.querySelector("#repo-panel") : null;
   const order = filter && target.querySelector("#repo-order");
   const panelScroll = panel?.scrollTop;
@@ -48,8 +48,12 @@ export function renderTop(target, mobileTabs, state) {
   const links = (rows) => repositoryRows(rows).map(({ item, depth }) =>
     repositoryLink(item.path, item.owner + "/" + item.name, depth, item.repository === repo)).join("");
   const excluded = state.excludedRepositories || [];
+  // iss-00821: the hidden ones are only counted, and only a standalone tab links to the settings.
+  const hiddenCount = state.standalone && Number.isInteger(state.hiddenCount) ? state.hiddenCount : 0;
   const items = links(repositories || []) + (excluded.length
-    ? `<li class="repo-separator" role="separator">横断から外したリポジトリ</li>${links(excluded)}` : "");
+    ? `<li class="repo-separator" role="separator">横断から外したリポジトリ</li>${links(excluded)}` : "") +
+    (hiddenCount > 0
+      ? `<li class="repo-hidden"><a role="menuitem" href="${settingsPath}">${ic("gear")}<span>表示しない ${hiddenCount}件（全体の設定）</span></a></li>` : "");
   const name = repo ? repo.split("/").slice(1).join("/") : "すべてのリポジトリ";
   const snapshot = data?.snapshot;
   const age = snapshot?.age_seconds == null ? null : snapshot.age_seconds + Math.max(0, (performance.now() - (state.loadedAt || 0)) / 1000);
@@ -70,6 +74,9 @@ export function renderTop(target, mobileTabs, state) {
       : "") +
     (repo
       ? `<span class="status"${stale ? ' data-state="stale"' : ""} title="GitHub から構造を取得した時刻${snapshot?.fetched_at ? `：${esc(snapshot.fetched_at)}` : ""}"><span>${snapshot?.fetched_at ? esc(ago(age)) : "取得なし"}<span class="status__w">に取得</span></span></span>`
+      : "") +
+    (state.standalone
+      ? `<a class="iconbtn embed-hide" id="settings-link" href="${settingsPath}" aria-label="全体の設定" title="全体の設定"${current === "settings" ? ' aria-current="page"' : ""}>${ic("gear")}</a>`
       : "") +
     `</div>`;
   if (filter) {

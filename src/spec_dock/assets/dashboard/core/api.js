@@ -40,6 +40,33 @@ export async function markSeen(repository) {
   return response?.ok ? response.json().catch(() => null) : null;
 }
 
+// The settings screen (iss-00821 D-01〜D-04). Both carry the fixed header; a write is never sent again by itself.
+export async function settings() {
+  const response = await fetch("/api/v1/settings/repositories", {
+    headers: { Accept: "application/json", "X-SpecDock-Dashboard": "1" },
+    cache: "no-store",
+    credentials: "omit",
+    mode: "same-origin",
+  });
+  if (response.status !== 200) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+  return response.json();
+}
+
+export async function setHidden(repository, hidden, revision) {
+  const response = await fetch("/api/v1/settings/repositories", {
+    method: "POST",
+    credentials: "omit",
+    cache: "no-store",
+    redirect: "error",
+    mode: "same-origin",
+    signal: AbortSignal.timeout(30000),
+    headers: { "Content-Type": "application/json", "X-SpecDock-Dashboard": "1" },
+    body: JSON.stringify({ repository, hidden, revision }),
+  });
+  if (response.status !== 200) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+  return response.json();
+}
+
 // The human tasks (iss-00554 D-04): GET and explicit parent answers.
 const statusQuery = (status) => (status && status !== "open" ? `?status=${encodeURIComponent(status)}` : "");
 export const todos = (status) => getJson(`/api/v1/todos${statusQuery(status)}`);
@@ -62,3 +89,4 @@ export async function answer(repository, id, text, revision) {
   if (response.status !== 200) throw Object.assign(new Error(), { status: response.status });
   return response.json();
 }
+
