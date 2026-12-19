@@ -14,7 +14,7 @@ package spec
 // すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	"S-01": {title: "旧記録の回帰試験を追加して照合対象を絞る", realizes: ["R-01"], status: "todo"}
+	"S-01": {title: "旧記録の回帰試験を追加して照合対象を絞る", realizes: ["R-01"], status: "done"}
 	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
 }
 

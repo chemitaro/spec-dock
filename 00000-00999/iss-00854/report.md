@@ -12,6 +12,10 @@ ID: "iss-00854"
 
 ## Outcome
 
+案1。既存の schema 判定を使い、work start だけが schema 3 の記録を照合から外す。解除処理と work pause は変更なし。
+
 ## Verification
+
+旧記録で selection physical identity mismatch を再現（pytest exit 1）。修正後 test_issue440_g1_work_start.py は77件合格、make lint も合格（各 exit 0）。
 
 ## Residual Risks / Follow-ups
