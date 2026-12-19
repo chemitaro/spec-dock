@@ -249,9 +249,8 @@ function rowProblems(rows) {
 }
 
 function repositoryFilter(ctx, rows, selected) {
-  const parents = new Map(ctx.repositories.map((item) => [item.repository, item.parent]));
-  const choices = repositoryRows(rows.filter((row) => row.repository).map(({ repository }) =>
-    ({ repository, parent: parents.get(repository) })));
+  const available = new Set(rows.map(row => row.repository));
+  const choices = repositoryRows(ctx.repositories.filter(item => available.has(item.repository)));
   const href = (key) => ctx.href(withParam(ctx.route.path, "repo", key));
   const label = selected ? repoName(selected) : `すべて（${choices.length}件）`;
   const items = choices.map(({ item, depth }) =>
