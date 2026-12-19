@@ -50,6 +50,16 @@ review-run 0.8.2。主審 Opus 5.5 high、追加 GPT-6.3 Astra high と Gemini 4
 - `secondary/round-2.json` pass {'P0': 0, 'P1': 0, 'P2': 0, 'P3': 0} 034f5bc164483a65eb2c76c38cc4c0b0c7052e3ad4427c6ee5c6cebdeec2776f
 - `gemini/round-2.json` pass {'P0': 0, 'P1': 0, 'P2': 0, 'P3': 1} c2a374ac982b63610f278067e1ecbabaa0721daeba7fcb2d3c7fe5c42f725cd6
 
+## 実装記録（Phase B、Opus 5.5 medium、2026-12-19）
+
+基点 d8daa01bb。試験は UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。仕様3件の SHA-256 は第2回の値と一致を確認して開始。
+
+- S-01（95a252c10）：todos.css は app 幅900px超で .td-body を幅100%・上限なし。body.css は iframe 幅が726px（従来の内幅）を超えるとき main.ds-flow 直下の p、見出し、引用、通常のリスト（.ds-steps、.ds-sources を除く）を var(--ds-measure) に制限。試験は tests/integration/test_dashboard_todo_body.py::test_wide_layout（todo-body.mjs の layout）。Red は1440px で .td-body 760px、読む列 842.4px で失敗。変更前の測定は 390px 本文枠366・frame 332・段落332・部品332、1024px 583.4・549・549・549、1440px 760・726・726・726。Green は 390px 全項目同値、1024px 同値（frame 549 は726以下で measure なし）、1440px 本文枠842.4・frame 808・段落720（45rem）・cards、compare、通常表、pre、図とも808、回答欄は右。各幅で表、pre、拡大図の局所スクロール、親と frame の横溢れなし、390px で下部導線から入力欄へ移動と原文の展開、/todo-body の読込失敗で原文が自動で開くことを確認。関連の test_dashboard_todo_body.py と test_todo_consumer.py は 25 passed。初回の同時実行で3件失敗したのは、実行中に S-02 の文書を編集し wheel と inventory が不一致になったため（S-01 単独の再実行で全件合格）。
+- S-02（78f6581b2、lint 修正 2eda5ede6）：todo.md の判断例の前に「本文で使える部品」（14の名前の表、開始・終了行、入れ子、図のフェンス、未対応は原文、秘密を書かない）と ````markdown の最小例。判断例は todo.md と SKILL.md で同文に、第1節に summary、第3節の表を compare で囲む（案の行は維持し推奨=は付けない）。導入文に部品一覧の所在と、選択肢と推奨はコマンドで渡すことを追記。試験は tests/unit/infra/test_issue842_todo_components_doc.py（body.js の名前と表の一致、各例の閉じ、callout、PlantUML、add/update --help に書式解説なし）、test_dashboard_todo_body.py::test_shipped_component_examples（全最小例と :::callout の実描画）、test_issue785_todo_example.py に show の本文全行・選択肢・推奨の突合、test_todo_consumer.py と todo-consumer.mjs に show の本文、summary、compare、原文の一致。Red は変更前の todo.md で guide_problems が no component list、判断例に summary と compare なし。Green は単体と CLI 23 passed、実描画 1 passed。make lint は初回 ruff の2件（型専用 import、未使用変数）で失敗しており、気付かずにコミットしたため 2eda5ede6 で修正。
+- S-03（4612d930f）：static-inventory.json の todo.md と SKILL.md の sha256 を 1b2eb983…、c99174e6… に更新し、旧値 970334db…、51ed98c4… を known_old_sha256 の末尾に追加。Red は inventory 不一致（package static resource does not match its inventory）。候補は /private/tmp/iss842-s03-xeKp6r の wheel（0.9.19）と venv。launchctl、systemctl、loginctl の身代わりを PATH 先頭に置き command -v launchctl で確認。installation update --target をこの worktree の根、--backup-dir を同じ下の backup で --dry-run は planned_paths が2件のみ、--yes は終了0、changed_paths 同じ2件、backup_verified と restore_verified が true。新規の一時リポジトリへの installation init（一時 HOME、XDG）は終了0。新規導入先と写しの2件は配布元とバイト一致。wheel 内の todos.css と body.css は配布元と一致。T-05 の試験群（test_issue785_todo_answer_docs、test_issue785_todo_static_update、test_issue842_todo_components_doc、test_issue785_todo_example、test_todo_consumer、test_dashboard_todo_body）は 53 passed。
+
+仕様との差：compare は推奨の列を指定しない（既存試験が案を行に置く表を要求するため、狭幅のカードは観点ごと）。段落の上限は後勝ちの --ds-measure 45rem（720px）。
+
 ## Residual Risks / Follow-ups
 
 参考指摘は未修正。主審 P2 は compare の狭幅カードが列単位で、既存の案を行に置く表では観点ごとのカードになる点。既存試験は案の行を要求する。主審 P3 は後勝ちの measure が45remで説明の46remは上限の目安。Gemini P3 は1024px の約593pxが左列の幅で内幅は約559px。実装時の実測で両者を区別する。
