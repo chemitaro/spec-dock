@@ -36,3 +36,12 @@ Gemini 4 Neon は未取得。review-run 0.5.0 の queue register / gate を使�
 - requirement.cue `960fba28f81ae5b5ecb79aeb5a1e6c12a266b8b1bd7b9ac4355266525dcf3b7e`
 - design.cue `c0fd131676c9afa30575cf5584ad631a19eae7f6f71709fe1ca5a83b16153572`
 - plan.cue `880d82b7cd48dc86187c522e77b0626b570ce13aff00b7c184758fb83d260652`
+
+## Phase B 実装 S-01（2026-12-19）
+
+- impl は codex gpt-6.3-astra medium。chemitaro/iss-00820 の開始点 d8daa01bbba4452d8d0199a149ae56ff9d1a521c は clean。Phase A 基点 8fa924ce4 から first-parent 15件、114ファイル変更。818、819、789、784、811〜814を含む。819 の repositoryPreferences、order、excluded、project と各画面の受け口を確認。Phase A 記録の CUE 3件の SHA-256 と一致。
+- コミット cb77b5e7246fc0ce0b6707fedf58feb5f4a4c207。全木の兄弟順を確定し、除外前の深さ優先順を共有。タスクは候補だけに適用。配布文書と同名の追跡文書を揃え、旧ハッシュを履歴末尾に追加。版変更、コードの移動・改名、consumer への installation update、実データ操作なし。
+- UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。依頼により全試験と lint は最後の各1回。uv run pytest tests/integration/test_dashboard_repositories.py -k issue820 は累積で実行。T-01 操作なし、T-02 新規の末尾が z のまま、T-03 タスク候補が旧順、不正な空の順が残るケースを各 exit 1 で確認し、各修正後 exit 0。最終 2 passed、4 deselected、skip なし。途中の CDP キー入力、非表示タブ、診断コードの構文の試験側エラーも修正。Node 26.15.0、隔離 Chrome、人工データ、port=0。1440×900、390×844、明暗、ドラッグ・キーボード・タッチ、埋込・再配置・保存拒否・別タブ・別プロファイルを確認。
+- spec-dock scope check iss-00820 --json は文書修正前後とも exit 0、valid=true、errors と warnings は空。手動 CLI は launchctl、systemctl、loginctl の身代わりを PATH 先頭で確認。make lint は exit 0（ruff check、format、mypy）。
+- uv run pytest tests/ は exit 1、6859件中 6835 passed、17 failed、7 skipped（6339.03秒）。リポジトリの実ブラウザー試験6件は全件合格。失敗は reference_cli.md の二面の不一致と known_old_sha256 の履歴順。配布元と spec-dock/docs/reference_cli.md の SHA-256 を 2c827af0d272c352d5bc7b1790758c7e4ce1eee94a51198d3169bb41bda2bd20 に揃え、既存履歴順を復元した後、uv run pytest $(awk '/^FAILED tests\// {print $2}' .workbench/pytest.log) は exit 0、17 passed。ログは .workbench/{step,lint,pytest,retry}.log。全件再実行なし。git diff --cached --check は exit 0。
+- 仕様変更なし。レビュー、最終品質ゲート、PR、マージは統括担当。
