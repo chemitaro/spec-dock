@@ -36,7 +36,7 @@ from spec_dock.runtime.application.canonical_writes import (
     diagnostic_for,
     open_write_session,
 )
-from spec_dock.runtime.application.project_context import resolve_observed_context
+from spec_dock.runtime.application.project_context import NOT_MIGRATED_WORKSPACE_SCHEMA, resolve_observed_context
 from spec_dock.runtime.application.scope_check import check_scope_documents, scope_format
 from spec_dock.runtime.application.scope_completion_plan import require_descendants_settled
 from spec_dock.runtime.application.start_plan import (
@@ -147,7 +147,7 @@ class ReadinessRefused(StartPrecondition):
 
 
 def canonical_worktree_rows(
-    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float
+    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float, migrated_only: bool = False
 ) -> tuple[WorktreeSelection, ...]:
     """One row per worktree of this clone, each selection read against the canonical Scope views."""
     seen: set[object] = set()
@@ -166,6 +166,8 @@ def canonical_worktree_rows(
             identity = other.worktree_identity
             if other.clone_identity != context.clone_identity:
                 raise ValueError("worktree common directory identity mismatch")
+            if migrated_only and other.workspace["schema_version"] == NOT_MIGRATED_WORKSPACE_SCHEMA:
+                continue
             if other.worktree_identity in seen:
                 continue
             seen.add(other.worktree_identity)
@@ -197,7 +199,7 @@ def canonical_worktree_rows(
 def _check_selection(
     context: ProjectContext, views: tuple[ScopeView, ...], target: ScopeView, *, timeout: float
 ) -> tuple[SelectionObservation, tuple[WorktreeSelection, ...]]:
-    rows = canonical_worktree_rows(context, views, timeout=timeout)
+    rows = canonical_worktree_rows(context, views, timeout=timeout, migrated_only=True)
     check_inventory(context, rows, target)
     return read_selection(context, views), rows
 
