@@ -109,9 +109,9 @@ def test_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "--type",
         "handoff",
         "--subject",
-        "SpecDock に回答があります",
+        "【SpecDock Dashboard】本人の回答を中継しました",
         "--body",
-        "github.com/o/r t-0001 の最新の回答を確認してください。 " + url,
+        "SpecDock Dashboard が本人の回答を中継しました。github.com/o/r t-0001 の最新の回答を確認してください。 " + url,
     ]
     assert json.loads(log.read_text()) == expected
     stub.chmod(0o600)

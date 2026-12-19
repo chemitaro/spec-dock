@@ -39,9 +39,9 @@ def send(sender: str, target: str, repository: str, task: str, url: str) -> str:
         "--type",
         "handoff",
         "--subject",
-        "SpecDock に回答があります",
+        "【SpecDock Dashboard】本人の回答を中継しました",
         "--body",
-        f"{repository} {task} の最新の回答を確認してください。 {url}",
+        f"SpecDock Dashboard が本人の回答を中継しました。{repository} {task} の最新の回答を確認してください。 {url}",
     ]
     try:
         process = subprocess.Popen(
