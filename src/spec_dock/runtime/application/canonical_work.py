@@ -36,7 +36,7 @@ from spec_dock.runtime.application.canonical_writes import (
     diagnostic_for,
     open_write_session,
 )
-from spec_dock.runtime.application.project_context import NOT_MIGRATED_WORKSPACE_SCHEMA, resolve_observed_context
+from spec_dock.runtime.application.project_context import resolve_observed_context
 from spec_dock.runtime.application.scope_check import check_scope_documents, scope_format
 from spec_dock.runtime.application.scope_completion_plan import require_descendants_settled
 from spec_dock.runtime.application.start_plan import (
@@ -147,7 +147,12 @@ class ReadinessRefused(StartPrecondition):
 
 
 def canonical_worktree_rows(
-    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float, for_start: bool = False
+    context: ProjectContext,
+    views: tuple[ScopeView, ...],
+    *,
+    timeout: float,
+    for_start: bool = False,
+    warnings: list[Diagnostic] | None = None,
 ) -> tuple[WorktreeSelection, ...]:
     """One row per worktree of this clone, each selection read against the canonical Scope views."""
     seen: set[object] = set()
@@ -175,9 +180,17 @@ def canonical_worktree_rows(
                 other,
                 views,
                 stored=direct,
-                ignore_identity_mismatch=for_start
-                and (other.workspace or {}).get("schema_version") == NOT_MIGRATED_WORKSPACE_SCHEMA,
+                ignore_identity_mismatch=for_start and identity != context.worktree_identity,
             )
+            if warnings is not None and direct.handle is not None and selection.status == "empty":
+                record_path = str(store.path / direct.handle.basename)
+                warnings.append(
+                    Diagnostic(
+                        "SIBLING_SELECTION_IGNORED",
+                        f"Ignored sibling selection with mismatched physical identity: {record_path}",
+                        {"record_path": record_path, "worktree_path": str(entry.path)},
+                    )
+                )
             rows.append(WorktreeSelection(str(entry.path), selection, views, identity, entry))
         except (OSError, ValueError, RuntimeError) as error:
             rows.append(
@@ -200,9 +213,14 @@ def canonical_worktree_rows(
 
 
 def _check_selection(
-    context: ProjectContext, views: tuple[ScopeView, ...], target: ScopeView, *, timeout: float
+    context: ProjectContext,
+    views: tuple[ScopeView, ...],
+    target: ScopeView,
+    *,
+    timeout: float,
+    warnings: list[Diagnostic] | None = None,
 ) -> tuple[SelectionObservation, tuple[WorktreeSelection, ...]]:
-    rows = canonical_worktree_rows(context, views, timeout=timeout, for_start=True)
+    rows = canonical_worktree_rows(context, views, timeout=timeout, for_start=True, warnings=warnings)
     check_inventory(context, rows, target)
     return read_selection(context, views), rows
 
@@ -340,7 +358,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
             return version_stop(namespace.command_path, refusal, warnings=(*session.warnings, *warnings))
         if run_git(context.root, "status", "--porcelain", "-z", timeout=namespace.timeout):
             raise ValueError("worktree must be clean before Start")
-        planned_selection, planned_inventory = _check_selection(context, views, target, timeout=namespace.timeout)
+        planned_selection, planned_inventory = _check_selection(
+            context, views, target, timeout=namespace.timeout, warnings=warnings
+        )
         request = StartRequest(
             target.id,
             namespace.branch,
