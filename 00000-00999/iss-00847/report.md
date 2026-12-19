@@ -52,3 +52,10 @@ gemini: untracked wait_id=none cancelled=no
 - requirement.cue  `262aa01df4dbbd683a3c70d24004af7fb7fb61befac2457d94cc8f21b851baaa`
 - design.cue  `f95096b19382ad84343c4d13a1a0fba66550b43deab5052b43c5fdb5d0d4ff3c`
 - plan.cue  `cff09acba2c7dd049220bf0c6c20ad52efcd722f385a1ca81f5d41e609e3898a`
+
+## Phase B 実装記録（impl）
+- 基点 91b502579bc46d8213fe377e48eb16b85c1fee23、chemitaro/iss-00847、clean。統括によるリンク確認後、改訂版3 CUE の SHA-256 一致を確認。作業先を選択せず実施。説明資料 ds-source の再接続・差し替え・旧記録復旧を確認。
+- 全コマンドの環境は UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311。
+- S-01 a214f6d99261e136dc3325f97a3d993aedd87b35。uv run pytest tests/unit/infra/test_work_target_store.py -q は Red 4 failed, 12 passed（exit 1）、Green 16 passed、属性異常と Linux 模擬追加後 18 passed（各 exit 0）。Darwin の一時ディレクトリの実 fd でも確認。
+- S-02 uv run pytest tests/cli_runtime/test_issue440_g1_work_start.py -k 'reconnected or old_clear' -q は Red 3 failed（exit 1）、Green 3 passed（exit 0）。同ファイル -k 'reconnected or old_clear or older_recovery' -q は混在・途中失敗・別作業先など 14 passed（exit 0、追加入力と Git 状態照合後も同じ）。旧 checkout 2種には試験内で package 0.9.20 を設定。旧版解除時は構造を refresh=True で取得し、stale も拒否。配布用 reference_cli.md と台帳を更新。
+- make lint は exit 0。ruff check・format と mypy に合格。
