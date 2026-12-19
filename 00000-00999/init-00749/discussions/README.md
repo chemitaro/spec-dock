@@ -41,7 +41,7 @@
 
 配信は tailnet の中の http://100.85.74.8:8765/（milestone-gates.html、gantt-design.html など）。
 
-## 今どこまで（2026-12-19 時点、0.9.21 を出した後）
+## 今どこまで（2026-12-20 時点、0.9.22 を出した後）
 
 - 仕様：init-00749、epic-00750、epic-00751 は第5回までの決定で書き直し、spec-review に合格（主審 Opus 5.5 high、追加 GPT-6.3 Astra high）。子の採番後の再審査も合格。
 - 子の Issue：iss-00757「有効な依存と親の完了から全体の段・前提集合を求める」（strict）、iss-00758「工程表の範囲別データを Dashboard の読み取り API で渡す」（strict、757 を待つ）、iss-00759「工程表の3範囲を切り替え、選択行の両方向と前提の帯を描く」（standard、758 を待つ）。
@@ -77,7 +77,7 @@
   - レビューをやめる（本人の決定、2026-12-19、CTO 経由）：CTO 配下の社内ツールは仕様レビュー・コードレビュー・最終品質ゲートをやめ、実装者のテストと PR の CI（全件の pytest）の合格でマージする。過剰な安全の仕組みは足さない。公開リポジトリへの個人情報の grep は続ける。
   - 0.9.20：出した（2026-12-19）。版の PR #852（a07de5ceb、タグ v0.9.20）。内容は 819（#841）、839（#843）、842（#845）、832（#849）、847（#850。v2 の記録はボリューム UUID と inode で照合。GPT の追加審査の P1 5件（記録の解除中の common dir の切替、記録の差し替え、Git の置換参照、UUID の試験）は未修正で、困ったら後の Issue にする）。共有の道具を 0.9.20 にし（wheel は `tools/spec-dock/.workbench/release-0920/`、sha256 87d2deed…）、常駐の Dashboard は 0.9.20 で再起動、配信の app.js の一致を確認。SpecDock の worktree の古い選択の記録を `active clear --project ROOT --all` で解除。道具のリポジトリ5つを PR で更新しマージ済み（orca-web #129、shipcast #41、orca-telegram #12、sem-refactor #68、gemini-web-cli #106（CI なし）。orca-relay は作り直されて SpecDock がないので対象外）。CTO にほかの scope への周知を頼んだ。iss-00832 の送信元は、この Mac の専用の Orca 端末 `term_a48c320e…`（CTO の Home Chat は Orca が拒否）で、Dashboard からの疎通を確認済み。通知の文面の直しは iss-00853（0.9.21）。
   - 0.9.21：出した（2026-12-19）。版の PR #859（f99e9c63d、タグ v0.9.21）。内容：iss-00854（#855・#860。work start は、移行の有無や作業中の札に関係なく、兄弟の worktree の識別の合わない古い記録で止めず、パスを付けて警告する。taikyohiyou で 0.9.20 でも止まった障害）、iss-00844（#851、--json・--yes・--non-interactive・端末でない実行の todo は --by が必須。エージェントは --by agent）、iss-00853（#856、回答通知の文面）、iss-00820（#848、横断の並び順）。0.9.20 でも、移行前の worktree（local-macos-vm-ci）に残った v1 記録のせいで work start が止まった。CTO の承認でその記録を `/private/tmp/sd-stale-record-backup-20261219/` に退避した。共有の道具を 0.9.21 にし（wheel は `release-0921/`、sha256 23422e08…）、Dashboard の再起動と app.js の一致を確認した。道具のリポジトリ5つの更新 PR をマージ済み（orca-web #130、shipcast #42、orca-telegram #13、sem-refactor #69、gemini-web-cli #108）。CTO に報告した。
-  - 0.9.22 へ：iss-00821（PR #857。CI は合格。main を取り込み直して CI を待つ）。
+  - 0.9.22：出した（2026-12-20、CTO の指示）。版の PR #862（5dea923c1、タグ v0.9.22）。内容は iss-00821（#857、63ef405ba。歯車から開く全体の設定の画面で、終わった repository を表示しないにする）。共有の道具を 0.9.22 にし（wheel は `release-0922/`、sha256 6942e392…）、Dashboard の再起動、app.js の一致、/settings の 200 を確認した。道具のリポジトリ5つの更新 PR はマージ済み（orca-web #131、shipcast #43、orca-telegram #14、sem-refactor #70、gemini-web-cli #109）。CTO に報告した。いま動いている担当はいない。残りは iss-00736（本人の t-d7dh 待ち）。
 - 次：工程表（757〜759、761）の後に、Structure View の範囲「今」の決定（第12回）の Issue を立てて実装する（いまは立てない）。
 - 次（工程表）：757 の仕様の合格 → 実装（codex gpt-6.3-astra medium）→ 最終品質ゲート → PR・マージ。758、759 も同じ流れ。3つがそろったら1つの版にまとめ、導入の前に本人の承認を取る。
 - サブ（決定済み、第12回）：Structure View の範囲「今」は、実施中・実施可能・ブロック中と、それらから上流へ全部たどってつながるもの（終わったものも含む）を表示し、つながらない終わったものは札にまとめる。Epic どうしの線は宣言された依存だけ。依存のない未完了は表示したまま。
