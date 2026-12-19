@@ -5,7 +5,7 @@
   "kind": "decide",
   "status": "open",
   "created_at": "2026-12-19T02:10:03Z",
-  "updated_at": "2026-12-19T02:10:03Z",
+  "updated_at": "2026-12-19T02:24:39Z",
   "origin": {
     "by": "human",
     "role": null
@@ -51,6 +51,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-19T02:24:39Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "updated",
+      "target": null,
+      "note": "記録の訂正：この todo は統括（エージェント、orca_session_id:81259c1a-a141-4044-baa6-616f1155f0f5）が --by human で作った。t-ncb2 の 2026-12-19 の本文の更新も、--by なしで統括が行った。履歴の by=human はどちらも人の操作ではない。原因と直し方は iss-00844。",
       "fields": []
     }
   ]
