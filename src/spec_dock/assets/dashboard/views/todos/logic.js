@@ -234,3 +234,22 @@ export function withParam(path, name, value) {
   const query = url.searchParams.toString();
   return url.pathname + (query ? `?${query}` : "");
 }
+
+// The words for one answer notification (iss-00832 D-03). Anything else, a missing field included, is unknown.
+const NOTIFICATION_WORDS = new Map([
+  ["sender_not_configured", "未送信（送信元未設定）"],
+  ["sender_invalid", "未送信（送信元設定を確認）"],
+  ["accepted", "Orca が通知を受け付けました"],
+  ["no_target", "宛先なし"],
+  ["unsupported", "宛先が対象外"],
+  ["missing", "Orca なし"],
+  ["launch_error", "起動失敗"],
+  ["rejected", "送信失敗"],
+  ["timeout", "時間切れ・送達不明"],
+]);
+
+export function notificationWords(notification) {
+  const status = notification && typeof notification === "object" ? notification.status : null;
+  const text = NOTIFICATION_WORDS.get(status) ?? "通知結果不明";
+  return { text, accepted: status === "accepted" };
+}

@@ -281,3 +281,30 @@ def test_turns_keep_server_order_and_count_overlapping_flags(tmp_path: Path) -> 
     assert out["counts"] == {"overdue": 2, "soon": 1, "blocking": 4, "scopes": 5, "longest": "16時間"}
     assert out["extra"][-3:] == ["snoozed", "closed", "unknown"]
     assert out["empty"] == []
+
+
+def test_notification_words_cover_every_result_and_default_to_unknown(tmp_path: Path) -> None:
+    # iss-00832 D-03, T-05: the saved answer and the notification are separate results.
+    out = _run(
+        """
+        const statuses = ["sender_not_configured", "sender_invalid", "accepted", "no_target", "unsupported",
+          "missing", "launch_error", "rejected", "timeout", "unknown", "constructor", "toString", "", 1];
+        out.words = statuses.map((status) => logic.notificationWords({status, recorded: true}));
+        out.missing = [undefined, null, {}, [], "accepted", {status: null}].map((n) => logic.notificationWords(n));
+        """,
+        tmp_path,
+    )
+    unknown = {"text": "通知結果不明", "accepted": False}
+    assert out["words"] == [
+        {"text": "未送信（送信元未設定）", "accepted": False},
+        {"text": "未送信（送信元設定を確認）", "accepted": False},
+        {"text": "Orca が通知を受け付けました", "accepted": True},
+        {"text": "宛先なし", "accepted": False},
+        {"text": "宛先が対象外", "accepted": False},
+        {"text": "Orca なし", "accepted": False},
+        {"text": "起動失敗", "accepted": False},
+        {"text": "送信失敗", "accepted": False},
+        {"text": "時間切れ・送達不明", "accepted": False},
+        *[unknown] * 5,
+    ]
+    assert out["missing"] == [unknown] * 6

@@ -22,7 +22,14 @@ from typing import TYPE_CHECKING, Final
 from urllib.parse import unquote
 
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
-from spec_dock.runtime.application.dashboard_answer import AnswerFailure, admission, answer_input, answer_route, publish
+from spec_dock.runtime.application.dashboard_answer import (
+    AnswerFailure,
+    admission,
+    answer_input,
+    answer_route,
+    publish,
+    recorded_notification,
+)
 from spec_dock.runtime.application.dashboard_documents import (
     ScopeDocuments,
     document_details,
@@ -257,7 +264,7 @@ class DashboardHttp:
                 if request.query or length != len(request.body) or args is None:
                     return self._plain(400, "invalid answer")
                 try:
-                    return self._json(200, publish(self.site, parts, *args))
+                    return self._json(200, publish(self.site, parts, *args, origin=request.header("origin") or ""))
                 except AnswerFailure as failure:
                     return self._error(
                         failure.status, failure.code, "回答先と履歴を確認してください。", "spec-dock todo check"
@@ -608,7 +615,9 @@ class DashboardHttp:
 
     def _todo_one(self, site: SiteRepository, raw_id: str) -> Response:
         try:
-            return self._json(200, self.site.todos.one(site, raw_id))
+            view = self.site.todos.one(site, raw_id)
+            notification = recorded_notification(self.site.state_root, str(view.get("revision")))
+            return self._json(200, {**view, "notification": notification})
         except CatalogUnreadable as error:
             step = str(error.problem.get("next_step") or "spec-dock canonical status")
             return self._error(503, str(error.problem.get("code") or "TODO_REPOSITORY_UNREADABLE"), str(error), step)

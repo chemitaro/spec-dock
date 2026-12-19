@@ -52,6 +52,7 @@ EARLY = (
         "canonical check",
         "canonical unregister",
         "dashboard list",
+        "dashboard sender",
         "dashboard serve",
         "todo settings",
     }
@@ -62,13 +63,13 @@ UTILITIES = {"help", "completion"}
 
 
 def test_route_policy_covers_exactly_the_catalog() -> None:
-    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 86
+    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 87
     assert set(LEAF_PATHS) == READS | CHANGES | EARLY | INSTALL | UTILITIES
     assert CHANGES | (INSTALL - {"installation show"}) | {"canonical unregister"} == MUTATING_LEAF_PATHS
     assert set(routes.CANONICAL_HANDLERS) == READS | CHANGES
     assert set(routes.REPOSITORY_INDEPENDENT_HANDLERS) == EARLY
     assert (READS | CHANGES) & EARLY == DUAL
-    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (27, 43, 16, 6)
+    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (27, 43, 17, 6)
     assert {
         **{("canonical", p): "read" for p in READS},
         **{("canonical", p): "change" for p in CHANGES},
