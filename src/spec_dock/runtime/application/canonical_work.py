@@ -577,9 +577,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 effects.append(Effect(phase, error.effect_status, branch))
         elif isinstance(error, StartLockBusy):
             code, details, exit_code = "START_LOCK_BUSY", {}, 3
-        elif isinstance(error, ReadinessRefused):
+        elif isinstance(error, (ReadinessRefused, StartPlanError)):
             code, details, exit_code = error.code, error.details, 3
-        elif isinstance(error, (StartPrecondition, StartPlanError, StartSelectionError)):
+        elif isinstance(error, (StartPrecondition, StartSelectionError)):
             code, details, exit_code = error.code, {}, 3
         elif isinstance(error, LookupError):
             code, details, exit_code = "SCOPE_NOT_FOUND", {}, 4
