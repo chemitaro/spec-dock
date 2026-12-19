@@ -160,6 +160,18 @@ def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
     assert todo(world, "show", key)[1]["data"]["result"]["revision"] == saved["revision"]
     assert post(server.port, route, body)[0] == 409
     assert len(world.changesets()) == before + 1
+    correction = json.dumps({"text": "乙", "revision": saved["revision"]}).encode()
+    status, raw = post(server.port, route, correction)
+    assert status == 200
+    assert todo(world, "collect", key, "--expect-revision", saved["revision"])[0] == 3
+    code, result = todo(world, "collect", key, "--expect-revision", json.loads(raw)["revision"])
+    assert code == 0
+    history = result["data"]["result"]["todo"]["history"]
+    assert [(e["action"], e["by"]) for e in history[-3:]] == [
+        ("answered", "human"),
+        ("answer_edited", "human"),
+        ("answer_collected", "agent"),
+    ]
 
 
 def test_target_and_failure(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
@@ -313,7 +325,14 @@ def test_handoff(linked: tuple[WriteWorld, DashboardServer]) -> None:
     assert len({event["at"] for event in pending["todo"]["history"][-3:]}) == 1
     assert todo(world, "collect", key, "--expect-revision", pending["revision"])[0] == 0
     assert write("競合", pending["revision"])[0] == 409
-    receipt = show()["derived"]["collection_id"]
+    collected = show()
+    assert [(e["action"], e["by"]) for e in collected["todo"]["history"][-4:]] == [
+        ("answered", "human"),
+        ("answer_edited", "human"),
+        ("answer_edited", "human"),
+        ("answer_collected", "agent"),
+    ]
+    receipt = collected["derived"]["collection_id"]
     browser(server, "handoff", [key, "追記", "", "丁", 2, 1])
     assert show()["todo"]["history"][-1]["note"] == "丁"
     assert todo(world, "done", key, "--by", "agent", "--expect-collection", receipt)[0] != 0
@@ -321,7 +340,9 @@ def test_handoff(linked: tuple[WriteWorld, DashboardServer]) -> None:
     current = show()
     for action in [("done", "--by", "agent"), ("cancel", "--reason", "取消")]:
         assert todo(world, action[0], key, *action[1:], "--expect-collection", receipt)[0] != 0
-    assert todo(world, "done", key, "--by", "agent", "--expect-collection", current["derived"]["collection_id"])[0] == 0
+    latest = current["derived"]["collection_id"]
+    assert todo(world, "done", key, "--by", "human", "--expect-collection", latest)[0] == 2
+    assert todo(world, "done", key, "--by", "agent", "--expect-collection", latest, "--record", "log.md")[0] == 0
     assert write("古い追記", current["revision"])[0] == 409
     browser(server, "handoff", [key, None, "", None, 2, 2])
     assert todo(world, "reopen", key)[0] == 0
@@ -430,7 +451,7 @@ with open({str(log)!r}, "a") as stream:
         assert "secret" not in str(argv)
         assert (
             argv[-1]
-            == f"github.com/example/repo {key} の最新の回答を確認してください。 http://127.0.0.1:{server.port}/r/github.com/example/repo/todos/{key}"
+            == f"SpecDock Dashboard が本人の回答を中継しました。github.com/example/repo {key} の最新の回答を確認してください。 http://127.0.0.1:{server.port}/r/github.com/example/repo/todos/{key}"
         )
 
 

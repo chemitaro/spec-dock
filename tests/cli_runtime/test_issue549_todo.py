@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -64,6 +65,9 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
 
 
 def todo(world: WriteWorld, *argv: str, checkout: Path | None = None) -> tuple[int, dict[str, Any]]:
+    # Existing scenarios model human input unless they name an agent. Omission tests call main directly.
+    if argv[0] in {"add", "update", "done", "snooze", "cancel", "reopen"} and "--by" not in argv:
+        argv = (*argv, "--by", "human")
     return world.run("todo", *argv, checkout=checkout)
 
 
@@ -693,7 +697,7 @@ def rejected(world: WriteWorld, argv: tuple[str, ...], missing: list[str], field
         assert saved_state(world) == before
 
 
-@pytest.mark.parametrize("actor", [(), ("--by", "human"), (*AGENT[:4], *AGENT[6:])])
+@pytest.mark.parametrize("actor", [("--by", "human"), (*AGENT[:4], *AGENT[6:])])
 def test_decision_add(world: WriteWorld, clock: Clock, actor: tuple[str, ...], tmp_path: Path) -> None:
     add = ("add", "--title", "決定", "--kind", "decide", *actor)
     body = ("--body", "比較")
@@ -1107,3 +1111,120 @@ def test_clear_answer_guards(world: WriteWorld, clock: Clock, decision: bool) ->
         blocked(*update, "--title", "変更")
         if decision:
             blocked(*update)
+
+
+@pytest.mark.parametrize("action", ["add", "update", "done", "snooze", "cancel", "reopen"])
+def test_missing_actor_rejected_before_write(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    from spec_dock.cli import main
+
+    task = added(world, "--title", "確認", "--by", "human")["todo"]["id"]
+    if action == "reopen":
+        assert todo(world, "done", task, "--by", "human")[0] == 0
+    args = {
+        "add": ["--title", "追加"],
+        "update": [task, "--title", "変更"],
+        "done": [task],
+        "snooze": [task, "--until", "1d"],
+        "cancel": [task, "--reason", "不要"],
+        "reopen": [task],
+    }[action]
+
+    def snapshot() -> dict[Path, bytes]:
+        return {path: path.read_bytes() for path in (world.catalog / "todos").rglob("*") if path.is_file()}
+
+    before = snapshot(), world.changesets()
+    for flags in ([], ["--json"], ["--yes"], ["-y"], ["--non-interactive"], ["--json", "--yes", "--non-interactive"]):
+        monkeypatch.setattr(sys.stdin, "isatty", lambda tty=bool(flags): tty)
+        for dry in ([], ["--dry-run"]):
+            world.capsys.readouterr()
+            code = main(["--project", str(world.main), "todo", action, *args, *flags, *dry])
+            captured = world.capsys.readouterr()
+            assert code == 2, (flags, dry, captured)
+            if "--json" in flags:
+                error = json.loads(captured.out)["error"]
+                assert error["code"] == "TODO_INVALID"
+                assert error["details"]["missing"] == ["--by"]
+                message = error["message"]
+            else:
+                assert "TODO_INVALID" in captured.err
+                message = captured.err
+            assert "--by agent" in message and "--by human" in message and "操作した者" in message
+            assert (snapshot(), world.changesets()) == before
+
+
+@pytest.mark.parametrize("failure", [None, "missing", "closed", OSError, ValueError])
+def test_missing_actor_unavailable_stdin(
+    monkeypatch: pytest.MonkeyPatch, failure: str | type[Exception] | None
+) -> None:
+    from argparse import Namespace
+
+    from spec_dock.runtime.application import todo_commands
+
+    class Broken:
+        closed = failure == "closed"
+
+        def isatty(self) -> bool:
+            if isinstance(failure, type):
+                raise failure()
+            return True
+
+    stream = None if failure is None else object() if failure == "missing" else Broken()
+    monkeypatch.setattr(sys, "stdin", stream)
+    with pytest.raises(todo_commands.TodoError, match="--by"):
+        todo_commands._actor(Namespace(by=None, role=None, json=False, yes=False, non_interactive=False))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pseudo-terminal")
+def test_actor_terminal_and_redirected_output(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    from spec_dock.cli import main
+
+    master, slave = os.openpty()
+    with os.fdopen(master, "rb", buffering=0), os.fdopen(slave) as terminal:
+        monkeypatch.setattr(sys, "stdin", terminal)
+
+        def run(*args: str) -> None:
+            assert main(["--project", str(world.main), "todo", *args]) == 0, world.capsys.readouterr()
+
+        run("add", "--title", "本人")
+        (path,) = (world.catalog / "todos").glob("*/*.json")
+        key = path.stem
+        assert json.loads(path.read_bytes())["origin"]["by"] == "human"
+        for argv in (
+            ("update", key, "--title", "変更"),
+            ("snooze", key, "--until", "1d"),
+            ("cancel", key, "--reason", "取消"),
+            ("reopen", key),
+            ("done", key),
+        ):
+            run(*argv)
+            assert json.loads(path.read_bytes())["history"][-1]["by"] == "human"
+        run("reopen", key, "--by", "agent")
+        assert json.loads(path.read_bytes())["history"][-1]["by"] == "agent"
+        run("done", key, "--by", "human")
+        assert json.loads(path.read_bytes())["history"][-1]["by"] == "human"
+
+
+def test_explicit_actor_history(world: WriteWorld, tmp_path: Path) -> None:
+    item = added(world, "--title", "確認", "--by", "human")
+    key = item["todo"]["id"]
+    path = world.catalog / item["path"]
+    body = tmp_path / "body.md"
+    body.write_text("本人への依頼")
+    for args in (
+        ("update", key, "--body-file", str(body)),
+        ("add", "--parent", key, "--title", "子"),
+        ("update", f"{key}.1", "--title", "子の変更"),
+        ("done", key, "--include-subtasks"),
+    ):
+        before = path.read_bytes(), world.changesets()
+        assert world.run("todo", *args, "--by", "agent", "--dry-run")[0] == 0
+        assert before == (path.read_bytes(), world.changesets())
+        assert world.run("todo", *args, "--by", "agent")[0] == 0
+        saved = json.loads(path.read_bytes())
+        assert saved["origin"]["by"] == "human" and saved["body"] == body.read_text()
+        assert saved["history"][-1]["by"] == "agent"
+    assert saved["subtasks"][0]["status"] == "done"
+    assert world.run("todo", "add", "--title", "不足", "--by", "agent")[0] == 2
+    assert world.run("todo", "add", "--title", "無効", "--by", "other")[0] == 2

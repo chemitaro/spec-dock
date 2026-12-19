@@ -66,6 +66,13 @@ def test_wheel_decision_help_and_docs(tmp_path: Path) -> None:
     consumer = tmp_path / "consumer"
     run("git", "init", "-q", "--initial-branch=main", consumer)
     run(console, "installation", "init", consumer, "--yes", "--json")
+    for leaf in ("add", "update", "done", "snooze", "cancel", "reopen"):
+        help_text = " ".join(run(console, "todo", leaf, "--help", cwd=consumer).split())
+        for term in ("--by human", "--by agent", "stdin is a terminal", "--json", "--non-interactive", "--yes", "-y"):
+            assert term in help_text, (leaf, term)
+        assert "human, the default" not in help_text
+        if leaf == "add":
+            assert "spec-dock todo add --by agent --role worker --kind check" in help_text
     for leaf, terms in {
         "add": ("both humans and agents", "at least two", "--body-file", "--recommend KEY --reason TEXT"),
         "update": ("resulting decide", "replace all options", "unchanged", "--body-file", "--reason"),
