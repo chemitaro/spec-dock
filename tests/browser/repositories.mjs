@@ -98,7 +98,9 @@ async function checkMenu(id, count) {
 try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
-  if (process.argv[5] === "issue819") {
+  if (process.argv[5] === "order") await checkOrder();
+  else if (process.argv[5] === "orderTasks") await checkTaskOrder();
+  else if (process.argv[5] === "issue819") {
     await checkBands();
     await checkSelection();
     await checkStorage();
@@ -565,4 +567,151 @@ async function checkTaskSelection() {
   await until('location.search === "?tag=nav" && !!document.querySelector(".repo-empty")');
   await send("Page.navigate", {url: base + "/r/github.com/example/repo-00/todos"});
   await until('!!document.querySelector(".td-card") && !document.querySelector("#repo-filter")');
+}
+
+async function checkOrder() {
+  await size(1440, 900);
+  await send("Page.navigate", {url:base + "/"});
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  assert.ok(await evaluate('!!document.querySelector("#repo-sort")'), "order control");
+  await evaluate(`window.names = (selector) => [...document.querySelectorAll(selector)].map(el => el.dataset.repo.split("/").pop());
+    window.row = name => document.querySelector('#repo-order [data-repo$="/'+name+'"]');
+    window.saved = () => localStorage.getItem("specdock.repositories.v1");
+    document.querySelector("#repo-sort").click()`);
+  assert.deepEqual(await evaluate(`(async () => {
+    const {project,moveSibling,repositoryPreferences} = await import("/assets/core/repositories.js");
+    const key = "specdock.repositories.v1";
+    localStorage.setItem(key,JSON.stringify({order:[null,{parent:"",keys:["bad"]},{parent:null,keys:[null,""]}]}));
+    const invalid = repositoryPreferences().value.order;
+    localStorage.removeItem(key);
+    const rows = ["A","B","C"].map(repository=>({repository,parent:null}));
+    const prefs = {excluded:[],order:[{parent:null,keys:["A","B","C","A"]},{parent:null,keys:["C"]}]};
+    const absent = project([rows[0],rows[2]],prefs);
+    const order = moveSibling(absent,null,"C","A");
+    const names = () => project(rows,{excluded:[],order}).all.map(row=>row.repository);
+    const restored = names();
+    rows[1].parent="A";
+    return [invalid,restored,names()];
+  })()`),[null,["C","B","A"],["C","A","B"]]);
+  const first = () => evaluate('names("#repo-order [data-repo]").slice(0,5)');
+  assert.deepEqual(await first(), ["a","billing","devices","keyboard","notify"]);
+  assert.ok(await evaluate('row("a").querySelector(".up").disabled && row("notify").querySelector(".down").disabled'));
+  const drag = async (from, to, cancel = "") => {
+    const [start,end] = await evaluate(`[row("${from}").querySelector(".grip"),row("${to}")].map(el=>{
+      const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}
+    })`);
+    await send("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",buttons:1,clickCount:1,...start});
+    await send("Input.dispatchMouseEvent",{type:"mouseMoved",button:"left",buttons:1,...end});
+    if (cancel === "escape") await key("Escape");
+    if (cancel === "storage") await evaluate(`const changed = JSON.parse(saved());
+      changed.order[0].keys.reverse();
+      localStorage.setItem("specdock.repositories.v1", JSON.stringify(changed))`);
+    if (cancel === "update") await evaluate('document.querySelector("#repo-choices input").click()');
+    await send("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...end});
+  };
+  await drag("billing","notify");
+  assert.deepEqual(await first(), ["a","devices","keyboard","notify","billing"]);
+  const original = await evaluate("saved()");
+  await drag("devices","keyboard");
+  await drag("billing","a");
+  await drag("billing","devices","escape");
+  assert.equal(await evaluate("saved()"),original);
+  await drag("billing","devices","storage");
+  const changed = JSON.parse(original);
+  changed.order[0].keys.reverse();
+  assert.deepEqual(await evaluate("JSON.parse(saved())"),changed);
+  await evaluate(`localStorage.setItem("specdock.repositories.v1",${JSON.stringify(original)});
+    window.dispatchEvent(new StorageEvent("storage",{key:"specdock.repositories.v1"}))`);
+  await drag("billing","devices","update");
+  assert.deepEqual(await evaluate("JSON.parse(saved()).order"),JSON.parse(original).order);
+  await evaluate('document.querySelector("#repo-reset").click(); row("a").querySelector(".down").focus()');
+  await send("Input.dispatchKeyEvent",{type:"keyDown",key:"Enter",windowsVirtualKeyCode:13,text:"\r"});
+  assert.deepEqual(await first(), ["repo-06","a","devices","keyboard","notify"]);
+  assert.ok(await evaluate('row("a").contains(document.activeElement)'));
+  await evaluate(`row("a").querySelector(".up").click();
+    document.querySelector('#repo-choices input[value$="/devices"]').click()`);
+  assert.ok(await evaluate('row("devices").textContent.includes("外している")'));
+  await evaluate('row("devices").querySelector(".down").click()');
+  const promoted = ["a","notify","keyboard","billing"];
+  assert.deepEqual(await evaluate('names(".sd-ov").slice(0,4)'),promoted);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#repo-choices input")].slice(0,5).map(el=>el.value.split("/").pop())'),
+    ["a","notify","devices","keyboard","billing"]);
+  assert.ok(await evaluate('document.querySelector(".repo-band").textContent.includes("手動順")'));
+  const main = sessionId;
+  await openTab(base + "/graph?embed=1");
+  await until('document.querySelectorAll(".ax-repo").length === 13 && window.specdockArrangeAudit?.()');
+  const frames = () => evaluate('[...document.querySelectorAll(".ax-repo")].slice(0,4).map(el=>el.dataset.repo.split("/").pop())');
+  assert.deepEqual(await frames(),promoted);
+  await evaluate(`document.querySelector('[data-act="arrange"]').click()`);
+  await until('!document.querySelector(\'[data-act="arrange"][aria-busy=true]\')');
+  assert.deepEqual(await frames(),promoted);
+  await evaluate('document.querySelector(\'#repo-choices input[value$="/devices"]\').click()');
+  sessionId = main;
+  await send("Page.bringToFront");
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  assert.deepEqual(await evaluate('names(".sd-ov").slice(0,5)'),["a","notify","devices","keyboard","billing"]);
+  await send("Page.reload");
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov")[1].dataset.repo'),"github.com/example/notify");
+  await evaluate(`window.additions = [];
+    const nativeFetch = fetch;
+    window.fetch = async (url,...args) => {
+      const response = await nativeFetch(url,...args);
+      if (url !== "/api/v1/repositories") return response;
+      const doc = await response.json();
+      for (const name of additions) doc.repositories.unshift({...doc.repositories.at(-1),name,repository:"github.com/example/"+name,parent:null});
+      return Response.json(doc);
+    }`);
+  for (const name of ["aa","aaa"]) {
+    await evaluate(`additions.push("${name}"); document.dispatchEvent(new Event("visibilitychange"))`);
+    await until(`document.querySelectorAll(".sd-ov").length === 14 + additions.length`);
+    assert.equal(await evaluate('JSON.parse(localStorage.getItem("specdock.repositories.v1")).order.find(row=>!row.parent).keys.at(-1)'),"github.com/example/"+name);
+  }
+  await evaluate('document.querySelector("#repo-choices input").click(); document.querySelector("#repo-name-order").click()');
+  assert.deepEqual(await evaluate('JSON.parse(localStorage.getItem("specdock.repositories.v1"))'),{excluded:["github.com/example/a"],order:null});
+  sessionId = undefined;
+  const {browserContextId} = await send("Target.createBrowserContext");
+  await openTab(base + "/",browserContextId);
+  assert.equal(await evaluate('localStorage.getItem("specdock.repositories.v1")'),null);
+  await size(390,844);
+  await send("Emulation.setEmulatedMedia",{features:[{name:"prefers-color-scheme",value:"dark"}]});
+  await send("Emulation.setTouchEmulationEnabled",{enabled:true});
+  await evaluate('Storage.prototype.setItem = () => {throw Error("denied")}');
+  await tap("#repo-sort");
+  await until('document.querySelector("#repo-order").getBoundingClientRect().bottom === innerHeight');
+  assert.ok(await evaluate('document.querySelector("#repo-order").scrollWidth <= innerWidth'));
+  await tap("#repo-order .down");
+  await until('document.querySelector(".sd-ov").dataset.repo.endsWith("/repo-06")');
+  await tap("#repo-order .down");
+  assert.ok(await evaluate('document.querySelector(".sd-ov").dataset.repo.endsWith("/a") && document.body.innerText.includes("保存できません")'));
+}
+
+async function checkTaskOrder() {
+  await size(1440,900);
+  await send("Page.navigate",{url:base + "/todos"});
+  await until('document.querySelectorAll(".td-card").length === 9');
+  const tasks = sessionId;
+  const summary = () => evaluate(`[
+    [...document.querySelectorAll(".td-card")].map(el=>el.pathname),
+    document.querySelector(".td-counts").textContent,
+    [...document.querySelectorAll(".td-group")].map(el=>el.dataset.group)
+  ]`);
+  const before = await summary();
+  assert.deepEqual(before[2],["overdue","later"]);
+  await evaluate('document.querySelector(".td-card").click()');
+  await until('!!document.querySelector(".td-next")');
+  const next = await evaluate('document.querySelector(".td-next").pathname');
+  assert.equal(next,before[0][1]);
+  assert.ok(await evaluate('!document.querySelector("#repo-sort")'));
+  await openTab(base + "/todos");
+  await until('document.querySelectorAll(".td-card").length === 9');
+  await evaluate('document.querySelector("#repo-sort").click(); document.querySelector("#repo-order .down").click()');
+  assert.deepEqual(await summary(),before);
+  for (const id of ["repo-menu","td-repo-menu"]) {
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll("#${id} a span")].slice(1,4).map(el=>el.textContent)`),
+      ["example/repo-01","example/repo-00","example/repo-07"]);
+  }
+  sessionId = tasks;
+  await until('document.querySelector("#repo-menu a:nth-child(1)") && document.querySelectorAll("#repo-menu a")[1].textContent.includes("repo-01")');
+  assert.equal(await evaluate('document.querySelector(".td-next").pathname'),next);
 }

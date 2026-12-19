@@ -2,6 +2,7 @@
 // screen tabs, a search slot (#531 fills it), the change count and the fetch time; notices go below the band.
 import { ago, esc, ic } from "./ui.js";
 import { repositoryPath, todosPath, withEmbed } from "./route.js";
+import { moveSibling } from "./repositories.js";
 
 export const TABS = [
   ["graph", "構造の図", "layers"],
@@ -33,8 +34,13 @@ export function renderTop(target, mobileTabs, state) {
       ).join("");
   const filter = !repo && state.projection;
   const panel = filter ? target.querySelector("#repo-panel") : null;
+  const order = filter && target.querySelector("#repo-order");
   const panelScroll = panel?.scrollTop;
   const focus = panel?.contains(document.activeElement) && document.activeElement;
+  const restore = order && !order.hidden ? {
+    scroll: order.scrollTop, key: order.dataset.moving || document.activeElement.closest("[data-repo]")?.dataset.repo,
+    action: document.activeElement.className,
+  } : null;
   const previous = target.querySelector("#repo-menu");
   const open = previous?.hidden === false;
   const scrollTop = previous?.scrollTop;
@@ -57,7 +63,7 @@ export function renderTop(target, mobileTabs, state) {
     `</div>` +
     (tabs ? `<nav class="tabs" role="tablist" aria-label="画面の切り替え">${tabs}</nav>` : "") +
     `<div class="top__right">` +
-    (filter ? '<button id="repo-filter" aria-label="表示するリポジトリ" aria-controls="repo-panel"></button>' : "") +
+    (filter ? '<button id="repo-filter" aria-label="表示するリポジトリ" aria-controls="repo-panel"></button><button id="repo-sort" aria-label="リポジトリの並び順" aria-controls="repo-order">↑↓</button>' : "") +
     `<div class="search-slot" id="search-slot"></div>` +
     (repo
       ? `<span class="iconbtn changes" title="前回見たときからの変化" aria-label="前回から変化 ${changes}件">${ic("bell")}${changes ? `<span class="num">${changes}</span>` : ""}</span>`
@@ -67,6 +73,7 @@ export function renderTop(target, mobileTabs, state) {
       : "") +
     `</div>`;
   if (filter) {
+    renderOrder(target, state, restore);
     renderFilter(target, state, panel, focus);
     if (panel) panel.scrollTop = panelScroll;
   }
@@ -97,7 +104,6 @@ export function repositoryRows(items) {
   const rows = [];
   function visit(parent, depth) {
     const siblings = children.get(parent) || [];
-    siblings.sort((a, b) => a.repository.localeCompare(b.repository));
     for (const item of siblings) {
       rows.push({ item, depth });
       visit(item.repository, depth + 1);
@@ -276,3 +282,94 @@ function dismissFilter(event) {
 }
 document.addEventListener("pointerdown", dismissFilter);
 document.addEventListener("focusin", dismissFilter);
+
+function renderOrder(target, state, restore) {
+  const { all, keys, siblings, manual } = state.projection;
+  const button = target.querySelector("#repo-sort");
+  const panel = document.createElement("section");
+  panel.id = "repo-order";
+  panel.setAttribute("aria-label", "リポジトリの並び順");
+  button.disabled = !all.length;
+  panel.hidden = !restore || button.disabled;
+  button.setAttribute("aria-expanded", String(!panel.hidden));
+  button.after(panel);
+  panel.innerHTML = `<strong>リポジトリの並び順</strong>
+    <button id="repo-name-order" ${manual ? "" : "disabled"}>名前順に戻す</button>` +
+    repositoryRows(all).map(({item, depth}) => {
+      const key = item.repository;
+      const group = siblings.get(item.parent);
+      const label = esc(item.owner + "/" + item.name);
+      const excluded = !keys.has(key);
+      return `<div data-repo="${esc(key)}" data-excluded="${excluded}" style="--depth:${depth}">
+        <span class="grip" aria-hidden="true">⠿</span>
+        <span>${label}${excluded ? "（外している）" : ""}</span>
+        <button class="up" aria-label="${label}を上へ" ${group[0] === key ? "disabled" : ""}>↑</button>
+        <button class="down" aria-label="${label}を下へ" ${group.at(-1) === key ? "disabled" : ""}>↓</button></div>`;
+    }).join("");
+  const rows = [...panel.querySelectorAll("[data-repo]")];
+  const parents = new Map(all.map(item => [item.repository, item.parent]));
+  let drag;
+  function move(key, to) {
+    const order = moveSibling(state.projection, parents.get(key), key, to);
+    if (order) state.reorder(order);
+  }
+  button.onclick = () => {
+    panel.hidden = !panel.hidden;
+    button.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) panel.querySelector("button:enabled")?.focus();
+  };
+  panel.onclick = ({target}) => {
+    if (target.id === "repo-name-order") return state.reorder(null);
+    if (!target.matches(".up,.down")) return;
+    const key = target.closest("[data-repo]").dataset.repo;
+    const group = siblings.get(parents.get(key));
+    move(key, group[group.indexOf(key) + (target.matches(".up") ? -1 : 1)]);
+  };
+  panel.onpointerdown = event => {
+    if (!event.target.matches(".grip") || event.button || !event.isPrimary) return;
+    event.preventDefault();
+    panel.setPointerCapture(event.pointerId);
+    drag = event.target.closest("[data-repo]");
+    drag.classList.add("dragging");
+    panel.dataset.moving = drag.dataset.repo;
+    panel.tabIndex = -1;
+    panel.focus({preventScroll:true});
+  };
+  panel.onlostpointercapture = () => {
+    drag?.classList.remove("dragging");
+    delete panel.dataset.moving;
+    drag = null;
+  };
+  panel.onpointerup = event => {
+    if (!drag || !panel.hasPointerCapture(event.pointerId)) return;
+    const row = document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-repo]");
+    if (row && panel.contains(row)) move(drag.dataset.repo, row.dataset.repo);
+  };
+  panel.onkeydown = event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    if (drag) panel.onlostpointercapture();
+    else {
+      panel.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      button.focus();
+    }
+  };
+  if (restore && !panel.hidden) {
+    const row = rows.find(row => row.dataset.repo === restore.key);
+    const action = restore.action === "up" ? ".up" : ".down";
+    (row?.querySelector(action + ":enabled") || row?.querySelector("button:enabled") || button).focus({preventScroll:true});
+    panel.scrollTop = restore.scroll;
+  }
+}
+
+function dismissOrder(event) {
+  const panel = document.getElementById("repo-order");
+  const button = document.getElementById("repo-sort");
+  if (panel && !panel.hidden && !event.composedPath().includes(panel) && !event.composedPath().includes(button)) {
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+document.addEventListener("pointerdown", dismissOrder);
+document.addEventListener("focusin", dismissOrder);
