@@ -36,6 +36,7 @@ from spec_dock.runtime.application.canonical_errors import (
     GIT_IN_PROGRESS_NEXT_STEP,
     GIT_TOO_OLD_RECOVERY,
     GITHUB_UNAVAILABLE_RECOVERY,
+    INDEX_LOCK_NEXT_STEP,
     OS_ACCESS_DENIED,
     PRIVACY_NEXT_STEP,
     PUSH_AUTH_HTTPS_NEXT_STEP,
@@ -253,7 +254,16 @@ def sync_catalog(entry: RegistryEntry, ctx: SyncContext, *, registered: bool = F
         with cycle_lock(ctx.state_root, entry.catalog):
             if registered and is_unregistered(ctx.state_root, entry.catalog):
                 return CatalogResult(entry.catalog, "skipped", skipped_reason="unregistered")
-            return _cycle(entry, ctx)
+
+            def log_timeout(event: canonical_git.GitTimeout) -> None:
+                _log_line(
+                    ctx,
+                    f"catalog={entry.catalog} timed_out=true git={event.operation} timeout_s={event.timeout:g} "
+                    f"elapsed_s={event.elapsed:.6f} forced={str(event.forced).lower()}",
+                )
+
+            with canonical_git.observe_timeouts(log_timeout):
+                return _cycle(entry, ctx)
     except CycleBusy:
         return CatalogResult(entry.catalog, "skipped", skipped_reason="cycle_busy")
 
@@ -357,11 +367,15 @@ def _preconditions(run: _Run) -> None:
         raise _Stop
     operation = canonical_git.operation_in_progress(gitdir)
     if operation is not None:
-        run.fail(
-            CANONICAL_GIT_IN_PROGRESS,
-            f"{catalog} has an unfinished Git operation ({operation})",
-            GIT_IN_PROGRESS_NEXT_STEP,
-        )
+        message = f"{catalog} has an unfinished Git operation ({operation})"
+        step = GIT_IN_PROGRESS_NEXT_STEP
+        if operation == "index.lock":
+            message += f" at {gitdir / operation}"
+            step = INDEX_LOCK_NEXT_STEP
+            _log_line(
+                run.ctx, f"catalog={catalog} operation=index.lock next=canonical_status spec-dock canonical status"
+            )
+        run.fail(CANONICAL_GIT_IN_PROGRESS, message, step)
         raise _Stop
     try:
         declared = read_format((catalog / FORMAT_FILE).read_bytes())
@@ -679,6 +693,13 @@ def _merge(run: _Run) -> None:
         else:
             canonical_git.fast_forward(catalog, target, git=git)
     except GitProcessError as error:
+        if error.timed_out:
+            run.fail(
+                CANONICAL_SYNC_BLOCKED,
+                f"Git {mode} timed out. The result is unknown.",
+                "Check spec-dock canonical status and the sync log before taking action.",
+            )
+            raise _Stop from error
         message = error.stderr.decode("utf-8", errors="replace").strip()
         run.fail(CANONICAL_SYNC_BLOCKED, message or "the merge would overwrite local files", SYNC_BLOCKED_NEXT_STEP)
         return
