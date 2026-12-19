@@ -162,6 +162,16 @@ def start_effects(effects: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [effect for effect in effects if effect["kind"] in core]
 
 
+def older_checkout(root: Path) -> None:
+    """Give the fixture a tracked version strictly below the running CLI, even at x.y.0."""
+    parts = [int(part) for part in spec_dock.__version__.split(".")]
+    index = max(i for i, part in enumerate(parts) if part)
+    parts[index] -= 1
+    marker = "spec-dock/system/spec-dock-version"
+    (root / marker).write_text(".".join(map(str, parts)) + "\n")
+    commit(root, "older checkout", marker)
+
+
 def commit(root: Path, message: str, *paths: str) -> None:
     git(root, "add", "-f", "--", *(paths or (".",)))
     git(root, "commit", "-qm", message)
