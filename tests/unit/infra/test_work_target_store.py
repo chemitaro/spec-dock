@@ -276,3 +276,10 @@ def test_linux_mapping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / _UUID).symlink_to("missing")
     with pytest.raises(OSError):
         identity._linux_uuid(tmp_path, 0)
+
+
+def test_missing_darwin_volume_symbol(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(identity.ctypes, "CDLL", lambda *args, **kwargs: object())
+    with DirectoryIdentity(tmp_path) as handle:
+        assert handle.volume_uuid() is None

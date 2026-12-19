@@ -39,9 +39,12 @@ class DirectoryIdentity:
     def volume_uuid(self) -> str | None:
         if self.descriptor is None:
             raise RuntimeError("directory is closed")
-        if sys.platform == "darwin":
-            return _darwin_uuid(self.descriptor)
-        return _linux_uuid(Path("/dev/disk/by-uuid"), os.fstat(self.descriptor).st_dev)
+        try:
+            if sys.platform == "darwin":
+                return _darwin_uuid(self.descriptor)
+            return _linux_uuid(Path("/dev/disk/by-uuid"), os.fstat(self.descriptor).st_dev)
+        except (AttributeError, OSError, ValueError, ctypes.ArgumentError, struct.error):
+            return None
 
     def verify(self) -> None:
         with DirectoryIdentity(self.path) as current:
