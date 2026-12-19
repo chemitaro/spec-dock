@@ -51,6 +51,8 @@ def test_todo_interleavings(
 
     item = run(
         "add",
+        "--by",
+        "human",
         "--title",
         "選択",
         "--body",
@@ -91,7 +93,7 @@ def test_todo_interleavings(
     before = path.read_bytes(), world.changesets()
     body = tmp_path / "new.txt"
     body.write_text("差し替え")
-    assert run("update", task, "--body-file", str(body), code=3)["code"] == "TODO_ANSWER_STATE"
+    assert run("update", task, "--by", "agent", "--body-file", str(body), code=3)["code"] == "TODO_ANSWER_STATE"
     assert before == (path.read_bytes(), world.changesets())
     closed = run(
         "done",

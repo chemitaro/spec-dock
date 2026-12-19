@@ -89,6 +89,8 @@ def other_catalog(world: WriteWorld, name: str, records: list[Path]) -> Path:
 
 
 def add(world: WriteWorld, *argv: str) -> dict[str, Any]:
+    if "--by" not in argv:
+        argv = (*argv, "--by", "human")
     code, payload = world.run("todo", "add", *argv)
     assert code == 0, payload
     return payload["data"]["result"]
@@ -284,10 +286,10 @@ def test_dashboard_summary_counts_parent_tasks(world: WriteWorld, clock: Clock) 
     add(world, "--title", "止める", "--blocks", "iss-531", "--due", "30m")
     add(world, "--title", "あとで", "--due", "2d")
     snoozed = add(world, "--title", "延期", "--due", "3d")
-    code, payload = world.run("todo", "snooze", snoozed["todo"]["id"], "--until", "1d")
+    code, payload = world.run("todo", "snooze", snoozed["todo"]["id"], "--until", "1d", "--by", "human")
     assert code == 0, payload
     closed = add(world, "--title", "済み")
-    code, payload = world.run("todo", "done", closed["todo"]["id"])
+    code, payload = world.run("todo", "done", closed["todo"]["id"], "--by", "human")
     assert code == 0, payload
     add(world, "--title", "束", "--kind", "checklist", "--item", "一", "--item", "二")
     clock.advance(hours=1)  # the first task is now overdue
