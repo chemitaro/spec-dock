@@ -9,52 +9,38 @@
 <!-- ▼ 説明資料の本文（Markdown）。編集するのはこのブロックだけです。 -->
 <script type="text/markdown" id="ds-source">
 ---
-title: この Scope の説明資料（題名を書き換えます）
-lead: この資料で理解できることを、初めて読む人にも分かるように1〜2文で書きます。
-category: 説明資料
-audience: 本日チームに加わった新メンバー
-status: 下書き
+title: 外付けディスクを付け直しても作業を続ける
+lead: 作業先の記録が一つでも読めないと、同じ clone の別の作業も始められません。新しい記録ではディスクの番号が変わっても、元の場所を識別できます。
+category: 障害の修正
+audience: 作業を再開する人
+status: 仕様案
 ---
 
-<!-- spec-dock:explanation-skeleton -->
-<!-- 雛形から書き換えたら、上の印の行を消します。印が残っていると、検査は「雛形のまま」と判定します。 -->
+## 何が起きたか
 
-## この資料で分かること
+再接続で番号が 16777244 から 16777240 に変わりました。iss-00820 のディレクトリ番号（inode）は 104177483 のままです。以前の番号を持つ記録が7件あり、新しい作業が止まりました。
 
-:::summary
-- 読み終えたときに理解できていることを、1文ずつ書きます。
-- 背景、仕組み、失敗時の動き、確認方法のうち、特に伝えたい点を選びます。
-- 短い Scope なら、1〜2項目でかまいません。
-:::
+## 新しい記録の判定
 
-## 背景と目的
+Git の共通ディレクトリと作業ディレクトリを一つずつ確認します。
 
-なぜこの Scope に取り組むのか、どの問題を解決するのかを具体的に説明します。
+| 状況 | 判定 |
+| --- | --- |
+| 再接続で番号だけ変更。volume UUID と inode は同じ | 続行 |
+| 同じパスでディレクトリを差し替え、inode が変化 | 停止 |
+| 別の volume に移動し UUID が変化 | 停止 |
+| 記録済み UUID を確認できない | 停止 |
 
-## 全体の構成
+UUID を取得できない Linux の環境では従来の番号と inode を照合します。
 
-構成要素の役割と関係を説明します。図は、理解を大きく助ける場合だけ入れます。
+## 旧記録の復旧
 
-```plantuml id=overview
-@startuml
-title 全体の構成
-top to bottom direction
-actor "利用者" as User
-component "説明対象の仕組み" as System
-database "データ" as Data
-User -> System : 操作する
-System -> Data : 読み書きする
-System --> User : 結果を返す
-@enduml
-```
+旧記録には UUID がありません。新版の提供後、対象ごとに作業の停止を確認し、Scope と branch を控えます。ROOT は該当する作業ディレクトリです。
 
-## 確認方法
+1. 版が古ければ `spec-dock installation update --target ROOT --dry-run` で差分を確認し、許可された範囲で版を揃えます。
+2. `spec-dock active clear --project ROOT --all --dry-run --json` で解除対象を確認します。対象が正しければ `--dry-run` を `--yes` に替えます。その場所の選択が外れます。作業ファイルと GitHub の作業中表示は残ります。
+3. 不一致をすべて解消したら、元の場所で `spec-dock work start ID --branch NAME` を使って再開します。他の端末で作業中の可能性があれば先に確認します。
 
-読者が手元で確かめられる手順を書きます。
-
-```sh
-spec-dock active show --json
-```
 </script>
 <script src="../../../design-system/ds.js"></script>
 </head>

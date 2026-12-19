@@ -1,48 +1,15 @@
 package spec
-
-// 要件（Issue）。型 specdock/v1。書き方は spec-dock/docs/authoring/ のガイドにある。
-// 文章の項目には Markdown を書いてよい。型にない項目は、必要に応じて足してよい。
-
-// 型の版。消さない。
 schema: "specdock/v1"
-
-// 保証レベル（light、standard、strict、critical）と、その理由。
-// 失敗したときの影響と回復の難しさで選ぶ（工数や作業の難しさでは選ばない）。
-// 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
-assurance: {
-	level:  "standard"
-	reason: "worktree の同一性の検査は安全の境界で、付け直しには耐えつつ、本当の差し替え・別の volume への移動では止まり続ける必要がある"
-}
-
-// 目的と背景（任意）。
-// purpose:    "この Issue が実現する価値"
-// background: "解く問題と、関係者"
-
-// 対象と対象外（任意）。
-// includes: ["..."]
-// excludes: ["..."]
-
-// 観測できる要件。番号（R-01、R-02、…）をキーにする。
-// title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
+assurance: {level: "standard", reason: "worktree の同一性の検査は安全の境界で、付け直しには耐えつつ、本当の差し替え・別の volume への移動では止まり続ける必要がある"}
+purpose: "外付け volume を同じ場所に付け直した後も、同じ clone の別の worktree で作業を開始できるようにする。"
+background: "discussions/origin.md（2026-12-19）。デバイス番号が 16777244 から 16777240 に変化。iss-00820 の inode は 104177483 のまま。7 件の旧記録が残り iss-00846 の開始が PRECONDITION_FAILED になった。うち4件は 0.9.18 で解除にも版の壁がある。他 repository は影響の見込み。"
+excludes: ["版変更と配布・実導入（0.9.20 は iss-00846）","worktree の削除、実データの移行、Dashboard の変更"]
 requirements: {
-	// "R-01": {
-	// 	title: "利用者が〜できる"
-	// 	text:  "詳しい説明"
-	// 	acceptance: ["〜が観測できる"]
-	// }
+ "R-01": {title: "再接続後も新しい記録を選択済みとして読める", acceptance: ["安定した volume UUID を取得できる環境で common dir と root の片方又は両方の device だけが変わっても active show --json は元の Scope を selected と返す。記録の内容・名前は不変。","同一 clone の別 worktree で競合しない Scope の work start --json が終了0。既存の選択は残り、新しい target-*.json は clone と root の UUID・inode を別々に保持する。"]}
+ "R-02": {title: "差し替えと移動を拒否する", acceptance: ["同じ場所の別 inode、又は inode・device が同じでも UUID が違う場合は、どちらの側でも invalid。work start は PRECONDITION_FAILED で止まり、checkout・選択変更・GitHub 更新なし。","同じ Scope の重複開始、実行中の root や common dir の交換も従来どおり拒否する。"]}
+ "R-03": {title: "旧記録を手編集なしで復旧できる", acceptance: ["v1 は従来の完全一致時だけ受理する。古い device の場合は selection physical identity mismatch で止まり、対象ごとの明示解除後は active show で empty、再選択で新規記録になる。","0.9.18 と 0.9.19 相当の旧静的資産が混在しても、版を揃えて解除できる。作業ファイル、branch、他の worktree の記録を解除で変えない。"]}
 }
-
-// 失敗・境界の条件。番号（F-01、…）をキーにする。
-// title は必須。impact（起きたときの影響）と recovery（回復のしかた）は strict 以上で必須。
 failures: {
-	// "F-01": {
-	// 	title:    "〜のときは、何も書かずに止まる"
-	// 	impact:   "〜"
-	// 	recovery: "〜"
-	// }
+ "F-01": {title: "保存済み UUID の再取得不能、未知の形式、欠損、複数記録は有効扱いしない。自動削除・書換え禁止。"}
+ "F-02": {title: "安定 ID を提供しない Linux 環境でも既存の厳密な検査と明示復旧を維持する。"}
 }
-
-// 制約・前提、合意した判断、未解決事項（任意）。
-// constraints: ["..."]
-// decisions: ["..."]
-// questions: ["..."]
