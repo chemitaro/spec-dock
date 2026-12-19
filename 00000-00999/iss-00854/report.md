@@ -19,3 +19,5 @@ ID: "iss-00854"
 旧記録で selection physical identity mismatch を再現（pytest exit 1）。修正後 test_issue440_g1_work_start.py は77件合格、make lint も合格（各 exit 0）。
 
 ## Residual Risks / Follow-ups
+
+識別不一致で停止した場合は error.details.record_path と worktree_path に原因のパスを表示する。追加試験で record_path 欠落を再現（exit 1）。修正後は test_issue431_workspace.py と test_issue440_g1_work_start.py の94件と make lint が合格（各 exit 0）。
