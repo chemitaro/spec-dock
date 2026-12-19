@@ -131,6 +131,8 @@ def test_migration_keeps_history_and_puts_the_guide_before_the_commands() -> Non
     before, release, after = current.partition("## 0.9.18 への更新\n")
     notes, next_release, following = after.partition("## 0.9.19 への更新\n")
     assert next_release and not re.search(r"^## ", notes, re.M)
+    notes, latest, following = following.partition("## 0.9.20 への更新\n")
+    assert latest and not re.search(r"^## ", notes, re.M)
     notes, introduction, tail = following.partition("## 新規導入\n")
     assert release and introduction and not re.search(r"^## ", notes, re.M)
     history = before + introduction + tail

@@ -22,6 +22,7 @@ from tests.support.canonical_repo import add_worktree, git
 from tests.support.legacy_contracts_g1 import (
     chain_world,
     commit,
+    older_checkout,
     raw,
     records,
     run_err,
@@ -938,11 +939,10 @@ def test_old_clear(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, version: 
     ],
 )
 def test_older_recovery_boundary(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    import spec_dock
     from spec_dock.runtime.infra.identity import DirectoryIdentity
     from spec_dock.runtime.infra.work_target_store import WorkTargetStore
 
-    monkeypatch.setattr(spec_dock, "__version__", "0.9.20")
+    older_checkout(world.main)
     record = select_record(world, "iss-00003", 3)
     original = record.read_bytes()
     payload = json.loads(original)

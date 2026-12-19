@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-import spec_dock
 from spec_dock.runtime.application.canonical_worktrees import _capture_source_selection
 from spec_dock.runtime.application.direct_worktrees import create_native_worktree
 from spec_dock.runtime.application.project_context import resolve_context
@@ -15,7 +14,7 @@ from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.start_lock import StartLock
 from spec_dock.runtime.infra.work_target_store import WorkTargetStore
 from tests.support.canonical_repo import git
-from tests.support.legacy_contracts_g1 import chain_world, records, select_record
+from tests.support.legacy_contracts_g1 import chain_world, older_checkout, records, select_record
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -43,13 +42,13 @@ def mismatch(world: CanonicalWorld, *, v2: bool = False) -> Path:
     return path
 
 
-def test_stored_snapshot_cannot_authorize_recovery(world: CanonicalWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_stored_snapshot_cannot_authorize_recovery(world: CanonicalWorld) -> None:
     assert world.run("scope", "list")[0] == 0
     path = mismatch(world)
     before = path.read_bytes()
     world.age_probe()
     world.edit(lambda fake: fake.inject(timeout=True, times=20))
-    monkeypatch.setattr(spec_dock, "__version__", "0.9.20")
+    older_checkout(world.main)
     for flag in ("--dry-run", "--yes"):
         code, result = world.run("active", "clear", "--all", flag)
         assert code == 3 and result["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH"
@@ -102,7 +101,7 @@ def test_capture_and_clear(world: CanonicalWorld, monkeypatch: pytest.MonkeyPatc
 
 def test_replacement_before_remove(world: CanonicalWorld, monkeypatch: pytest.MonkeyPatch) -> None:
     path = mismatch(world)
-    monkeypatch.setattr(spec_dock, "__version__", "0.9.20")
+    older_checkout(world.main)
     remove = WorkTargetStore.remove_observed
 
     def swap(self, handle):
@@ -115,15 +114,10 @@ def test_replacement_before_remove(world: CanonicalWorld, monkeypatch: pytest.Mo
     assert path.read_bytes() == b"replacement"
 
 
-def test_start_elsewhere_after_clear(world: CanonicalWorld, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests.support.legacy_contracts_g1 import commit
-
+def test_start_elsewhere_after_clear(world: CanonicalWorld) -> None:
     linked = world.worktree("current")
-    marker = "spec-dock/system/spec-dock-version"
-    (linked / marker).write_text("0.9.20\n")
-    commit(linked, "current", marker)
+    older_checkout(world.main)
     path = mismatch(world)
-    monkeypatch.setattr(spec_dock, "__version__", "0.9.20")
     assert world.run("active", "clear", "--all", "--yes")[0] == 0 and not path.exists()
     assert world.run("work", "start", "iss-00004", "--branch", "main")[0] == 3
     code, result = world.run("work", "start", "iss-00004", "--branch", "current", checkout=linked)
