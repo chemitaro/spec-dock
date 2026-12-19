@@ -1,0 +1,57 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-d7dh",
+  "title": "公開リポジトリ spec-dock に PR 検査の配布物の GitHub Release を作ってよいか（iss-00736）",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-19T02:10:03Z",
+  "updated_at": "2026-12-19T02:10:03Z",
+  "origin": {
+    "by": "human",
+    "role": null
+  },
+  "body": "## 1. 決めること\n\n:::summary 決めることと推奨\n- 公開リポジトリ chemitaro/spec-dock に GitHub Release を作り、PR の検査の実行部の配布物（gate.zip）を載せてよいか。あわせて、同じ形の Release を今後は統括の判断で作ってよいか。\n- 推奨は a（今回の1件と、今後の同じ形の Release を統括の判断で）。\n- 期限は登録から3日。\n:::\n\n## 2. 背景・事実・出典\n\n- iss-00736 は、PR の現在の HEAD に SpecDock の検査の結果（緑・赤）を出し、作業中のラベルを片付ける仕組み（epic-00733）。GitHub Actions の再利用できる workflow から動く。\n- 安全のため、Actions の中でソースから組み立てず、あらかじめ固定した実行部を配布物にし、その digest と SHA を workflow に固定して導入する（設計 D-01・D-02）。\n- 実行部は `396a0d96edd7680b35244b0d4108f83175eb6a32` に固定済みで、試験は合格（report.md、469件）。公開・push・Actions の実行はまだしていない。\n\n```plantuml\n@startuml\nactor 統括 as C\nparticipant \"Release\\npr-gate-<SHA>\" as R\nparticipant \"再利用 workflow\" as W\nparticipant \"各 PR\" as P\nC -> R : gate.zip を載せる\nC -> W : digest と SHA を固定する\nP -> W : 起動する\nW -> R : 取得して digest を確かめる\nW -> P : 検査の結果を出す\n@enduml\n```\n\n:::details 載せるもの（gate.zip の中身）\n- 固定した実行部の wheel（spec-dock の一部、MIT）\n- Linux x86_64 の gh（GitHub CLI、MIT）と cue v0.17.1（Apache-2.0）。どちらも再配布でき、各ライセンスの文を同梱する。\n- 秘密情報・個人情報・実データは含まない。Release の名前は `pr-gate-<実行部の完全な SHA>`。\n:::\n\n:::warning 訂正\n以前の会話では「wheel だけを載せる」と書いていました。実際の計画では、gh と cue の実行ファイルも同じ zip に入ります。\n:::\n\n## 3. 各案の費用・危険・戻しやすさ・仕事への影響\n\n:::compare recommend=\"a 今回と今後\"\n| 観点 | a 今回と今後 | b 今回だけ | c 作らない |\n|---|---|---|---|\n| 費用 | 0円（公開リポジトリの Release） | 0円 | 0円 |\n| 危険 | 誰でも配布物を取得できる。中身は公開済みのコードと再配布可能な道具だけ | a と同じ | なし |\n| 戻しやすさ | Release は消せる。消すと参照する workflow が止まる。取得された写しは消せない | a と同じ | 変更なし |\n| 仕事への影響 | 実行部を直すたびに待たずに配布できる | 実行部を直すたびに本人の答えを待つ | iss-00736 と PR の検査の表示が止まる |\n:::\n\n:::note 「今後」の範囲\na で任せてもらうのは、名前が `pr-gate-<SHA>` で、上の中身と同じ形の Release だけです。spec-dock 本体の版（0.9.x）の公開や、ほかの中身の Release は含みません。そのときは別に聞きます。\n:::\n\n## 4. 分析と推奨の理由\n\na を勧める。載せるのは公開済みのコードと再配布できる道具だけで、費用はかからない。実行部は直すたびに新しい SHA の Release が要るので、毎回の確認は進みを止めるわりに判断の中身が変わらない。範囲を名前と中身で絞れば、ほかの公開と混ざらない。\n\n## 5. 止まる仕事・続ける仕事\n\n:::cards cols=2\n### 止まる仕事\niss-00736 の配布物の公開、再利用 workflow への固定、その後の最終品質ゲートと PR。PR の検査の結果を GitHub に出す仕組み（epic-00733）全体。\n\n### 続ける仕事\n0.9.20（iss-00820、00821、00832、00842 ほか）の実装・ゲート・リリース。答えを待つ間もそのまま進める。\n:::\n\n## 6. 期限と回答後の担当・行動\n\n:::steps\n- **期限** — 登録から3日。過ぎても催促するだけで、勝手には公開しない。\n- **a・b のとき** — 統括が Release を作り、digest と SHA を workflow に固定して iss-00736 を再開する。作った Release の URL を記録する。\n- **c のとき** — 統括が iss-00736 を止め、epic-00733 の扱いを CTO と決める。\n:::\n",
+  "options": [
+    {
+      "key": "a",
+      "text": "今回の1件と、今後の同じ形（pr-gate-<SHA>）の Release を統括の判断で作る"
+    },
+    {
+      "key": "b",
+      "text": "今回の1件だけ作る。次からは毎回聞く"
+    },
+    {
+      "key": "c",
+      "text": "作らない（iss-00736 を止める）"
+    }
+  ],
+  "recommendation": {
+    "key": "a",
+    "reason": "公開済みのコードと再配布できる道具だけで費用がなく、実行部を直すたびの確認は判断の中身が変わらないため"
+  },
+  "reply_to": "orca_session_id:81259c1a-a141-4044-baa6-616f1155f0f5",
+  "effort": null,
+  "due": "2026-12-22T02:10:03Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [
+      "iss-00736"
+    ],
+    "blocks": []
+  },
+  "links": [],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-19T02:10:03Z",
+      "by": "human",
+      "role": null,
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
