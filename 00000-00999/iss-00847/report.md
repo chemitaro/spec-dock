@@ -33,3 +33,22 @@ gemini: untracked wait_id=none cancelled=no
 - gemini-packet.json  `4f93b9b312fd9d6882b211a1845ebbbafc61fe5524dac45b4d37ca5216d02da5`
 - first-packet.json  `1736275e2004a44284385a9df14803a4d17a1187da5d7ac2604da76bd9053ad7`
 - first-gemini-packet.json  `d80f945bc814050fafe8fc14507566ae07a86eb20a015b5367448c4ddc086028`
+
+## D-04 改訂後の仕様審査（ctx_a7093d7c7d41）
+
+この節が現行の審査記録。D-01〜03 は前回合格版と同一。旧版の全記録が物理不一致だけの場合に限り、明示した active clear --project ROOT --all の計画と適用で版差を警告にする。静的更新は不要。R-03、D-04、S-02、T-05・06 と説明資料に反映。scope check は valid、エラー・警告なし。説明資料は ds-source を確認。実装・実データ操作・試験実行は対象外。
+
+基準ディレクトリは `/Volumes/990p2t/workspace/worktrees/orca/spec-dock/iss-00847/.workbench/spec-review/iss-00847-d04`。指定の2担当で1回実施。両結果を validate-review.py で再検証し、作業ツリー digest 不変。
+- Opus 5.5 high  `round-1.json` pass、P0・P1 なし。
+  - [P2] R-03 の版の列挙が実在の旧版と試験時のパッケージ版に合っていない
+- GPT-6.3 Astra high  `secondary/round-1.json` pass、P0・P1 なし。
+  - [P2] 構造取得失敗時に古いスナップショットが返る経路の検証が抜けている
+  - [P2] 旧版解除の例外と配布用CLIリファレンスが食い違う
+
+### 改訂版 SHA-256
+- packet.json  `9f3df848d8939d1857f1326316ec6d63abba7cc9994ba520d5e3a3d6b5e7e3b7`
+- discussions/origin.md  `c7abc4f069844ac0a2b2279735e7c082cb231e6f3dfca08bdf2a2d5469c903e8`
+- explanation.html  `f83ea5156132a2fe4e6eab887b1ba01d43dad0de9d55929a3e95341b3451e752`
+- requirement.cue  `262aa01df4dbbd683a3c70d24004af7fb7fb61befac2457d94cc8f21b851baaa`
+- design.cue  `f95096b19382ad84343c4d13a1a0fba66550b43deab5052b43c5fdb5d0d4ff3c`
+- plan.cue  `cff09acba2c7dd049220bf0c6c20ad52efcd722f385a1ca81f5d41e609e3898a`
