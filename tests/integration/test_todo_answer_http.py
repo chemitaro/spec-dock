@@ -15,6 +15,7 @@ from spec_dock.runtime.domain.canonical_sync_state import RegistryEntry, SyncReg
 from spec_dock.runtime.domain.orca_web import OrcaWebSettings
 from spec_dock.runtime.infra.canonical_registry import write_registry_locked
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
+from spec_dock.runtime.infra.orca_handoff import send as real_send
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.cli_runtime.test_issue549_todo import Clock, added, todo
 from tests.support.canonical_writes import WriteWorld
@@ -146,7 +147,12 @@ def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
     assert saved["todo"]["resolution"] is None
     assert saved["todo"]["subtasks"] == first["todo"]["subtasks"]
     assert (other / first["path"]).read_bytes() == before_other
-    assert post(server.port, route.replace("/repo/", "/second/"), body)[0] != 200
+    other_route = route.replace("/repo/", "/second/")
+    assert post(server.port, other_route, body)[0] != 200
+    assert (other / first["path"]).read_bytes() == before_other
+    (other / first["path"]).write_bytes(path.read_bytes())
+    assert detail(server, other_route)["notification"] == {"status": "unknown", "recorded": False}
+    (other / first["path"]).write_bytes(before_other)
     assert (other / first["path"]).read_bytes() == before_other
     assert todo(world, "list", "--status", "answered")[1]["data"]["result"]["items"][0]["todo"] == saved["todo"]
     with urlopen(f"http://127.0.0.1:{server.port}" + route.removesuffix("/answer"), timeout=10) as response:
@@ -215,7 +221,10 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
     from spec_dock.runtime.infra.todo_store import TodoStore
 
     world, server = linked
-    first = added(world, "--title", "問い")
+    from spec_dock.runtime.infra.answer_state import configure_sender
+
+    configure_sender(server.state_root, "term_sender")
+    first = added(world, "--title", "問い", "--reply-to", "bot:agent")
     path = world.catalog / first["path"]
     before = path.read_bytes(), len(world.changesets())
     original = TodoStore.write_replace
@@ -234,6 +243,7 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
     body = json.dumps({"text": "private-answer", "revision": first["revision"]}).encode()
     status, raw = post(server.port, ROUTE.replace("t-0001", first["todo"]["id"]), body)
     assert status == 503 and b"private-answer" not in raw
+    assert not (server.state_root / "answer-notifications").exists()
     assert (path.read_bytes() != before[0]) == (point != "before")
     assert len(world.changesets()) == before[1] + int(point == "after")
 
@@ -349,3 +359,291 @@ def test_snoozed_and_misplaced(linked: tuple[WriteWorld, DashboardServer], monke
     assert before == (path.read_bytes(), world.changesets())
     assert post(server.port, route, body)[0] == 200
     assert json.loads(path.read_bytes())["snooze_until"] is None
+
+
+def detail(server: DashboardServer, route: str) -> dict[str, Any]:
+    with urlopen(f"http://127.0.0.1:{server.port}" + route.removesuffix("/answer"), timeout=10) as response:
+        return dict(json.load(response))
+
+
+def answer(port: int, route: str, revision: str) -> dict[str, Any]:
+    body = json.dumps({"text": "secret-answer", "revision": revision}).encode()
+    status, raw = post(port, route, body)
+    assert status == 200, raw
+    return dict(json.loads(raw))
+
+
+def test_notification_versions(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    import shutil
+    import sys
+
+    from spec_dock.runtime.infra import orca_handoff
+    from spec_dock.runtime.infra.answer_state import configure_sender
+
+    world, server = linked
+    first = added(world, "--title", "secret-title", "--reply-to", "bot:Agent.1")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    log = tmp_path / "calls"
+    stub = tmp_path / "orca"
+    stub.write_text(f"""#!{sys.executable}
+import fcntl, json, os, sys
+fd = os.open({str(world.catalog)!r}, os.O_RDONLY)
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+record = json.load(open({str(world.catalog / first["path"])!r}))
+assert record["status"] == "answered" and record["history"][-1]["note"] == "secret-answer"
+with open({str(log)!r}, "a") as stream:
+    print(json.dumps([len(record["history"]), sys.argv[1:]]), file=stream)
+""")
+    stub.chmod(0o700)
+    monkeypatch.setenv("ORCA_TERM_HANDLE", "term_inherited")
+    (tmp_path / "git").symlink_to(shutil.which("git") or "/usr/bin/git")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(orca_handoff, "send", real_send)
+    current = answer(server.port, route, first["revision"])
+    assert current["notification"] == {"status": "sender_not_configured", "recorded": True}
+    assert detail(server, route)["notification"] == current["notification"]
+    assert not log.exists()
+    configure_sender(server.state_root, "term_explicit")
+    body = json.dumps({"text": "secret-answer", "revision": current["revision"]}).encode()
+    assert post(server.port, route, body, replace={"Origin": "http://other"})[0] == 403
+    assert post(server.port, route, b'{"reply_to":"bot:other",' + body[1:])[0] == 400
+    with ThreadPoolExecutor(2) as pool:
+        results = sorted(pool.map(lambda _: post(server.port, route, body), range(2)))
+    assert [status for status, _ in results] == [200, 409]
+    saved = json.loads(results[0][1])
+    assert saved["notification"] == {"status": "accepted", "recorded": True}
+    assert detail(server, route)["notification"] == saved["notification"]
+    assert post(server.port, route, body)[0] == 409
+    assert todo(world, "collect", key, "--expect-revision", saved["revision"])[0] == 0
+    after = detail(server, route)
+    assert after["notification"] == {"status": "unknown", "recorded": False}
+    latest = answer(server.port, route, after["revision"])
+    assert latest["notification"] == saved["notification"]
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [size for size, _ in calls] == [len(saved["todo"]["history"]), len(latest["todo"]["history"])]
+    for _, argv in calls:
+        assert argv[4:8] == ["--from", "term_explicit", "--to", "bot:Agent.1"]
+        assert "secret" not in str(argv)
+        assert (
+            argv[-1]
+            == f"github.com/example/repo {key} の最新の回答を確認してください。 http://127.0.0.1:{server.port}/r/github.com/example/repo/todos/{key}"
+        )
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["missing", "launch_error", "rejected", "timeout", "unknown", "sender_invalid", "no_target", "unsupported"],
+)
+def test_notification_failure(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    from spec_dock.runtime.infra import answer_state, orca_handoff
+
+    world, server = linked
+    options = [] if status == "no_target" else ["--reply-to", "run:other" if status == "unsupported" else "bot:example"]
+    first = added(world, "--title", "secret", *options)
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    answer_state.configure_sender(server.state_root, "term_sender")
+    if status == "sender_invalid":
+        (server.state_root / answer_state.SENDER).write_text("{")
+    calls = []
+
+    def fail(*args: str) -> str:
+        calls.append(args)
+        if status == "unknown":
+            raise RuntimeError("private")
+        return status
+
+    monkeypatch.setattr(orca_handoff, "send", fail)
+    saved = answer(server.port, route, first["revision"])
+    assert saved["notification"] == {"status": status, "recorded": True}
+    assert detail(server, route)["notification"] == saved["notification"]
+    code, data = todo(world, "show", key)
+    assert code == 0
+    view = data["data"]["result"]
+    assert "notification" not in view and view["todo"]["status"] == "answered"
+    assert view["derived"]["answer_state"] == "pending" and view["revision"] == saved["revision"]
+    assert todo(world, "collect", key, "--expect-revision", saved["revision"])[0] == 0
+    assert [call[:2] for call in calls] == (
+        [] if status in {"sender_invalid", "no_target", "unsupported"} else [("term_sender", "bot:example")]
+    )
+
+
+def test_notification_storage(linked: tuple[WriteWorld, DashboardServer], tmp_path: Path) -> None:
+    import stat
+
+    world, server = linked
+    first = added(world, "--title", "secret")
+    route = ROUTE.replace("t-0001", first["todo"]["id"])
+    saved = answer(server.port, route, first["revision"])
+    directory = server.state_root / "answer-notifications"
+    record = directory / (saved["revision"] + ".json")
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(record.stat().st_mode) == 0o600
+    value = json.loads(record.read_bytes())
+    assert value.keys() == {"revision", "at", "status"}
+    assert value["revision"] == saved["revision"] and value["status"] == "sender_not_configured"
+    unknown = {"status": "unknown", "recorded": False}
+    for change in ({"at": "2026-02-30T10:00:00Z"}, {"status": "bad"}, {"revision": first["revision"]}, {"extra": 1}):
+        record.write_text(json.dumps({**value, **change}))
+        assert detail(server, route)["notification"] == unknown
+    record.write_text(json.dumps(value))
+    target = record.rename(tmp_path / "target")
+    record.symlink_to(target)
+    assert detail(server, route)["notification"] == unknown
+    record.unlink()
+    directory.rmdir()
+    directory.symlink_to(tmp_path, target_is_directory=True)
+    latest = answer(server.port, route, saved["revision"])
+    assert latest["notification"] == {"status": "sender_not_configured", "recorded": False}
+    assert not (tmp_path / (latest["revision"] + ".json")).exists()
+    assert detail(server, route)["notification"] == unknown
+    assert todo(world, "collect", first["todo"]["id"], "--expect-revision", latest["revision"])[0] == 0
+
+
+def test_notification_out_of_order(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from spec_dock.runtime.infra import answer_state, orca_handoff
+
+    world, server = linked
+    first = added(world, "--title", "secret", "--reply-to", "bot:test")
+    route = ROUTE.replace("t-0001", first["todo"]["id"])
+    answer_state.configure_sender(server.state_root, "term_sender")
+    started, release = Event(), Event()
+    calls = []
+
+    def delayed(*args: str) -> str:
+        calls.append(args)
+        if len(calls) == 1:
+            started.set()
+            release.wait(15)
+            return "rejected"
+        return "accepted"
+
+    monkeypatch.setattr(orca_handoff, "send", delayed)
+    with ThreadPoolExecutor(1) as pool:
+        old = pool.submit(answer, server.port, route, first["revision"])
+        try:
+            assert started.wait(5)
+            pending = detail(server, route)
+            assert pending["notification"] == {"status": "unknown", "recorded": False}
+            latest = answer(server.port, route, pending["revision"])
+        finally:
+            release.set()
+        assert old.result()["notification"]["status"] == "rejected"
+    assert latest["notification"]["status"] == "accepted"
+    assert detail(server, route)["notification"] == latest["notification"]
+    server.stop()
+    restarted = DashboardServer(server.state_root, port=0, probe=Probe(None))
+    restarted.start()
+    try:
+        assert detail(restarted, route)["notification"] == latest["notification"]
+    finally:
+        restarted.stop()
+    assert len(calls) == 2
+
+
+def test_notification_lost_response(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from threading import Event
+
+    from spec_dock.runtime.infra import answer_state, orca_handoff
+
+    world, server = linked
+    first = added(world, "--title", "secret", "--reply-to", "bot:test")
+    route = ROUTE.replace("t-0001", first["todo"]["id"])
+    answer_state.configure_sender(server.state_root, "term_sender")
+    started, release = Event(), Event()
+    calls = []
+
+    def delayed(*args: str) -> str:
+        calls.append(args)
+        started.set()
+        release.wait(10)
+        return "accepted"
+
+    monkeypatch.setattr(orca_handoff, "send", delayed)
+    host = f"127.0.0.1:{server.port}"
+    body = json.dumps({"text": "secret-answer", "revision": first["revision"]}).encode()
+    headers = (
+        f"POST {route} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n"
+        f"X-SpecDock-Dashboard: 1\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+    )
+    try:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as stream:
+            stream.sendall(headers.encode() + body)
+            assert started.wait(5)
+    finally:
+        release.set()
+    assert post(server.port, route, body)[0] == 409
+    view = detail(server, route)
+    assert view["todo"]["status"] == "answered"
+    assert todo(world, "collect", first["todo"]["id"], "--expect-revision", view["revision"])[0] == 0
+    assert len(calls) == 1
+
+
+def test_browser_notification(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import dashboard_answer
+    from spec_dock.runtime.infra import answer_state
+    from tests.integration.test_dashboard_todo_body import browser
+
+    world, server = linked
+    first = added(world, "--title", "secret", "--reply-to", "bot:test", "--option", "a=案甲")
+    key = first["todo"]["id"]
+    hint = "担当は回収待ち一覧から確認できます"
+    words = {
+        "sender_not_configured": "未送信（送信元未設定）",
+        "sender_invalid": "未送信（送信元設定を確認）",
+        "accepted": "Orca が通知を受け付けました",
+        "no_target": "宛先なし",
+        "unsupported": "宛先が対象外",
+        "missing": "Orca なし",
+        "launch_error": "起動失敗",
+        "rejected": "送信失敗",
+        "timeout": "時間切れ・送達不明",
+        "unknown": "通知結果不明",
+    }
+
+    def shown(status: str, *extra: str) -> list[str]:
+        return [words[status], *extra, *([] if status == "accepted" else [hint])]
+
+    plan: list[tuple[str, bool]] = [(status, False) for status in words]
+    steps: list[dict[str, Any]] = [{"saved": shown(s), "reload": shown(s)} for s in words]
+    plan.append(("accepted", True))
+    steps.append({"saved": shown("accepted", "記録できませんでした"), "reload": shown("unknown")})
+    plan.append(("accepted", False))
+    steps.append({"old": True, "saved": shown("unknown"), "reload": shown("accepted")})
+    plan.append(("rejected", False))
+    steps.append({"lost": True, "reload": shown("rejected")})
+    real_handoff, real_record = dashboard_answer._handoff, answer_state.record_notification
+    unrecorded: list[bool] = []
+
+    def handoff(root: Path, saved: dict[str, object], origin: str) -> str:
+        status, fail = plan.pop(0)
+        unrecorded.append(fail)
+        if status == "sender_not_configured":
+            return real_handoff(root, saved, origin)  # nothing configured: the real check decides
+        if status == "unknown":
+            raise RuntimeError("private")
+        return status
+
+    def record(root: Path, revision: str, status: str) -> None:
+        if unrecorded.pop():
+            raise OSError("private")
+        real_record(root, revision, status)
+
+    monkeypatch.setattr(dashboard_answer, "_handoff", handoff)
+    monkeypatch.setattr(answer_state, "record_notification", record)
+    browser(server, "notify", [key, "pending", steps])
+    assert plan == [] and unrecorded == []
+    view = todo(world, "show", key)[1]["data"]["result"]
+    assert todo(world, "collect", key, "--expect-revision", view["revision"])[0] == 0
+    browser(server, "notify", [key, "collected", []])

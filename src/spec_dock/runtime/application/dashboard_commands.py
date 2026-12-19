@@ -22,6 +22,7 @@ from spec_dock.runtime.application.canonical_experiment import refuse_experiment
 from spec_dock.runtime.application.dashboard_site import DashboardSite, read_visibility
 from spec_dock.runtime.application.dashboard_summary import parse_repository
 from spec_dock.runtime.application.project_context import require_migrated, resolve_git_context
+from spec_dock.runtime.domain.answer_notification import valid_sender
 from spec_dock.runtime.domain.dashboard_service import (
     LOCK_RETRY_SECONDS,
     TAILSCALE_RETRY_SECONDS,
@@ -29,6 +30,7 @@ from spec_dock.runtime.domain.dashboard_service import (
     VERSION_CHECK_SECONDS,
     VERSION_CONFIRM_SECONDS,
 )
+from spec_dock.runtime.infra.answer_state import SENDER, configure_sender
 from spec_dock.runtime.infra.dashboard_files import read_server_url
 from spec_dock.runtime.infra.dashboard_server import (
     DEFAULT_PORT,
@@ -341,3 +343,17 @@ def _visibility_fields(visibility: Visibility | None) -> dict[str, object]:
         return {"mark": False, "config": None, "hidden_by": []}
     found = visibility.to_json()
     return {"mark": found["mark"], "config": found["config"], "hidden_by": found["hidden_by"]}
+
+
+def sender(namespace: argparse.Namespace, cwd: Path) -> OperationResult[object]:
+    stop_on_schema_three(namespace, cwd)
+    values = namespace.set or []
+    if len(values) + (namespace.clear or 0) != 1 or (values and not valid_sender(values[0])):
+        raise CanonicalCommandError("USAGE_ERROR", "specify one valid --set HANDLE or --clear", exit_code=2)
+    root = resolve_state_root()
+    if not namespace.dry_run:
+        try:
+            configure_sender(root, values[0] if values else None)
+        except OSError:
+            raise CanonicalCommandError(DASHBOARD_STATE_UNREADABLE, "cannot update dashboard sender") from None
+    return _result(namespace.command_path, {"configured": bool(values), "path": str(root / SENDER)})

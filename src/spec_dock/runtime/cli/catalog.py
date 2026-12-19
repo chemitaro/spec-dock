@@ -100,6 +100,7 @@ LEAF_PATHS: tuple[str, ...] = (
     "canonical remove",
     "canonical unregister",
     "dashboard summary",
+    "dashboard sender",
     "dashboard serve",
     "dashboard hide",
     "dashboard show",
@@ -189,6 +190,7 @@ HELP_EFFECTS: dict[str, str] = {
     "canonical unregister": "Remove only a retired checkout’s registration and sync state.",
     "canonical remove": "Remove this clone's catalog, links and sync registration after confirming nothing is unsaved.",
     "dashboard summary": "Read one repository's dashboard summary (specdock.dashboard-summary/v1), with its human-task counts, from local files; no changes.",
+    "dashboard sender": "Set or clear the dedicated sender for dashboard answer notifications.",
     "dashboard serve": "Serve the dashboard of every shown registered repository in the foreground until Ctrl-C or SIGTERM.",
     "dashboard hide": "Mark one repository hidden from the dashboard; the periodic sync continues.",
     "dashboard show": "Remove the hidden mark of one repository; the dashboard settings may still hide it.",
@@ -346,6 +348,7 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("--state-root", action="append", metavar="ROOT"),
     ),
     "dashboard summary": (_arg("repository", nargs="?"),),
+    "dashboard sender": (_arg("--set", action="append", metavar="HANDLE"), _arg("--clear", action="count")),
     "dashboard serve": (
         _arg("--port", type=int),
         _flag("--tailscale"),
@@ -614,6 +617,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "canonical unregister": "No repository required. Supply the exact absolute registered catalog path. The main checkout, declaration or catalog must be missing. Confirm retirement and check mounts first.",
     "canonical remove": "A schema-4 checkout of a clone with a main checkout; stops before writing on unsaved or unpushed changes or on ignored files other than .runtime/ in the catalog. Without --yes it only reports the plan. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "dashboard summary": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. The repository's structure snapshot must exist and be readable (DASHBOARD_SNAPSHOT_MISSING, DASHBOARD_SNAPSHOT_UNREADABLE, DASHBOARD_SNAPSHOT_UNSUPPORTED stop with exit 3). Works without a running dashboard server and for hidden repositories; it never contacts GitHub or the server. todos counts the repository's open (snoozed included), blocking and overdue parent tasks: inside a checkout whose link is correct from its catalog, otherwise from the registry's catalog; when they cannot be read todos.status is unavailable with a problem and the summary still succeeds.",
+    "dashboard sender": "Specify exactly one of --set HANDLE (orca_session_id:UUID or term_TOKEN) or --clear. Use the same user and state root as dashboard serve. Without a sender no notification is sent.",
     "dashboard serve": "No project is required. Listens on 127.0.0.1 only, port 47800 by default (--port N; 0 picks a free port); --tailscale also listens on this PC's Tailscale IPv4 address from `tailscale ip -4` (DASHBOARD_TAILSCALE_UNAVAILABLE exits 3 when there is none). A used port stops with DASHBOARD_PORT_IN_USE (exit 3). When a server already runs, its URL is shown and the command exits 0.",
     "dashboard hide": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. An unreadable marks file stops with DASHBOARD_STATE_UNREADABLE (exit 3) and is not overwritten.",
     "dashboard show": "Inside a schema-4 checkout REPOSITORY may be omitted (it comes from the origin remote); elsewhere pass owner/name or github.com/owner/name. An unreadable marks file stops with DASHBOARD_STATE_UNREADABLE (exit 3) and is not overwritten. When the dashboard settings still hide the repository, hidden stays true, hidden_by names the source and DASHBOARD_HIDDEN_BY_CONFIG warns; fix the settings file shown by dashboard list.",
@@ -821,6 +825,8 @@ def _help_spec(leaf: str) -> HelpSpec:
         target = "The explicit absolute path in this clone's native Git inventory; create uses root/NAME."
     elif leaf in ("dashboard summary", "dashboard hide", "dashboard show"):
         target = "REPOSITORY (owner/name or github.com/owner/name), or this checkout's origin repository when omitted."
+    elif leaf == "dashboard sender":
+        target = "The dedicated Orca sender for all registered repositories."
     elif leaf == "dashboard serve":
         target = "Every repository of the registry in the state root that is known and not hidden."
     elif leaf == "dashboard list":
@@ -1001,6 +1007,12 @@ def _help_spec(leaf: str) -> HelpSpec:
         does_not = "Does not delete the local or GitHub spec-dock/canonical branch, the structure snapshot or a real directory at a link path."
         json_data = "removed effects; without --yes the planned effects."
         confirmation = "Apply requires --yes; without it (or with --dry-run) only the plan is reported."
+    elif leaf == "dashboard sender":
+        reads = "The per-user state root."
+        writes = "Only dashboard/orca-sender.json; --dry-run previews the change."
+        does_not = "Does not send messages, contact GitHub or change any catalog."
+        json_data = "configured and path; the handle is never printed."
+        confirmation = "No final confirmation is required."
     elif leaf == "dashboard serve":
         reads = (
             "The registry, each shown repository's structure snapshot and catalog files, the hidden marks, the"
