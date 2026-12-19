@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.start_selection import SelectionPlan, plan_selection
@@ -27,8 +28,14 @@ class LocalInput:
 
 
 class StartPlanError(ValueError):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, row: WorktreeSelection | None = None) -> None:
         self.code = code
+        self.details: dict[str, object] = {}
+        if row is not None and row.selection.handle is not None:
+            self.details = {
+                "worktree_path": row.path,
+                "record_path": str(Path(row.path) / "spec-dock/.agent/work-target" / row.selection.handle.basename),
+            }
         super().__init__(message)
 
 
@@ -95,7 +102,9 @@ def check_inventory(context: ProjectContext, rows: tuple[WorktreeSelection, ...]
         if row.selection.status in ("invalid", "unavailable"):
             if row.error is not None:
                 raise row.error
-            raise ValueError(row.selection.reason or "worktree selection is unavailable")
+            raise StartPlanError(
+                "PRECONDITION_FAILED", row.selection.reason or "worktree selection is unavailable", row=row
+            )
     if not any(row.worktree_identity == context.worktree_identity for row in rows):
         raise StartPlanError("WORKTREE_INVENTORY_CHANGED", "current worktree is missing from Git inventory")
 
