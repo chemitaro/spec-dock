@@ -16,6 +16,7 @@ package spec
 steps: {
 	"S-01": {title: "旧記録の回帰試験を追加して照合対象を絞る", realizes: ["R-01"], status: "done"}
 	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-02": {title: "停止時の両パスを追加する", realizes: ["R-02"], status: "todo"}
 }
 
 // テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
@@ -23,6 +24,7 @@ steps: {
 tests: {
 	"T-01": {title: "デバイス番号が異なる旧記録の保持と開始成功を確認する", verifies: ["R-01"]}
 	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-02": {title: "schema 4 の不一致で原因の両パスを確認する", verifies: ["R-02"]}
 }
 
 // 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。

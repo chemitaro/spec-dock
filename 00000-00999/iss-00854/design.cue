@@ -17,6 +17,7 @@ design: {
 	// 	text:      "責務と interface"
 	// 	satisfies: ["R-01"]
 	// }
+	"D-02": {title: "観測した記録名と作業ツリーから error.details の両パスを作る", satisfies: ["R-02"]}
 }
 
 // 移行・互換性、リスク（任意）。
