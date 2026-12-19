@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 import re
 from typing import Literal
+from uuid import UUID
 
 _SCOPE_ID = re.compile(
     r"^(?:init|epic|iss)-(?:local-)?(?:0{4}[1-9]|0{3}[1-9][0-9]|0{2}[1-9][0-9]{2}|0[1-9][0-9]{3}|[1-9][0-9]{4,})$"
@@ -44,9 +45,29 @@ class WorkTarget:
     selected_at: str
     clone_identity: PhysicalIdentity
     worktree_identity: PhysicalIdentity
+    clone_volume_uuid: str | None = None
+    worktree_volume_uuid: str | None = None
+
+    def payload(self) -> dict[str, object]:
+        data = asdict(self)
+        if self.schema_version == "specdock.work-target/v1":
+            del data["clone_volume_uuid"], data["worktree_volume_uuid"]
+        return data
+
+    @staticmethod
+    def matches_side(saved: PhysicalIdentity, live: PhysicalIdentity, volume: str | None, current: str | None) -> bool:
+        if volume is None:
+            return saved == live
+        if current is None:
+            raise ValueError("saved volume UUID unavailable")
+        return (saved.platform, saved.file_id, volume) == (live.platform, live.file_id, current)
 
     def __post_init__(self) -> None:
-        if self.schema_version != "specdock.work-target/v1" or not _SCOPE_ID.fullmatch(self.scope_id):
+        for value in (self.clone_volume_uuid, self.worktree_volume_uuid):
+            if value is not None and (not isinstance(value, str) or str(UUID(value)) != value or not UUID(value).int):
+                raise ValueError("invalid volume UUID")
+        version = "v2" if self.clone_volume_uuid or self.worktree_volume_uuid else "v1"
+        if self.schema_version != f"specdock.work-target/{version}" or not _SCOPE_ID.fullmatch(self.scope_id):
             raise ValueError("invalid work target schema or Scope ID")
         if self.github_ref is not None and not _GITHUB_REF.fullmatch(self.github_ref):
             raise ValueError("invalid canonical GitHub linkage")
@@ -67,6 +88,10 @@ class WorkTarget:
             "clone_identity",
             "worktree_identity",
         }
+        if isinstance(payload, dict) and payload.get("schema_version") == "specdock.work-target/v2":
+            fields.update(("clone_volume_uuid", "worktree_volume_uuid"))
+            if payload.get("clone_volume_uuid") is None and payload.get("worktree_volume_uuid") is None:
+                raise ValueError("missing volume UUID")
         if not isinstance(payload, dict) or set(payload) != fields:
             raise ValueError("invalid work target fields")
         strings: list[str] = []
@@ -86,4 +111,6 @@ class WorkTarget:
             strings[3],
             PhysicalIdentity.from_payload(payload["clone_identity"]),
             PhysicalIdentity.from_payload(payload["worktree_identity"]),
+            payload.get("clone_volume_uuid"),
+            payload.get("worktree_volume_uuid"),
         )

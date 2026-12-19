@@ -5,11 +5,15 @@ from __future__ import annotations
 from dataclasses import replace
 import json
 import os
+import struct
+import sys
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 import pytest
 
 from spec_dock.runtime.domain.work_target import PhysicalIdentity, WorkTarget
+from spec_dock.runtime.infra import identity
 from spec_dock.runtime.infra.identity import DirectoryIdentity
 from spec_dock.runtime.infra.work_target_store import SelectionPublicationUnknown, WorkTargetStore
 
@@ -209,3 +213,73 @@ def test_publish_confirms_its_record_where_a_drained_directory_stream_hides_new_
         assert observation.status == "selected" and observation.handle == handle
         assert store.remove_observed(handle) == "removed"
         assert store.read().status == "empty"
+
+
+_UUID = "12345678-1234-1234-1234-123456789abc"
+
+
+@pytest.mark.parametrize("volumes", [(_UUID, None), (None, _UUID), (_UUID, _UUID)])
+def test_volume_codec(volumes: tuple[str | None, str | None]) -> None:
+    record = replace(
+        _record(),
+        schema_version="specdock.work-target/v2",
+        clone_volume_uuid=volumes[0],
+        worktree_volume_uuid=volumes[1],
+    )
+    assert WorkTarget.from_payload(record.payload()) == record
+    assert len(_record().payload()) == 7
+    for bad in ("", _UUID.upper(), "00000000-0000-0000-0000-000000000000", 1):
+        with pytest.raises(ValueError):
+            WorkTarget.from_payload(dict(record.payload(), clone_volume_uuid=bad))
+    for key in record.payload():
+        with pytest.raises(ValueError):
+            WorkTarget.from_payload({k: v for k, v in record.payload().items() if k != key})
+    for field, volume in zip(("clone_identity", "worktree_identity"), volumes, strict=True):
+        original = getattr(record, field)
+        assert record.matches_side(original, replace(original, device="99"), volume, volume) == bool(volume)
+        assert not record.matches_side(original, replace(original, file_id="99"), volume, volume)
+        if volume:
+            assert not record.matches_side(original, original, volume, "other")
+            with pytest.raises(ValueError):
+                record.matches_side(original, original, volume, None)
+
+
+def test_volume_fd(tmp_path: Path) -> None:
+    with DirectoryIdentity(tmp_path) as handle:
+        value = handle.volume_uuid()
+        assert value == handle.volume_uuid()
+        if sys.platform == "darwin":
+            assert value
+
+
+def test_volume_attributes() -> None:
+    raw = UUID(_UUID).bytes
+    for length, common, volume, value in [
+        (39, 2**31, 0x40000, raw),
+        (40, 0, 0x40000, raw),
+        (40, 2**31, 0, raw),
+        (40, 2**31, 0x40000, bytes(16)),
+    ]:
+        with pytest.raises(ValueError):
+            identity._decode_volume(struct.pack("=6I16s", length, common, volume, 0, 0, 0, value))
+
+
+def test_linux_mapping(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert identity._linux_uuid(tmp_path, 0) is None
+    (tmp_path / _UUID).touch()
+    monkeypatch.setattr(identity.stat, "S_ISBLK", lambda mode: True)
+    assert identity._linux_uuid(tmp_path, 0) == _UUID
+    (tmp_path / _UUID.replace("1", "2")).touch()
+    with pytest.raises(ValueError):
+        identity._linux_uuid(tmp_path, 0)
+    (tmp_path / _UUID).unlink()
+    (tmp_path / _UUID).symlink_to("missing")
+    with pytest.raises(OSError):
+        identity._linux_uuid(tmp_path, 0)
+
+
+def test_missing_darwin_volume_symbol(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(identity.ctypes, "CDLL", lambda *args, **kwargs: object())
+    with DirectoryIdentity(tmp_path) as handle:
+        assert handle.volume_uuid() is None
