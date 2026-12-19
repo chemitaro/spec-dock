@@ -58,3 +58,5 @@ Gemini 4 Neon は未取得。review-run 0.5.0 の queue register / gate を使�
 - `uv run pytest tests/integration/test_dashboard_repositories.py -k issue821`：3 passed（T-01 実サーバーと CLI の往復、T-02 生 HTTP の拒否、T-03・T-04 実 Chrome の2プロファイル・埋め込み・二度押し・応答喪失・再取得失敗・409）。
 - `uv run pytest tests/unit/application/test_dashboard_settings.py`：25 passed。
 - 既存の `tests/integration/test_dashboard_*`・`test_todo_answer_http.py`・`test_todo_consumer.py`：88 passed。
+- PR #857、HEAD `5f0bfd48de885d0de92c4b8d87c4cbb7212472d8`。Provider CI 全合格（provider-tests：6975 passed、26 skipped。skip 数は main と同じで、issue821 の実ブラウザー試験は CI でも実行）。途中の失敗は2件：既存の画面登録表の試験に settings を足し忘れ（`1081957ed` で修正）、負荷の高い CI で Chrome の DevTools ポートが10秒以内に出ず（`5f0bfd48d` で起動待ちを30秒に）。main（#851・#856）を `47dfc6dd7` で取り込み、`static-inventory.json` の競合は両方の旧ハッシュを残して解消。
+- `make lint`：pass。
