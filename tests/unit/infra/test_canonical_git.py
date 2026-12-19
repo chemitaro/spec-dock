@@ -314,3 +314,58 @@ def test_resetting_the_branch_requires_its_expected_old_value(repo: Path) -> Non
         cg.reset_branch(repo, other, expected=other)
     cg.reset_branch(repo, other, expected=first)
     assert cg.resolve_commit(repo, "refs/heads/spec-dock/canonical") == other
+
+
+def test_timeout_lets_git_release_the_real_index(repo: Path) -> None:
+    (repo / ".gitattributes").write_text("sample filter=slow\n")
+    (repo / "sample").write_bytes(b"data")
+    git(repo, "config", "filter.slow.clean", "test -f .git/index.lock && touch locked && sleep 1.5 && cat")
+    with pytest.raises(GitProcessError) as caught:
+        cg.run_catalog_git(repo, "add", pathspecs=["sample"], mutation=True, timeout=0.8)
+    assert (repo / "locked").exists()
+    assert caught.value.timed_out and caught.value.uncertain and caught.value.returncode is None
+    assert not (repo / ".git/index.lock").exists()
+    git(repo, "config", "filter.slow.clean", "cat")
+    cg.run_catalog_git(repo, "add", pathspecs=["sample"])
+    assert git(repo, "show", ":sample") == "data"
+    assert (
+        cg.run_catalog_git(repo, "hash-object", "--stdin", input=b"data").stdout.strip()
+        == git(repo, "rev-parse", ":sample").encode()
+    )
+
+
+@pytest.mark.parametrize("mode", ["ignore", "late", "pipes", "closed"])
+def test_timeout_reaps_only_git_and_keeps_partial_output(tmp_path: Path, mode: str) -> None:
+    import os
+    import time
+
+    script = tmp_path / "git"
+    pid = tmp_path / "pid"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, signal, sys, time\n"
+        f"mode = {mode!r}\n"
+        "def finish(*args):\n"
+        "    os.write(2, b'late')\n"
+        "    sys.exit(0)\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN if mode in ('ignore', 'closed') else finish)\n"
+        f"open({str(pid)!r}, 'a').write(str(os.getpid()))\n"
+        "os.write(1, sys.stdin.buffer.read())\n"
+        "os.write(2, b'early')\n"
+        "if mode == 'closed': os.close(1); os.close(2)\n"
+        "if mode == 'pipes':\n"
+        "    if os.fork(): sys.exit(0)\n"
+        "    time.sleep(4)\n"
+        "else: time.sleep(10)\n"
+    )
+    script.chmod(0o755)
+    started = time.monotonic()
+    with pytest.raises(GitProcessError) as caught:
+        cg.run_catalog_git(tmp_path, "x", git=str(script), input=b"once", timeout=0.5, mutation=mode == "ignore")
+    elapsed = time.monotonic() - started
+    error = caught.value
+    assert error.timed_out and error.returncode is None and error.uncertain == (mode == "ignore")
+    assert error.stdout == b"once" and error.stderr == (b"earlylate" if mode == "late" else b"early")
+    assert (2.4 <= elapsed < 4) if mode != "late" else elapsed < 2.4
+    with pytest.raises(ChildProcessError):
+        os.waitpid(int(pid.read_text()), os.WNOHANG)

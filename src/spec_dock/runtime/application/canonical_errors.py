@@ -169,8 +169,19 @@ SYNC_BLOCKED_NEXT_STEP: Final = (
 )
 STATE_UNREADABLE_NEXT_STEP: Final = "Inspect and move the listed file aside, then run spec-dock canonical link."
 GIT_IN_PROGRESS_NEXT_STEP: Final = (
-    "Finish the unfinished Git operation in the catalog (for example git -C <catalog> merge --abort). "
-    "For index.lock: if no git process works in the catalog, delete that file."
+    "Check the Git operation observed at the last sync with the catalog administrator. "
+    "If ownership or operation is unclear, leave files untouched and verify again."
+)
+INDEX_LOCK_NEXT_STEP: Final = (
+    "Last sync observation only. Owner unverified. Stop all writers and prevent new starts "
+    "(all agents, scheduled sync and external Git). Maintain exclusive access. An administrator must "
+    "check all users with ps (arguments, working directories and descendants) and lsof (lock and worktree) "
+    "against this Git directory and worktree. A single empty result is insufficient. "
+    "Leave it untouched if busy, uncertain, inaccessible, another operation is pending, or the file is a link, "
+    "non-regular, missing or replaced. Preserve unsaved changes. Only after immediately rechecking that the same "
+    "regular file (device/inode) is unused may the administrator move just the lock outside the catalog. "
+    "Run spec-dock canonical sync, then spec-dock canonical status. Verify HEAD contents and push results "
+    "before restoring scheduled sync."
 )
 PAUSED_NEXT_STEP: Final = (
     "Read the pause reason in spec-dock canonical status, follow 'When sync stops' in the SpecDock docs, then run "
