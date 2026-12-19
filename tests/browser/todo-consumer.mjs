@@ -67,6 +67,10 @@ export async function exercise(data, api) {
     } else {
       assert.deepEqual(await inside("Array.from(document.querySelectorAll('main h2'),h=>h.textContent)"),data.headings);
       assert(await inside("!!document.querySelector('table') && document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+      // iss-00842 T-04: the example's summary and compare render, and the original keeps the symbols.
+      assert(await inside(`document.querySelector("main>.ds-summary")?.innerText.includes("推奨は a") &&
+        document.querySelectorAll("main>.ds-compare table tbody tr").length===2`));
+      assert.equal(await evaluate("document.querySelector('.td-body details pre').textContent"), data.body);
       assert(await evaluate(`document.querySelector('.td-reason').textContent.includes(${JSON.stringify(data.reason)}) &&
         !!(document.querySelector('.td-reason').compareDocumentPosition(document.querySelector('textarea')) & 4)`));
       assert(!requests.some(([,url])=>url===material));

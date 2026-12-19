@@ -251,6 +251,8 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
     initial = result["todo"]
     key = initial["id"]
     assert initial["body"] == body and initial["scopes"]["blocks"] == ["iss-00002"]
+    shown = c.call(repo, "todo", "show", key)["todo"]
+    assert shown["body"] == body and ":::summary" in body and ":::compare" in body
     assert datetime.fromisoformat(initial["due"].replace("Z", "+00:00")) - datetime.fromisoformat(
         initial["created_at"].replace("Z", "+00:00")
     ) == timedelta(days=2)
@@ -327,6 +329,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
             reason=reason,
             material=material,
             headings=[line[3:] for line in body.splitlines() if line.startswith("## ")],
+            body=body,
         )
         return str(shown["revision"])
 

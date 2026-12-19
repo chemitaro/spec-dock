@@ -463,6 +463,18 @@ def test_wide_layout(server: tuple[WriteWorld, DashboardServer]) -> None:
     assert files(world.catalog) == before
 
 
+def test_shipped_component_examples(server: tuple[WriteWorld, DashboardServer]) -> None:
+    """iss-00842 T-03: every minimal example copied from the shipped todo.md renders as its component."""
+    from tests.unit.infra.test_issue842_todo_components_doc import examples
+
+    world, dashboard = server
+    block = examples((Path(__file__).resolve().parents[2] / "src/spec_dock/assets/spec_dock/docs/todo.md").read_text())
+    decision(world, "t-0001", block + "\n:::callout 使えない\n原文\n:::\n\n末尾")
+    before = files(world.catalog)
+    browser(dashboard, "shipped", None)
+    assert files(world.catalog) == before
+
+
 def test_diagram_recovery(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
     cases = [

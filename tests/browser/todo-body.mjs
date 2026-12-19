@@ -1166,6 +1166,32 @@ try {
       await capture("long-" + width);
     }
   }
+  if (scenario === "shipped") {
+    // iss-00842 T-03: the minimal examples copied from the shipped todo.md.
+    await go(path + "/t-0001");
+    await until("document.querySelector('main')?.innerText.includes('末尾') && document.querySelector('figure svg')", true);
+    const expected = {
+      ".ds-details .ds-details__body": "長い経緯",
+      ".ds-summary li": "推奨は a",
+      ".ds-decision__head": "採用2026-12-01",
+      ".ds-decision__rows dd": "見落としが減る",
+      ".ds-cards[data-cols='2'] .ds-card:nth-child(2)": "メールのまま",
+      ".ds-card__badges .ds-badge[data-tone=success]": "推奨",
+      ".ds-pair__box[data-kind=pros]": "早く気づく",
+      ".ds-pair__box[data-kind=cons]": "ミュート",
+      ".ds-compare th.is-rec": "a チャット",
+      ".ds-steps[data-layout=vertical] .ds-step__body": "設定を書く",
+      ".ds-flow-chain__desc": "障害を見つける",
+      ".ds-sources li a": "通知先の比較資料",
+      "main>pre": ":::callout 使えない",
+    };
+    for (const [tone, text] of Object.entries({note: "前提", tip: "読む順", warning: "金曜", danger: "戻らない", success: "通った"}))
+      expected[".ds-callout[data-tone=" + tone + "]"] = text;
+    for (const [selector, text] of Object.entries(expected))
+      assert(await evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`, frame), selector);
+    assert.equal(await evaluate("document.querySelectorAll('main>pre').length", frame), 1);
+    assert.equal(await evaluate("document.querySelectorAll('figure svg').length", frame), 1);
+  }
   if (scenario === "layout") {
     // iss-00842 T-01 and T-02. TODO_SHOTS keeps the boxes for the before/after record.
     const near = (a, b) => Math.abs(a - b) <= 1;
@@ -1325,7 +1351,7 @@ try {
     assert.deepEqual(resources.filter(url => !expected.includes(url)), []);
   }
   assert.deepEqual(errors, []);
-  if (["narrow","consumer","layout"].includes(scenario))
+  if (["narrow","consumer","layout","shipped"].includes(scenario))
     assert(
       violations.every(
         ([rule, uri, source]) =>
@@ -1333,7 +1359,7 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer", "layout"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer", "layout", "shipped"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
