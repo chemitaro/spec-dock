@@ -120,6 +120,8 @@
   & .td-dock { display: none; }
 }
 @container app (width > 900px) {
+  /* iss-00842 D-01: the body frame fills the reading column; the frame keeps text at its measure. */
+  [data-view="todos"] .td-body { width: 100%; max-width: none; }
   [data-view="todos"] .td-decision { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
   [data-view="todos"] .td-panel { position: sticky; top: 16px; max-height: var(--panel-height, calc(100dvh - 128px)); overflow-y: auto; }
 }

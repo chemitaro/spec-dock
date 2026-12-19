@@ -49,6 +49,13 @@ def test_the_shipped_todo_example_registers_the_same_decision(world: WriteWorld)
     assert todo["scopes"]["blocks"] == ["iss-00042"]
     assert todo["reply_to"].startswith("Dashboard の")
     assert result["derived"]["answer_state"] == "none" and todo["status"] == "open"
+    # iss-00842 T-04: the stored body keeps every line of the example, components included.
+    code, shown = world.run("todo", "show", todo["id"])
+    assert code == 0, shown
+    stored = shown["data"]["result"]["todo"]
+    assert stored["body"].splitlines() == body.splitlines() and stored["body"] == body
+    assert ":::summary" in stored["body"] and ":::compare" in stored["body"]
+    assert (stored["options"], stored["recommendation"]) == (todo["options"], todo["recommendation"])
     code, checked = world.run("todo", "check")
     assert code == 0, checked
     codes = [warning.get("code") for warning in checked.get("warnings", [])]
