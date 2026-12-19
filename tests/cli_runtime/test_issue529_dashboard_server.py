@@ -371,9 +371,11 @@ def test_the_screens_have_the_shell_and_registered_slots() -> None:
     for name in SCREEN_FILES:
         assert (ASSETS / name).is_file(), name
     table = (ASSETS / "views" / "index.js").read_text()
-    # iss-00554 adds todos, iss-00614 adds allgraph
-    assert "export const VIEWS = { graph, gantt, board, timeline, scope, overview, todos, allgraph };" in table
-    for name in ("graph", "gantt", "board", "timeline", "scope", "overview", "todos", "allgraph"):
+    # iss-00554 adds todos, iss-00614 adds allgraph, iss-00821 adds settings
+    assert (
+        "export const VIEWS = { graph, gantt, board, timeline, scope, overview, todos, allgraph, settings };" in table
+    )
+    for name in ("graph", "gantt", "board", "timeline", "scope", "overview", "todos", "allgraph", "settings"):
         assert f'import {name} from "./{name}.js";' in table
         source = (ASSETS / "views" / f"{name}.js").read_text()
         assert "export default" in source and f'id: "{name}"' in source, name
