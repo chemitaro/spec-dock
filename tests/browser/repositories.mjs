@@ -38,8 +38,10 @@ await once(endpoint, "open");
 const exited = once(child, "exit");
 let serial = 0, sessionId;
 const pending = new Map();
+const requests = [];
 endpoint.onmessage = ({data}) => {
-  const { id, result, error } = JSON.parse(data);
+  const { id, result, error, method, params } = JSON.parse(data);
+  if (method === "Network.requestWillBeSent") requests.push(params.request);
   if (!id) return;
   const call = pending.get(id);
   pending.delete(id);
@@ -96,8 +98,15 @@ async function checkMenu(id, count) {
 try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
-  if (count === 14) await checkSwitcher();
-  await checkTodos();
+  if (process.argv[5] === "issue819") {
+    await checkBands();
+    await checkSelection();
+    await checkStorage();
+  } else if (process.argv[5] === "tasks") await checkTaskSelection();
+  else {
+    if (count === 14) await checkSwitcher();
+    await checkTodos();
+  }
 } finally {
   sessionId = undefined;
   await send("Browser.close");
@@ -125,14 +134,11 @@ async function checkSwitcher() {
   assert.ok(await evaluate('document.activeElement === ' + last + ' && document.querySelector("#repo-menu").scrollTop === ' + top));
   await key("Enter");
   await until('location.pathname === "/r/github.com/example/repo-13/" && document.querySelector("#repo-btn")?.innerText.includes("13")');
-  await evaluate(`(async () => {
-    const { renderTop } = await import("/assets/core/topbar.js");
-    const { repositories } = await (await fetch("/api/v1/repositories")).json();
-    renderTop(document.querySelector("#repo-btn").closest(".top"), document.createElement("div"), {
-      route: { view: "overview" }, repositories: repositories.slice(0, 9), excludedRepositories: repositories.slice(9),
-    });
-    document.querySelector("#repo-btn").click();
-  })()`);
+  await send("Page.navigate", { url: base + "/" });
+  await until('!!document.querySelector("#repo-filter")');
+  await evaluate(`document.querySelector("#repo-filter").click();
+    [...document.querySelectorAll("#repo-choices input")].slice(-5).forEach(box => box.click());
+    document.querySelector("#repo-btn").click()`);
   await checkMenu("repo-menu", 14);
   assert.deepEqual(await evaluate(`(() => {
     const links = [...document.querySelectorAll("#repo-menu a")];
@@ -141,6 +147,7 @@ async function checkSwitcher() {
     const name = "example/repo-" + String(i + 9).padStart(2, "0");
     return [true, "/r/github.com/" + name + "/", name];
   }));
+  await evaluate('document.querySelector("#repo-reset").click()');
   await send("Page.navigate", { url: base + "/r/github.com/example/repo-00/board" });
   await until('!!document.querySelector(".sd-board-page a.sd-card")');
   await evaluate('document.querySelector(".sd-board-page a.sd-card").click()');
@@ -223,4 +230,339 @@ async function checkTodos() {
   await send("Page.navigate", { url: base + "/r/github.com/example/repo-00/todos" });
   await until('location.pathname.startsWith("/r/") && !!document.querySelector(".td-card")');
   assert.ok(await evaluate('!document.querySelector("#td-repo-btn")'));
+}
+
+async function checkBands() {
+  await size(390, 844);
+  for (const path of ["/", "/graph", "/todos"]) {
+    await send("Page.navigate", { url: base + path });
+    await until(`location.pathname === "${path}" && document.querySelectorAll("#repo-choices input").length === 14`);
+    await evaluate('document.querySelector("#repo-filter").click()');
+    await until('document.querySelector("#repo-panel").getBoundingClientRect().bottom === innerHeight');
+    assert.ok(await evaluate('document.querySelector("#repo-panel").scrollWidth <= innerWidth'));
+    await evaluate('[...document.querySelectorAll("#repo-choices input")].slice(-5).forEach(box => box.click())');
+    const checkBand = async (n) => {
+      assert.equal(await evaluate('document.querySelector("#repo-filter").innerText.trim()'), n + "/14");
+      assert.equal(await evaluate('document.querySelector(".repo-band span").textContent'),
+        "絞り込み中：14件のうち " + n + "件を表示 · 名前順 · このブラウザーのみ");
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
+    };
+    await checkBand(9);
+    await evaluate('document.querySelector("#repo-none").click()');
+    await checkBand(0);
+    assert.equal(await evaluate('document.querySelector(".repo-empty").innerText'), "表示するリポジトリを選んでいません");
+    await evaluate('document.querySelector("#repo-filter").click()');
+    assert.ok(await evaluate('document.querySelector("#repo-panel").hidden'));
+    await evaluate('document.querySelector("#repo-edit").click()');
+    assert.ok(await evaluate('!document.querySelector("#repo-panel").hidden'));
+    await evaluate('document.querySelector("#repo-choices input").click()');
+    await checkBand(1);
+    await evaluate('document.querySelector("#repo-reset").click()');
+    assert.ok(await evaluate('!document.querySelector(".repo-band, .repo-empty") && !document.querySelector("#repo-filter").innerText.includes("/14")'));
+  }
+}
+
+async function checkSelection() {
+  await size(1440, 900);
+  await send("Page.navigate", { url: base + "/" });
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  assert.ok(await evaluate('!!document.querySelector("#repo-filter")'), "cross repository filter");
+  await evaluate(`document.querySelector("#repo-filter").click();
+    [...document.querySelectorAll("#repo-choices input[type=checkbox]")].slice(-5).forEach(box => box.click())`);
+  await until('document.querySelectorAll(".sd-ov").length === 9');
+  assert.equal(await evaluate('document.querySelector("#repo-filter").innerText.trim()'), "9/14");
+  await evaluate(`const search = document.querySelector("#repo-search"); search.value = "repo-07";
+    search.dispatchEvent(new Event("input")); document.querySelector("#repo-none").click()`);
+  assert.ok(await evaluate('document.body.innerText.includes("表示するリポジトリを選んでいません")'));
+  await evaluate('document.querySelector("#repo-choices label:not([hidden]) input").click()');
+  assert.equal(await evaluate('document.querySelector(".sd-ov").dataset.repo'), "github.com/example/repo-07");
+  await send("Page.navigate", { url: base + "/?embed=1" });
+  await until('location.search && document.querySelectorAll(".sd-ov").length === 1');
+  await evaluate('document.querySelector("#repo-reset").click()');
+  await until('document.querySelectorAll(".sd-ov").length === 14 && !document.querySelector("#repo-reset")');
+  assert.deepEqual(await evaluate(`(async () => {
+    const { project } = await import("/assets/core/repositories.js");
+    const rows = ["A","B","C","D"].map((repository,i) => ({repository,parent:"ABC"[i-1]}));
+    const parent = excluded => project(rows,{excluded}).selected.at(-1).parent;
+    const result = [parent(["B","C"]),parent(["A","B","C"])];
+    rows[0].parent = "D";
+    return [...result, parent(["B","C"])];
+  })()`), ["A",null,null]);
+}
+
+async function openTab(url, browserContextId) {
+  sessionId = undefined;
+  const { targetId } = await send("Target.createTarget", { url, browserContextId });
+  ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
+  await until('!!document.querySelector("#repo-filter")');
+  return sessionId;
+}
+
+async function checkStorage() {
+  const first = sessionId;
+  const gantt = await openTab(base + "/");
+  await send("Page.navigate", {url: base + "/r/github.com/example/repo-00/gantt"});
+  await until('!!document.querySelector(".gt-stage")');
+  await evaluate('window.originalTools = document.querySelector(".gt-tools")');
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  sessionId = gantt;
+  await until('!!document.querySelector(".repo-separator")');
+  assert.ok(await evaluate('originalTools.isConnected'), "the individual Gantt panel stays mounted");
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-reset").click()');
+  const graph = await openTab(base + "/graph");
+  await send("Network.enable");
+  // At this width the ten siblings fit four per row at depth 3 and five at depth 1.
+  await size(1120, 900);
+  await send("Page.reload");
+  const wraps = 'window.specdockArrangeAudit().wraps["github.com/example/repo-04"]';
+  const fourth = 'document.querySelector(".ax-repo[data-repo$=repo-04]")';
+  await until(fourth + '?.dataset.depth === "3" && !!document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")');
+  await until(wraps);
+  const nested = await evaluate(wraps);
+  await evaluate(`for (let i = 0; i < 2; i++) {
+    document.querySelector(".ax-repo[data-repo$=repo-07] .gx-box")
+      .dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true}));
+  }`);
+  await until('!!document.querySelector(".gx[data-panel=open]")');
+  await evaluate(`for (const id of ["07","03"]) document.querySelector('#repo-choices input[value$="repo-' + id + '"]').click()`);
+  await until(fourth + '?.dataset.depth === "1" && !document.querySelector(".gx[data-panel=open]")');
+  await until(wraps);
+  const promoted = await evaluate(wraps);
+  assert.notEqual(promoted, nested, "promoted repository uses the wider row");
+  await send("Page.reload");
+  await until(fourth + '?.dataset.depth === "1" && ' + wraps);
+  assert.equal(await evaluate(wraps), promoted, "same wrapping as a fresh visit");
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  await until(fourth + '?.dataset.depth === "0"');
+  await evaluate('document.querySelector("#repo-reset").click()');
+  await until(fourth + '?.dataset.depth === "3"');
+  const range = 'document.querySelector(".gx-world").dataset.range';
+  for (const denied of ["setItem", "getItem"]) {
+    await evaluate(`window.testingRange = true;
+      const denyStorage = () => { throw new DOMException("", "SecurityError") };
+      if ("${denied}" === "setItem") Storage.prototype.setItem = denyStorage;
+      document.querySelector('button[data-act="range"][data-range="all"]').click()`);
+    if (denied === "getItem") {
+      assert.equal(await evaluate('JSON.parse(localStorage.getItem("specdock.allgraph.v1")).range'), "all");
+      await evaluate("Storage.prototype.getItem = denyStorage");
+    }
+    assert.equal(await evaluate(range), "all");
+    await evaluate('document.querySelector("#repo-choices input").click()');
+    assert.equal(await evaluate(range), "all", denied + " denied after excluding one repository");
+    await evaluate('document.querySelector("#repo-none").click(); document.querySelector("#repo-reset").click()');
+    assert.equal(await evaluate(range), "all", denied + " denied after restoring all repositories");
+    await send("Page.reload");
+    await until('!window.testingRange && document.querySelectorAll(".ax-repo").length === 14');
+    assert.equal(await evaluate(range), denied === "getItem" ? "all" : "next");
+  }
+  assert.ok(requests.some(request => request.url.endsWith("/structure")));
+  assert.ok(requests.every(request => request.method === "GET" &&
+    !/specdock.repositories|excluded|repo-choices/.test(decodeURIComponent(request.url) + (request.postData || ""))));
+  await size(390, 844);
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await until('document.querySelectorAll(".ax-repo").length === 14 && matchMedia("(prefers-color-scheme: dark)").matches');
+  await tap("#repo-filter");
+  await until('document.querySelector("#repo-panel").getBoundingClientRect().bottom === innerHeight');
+  assert.ok(await evaluate('document.querySelector("#repo-panel").scrollWidth <= innerWidth'));
+  await tap("#repo-choices input");
+  await until('document.querySelectorAll(".ax-repo").length === 13');
+  assert.ok(await evaluate('!document.querySelector(".ax-repo[data-repo$=repo-00]")'));
+  sessionId = first;
+  await until('document.querySelectorAll(".sd-ov").length === 13');
+  await openTab(process.argv[6] + "/");
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14);
+  sessionId = undefined;
+  const { browserContextId } = await send("Target.createBrowserContext");
+  await openTab(base + "/", browserContextId);
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14);
+  sessionId = first;
+  await evaluate('localStorage.removeItem("specdock.repositories.v1")');
+  sessionId = graph;
+  await until('!document.querySelector("#repo-reset")');
+  await evaluate('document.querySelector("#repo-none").click()');
+  await until('!!document.querySelector(".repo-empty")');
+  await evaluate('document.querySelector("#repo-reset").click()');
+  sessionId = first;
+  await evaluate('localStorage.setItem("specdock.repositories.v1", "{")');
+  await send("Page.reload");
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  assert.deepEqual(await evaluate(`(async () => {
+    const { repositoryPreferences, project } = await import("/assets/core/repositories.js");
+    const key = "specdock.repositories.v1";
+    const store = repositoryPreferences();
+    const order = [{parent:null,keys:["missing"]}];
+    localStorage.setItem(key, JSON.stringify({order,excluded:["missing","missing"]}));
+    store.update(({excluded}) => ({excluded:[...excluded,"A"]}));
+    const saved = JSON.parse(localStorage.getItem(key));
+    const count = project([{repository:"A"},{repository:"new"}],saved).count;
+    return [saved,count];
+  })()`), [{excluded:["missing","A"],order:[{parent:null,keys:["missing"]}]},1]);
+  assert.deepEqual(await evaluate(`(async () => {
+    const { repositoryPreferences } = await import("/assets/core/repositories.js");
+    const key = "specdock.repositories.v1";
+    localStorage.setItem(key, JSON.stringify({excluded:["missing","C"],order:[{parent:null,keys:["C"]}]}));
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = () => { throw new Error("denied") };
+    const store = repositoryPreferences();
+    store.update(({excluded}) => ({excluded:[...excluded,"A"]}));
+    Storage.prototype.getItem = get;
+    store.update(({excluded}) => ({excluded:[...excluded,"B"]}));
+    return JSON.parse(localStorage.getItem(key));
+  })()`), {excluded:["missing","C","A","B"],order:[{parent:null,keys:["C"]}]});
+  await evaluate(`localStorage.clear(); window.saveItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
+    document.querySelector("#repo-filter").click(); document.querySelector("#repo-none").click()`);
+  assert.ok(await evaluate('document.body.innerText.includes("保存できません") && !!document.querySelector(".repo-empty")'));
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 1);
+  await evaluate(`Storage.prototype.setItem = window.saveItem;
+    document.querySelectorAll("#repo-choices input")[1].click()`);
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 2);
+  assert.equal(await evaluate('JSON.parse(localStorage.getItem("specdock.repositories.v1"))?.excluded.length'), 12);
+  assert.ok(await evaluate('!document.body.innerText.includes("保存できません")'));
+  sessionId = graph;
+  await until('document.querySelectorAll(".ax-repo").length === 2');
+  sessionId = first;
+  await evaluate('document.querySelector("#repo-reset").click()');
+  await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    if (window !== parent) {
+      const request = window.fetch;
+      window.fetch = (url, opts) => url === "/api/v1/repositories" && !window.recovered
+        ? Promise.reject(Error("unavailable")) : request(url, opts);
+    }` });
+  await evaluate(`window.replies = [];
+    window.child = document.createElement("iframe");
+    child.src = "/?embed=1";
+    window.addEventListener("message", e => {
+      if (e.source === child.contentWindow && e.data.source === "specdock") replies.push(e.data.type);
+    });
+    document.body.append(child);
+    window.hello = () => child.contentWindow.postMessage({source:"host",v:1,type:"hello"}, location.origin)`);
+  await send("Page.bringToFront");
+  await until('child.contentDocument.body?.innerText.includes("一覧を読めません")');
+  await evaluate("hello()");
+  await evaluate("new Promise(resolve => setTimeout(resolve, 100))");
+  assert.deepEqual(await evaluate("replies"), []);
+  await evaluate('child.contentWindow.recovered = true; child.contentDocument.dispatchEvent(new Event("visibilitychange"))');
+  await until('child.contentDocument.querySelectorAll(".sd-ov").length === 14');
+  await until('replies.includes("ready") && replies.includes("navigated")');
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    Storage.prototype.getItem = () => { throw new Error("denied") };
+    const request = window.fetch;
+    window.fetch = (url, opts) => {
+      if (url === "/api/v1/repositories" && !window.recover) return Promise.reject(Error("unavailable"));
+      return request(url, opts);
+    };` });
+  await send("Page.reload");
+  await until('document.body?.innerText.includes("一覧を読めません")');
+  assert.ok(await evaluate('!document.querySelector(".repo-empty")'));
+  await send("Page.bringToFront");
+  await evaluate('window.recover = true; document.dispatchEvent(new Event("visibilitychange"))');
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  await evaluate(`window.normalFetch = fetch;
+    window.fetch = (url, ...args) => url === "/api/v1/repositories" ?
+      new Promise(resolve => { window.late = resolve }) : normalFetch(url, ...args);
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.fetch = (url, ...args) => url === "/api/v1/repositories" ?
+      Promise.resolve(Response.json({repositories:[]})) : normalFetch(url, ...args);
+    document.dispatchEvent(new Event("visibilitychange"))`);
+  await until('document.querySelector("#repo-filter").disabled && !document.querySelector(".repo-empty")');
+  await evaluate(`window.fetch = normalFetch; document.dispatchEvent(new Event("visibilitychange"))`);
+  await until('document.querySelectorAll(".sd-ov").length === 14');
+  await evaluate('late(Response.json({repositories:[]})); window.recover = false; document.dispatchEvent(new Event("visibilitychange"))');
+  await until('document.body.innerText.includes("前回の一覧")');
+  assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14);
+}
+
+async function checkTaskSelection() {
+  await size(1440, 900);
+  const list = sessionId;
+  const filters = "?kind=todo&tag=nav&closed=1";
+  await send("Page.navigate", {url: base + "/todos" + filters});
+  await until('document.querySelectorAll(".td-card").length === 14');
+  assert.deepEqual(await evaluate(`(async () => {
+    const { selectedTasks, turns } = await import("/assets/views/todos/logic.js");
+    const item = (repository, status="open", kind="todo", tag="nav", overdue=false) => ({
+      repository, todo:{id:"t-0001",kind,status,tags:[tag]},
+      derived:{effective_status:status,answer_state:status === "answered" ? "pending" : "none",overdue}
+    });
+    const doc = selectedTasks({
+      items:[item("A"),item("B"),item("C","open","todo","nav",true),item("A","answered"),
+        item("A","snoozed"),item("C","open","check"),item("C","open","todo","else")],
+      repositories:[{repository:"B",status:"unreadable"},{repository:"A",status:"unreadable"}]
+    },new Set(["A","C"]));
+    const result = turns(doc,{kind:"todo",tag:"nav",closed:true});
+    return [result.unanswered.map(row=>row.repository),result.counts.overdue,
+      result.agent[0].key,result.other[0].key,doc.repositories.map(row=>row.repository)];
+  })()`), [["C","A"],1,"pending","snoozed",["A"]]);
+  await evaluate('document.querySelector("#td-repo-btn").click()');
+  await key("ArrowDown");
+  await sleep(5300);
+  assert.equal(await evaluate('document.activeElement.closest("ul")?.id'), "td-repo-menu");
+  await key("Enter");
+  await until('document.querySelectorAll(".td-card").length === 1');
+  const other = await openTab(base + "/");
+  await evaluate('document.querySelector("#repo-choices input").click()');
+  sessionId = list;
+  await until('document.querySelectorAll(".td-card").length === 0');
+  assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "0");
+  await evaluate('document.querySelector("#td-repo-btn").click()');
+  await key("Enter");
+  await until('document.querySelectorAll(".td-card").length === 13');
+  assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "13");
+  await send("Page.bringToFront");
+  await evaluate(`document.querySelector('.td-card[href*="/repo-01/"]').click()`);
+  await until('!!document.querySelector("#td-answer") && !!document.querySelector(".td-next")');
+  // Deliver an old cross-repository list after the selection change, then let the real timer poll.
+  await evaluate(`window.draft = document.querySelector("#td-answer");
+    draft.value = "入力中"; draft.dispatchEvent(new Event("input",{bubbles:true}));
+    const native = fetch;
+    const item = (repo, id, status="open", kind="todo", tag="nav", overdue=true) => ({
+      repository:"github.com/example/repo-" + repo, todo:{id,kind,status,tags:[tag]},
+      derived:{effective_status:status,answer_state:status === "answered" ? "pending" : "none",overdue}
+    });
+    const items = [
+      item("01","t-0001"), item("03","t-0001"), item("04","t-0002","open","todo","nav",false),
+      item("04","t-0003","answered"), item("04","t-0004","snoozed"),
+      item("04","t-0005","open","check"), item("04","t-0006","open","todo","else"),
+      item("04","t-0007")
+    ];
+    window.reads = 0;
+    window.fetch = (url,...args) => {
+      if (url !== "/api/v1/todos?status=all") return native(url,...args);
+      const response = Response.json({repositories:[],items});
+      if (++reads === 2) return new Promise(resolve => { window.finishOld = () => resolve(response) });
+      return Promise.resolve(response);
+    };
+    document.dispatchEvent(new Event("visibilitychange"))`);
+  const nextPath = 'document.querySelector(".td-next")?.pathname';
+  await until(nextPath + ' === "/r/github.com/example/repo-03/todos/t-0001"');
+  await evaluate('document.dispatchEvent(new Event("visibilitychange"))');
+  await until('!!window.finishOld');
+  sessionId = other;
+  await evaluate(`document.querySelector('#repo-choices input[value$="repo-03"]').click()`);
+  sessionId = list;
+  const expected = "/r/github.com/example/repo-04/todos/t-0007";
+  await until(nextPath + ' === "' + expected + '"');
+  const reads = await evaluate('finishOld(); window.reads');
+  assert.equal(await evaluate(nextPath), expected);
+  await sleep(5200);
+  assert.ok(await evaluate("window.reads > " + reads));
+  assert.equal(await evaluate(nextPath), expected);
+  assert.ok(await evaluate('draft === document.querySelector("#td-answer") && draft.value === "入力中"'));
+  assert.deepEqual(await evaluate('Object.fromEntries(new URLSearchParams(document.querySelector(".sd-back").search))'),
+    Object.fromEntries(new URLSearchParams(filters)));
+  assert.ok(await evaluate('!document.querySelector("#repo-filter")'));
+  sessionId = other;
+  await send("Page.navigate", {url: base + "/todos?repo=github.com%2Fexample%2Frepo-01&tag=nav"});
+  await until('!!document.querySelector(".td-card")');
+  await evaluate('document.querySelector("#repo-none").click()');
+  await until('!!document.querySelector(".repo-empty")');
+  await evaluate('document.querySelector("#view a[data-nav]").click()');
+  await until('location.search === "?tag=nav" && !!document.querySelector(".repo-empty")');
+  await send("Page.navigate", {url: base + "/r/github.com/example/repo-00/todos"});
+  await until('!!document.querySelector(".td-card") && !document.querySelector("#repo-filter")');
 }

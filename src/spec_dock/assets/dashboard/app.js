@@ -1,6 +1,7 @@
 // The dashboard shell (iss-00529 D-09): routing, API reads, the top band, the 5-second refresh, the "seen"
 // record and the embedding bridge. Screens are separate modules in views/ (see views/index.js); the shell
 // calls their render(root, ctx) whenever the data or the route changes and never knows their insides.
+import { project, repositoryPreferences } from "./core/repositories.js";
 import * as api from "./core/api.js";
 import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
@@ -18,7 +19,17 @@ const top = document.getElementById("top");
 const mobileTabs = document.getElementById("mtabs");
 const noticeArea = document.getElementById("notices");
 
+const preferences = repositoryPreferences();
 const state = {
+  listing: [],
+  choose(show, key) {
+    const targets = key ? [key] : state.listing.map((row) => row.repository);
+    preferences.update(({ excluded }) => {
+      const next = new Set(excluded);
+      for (const target of targets) show ? next.delete(target) : next.add(target);
+      return { excluded: [...next] };
+    }, targets);
+  },
   route: parseRoute(location.href),
   repositories: [],
   orca: null, // one reader shared by every screen
@@ -92,7 +103,8 @@ function viewCtx() {
     route: state.route,
     data: state.data,
     scope: state.scope,
-    repositories: state.repositories,
+    repositories: state.route.view === "overview" ? state.projection.overview : state.repositories,
+    projection: state.projection,
     embed: state.route.embed,
     orca: state.orca,
     orcaProblem: state.server?.orca_web?.problem ?? null, // iss-00593 D-06
@@ -106,13 +118,61 @@ function viewCtx() {
   return ctx;
 }
 
-function render() {
+function projectListing() {
+  state.projection = project(state.listing, preferences.value);
+  state.repositories = state.projection.selected;
+  state.excludedRepositories = state.projection.excluded;
+}
+
+function render({ headerOnly = false } = {}) {
+  projectListing();
   const module = VIEWS[state.route.view] || VIEWS.graph;
   document.title = title();
   renderTop(top, mobileTabs, state);
   mountSearch(top.querySelector("#search-slot"), { route: state.route, data: state.data, navigate }); // iss-00531
+  if (headerOnly) return;
   renderNotices(noticeArea, state.data, state.error, state.server);
-  if (state.view !== module) {
+  const { count, total } = state.projection;
+  const filtered = !state.route.repository && count < total;
+  if (filtered) {
+    const band = document.createElement("div");
+    band.className = "repo-band";
+    band.dataset.empty = String(!count);
+    band.innerHTML = `<span>絞り込み中：${total}件のうち ${count}件を表示 · 名前順 · このブラウザーのみ</span>
+      <button id="repo-edit">選び直す</button><button id="repo-reset">${count ? "すべて表示" : "すべて表示に戻す"}</button>`;
+    band.querySelector("#repo-reset").onclick = () => state.choose(true);
+    band.querySelector("#repo-edit").onclick = () => {
+      if (document.getElementById("repo-panel").hidden) document.getElementById("repo-filter").click();
+    };
+    noticeArea.prepend(band);
+    noticeArea.hidden = false;
+  }
+  for (const warning of [state.listError, preferences.unavailable && "表示設定を保存できません。このページ内でのみ反映します。"]) {
+    if (!warning) continue;
+    const line = document.createElement("div");
+    line.className = "notice";
+    line.textContent = warning;
+    noticeArea.append(line);
+    noticeArea.hidden = false;
+  }
+  if (!state.route.repository && ((filtered && !count) || !state.loadedList)) {
+    state.view?.dispose?.();
+    state.view = null;
+    root.dataset.view = "";
+    root.innerHTML = filtered ? '<h1 class="repo-empty">表示するリポジトリを選んでいません</h1>' : "";
+    if (filtered && state.route.view === "todos" && state.route.params.has("repo")) {
+      const clear = document.createElement("a");
+      clear.href = href(withParam(state.route.path, "repo", null));
+      clear.dataset.nav = "";
+      clear.textContent = "リポジトリ条件を解除";
+      root.append(clear);
+    }
+    return;
+  }
+  const tree = JSON.stringify(state.repositories.map(({ repository, parent }) => [repository, parent]));
+  const reset = ["overview", "allgraph"].includes(state.route.view) && state.tree !== tree;
+  state.tree = tree;
+  if (state.view !== module || reset) {
     state.view?.dispose?.();
     root.replaceChildren();
     root.dataset.view = module.id;
@@ -239,15 +299,25 @@ function interceptLinks(event) {
 }
 
 // Re-read the listing's `server` so a package update shows the restart notice without reloading (iss-00535 R-05).
+let listingRequest = 0;
 async function checkServer() {
   if (document.hidden) return;
+  const request = ++listingRequest;
   try {
     const listing = await api.repositories();
-    const before = state.server?.restart_required;
+    if (request !== listingRequest) return;
+    const changed = state.listError || JSON.stringify(state.listing) !== JSON.stringify(listing.repositories) ||
+      state.server?.restart_required !== listing.server?.restart_required;
+    if (!state.loadedList) bridge.setAllowedHosts(listing.server?.embed_hosts);
     state.server = listing.server ?? null;
-    if (state.server?.restart_required !== before) renderNotices(noticeArea, state.data, state.error, state.server);
+    state.listing = listing.repositories;
+    state.loadedList = true;
+    state.listError = null;
+    if (changed && !state.moving) render();
   } catch {
-    // keep the last answer; the next tick tries again
+    if (request !== listingRequest) return;
+    state.listError = state.loadedList ? "一覧を更新できません。前回の一覧を表示しています。" : "リポジトリの一覧を読めませんでした。";
+    if (!state.moving) render();
   }
 }
 
@@ -258,12 +328,13 @@ async function boot() {
   window.addEventListener("popstate", () => navigate(location.pathname + location.search, { push: false }));
   try {
     const listing = await api.repositories();
-    state.repositories = listing.repositories;
+    state.listing = listing.repositories;
+    state.loadedList = true;
     state.server = listing.server ?? null;
     bridge.setAllowedHosts(listing.server?.embed_hosts);
   } catch (error) {
-    bridge.setAllowedHosts([]);
-    state.error = `リポジトリの一覧を読めませんでした（${error.message}）。`;
+    // Hosts are still unknown. Keep the load-time hello pending until the first successful listing.
+    state.listError = `リポジトリの一覧を読めませんでした（${error.message}）。`;
   }
   state.orca = createOrca(state.server?.orca_web ?? null);
   if (state.route.repository) {
@@ -280,6 +351,13 @@ async function boot() {
   }
   render();
   booted = true;
+  preferences.subscribe(() => {
+    if (state.moving) return;
+    // Keep individual panels mounted. Task details may need a new cross-repository next item.
+    render({ headerOnly: !!state.route.repository && state.route.view !== "todos" });
+  });
+  document.addEventListener("visibilitychange", checkServer);
+  window.addEventListener("pageshow", (event) => { if (event.persisted) checkServer(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render); // the OS theme (iss-00593 D-06)
   setInterval(refresh, REFRESH_MS);
   setInterval(checkServer, SERVER_MS);

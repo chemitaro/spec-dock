@@ -125,7 +125,13 @@ const ROUTES_MAX = 4; // routed results kept per repository (the least recently 
 const ROUTES_MAX_LIGHT = 2; // iss-00696 D-08: on a touch device (arrange, rewrap, arrange still reuses its routing)
 const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
-function loadPrefs() {
+// Filtering remounts the same display root. Seed each independent root from storage only once.
+const ranges = new WeakMap();
+function loadPrefs(root) {
+  if (ranges.has(root)) {
+    A.range = ranges.get(root);
+    return;
+  }
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     const range = raw == null ? null : JSON.parse(raw)?.range;
@@ -133,12 +139,14 @@ function loadPrefs() {
   } catch {
     A.range = "next"; // private windows, blocked storage and broken values: the default
   }
+  ranges.set(root, A.range);
 }
 function savePrefs() {
+  ranges.set(A.root, A.range);
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ range: A.range }));
   } catch {
-    // ignore
+    // The current range still applies to this document.
   }
 }
 
@@ -548,7 +556,7 @@ export function cmdAudit() {
 // --- Shell DOM ------------------------------------------------------------------------------------------------
 
 function mount(root) {
-  loadPrefs();
+  loadPrefs(root);
   root.innerHTML =
     `<section class="gx" data-screen="allgraph" aria-label="横断の構造">` +
     `<div class="gx-view" tabindex="0" aria-label="横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
@@ -661,6 +669,7 @@ function dispose() {
   A.shapeRedo = 0;
   A.shapeInput = null;
   R.clear();
+  depths.clear(); // A new selection can change parents without changing the viewport width.
   Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
   orcaWatch.stop();

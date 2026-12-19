@@ -28,7 +28,7 @@ export async function exercise(data, api) {
   if(mode==="race"){
     // The first tab must hold the unanswered revision before the other tab saves.
     const unanswered = "document.querySelector('.td-answer label')?.textContent === '回答' && document.querySelector('#td-answer')?.readOnly === false";
-    await until(unanswered);
+    await until(unanswered + " && document.querySelector('.td-send')");
     const {targetId}=await send("Target.createTarget",{url:await evaluate("location.href")},null);
     for(let i=0;i<120;i++){
       const s=api.popups.get(targetId);

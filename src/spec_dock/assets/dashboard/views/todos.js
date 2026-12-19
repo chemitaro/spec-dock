@@ -16,6 +16,7 @@ import {
   kindsOf,
   localTime,
   repoName,
+  selectedTasks,
   tagsOf,
   todoOptions,
   turns,
@@ -108,12 +109,13 @@ function drawNext() {
 }
 
 async function refreshNext(force = false) {
-  if (document.hidden || !S.mounted?.ctx.route.todo || (S.nextPending && !force)) return;
+  if ((document.hidden && !force) || !S.mounted?.ctx.route.todo || (S.nextPending && !force)) return;
   const request = ++S.nextRequest;
   S.nextPending = true;
   const { repository, options } = S.origin;
   try {
-    const doc = await readList(repository);
+    const keys = repository ? null : S.mounted.ctx.projection.keys;
+    const doc = selectedTasks(await readList(repository), keys);
     if (request !== S.nextRequest) return;
     const partial = doc.repositories?.some((row) => (!options.repo || row.repository === options.repo) &&
       (row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length));
@@ -275,7 +277,7 @@ function controls(ctx, items, rows, options) {
 }
 
 function listView(ctx) {
-  const doc = S.doc;
+  const doc = selectedTasks(S.doc, ctx.repository ? null : ctx.projection.keys);
   const options = todoOptions(ctx.route.params);
   const all = doc.items || [];
   const { human, agent, other, unanswered, counts } = turns(doc, options);
@@ -300,7 +302,7 @@ function listView(ctx) {
   ).join("");
   return (
     `<div class="sd-page-head"><h1>${heading}</h1><p>${ctx.repository ? esc(repoName(ctx.repository)) : `このPCで表示しているリポジトリ ${rows.length}件`}。あなたが答えるものを上に、答えた後のものを下に並べる。 ${link}</p></div>` +
-    rowProblems(rows) + (failed ? "" : strip) + controls(ctx, all, rows, options) +
+    rowProblems(selected) + (failed ? "" : strip) + controls(ctx, all, rows, options) +
     (failed ? "" :
       `<h2 class="td-turn">あなたの番 <small>未回答 ${unanswered.length}件</small></h2>` + sections(human) +
       `<h2 class="td-turn">エージェントの番 <small>${total}件</small></h2>` + sections(agent) + sections(other))
@@ -473,7 +475,12 @@ function draw(root, ctx) {
   if (S.error) body = errorView(ctx);
   else if (!S.doc) body = `<p class="sd-muted" aria-busy="true">読み込んでいます…</p>`;
   else body = ctx.route.todo ? oneView(ctx) : listView(ctx);
+  const menu = root.querySelector("#td-repo-menu:not([hidden])");
+  const focused = menu?.contains(document.activeElement) && document.activeElement.href;
+  const offset = menu?.scrollTop;
   const scrollTop = root.scrollTop;
+  const reading = keepReading && S.page.querySelector(".td-body");
+  const bodyTop = reading && reading.getBoundingClientRect().top;
   const content = newTabLink(ctx) + body;
   if (keepReading) {
     // Replacing the iframe would interrupt diagram rendering and lose the reader's position.
@@ -492,7 +499,16 @@ function draw(root, ctx) {
     S.page = root.firstElementChild;
     S.page.addEventListener("click", carryFilters);
     const filter = S.page.querySelector("#td-repo-btn");
-    if (filter) bindRepositoryMenu(filter, S.page.querySelector("#td-repo-menu"));
+    if (filter) {
+      const choices = S.page.querySelector("#td-repo-menu");
+      bindRepositoryMenu(filter, choices);
+      if (menu) {
+        filter.click();
+        const link = [...choices.querySelectorAll("a")].find((item) => item.href === focused);
+        link?.focus({ preventScroll: true });
+        choices.scrollTop = offset;
+      }
+    }
   }
   drawNext();
   const slot = root.querySelector(".td-body");
@@ -523,14 +539,22 @@ function draw(root, ctx) {
       },
     });
   }
-  root.scrollTop = scrollTop;
+  // A changed cover above the retained frame must not move the text under the reader.
+  if (reading && bodyTop <= root.getBoundingClientRect().top) {
+    root.scrollTop += reading.getBoundingClientRect().top - bodyTop;
+  } else {
+    root.scrollTop = scrollTop;
+  }
 }
 
 function render(root, ctx) {
+  const previous = S.mounted?.ctx.projection?.keys;
   S.mounted = { root, ctx };
   S.origin = ctx.route.todo
     ? detailOrigin(ctx)
     : { repository: ctx.repository, options: todoOptions(ctx.route.params) };
+  const keys = !S.origin.repository && ctx.projection.keys;
+  const changed = keys && previous && (previous.size !== keys.size || [...keys].some((key) => !previous.has(key)));
   const key = ctx.route.todo ? `${keyOf(ctx)}|${listPath(S.origin)}` : keyOf(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
@@ -545,6 +569,10 @@ function render(root, ctx) {
     S.error = null;
     S.revision = revision;
     reload(ctx, true);
+  } else if (ctx.route.todo && !S.origin.repository && changed) {
+    S.queue = [];
+    drawNext();
+    refreshNext(true);
   } else if (ctx.repository && revision !== S.revision) {
     S.revision = revision; // the shell saw a new revision (a task written by the CLI, iss-00554 R-07)
     reload(ctx);

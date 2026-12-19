@@ -72,6 +72,13 @@ export function groupItems(items) {
 
 const humanGroups = new Set(["overdue", "soon", "blocking", "later"]);
 
+// Keep repository diagnostics and tasks in the same cross-repository selection.
+export function selectedTasks(doc, keys) {
+  if (!keys) return doc;
+  const included = (row) => keys.has(row.repository);
+  return { ...doc, items: (doc.items || []).filter(included), repositories: (doc.repositories || []).filter(included) };
+}
+
 export function turns(doc, options) {
   const groups = groupItems(applyFilters(doc.items, options))
     .filter(({ key }) => options.closed || !["closed", "snoozed"].includes(key));
