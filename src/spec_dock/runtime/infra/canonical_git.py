@@ -7,6 +7,7 @@ run_catalog_git; never call Git for the catalog another way.
 from __future__ import annotations
 
 import contextlib
+from contextvars import ContextVar
 from dataclasses import dataclass
 import fnmatch
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import time
 from typing import TYPE_CHECKING, Final, Literal, cast
 
 from spec_dock.runtime.domain.canonical_content import CANONICAL_ROOT_FILES, INITIAL_COMMIT_MESSAGE
@@ -28,7 +30,7 @@ from spec_dock.runtime.infra.git_cli import _parse_worktree_porcelain_nul, sanit
 from spec_dock.runtime.infra.git_process import GitProcessError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 
     from spec_dock.runtime.application.contracts import GitWorktreeRecord
     from spec_dock.runtime.domain.canonical_sync_rules import CatalogChange, ChangeKind, ConflictEntry, Resolution
@@ -69,6 +71,64 @@ class GitOutput:
     stderr: bytes
 
 
+@dataclass(frozen=True)
+class GitTimeout:
+    operation: str
+    timeout: float
+    elapsed: float
+    forced: bool
+
+
+_timeout_sink: ContextVar[Callable[[GitTimeout], None] | None] = ContextVar("catalog_git_timeout", default=None)
+_OPERATIONS: Final = frozenset([
+    "add",
+    "cat-file",
+    "commit-tree",
+    "config",
+    "diff",
+    "fetch",
+    "hash-object",
+    "log",
+    "ls-files",
+    "ls-remote",
+    "ls-tree",
+    "merge",
+    "merge-base",
+    "merge-tree",
+    "mktree",
+    "push",
+    "read-tree",
+    "remote",
+    "reset",
+    "restore",
+    "rev-list",
+    "rev-parse",
+    "status",
+    "update-index",
+    "update-ref",
+    "worktree",
+    "write-tree",
+])
+
+
+@contextlib.contextmanager
+def observe_timeouts(sink: Callable[[GitTimeout], None]) -> Iterator[None]:
+    token = _timeout_sink.set(sink)
+    try:
+        yield
+    finally:
+        _timeout_sink.reset(token)
+
+
+def _operation(args: tuple[str, ...]) -> str:
+    # Skip catalog Git's leading configuration pairs, never search paths or remote arguments.
+    while args[:1] == ("-c",):
+        args = args[2:]
+    if args[:1] == ("--literal-pathspecs",):
+        args = args[1:]
+    return args[0] if args and args[0] in _OPERATIONS else "other"
+
+
 def run_catalog_git(
     cwd: Path,
     *args: str,
@@ -106,11 +166,7 @@ def run_catalog_git(
             tail = [f"--pathspec-from-file={spec_file}", "--pathspec-file-nul"]
         argv = (git, "-C", str(cwd), *options, *args, *tail)
         try:
-            completed = subprocess.run(argv, capture_output=True, check=False, env=env, input=input, timeout=timeout)
-        except subprocess.TimeoutExpired as error:
-            stderr = error.stderr if isinstance(error.stderr, bytes) else b""
-            stdout = error.stdout if isinstance(error.stdout, bytes) else b""
-            raise GitProcessError(argv, stderr, None, uncertain=mutation, stdout=stdout, timed_out=True) from error
+            completed = _execute(argv, env, input, timeout, mutation, args)
         except OSError as error:
             raise GitProcessError(argv, str(error).encode(), None) from error
         if completed.returncode not in returncodes:
@@ -125,6 +181,59 @@ def run_catalog_git(
     finally:
         if spec_file is not None:
             Path(spec_file).unlink()
+
+
+def _execute(
+    argv: tuple[str, ...],
+    env: Mapping[str, str],
+    payload: bytes | None,
+    timeout: float,
+    mutation: bool,
+    args: tuple[str, ...],
+) -> GitOutput:
+    started = time.monotonic()
+    with subprocess.Popen(
+        argv,
+        env=env,
+        stdin=subprocess.PIPE if payload is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as child:
+        try:
+            try:
+                stdout, stderr = child.communicate(payload, timeout=timeout)
+            except subprocess.TimeoutExpired as error:
+                forced = False
+                if child.poll() is None:
+                    child.terminate()
+                try:
+                    stdout, stderr = child.communicate(timeout=2.0)
+                except subprocess.TimeoutExpired as last:
+                    # A descendant can keep the pipes open even after Git exits.
+                    if child.poll() is None:
+                        child.kill()
+                        forced = True
+                    child.wait()
+                    # A timeout in wait() after EOF omits the buffers from TimeoutExpired.
+                    # Only finish communicate when no descendant can still hold either pipe open.
+                    if (
+                        child.stdout is not None
+                        and child.stdout.closed
+                        and child.stderr is not None
+                        and child.stderr.closed
+                    ):
+                        stdout, stderr = child.communicate()
+                    else:
+                        stdout, stderr = last.output or error.output or b"", last.stderr or error.stderr or b""
+                sink = _timeout_sink.get()
+                if sink is not None:
+                    sink(GitTimeout(_operation(args), timeout, time.monotonic() - started, forced))
+                raise GitProcessError(argv, stderr, None, uncertain=mutation, stdout=stdout, timed_out=True) from error
+            return GitOutput(child.returncode, stdout, stderr)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
 
 def _text(output: GitOutput) -> str:
@@ -934,7 +1043,13 @@ def ignored_files(catalog: Path, *, git: str = "git", timeout: float = 30.0) -> 
 
 def operation_in_progress(admin_dir: Path) -> str | None:
     """The name of an unfinished Git operation in a worktree's administrative directory, if any."""
-    return next((name for name in _IN_PROGRESS if os.path.lexists(admin_dir / name)), None)
+    for name in _IN_PROGRESS:
+        try:
+            os.lstat(admin_dir / name)
+        except FileNotFoundError:
+            continue
+        return name
+    return None
 
 
 @dataclass(frozen=True)
