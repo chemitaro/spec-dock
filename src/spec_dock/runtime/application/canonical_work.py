@@ -147,7 +147,7 @@ class ReadinessRefused(StartPrecondition):
 
 
 def canonical_worktree_rows(
-    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float, migrated_only: bool = False
+    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float, for_start: bool = False
 ) -> tuple[WorktreeSelection, ...]:
     """One row per worktree of this clone, each selection read against the canonical Scope views."""
     seen: set[object] = set()
@@ -166,16 +166,19 @@ def canonical_worktree_rows(
             identity = other.worktree_identity
             if other.clone_identity != context.clone_identity:
                 raise ValueError("worktree common directory identity mismatch")
-            if migrated_only and other.workspace["schema_version"] == NOT_MIGRATED_WORKSPACE_SCHEMA:
-                continue
             if other.worktree_identity in seen:
                 continue
             seen.add(other.worktree_identity)
             with WorkTargetStore(other.root) as store:
                 direct = store.read()
-            rows.append(
-                WorktreeSelection(str(entry.path), read_selection(other, views, stored=direct), views, identity, entry)
+            selection = read_selection(
+                other,
+                views,
+                stored=direct,
+                ignore_identity_mismatch=for_start
+                and (other.workspace or {}).get("schema_version") == NOT_MIGRATED_WORKSPACE_SCHEMA,
             )
+            rows.append(WorktreeSelection(str(entry.path), selection, views, identity, entry))
         except (OSError, ValueError, RuntimeError) as error:
             rows.append(
                 WorktreeSelection(
@@ -199,7 +202,7 @@ def canonical_worktree_rows(
 def _check_selection(
     context: ProjectContext, views: tuple[ScopeView, ...], target: ScopeView, *, timeout: float
 ) -> tuple[SelectionObservation, tuple[WorktreeSelection, ...]]:
-    rows = canonical_worktree_rows(context, views, timeout=timeout, migrated_only=True)
+    rows = canonical_worktree_rows(context, views, timeout=timeout, for_start=True)
     check_inventory(context, rows, target)
     return read_selection(context, views), rows
 
