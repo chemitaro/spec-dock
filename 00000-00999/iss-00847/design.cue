@@ -16,6 +16,6 @@ design: {
     実行中の比較は全て完全一致を維持する。canonical_work と canonical_workspace の同一 clone・重複排除、start_plan と work_start の行判定・再観測、canonical_pause、canonical_branches、branch_operations、direct_worktrees の削除対象・再検査、direct_bootstrap、direct_static_update、direct_installation、direct_artifact、DirectoryIdentity.verify、start_lock を含む。保存 UUID で現在の fd や handle の交換を許さない。
     """}
  "D-04": {title: "旧記録は対象を確認して解除する", satisfies: ["R-03","F-01","F-02"], text: """
-    提供後に対象 root ごとに Scope・branch と作業者の停止を確認し控える。旧版なら installation update --target ROOT --dry-run の差分を確認し、許可された対象だけ同 --yes で版を揃える。変更競合時は止める。active clear --project ROOT --all --dry-run --json で観測対象を確認し、同 --yes（--dry-run を外す）でその root の選択を解除。--expect-current や --from は使わない。安全に観測できないものは残す。全不一致を解消後、必要な選択を work start ID --branch NAME で復元する。解除は in-progress を外さないので、再開警告時は他端末の作業を確認する。
+    提供後に対象 root ごとに Scope・branch と作業者の停止を確認し控える。旧版なら installation update --target ROOT --dry-run の差分を確認し、許可された対象だけ installation update --target ROOT --backup-dir ABS --yes で静的資産の版を揃える。ABS は全 worktree・Git 管理領域・インストール環境外にある既存の親の下で対象ごとに未使用の絶対パス。変更競合や未知の資産があれば止める。active clear --project ROOT --all --dry-run --json で観測対象を確認し、同 --yes（--dry-run を外す）でその root の選択を解除。--expect-current や --from は使わない。安全に観測できないものは残す。解除で empty を確認すれば障害記録の復旧は完了。全不一致を解消すれば、版の合う clean な別の作業先で開始できる。静的更新は追跡ファイルに未コミット差分を残す。元の branch で再開する場合だけ、別途その管理者が承認された通常の変更手順で静的更新だけをその branch にコミットするか、更新済みの先端を取り込む。自動コミットは禁止。許可がなければ選択を空のまま残す。先端の版印と CLI の一致、git status --porcelain が空、対象の他の開始条件を確認してから work start ID --branch NAME で復元する。解除は in-progress を外さないので、再開警告時は他端末の作業を確認する。
     """}
 }

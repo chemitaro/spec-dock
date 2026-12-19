@@ -37,9 +37,10 @@ UUID を取得できない Linux の環境では従来の番号と inode を照�
 
 旧記録には UUID がありません。新版の提供後、対象ごとに作業の停止を確認し、Scope と branch を控えます。ROOT は該当する作業ディレクトリです。
 
-1. 版が古ければ `spec-dock installation update --target ROOT --dry-run` で差分を確認し、許可された範囲で版を揃えます。
+1. 版が古ければ `spec-dock installation update --target ROOT --dry-run` で差分を確認し、許可された対象だけ `spec-dock installation update --target ROOT --backup-dir ABS --yes` を実行します。ABS は全作業ツリー、Git 管理領域、インストール環境の外にある既存の親の下の未使用の絶対パスです。競合時は中止します。
 2. `spec-dock active clear --project ROOT --all --dry-run --json` で解除対象を確認します。対象が正しければ `--dry-run` を `--yes` に替えます。その場所の選択が外れます。作業ファイルと GitHub の作業中表示は残ります。
-3. 不一致をすべて解消したら、元の場所で `spec-dock work start ID --branch NAME` を使って再開します。他の端末で作業中の可能性があれば先に確認します。
+3. 各対象で選択が空になれば解除は完了です。版の合う、変更のない別の場所で作業を始められます。
+4. 元の場所には更新の差分が残ります。元の branch で再開する場合は、管理者が別途承認された手順で静的更新だけをコミットするか、更新済みの先端を取り込みます。許可がないときは解除で止めます。先端の版が CLI と一致し、`git status --porcelain` が空になったら、 `spec-dock work start ID --branch NAME` を使って再開します。他の端末で作業中の可能性があれば先に確認します。
 
 </script>
 <script src="../../../design-system/ds.js"></script>

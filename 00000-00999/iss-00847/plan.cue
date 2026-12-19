@@ -9,7 +9,7 @@ tests: {
  "T-02": {title: "v1/v2・片側 null の往復と余分なキー・欠損・未知版・異常 UUID を表で検査。両側ごとに device のみ変化、別 inode、同番号別 UUID、取得不能を交差", verifies: ["R-01","R-02","R-03","F-01","F-02"]}
  "T-03": {title: "一時 clone の2 worktree で記録後に観測 device だけ 16777244→16777240 とし、active show、一覧、別 Scope 開始の JSON・記録のバイトと重複拒否を確認。差し替え時は開始前後の branch・記録・gh stub の書込ゼロを比較", verifies: ["R-01","R-02"]}
  "T-04": {title: "clear の確認要否、direct と canonical の source capture、publish の root 交換、lock 後の変化を注入し保存比較とライブ比較の違いを検査。複数・破損を自動削除しない", verifies: ["R-01","R-02","F-01"]}
- "T-05": {title: "隔離 fixture で旧版2種の marker と v1 を用意し、版不一致拒否→静的更新→明示解除→再選択を CLI で検証。dry-run 無変更、隣の記録・作業ファイル保持も照合", verifies: ["R-03","F-02"]}
+ "T-05": {title: "隔離 fixture で旧版2種の marker と v1 を用意し、版不一致拒否→--yes 単独拒否→外部の未使用 --backup-dir ABS と --yes で静的更新→明示解除と empty を CLI で検証。別の clean な現行版 root で開始成功、元の旧 tip では拒否、fixture 内だけ更新を commit して clean・先端版一致後に再選択成功を確認。dry-run 無変更、隣の記録・作業ファイル保持も照合", verifies: ["R-03","F-02"]}
 }
 verification: "各手順で対象 pytest の Red と Green を report.md に記録。実 repository・実 GitHub を使わない。説明資料は ds-source に再接続、差し替え、旧記録の復旧手順があることを確認。"
 rollback: "公開前は変更を戻す。導入後に旧 CLI に戻す場合、先に新版で v2 の対象を控えて明示解除し、版を揃えた環境で再選択する。"
