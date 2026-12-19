@@ -32,3 +32,13 @@
 taikyohiyou_project でも、0.9.20 で同じ停止が起きた（work start iss-02775）。古いデバイス番号の記録を持つ worktree が多数あり、エラーの details が空だったため、担当がどの記録が原因かを探すのに時間がかかった。
 
 追加の要件：止めたときのエラーの details に、原因の記録のパス（と、その worktree のパス）を出す。0.9.21 は iss-00854 を最優先で出す。
+
+## 追加 2（2026-12-19、CTO msg_b3427386a7dc）
+
+taikyohiyou_project には、移行していない worktree が1つもなかった。それでも `active clear` で無効な選択 48 件を消した後も、work start は止まったままだった。
+
+原因は、移行済みの worktree に残った v1 の記録 13 件（古いデバイス 16777244）だった。どれも Issue に spec-dock:in-progress が付いているため、`active clear` が残していた。これらを退避すると、work start が通るようになった。一覧は https://github.com/chemitaro/taikyohiyou_project/issues/2775#issuecomment-7867458328 にある。
+
+追加の要件：work start の照合では、移行の有無や作業中の札に関係なく、識別が合わない兄弟の worktree の古い記録で止めない。
+
+PR #855 の `ignore_identity_mismatch` は、移行前の worktree（schema 3）だけに限っている。この限定を外し、work start のときはすべての兄弟に適用する。外した記録は警告などで示してよい。0.9.21 に入れる。

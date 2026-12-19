@@ -11,7 +11,7 @@ schema: "specdock/v1"
 // 具体化や作業の途中で、上げても下げてもよい。正本はここだけで、ほかの場所に写さない。
 assurance: {
 	level:  "light"
-	reason: "移行前の worktree の物理識別不一致に限る修正"
+	reason: "別 worktree の物理識別不一致に限る修正"
 }
 
 // 目的と背景（任意）。
@@ -25,7 +25,7 @@ assurance: {
 // 観測できる要件。番号（R-01、R-02、…）をキーにする。
 // title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
 requirements: {
-	"R-01": {title: "work start は schema 3 の物理識別不一致だけを無視し、正常な選択と schema 4 の照合を維持する"}
+	"R-01": {title: "work start は 移行状態や作業中の札にかかわらず兄弟の物理識別不一致を無視して記録パスを警告し、自身の照合は維持する"}
 	// "R-01": {
 	// 	title: "利用者が〜できる"
 	// 	text:  "詳しい説明"

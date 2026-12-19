@@ -11,7 +11,7 @@ package spec
 // title と satisfies（満たす要件・失敗の条件の番号）が必須。
 // standard 以上では、すべての要件に、それを満たす設計が要る。
 design: {
-	"D-01": {title: "work start の照合時だけ schema 3 の物理識別不一致を未選択として扱う", satisfies: ["R-01"]}
+	"D-01": {title: "work start の照合時だけ 兄弟の物理識別不一致を未選択として扱う", satisfies: ["R-01"]}
 	// "D-01": {
 	// 	title:     "〜の部品"
 	// 	text:      "責務と interface"
