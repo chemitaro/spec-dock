@@ -6,12 +6,15 @@ body.js so the guide cannot advertise a component the detail would show as raw t
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tests.unit.infra.test_issue785_todo_answer_docs import ASSETS, EXAMPLE_HEADING, SKILL, TODO
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 LIST_HEADING = "### 本文で使える部品"
 BODY_JS = ASSETS / "dashboard/views/todos/body.js"
@@ -53,7 +56,7 @@ def closed_top_level(block: str) -> list[str]:
         elif opened := re.fullmatch(r"(:{3,})([a-z][\w-]*)(?:\s+.*)?", line):
             stack.append((opened.group(1), opened.group(2)))
         elif (closed := re.fullmatch(r"(:{3,})\s*", line)) and stack and closed.group(1) == stack[-1][0]:
-            colons, name = stack.pop()
+            _, name = stack.pop()
             if not stack:
                 names.append(name)
     return names
