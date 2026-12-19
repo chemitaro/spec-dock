@@ -36,6 +36,7 @@ from spec_dock.runtime.application.direct_worktrees import (
     resolve_native_target,
     show_native_worktree,
 )
+from spec_dock.runtime.application.worktree_observation import saved_matches
 from spec_dock.runtime.domain.canonical_content import FORMAT_FILE
 from spec_dock.runtime.domain.canonical_layout import CANONICAL_BRANCH, LINK_RELATIVE, link_state
 from spec_dock.runtime.infra.canonical_files import observe_link
@@ -185,10 +186,7 @@ def _capture_source_selection(context: ProjectContext, purpose: str) -> StoredSe
         captured = store.read()
     if captured.status not in ("empty", "selected"):
         raise ValueError(f"source direct selection cannot be captured for {purpose}")
-    if captured.record is not None and (captured.record.clone_identity, captured.record.worktree_identity) != (
-        context.clone_identity,
-        context.worktree_identity,
-    ):
+    if captured.record is not None and not saved_matches(context, captured.record):
         raise ValueError("source direct selection physical identity mismatch")
     return captured
 
