@@ -634,7 +634,7 @@ def test_answer_notification_wheel(tmp_path: Path, wheels: tuple[Path, Path]) ->
             "--type",
             "handoff",
             "--subject",
-            "SpecDock に回答があります",
+            "【SpecDock Dashboard】本人の回答を中継しました",
             "--body",
-            f"{MAIN} {key} の最新の回答を確認してください。 {base}/r/{MAIN}/todos/{key}",
+            f"SpecDock Dashboard が本人の回答を中継しました。{MAIN} {key} の最新の回答を確認してください。 {base}/r/{MAIN}/todos/{key}",
         ]

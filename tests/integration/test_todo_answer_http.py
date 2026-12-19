@@ -430,7 +430,7 @@ with open({str(log)!r}, "a") as stream:
         assert "secret" not in str(argv)
         assert (
             argv[-1]
-            == f"github.com/example/repo {key} の最新の回答を確認してください。 http://127.0.0.1:{server.port}/r/github.com/example/repo/todos/{key}"
+            == f"SpecDock Dashboard が本人の回答を中継しました。github.com/example/repo {key} の最新の回答を確認してください。 http://127.0.0.1:{server.port}/r/github.com/example/repo/todos/{key}"
         )
 
 
