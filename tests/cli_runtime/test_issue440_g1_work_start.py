@@ -22,6 +22,7 @@ from tests.support.canonical_repo import add_worktree, git
 from tests.support.legacy_contracts_g1 import (
     chain_world,
     commit,
+    older_checkout,
     raw,
     records,
     run_err,
@@ -855,3 +856,149 @@ def test_new_start_requires_explicit_base_from_attached_or_detached_head(
         record = _targets(world) / f"target-{result['data']['selection_token']}.json"
         assert json.loads(record.read_bytes())["github_ref"] == f"gh:example/repo#{number}"
         assert not (world.main / ".git/spec-dock").exists()
+
+
+def test_reconnected_volume(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.infra.identity import DirectoryIdentity
+
+    volume = "12345678-1234-1234-1234-123456789abc"
+    monkeypatch.setattr(DirectoryIdentity, "volume_uuid", lambda self: volume)
+    code, result = world.run("work", "start", "iss-00003", "--branch", "main")
+    assert code == 0, result
+    (record,) = records(world.main)
+    payload = json.loads(record.read_bytes())
+    for side in ("clone", "worktree"):
+        assert payload[side + "_volume_uuid"] == volume
+        payload[side + "_identity"]["device"] = "16777244"
+    record.write_text(json.dumps(payload))
+    before = record.read_bytes()
+    assert world.run("active", "show")[1]["data"]["selection"]["status"] == "selected"
+    assert record.read_bytes() == before
+    assert world.run("worktree", "list")[0] == 0
+    linked = world.worktree("reconnected")
+    assert world.run("work", "start", "iss-00003", "--base", "HEAD", checkout=linked)[0] == 3
+    code, result = world.run("work", "start", "iss-00004", "--branch", "reconnected", checkout=linked)
+    assert code == 0, result
+    assert record.read_bytes() == before
+    writes = world.writes()
+    volume = "22345678-1234-1234-1234-123456789abc"
+    assert world.run("active", "show")[1]["data"]["selection"]["status"] == "invalid"
+    assert world.run("work", "start", "iss-00004", "--base", "HEAD", "--switch-active")[0] == 3
+    assert record.read_bytes() == before
+    assert world.writes() == writes
+
+
+@pytest.mark.parametrize("version", ["0.9.18", "0.9.19"])
+def test_old_clear(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    import spec_dock
+
+    monkeypatch.setattr(spec_dock, "__version__", "0.9.20")
+    marker = world.main / "spec-dock/system/spec-dock-version"
+    marker.write_text(version + "\n")
+    record = select_record(world, "iss-00003", 3)
+    payload = json.loads(record.read_bytes())
+    payload["clone_identity"]["device"] = "999999"
+    record.write_text(json.dumps(payload))
+    before = record.read_bytes()
+    tracked = git(world.main, "diff", "HEAD")
+    index = git(world.main, "ls-files", "--stage")
+    for args in [("--all",), ("--from", "iss-00003", "--yes"), ("--all", "--yes", "--expect-current", "iss-00003")]:
+        assert world.run("active", "clear", *args)[0] == 3
+        assert record.read_bytes() == before
+    for flag in ("--dry-run", "--yes"):
+        code, result = world.run("active", "clear", "--all", flag)
+        assert code == 0, result
+        assert git(world.main, "diff", "HEAD") == tracked and git(world.main, "ls-files", "--stage") == index
+        assert not world.writes()
+        assert result["warnings"][0]["details"]["actual"] == version
+        assert result["warnings"][0]["details"]["expected"] == "0.9.20"
+        assert result["warnings"][0]["details"]["relation"] == "checkout_older"
+        assert [e["kind"] for e in result["effects"]] == ["selection.clear"]
+        if flag == "--dry-run":
+            assert record.read_bytes() == before
+        else:
+            assert result["data"]["selection"]["status"] == "empty"
+            assert not record.exists()
+        assert marker.read_text() == version + "\n"
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "valid",
+        "stale",
+        "unknown",
+        "corrupt",
+        "tracked",
+        "unignored",
+        "unavailable",
+        "empty",
+        "multiple",
+        "partial",
+        "uuid",
+    ],
+)
+def test_older_recovery_boundary(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+    from spec_dock.runtime.infra.identity import DirectoryIdentity
+    from spec_dock.runtime.infra.work_target_store import WorkTargetStore
+
+    older_checkout(world.main)
+    record = select_record(world, "iss-00003", 3)
+    original = record.read_bytes()
+    payload = json.loads(original)
+    payload["worktree_identity"]["device"] = "999999"
+    record.write_text(json.dumps(payload))
+    other = record.with_name("target-" + "b" * 32 + ".json")
+    other.write_bytes(record.read_bytes())
+    if kind == "valid":
+        other.write_bytes(original)
+    elif kind == "stale":
+        payload["github_ref"] = "gh:example/repo#42"
+        other.write_text(json.dumps(payload))
+    elif kind == "unknown":
+        other.rename(other.with_name("unknown"))
+    elif kind == "corrupt":
+        other.write_bytes(b"{")
+    elif kind == "tracked":
+        git(world.main, "add", "-f", str(other))
+    elif kind == "unignored":
+        (world.main / "spec-dock/.gitignore").write_text("")
+    elif kind in ("unavailable", "uuid"):
+        payload = json.loads(original)
+        payload.update(
+            schema_version="specdock.work-target/v2",
+            clone_volume_uuid="12345678-1234-1234-1234-123456789abc",
+            worktree_volume_uuid=None,
+        )
+        other.write_text(json.dumps(payload))
+        monkeypatch.setattr(
+            DirectoryIdentity,
+            "volume_uuid",
+            lambda self: None if kind == "unavailable" else "22345678-1234-1234-1234-123456789abc",
+        )
+    elif kind == "empty":
+        other.unlink()
+        record.unlink()
+    elif kind == "partial":
+        remove = WorkTargetStore.remove_observed
+
+        def fail_second(self, handle):
+            if len(records(world.main)) == 1:
+                raise OSError("injected")
+            return remove(self, handle)
+
+        monkeypatch.setattr(WorkTargetStore, "remove_observed", fail_second)
+    before = tree_digest(record.parent)
+    for flag in ("--dry-run", "--yes"):
+        code, result = world.run("active", "clear", "--all", flag)
+        if kind in ("multiple", "partial", "uuid"):
+            assert len(result["effects"]) == 2, result
+            if flag == "--yes":
+                assert code == (6 if kind == "partial" else 0)
+                assert len(records(world.main)) == int(kind == "partial")
+                continue
+            assert code == 0
+        else:
+            assert code == 3 and result["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH", result
+        assert tree_digest(record.parent) == before
+    assert not world.writes()

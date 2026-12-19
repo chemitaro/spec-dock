@@ -123,7 +123,7 @@
     {
       "path": "spec-dock/docs/README.md",
       "source": "spec_dock/docs/README.md",
-      "sha256": "cf1fdf07ec3687d1156aae7d41552065162949f45e61d7073a74b4acfa2e2690",
+      "sha256": "94f6b89325bab10f85c77912ee22eb373d788f6cca94d9ef2cd4a790e199d674",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -147,7 +147,8 @@
         "58319a92bb42a56d36307992303b75c3488204a801a7a387e4569e621f87c88f",
         "cb6e781a938b949c010556353a1e13a6624e85b37b19388f9974619a7699e2ee",
         "08f8a67cef4bc738ad18fcc5c846eb71bc9589d3a755ca8361a65b12d8d66631",
-        "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00"
+        "dc6bef39cc8881a4992c96575cbd9ecd601b531c62146c7184011c5c0c5e6e00",
+        "cf1fdf07ec3687d1156aae7d41552065162949f45e61d7073a74b4acfa2e2690"
       ]
     },
     {
@@ -328,7 +329,7 @@
     {
       "path": "spec-dock/docs/cli-redesign-guide.html",
       "source": "spec_dock/docs/cli-redesign-guide.html",
-      "sha256": "224f7c9fda224959e1b23c78cb51369ab792365ae6d1bfa32a262ba8137de7ef",
+      "sha256": "dc40a962a2b96f456d4a2e20db9dda40f362c0b331feb3d2bf7728d20e757cfe",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -358,7 +359,8 @@
         "beb737addd854b4649289767f80c31732672f76df3fc9388f9e14f00c2fb2a6e",
         "bef5d4052fffc559b0b3d28bb4751eb980758dcdf33d5c8849b74988292be621",
         "18008f001dcbdd6f4ee82d00ff1eb078c5ccdf3321a2419ed42555afacd6be07",
-        "365c084cc675e844f8eec6cb4921ed4c81e8ec1e8940e39a340610a8207ab998"
+        "365c084cc675e844f8eec6cb4921ed4c81e8ec1e8940e39a340610a8207ab998",
+        "224f7c9fda224959e1b23c78cb51369ab792365ae6d1bfa32a262ba8137de7ef"
       ]
     },
     {
@@ -437,7 +439,7 @@
     {
       "path": "spec-dock/docs/migration.md",
       "source": "spec_dock/docs/migration.md",
-      "sha256": "df114d5ba4bdc99b34ef59492a18d5b03913f4b5bb1846924ffcdbc2957a63bb",
+      "sha256": "a73dc7ad089f6e2357291600f85ed5fff343e5dc1d23a9cfd4fa9969f3308a76",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -475,13 +477,14 @@
         "6cbdfde9d738fafb0a8f0ccde36660bf862e2dbf3d99d0a23e0267f7d8c0bc58",
         "dca05fc1d6da5a354a052b456bf1dbe5d6809797fbfe504d0ca3da7578b49fc2",
         "0aa049ff746741cfe8050d92a643dcdf315c35829c937e9766d1be79aadecd1c",
-        "788513c2bf30c22a9aa07911c8c7cbc59ff370575814fe1262f2b3b666a1636d"
+        "788513c2bf30c22a9aa07911c8c7cbc59ff370575814fe1262f2b3b666a1636d",
+        "df114d5ba4bdc99b34ef59492a18d5b03913f4b5bb1846924ffcdbc2957a63bb"
       ]
     },
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "01cd2f92843e2a6c2e4d217d3d4912c4a29fdd3875cb4d3e98e78843a4f79cf2",
+      "sha256": "68f8dcd93cdfa4de2895744639e9dec10fd6b72cb8d6de849b1acbe75784fb9b",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -547,7 +550,11 @@
         "14bfda875a7eaac726ca63c7d215f84aa6303c151acb4058ed88b0742e361354",
         "e50190791889b6cfc26cb4f4b72a55ad8a128457dbf920556c59050af192ff1a",
         "45a24bf0c009b57e64eec7a140914f1e75e14f4fbf46aee0bb5d06cb907a1663",
-        "76080518d7241c37e89a114abaf083df0b40ae708ddd44620b8b9e76110c1ef5"
+        "76080518d7241c37e89a114abaf083df0b40ae708ddd44620b8b9e76110c1ef5",
+        "2f39fe290383df8a6c32ab3a43e1770565985d2ec8912ac998fe9eb5c68cccd2",
+        "0ce6086b0c7b1d601e7c961c6d3c1c23f4957aeca98df736e0d8abd57612175c",
+        "01cd2f92843e2a6c2e4d217d3d4912c4a29fdd3875cb4d3e98e78843a4f79cf2",
+        "a06381a995de2143c541ccf560718a3f3d259f4e957235014edab601f9d56523"
       ]
     },
     {
@@ -879,7 +886,7 @@
     {
       "path": "spec-dock/system/spec-dock-version",
       "source": "spec_dock/system/spec-dock-version",
-      "sha256": "2d7df264db9cbcf2eed4bb7b2f9e67f5a9200bb2fc670d6af87b2994cd77c49f",
+      "sha256": "b0ff722841ca019a9b454fa14e8b30d9d34d84c3f74bd818095ee1bff872fabb",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -911,7 +918,8 @@
         "38434c327552d062c85674f0be63c86d6c8f20acf1b59b0413d2be98e0047ee0",
         "9c0d5d34c06e0fa610dceaa515619f8998225d4908a76c22213753cb7c1af922",
         "0f66946b8aeb11322d90cda7f6774a9dfbc18f6cab0b9a1263735654d40cb207",
-        "7ded9c540ff6500386a3f47cdd7a992c476adff0c127e167e651fefcba187b95"
+        "7ded9c540ff6500386a3f47cdd7a992c476adff0c127e167e651fefcba187b95",
+        "2d7df264db9cbcf2eed4bb7b2f9e67f5a9200bb2fc670d6af87b2994cd77c49f"
       ]
     },
     {

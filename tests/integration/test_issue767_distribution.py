@@ -55,9 +55,9 @@ def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pyte
     assert cli("installation", "init", str(target), "--yes")[0] == 0
     (assets,) = installed.glob("lib/python*/site-packages/spec_dock/assets")
     (metadata,) = assets.parents[1].glob("spec_dock-*.dist-info/METADATA")
-    assert "Version: 0.9.19" in metadata.read_text().splitlines()
+    assert "Version: 0.9.20" in metadata.read_text().splitlines()
     marker = "spec-dock/system/spec-dock-version"
-    assert (target / marker).read_bytes() == b"0.9.19\n"
+    assert (target / marker).read_bytes() == b"0.9.20\n"
     entries = {row["path"]: row for row in json.loads((assets / "static-inventory.json").read_text())["files"]}
     for name, row in entries.items():
         content = (assets / row["source"]).read_bytes()
@@ -73,7 +73,7 @@ def test_same_version_refresh(installed: Path, tmp_path: Path, monkeypatch: pyte
         assert code == 0 and not response["warnings"]
         result = response["data"]["result"]
         assert result["target"] == str(target)
-        assert result["version_file"] == result["package_version"] == "0.9.19"
+        assert result["version_file"] == result["package_version"] == "0.9.20"
         assert result["relation"] == "match" and result["reason"] is None
         return {item["path"]: item["classification"] for item in result["assets"]}
 
