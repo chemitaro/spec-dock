@@ -15,3 +15,5 @@ ID: "iss-00861"
 ## Verification
 
 ## Residual Risks / Follow-ups
+
+- 代替コマンドの準備失敗後にヘルプと active show・scope show を実行。統括が Dashboard の PID 不変と canonical-sync の正常動作を確認し、以後は毎回3本のパス一致を必須として再開。
