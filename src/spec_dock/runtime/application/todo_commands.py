@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+import sys
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application import todo_common
@@ -113,7 +114,19 @@ def _scopes(values: Sequence[str] | None) -> list[str]:
 
 
 def _actor(namespace: argparse.Namespace) -> tuple[str, str | None]:
-    return namespace.by or "human", namespace.role
+    if namespace.by is not None:
+        return namespace.by, namespace.role
+    if not (namespace.json or namespace.non_interactive or namespace.yes):
+        try:
+            if sys.stdin is not None and not sys.stdin.closed and sys.stdin.isatty():
+                return "human", namespace.role
+        except (AttributeError, OSError, ValueError):
+            pass
+    raise _invalid(
+        "--by",
+        "には操作した者を指定してください。--by agent または --by human を付けて再実行してください。",
+        missing=True,
+    )
 
 
 def _scope_warnings(repository: TodoRepository, scope_ids: Sequence[str]) -> list[Diagnostic]:

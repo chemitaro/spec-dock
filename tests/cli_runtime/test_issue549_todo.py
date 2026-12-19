@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -1107,3 +1108,64 @@ def test_clear_answer_guards(world: WriteWorld, clock: Clock, decision: bool) ->
         blocked(*update, "--title", "変更")
         if decision:
             blocked(*update)
+
+
+@pytest.mark.parametrize("action", ["add", "update", "done", "snooze", "cancel", "reopen"])
+def test_missing_actor_rejected_before_write(world: WriteWorld, monkeypatch: pytest.MonkeyPatch, action: str) -> None:
+    from spec_dock.cli import main
+
+    task = added(world, "--title", "確認", "--by", "human")["todo"]["id"]
+    if action == "reopen":
+        assert todo(world, "done", task, "--by", "human")[0] == 0
+    args = {
+        "add": ["--title", "追加"],
+        "update": [task, "--title", "変更"],
+        "done": [task],
+        "snooze": [task, "--until", "1d"],
+        "cancel": [task, "--reason", "不要"],
+        "reopen": [task],
+    }[action]
+
+    def snapshot() -> dict[Path, bytes]:
+        return {path: path.read_bytes() for path in (world.catalog / "todos").rglob("*") if path.is_file()}
+
+    before = snapshot()
+    for flags in ([], ["--json"], ["--yes"], ["-y"], ["--non-interactive"], ["--json", "--yes", "--non-interactive"]):
+        monkeypatch.setattr(sys.stdin, "isatty", lambda tty=bool(flags): tty)
+        for dry in ([], ["--dry-run"]):
+            world.capsys.readouterr()
+            code = main(["--project", str(world.main), "todo", action, *args, *flags, *dry])
+            captured = world.capsys.readouterr()
+            assert code == 2, (flags, dry, captured)
+            if "--json" in flags:
+                error = json.loads(captured.out)["error"]
+                assert error["code"] == "TODO_INVALID"
+                assert error["details"]["missing"] == ["--by"]
+                message = error["message"]
+            else:
+                assert "TODO_INVALID" in captured.err
+                message = captured.err
+            assert "--by agent" in message and "--by human" in message and "操作した者" in message
+            assert snapshot() == before
+
+
+@pytest.mark.parametrize("failure", [None, "missing", "closed", OSError, ValueError])
+def test_missing_actor_unavailable_stdin(
+    monkeypatch: pytest.MonkeyPatch, failure: str | type[Exception] | None
+) -> None:
+    from argparse import Namespace
+
+    from spec_dock.runtime.application import todo_commands
+
+    class Broken:
+        closed = failure == "closed"
+
+        def isatty(self) -> bool:
+            if isinstance(failure, type):
+                raise failure()
+            return True
+
+    stream = None if failure is None else object() if failure == "missing" else Broken()
+    monkeypatch.setattr(sys, "stdin", stream)
+    with pytest.raises(todo_commands.TodoError, match="--by"):
+        todo_commands._actor(Namespace(by=None, role=None, json=False, yes=False, non_interactive=False))
