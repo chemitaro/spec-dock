@@ -621,10 +621,10 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "dashboard service install": "No project is required. macOS (launchd) or Linux with a working systemd user manager; elsewhere DASHBOARD_SERVICE_UNSUPPORTED (exit 3) points to `spec-dock dashboard serve`. --port N is 1-65535 (default 47800). A launchctl/systemctl failure stops with DASHBOARD_SERVICE_FAILED (exit 3). Run it again to change --port or --tailscale. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "dashboard service status": "No project is required; on a PC without a service manager it reports supported=false.",
     "dashboard service uninstall": "No project is required; nothing installed is a success with removed=false. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
-    "todo add": "A schema-4 checkout whose catalog is linked (CANONICAL_NOT_LINKED otherwise). A person (--by human, the default) can create a plain todo with just --title. An agent (--by agent) also needs --role, --kind, --body or --body-file, --reply-to and --effort. For --kind decide, both humans and agents must give a non-blank body, at least two --option KEY=TEXT with distinct keys and --recommend KEY --reason TEXT with a listed key and non-blank reason (TODO_INVALID, exit 2, lists details.missing). --due takes 30m, 4h, 2d (up to 30d), YYYY-MM-DD or ISO 8601 with a zone; without it the default_due setting applies. --parent ID adds a subtask (only --title; a subtask's subtask stops with TODO_NESTING_TOO_DEEP); --item TITLE needs --kind checklist. A Scope ID not in the saved snapshot warns TODO_SCOPE_UNKNOWN; going over a limit warns TODO_LIMIT_EXCEEDED and still writes.",
+    "todo add": "A schema-4 checkout whose catalog is linked (CANONICAL_NOT_LINKED otherwise). A person (--by human) can create a plain todo with just --title. An agent (--by agent) also needs --role, --kind, --body or --body-file, --reply-to and --effort. For --kind decide, both humans and agents must give a non-blank body, at least two --option KEY=TEXT with distinct keys and --recommend KEY --reason TEXT with a listed key and non-blank reason (TODO_INVALID, exit 2, lists details.missing). --due takes 30m, 4h, 2d (up to 30d), YYYY-MM-DD or ISO 8601 with a zone; without it the default_due setting applies. --parent ID adds a subtask (only --title; a subtask's subtask stops with TODO_NESTING_TOO_DEEP); --item TITLE needs --kind checklist. A Scope ID not in the saved snapshot warns TODO_SCOPE_UNKNOWN; going over a limit warns TODO_LIMIT_EXCEEDED and still writes.",
     "todo list": "A schema-4 checkout whose catalog is linked, except with --all-repositories or --repository REPOSITORY (repeatable; implies --all-repositories), which read every catalog of this PC's registry without a checkout: a catalog that cannot be read is a row with status unreadable (TODO_REPOSITORY_UNREADABLE), a second clone a row with status duplicate (TODO_REPOSITORY_DUPLICATE), an unregistered --repository warns TODO_REPOSITORY_UNKNOWN, an unreadable registry stops with TODO_REGISTRY_UNREADABLE (exit 3) and a malformed REPOSITORY with TODO_REPOSITORY_INVALID (exit 2). --status open (the default) hides pending answers and snoozed tasks until their time; --status answered finds answers awaiting collection; --scope ID matches related or blocking Scopes. Broken records and conflict copies are warnings (TODO_RECORD_INVALID, TODO_CONFLICT_COPY) and never stop the list.",
     "todo show": "A schema-4 checkout whose catalog is linked; ID is t-xxxx or a subtask t-xxxx.N (its task is shown). REF (owner/name/t-xxxx or github.com/owner/name/t-xxxx) needs no checkout and reads the registry's catalog of that repository: TODO_REPOSITORY_UNKNOWN, TODO_REPOSITORY_UNREADABLE and TODO_REGISTRY_UNREADABLE exit 3, TODO_REPOSITORY_INVALID exits 2. TODO_NOT_FOUND, TODO_ID_AMBIGUOUS and TODO_RECORD_INVALID exit 3.",
-    "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Changing --kind alone keeps both options and recommendation. --clear-options removes both options and recommendation. --clear-recommendation removes only the recommendation and its reason. Neither can leave a decide task or invalidate a recorded choice. A pending answer blocks updates. After an answer is collected, options and recommendation cannot change. Example: spec-dock todo update ID --kind check --clear-options. Title or due changes alone do not trigger this check. For a task or subtask, --note alone adds one history entry. An update without --note or field changes returns unchanged. --dry-run previews the update without saving.",
+    "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Changing --kind alone keeps both options and recommendation. --clear-options removes both options and recommendation. --clear-recommendation removes only the recommendation and its reason. Neither can leave a decide task or invalidate a recorded choice. A pending answer blocks updates. After an answer is collected, options and recommendation cannot change. Example: spec-dock todo update ID --kind check --clear-options --by agent. Title or due changes alone do not trigger this check. For a task or subtask, --note alone adds one history entry. An update without --note or field changes returns unchanged. --dry-run previews the update without saving.",
     "todo collect": "A linked schema-4 checkout and a pending parent ID only. --expect-revision requires the 64 lowercase hex digits from todo show. A stale revision or invalid state stops with TODO_ANSWER_STALE or TODO_ANSWER_STATE. Check show, check and canonical status before recovery. Do not resend automatically.",
     "todo done": "A schema-4 checkout whose catalog is linked; after collection verify application and give --by agent --expect-collection UUID --record PATH_OR_URL; the task must be open or snoozed (TODO_STATE_INVALID). Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks; --choice must be one of the options.",
     "todo snooze": "A schema-4 checkout whose catalog is linked; only an open or snoozed task, never a subtask. --until takes the same forms as --due and must be in the future.",
@@ -708,6 +708,11 @@ _JSON_DATA_BY_ROOT = {
 
 
 def _example(leaf: str) -> str:
+    if leaf == "todo add":
+        return (
+            "spec-dock todo add --by agent --role worker --kind check --title '請求先の確認' "
+            "--body '請求先を確認してください' --reply-to 'Dashboard' --effort 10m"
+        )
     if leaf in ("experiment request", "experiment record"):
         return f"spec-dock {leaf} exp-a --stdin"
     if leaf == "experiment history":
@@ -777,6 +782,8 @@ def _example(leaf: str) -> str:
         words.append("--all")
     if leaf == "work pause":
         words.append("--yes")
+    if leaf.startswith("todo ") and any("--by" in arg.names for arg in LEAF_ARGUMENTS[leaf]):
+        words.extend(("--by", "agent"))
     return " ".join(words)
 
 
@@ -856,6 +863,12 @@ def _help_spec(leaf: str) -> HelpSpec:
     if leaf == "scope delete":
         does_not = "Does not close or delete GitHub Issues or Git branches; only the explicitly authorized catalog directories are removed."
     preconditions = HELP_PRECONDITIONS[leaf]
+    if root == "todo" and "--by" in arguments:
+        preconditions += (
+            " Identify the caller, not the recipient: --by agent for an agent, --by human for a person."
+            " Omit --by only for human input when stdin is a terminal and none of --json, --non-interactive,"
+            " --yes (-y) is set. This also applies to --dry-run (TODO_INVALID, exit 2)."
+        )
     json_data = "help text or shell script." if leaf in {"help", "completion"} else _JSON_DATA_BY_ROOT[root]
     json_version = "specdock.cli/v2"
     if leaf == "workspace sync":

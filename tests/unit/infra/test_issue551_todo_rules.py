@@ -98,3 +98,23 @@ def test_installation_init_ships_the_skill_rules_and_todo_md(installed_static_co
     skill = (installed_static_consumer / ".agents/skills/spec-dock/SKILL.md").read_text(encoding="utf-8")
     assert SECTION in skill
     assert (installed_static_consumer / "spec-dock/docs/todo.md").is_file()
+
+
+def test_actor_examples_in_shipped_guides() -> None:
+    for source in (SKILL, DOCS / "todo.md", DOCS / "reference_cli.md"):
+        text = source.read_text(encoding="utf-8")
+        for term in (
+            "依頼先",
+            "標準入力",
+            "--non-interactive",
+            "--yes",
+            "-y",
+            "--dry-run",
+            "todo add --title",
+            "--by human --json",
+            "todo update ID --by agent --body-file",
+            "todo collect",
+            "todo list",
+            "todo show",
+        ):
+            assert term in text, (source, term)

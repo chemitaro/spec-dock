@@ -85,3 +85,23 @@ def test_dashboard_help_describes_answer_writes(capsys: pytest.CaptureFixture[st
     assert "read-only dashboard" not in help_text
     assert "parent answers" in help_text and "todos/" in help_text and "seen.json" in help_text
     assert "write the catalog" not in help_text
+
+
+def test_automation_examples_preserve_the_creator(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+    import shlex
+
+    monkeypatch.chdir(world.main)
+    (world.main / "request.md").write_text("本人への確認事項", encoding="utf-8")
+    examples = re.findall(r"`spec-dock (todo [^`]+) --json`", TODO.read_text(encoding="utf-8"))
+    add = next(line for line in examples if line.startswith("todo add --title"))
+    update = next(line for line in examples if line.startswith("todo update ID --by agent"))
+    code, payload = world.run(*shlex.split(add))
+    assert code == 0, payload
+    key = payload["data"]["result"]["todo"]["id"]
+    code, payload = world.run(*shlex.split(update.replace(" ID ", f" {key} ")))
+    assert code == 0, payload
+    record = payload["data"]["result"]["todo"]
+    assert record["origin"]["by"] == "human"
+    assert record["history"][-1]["by"] == "agent"
+    assert record["body"] == "本人への確認事項"
