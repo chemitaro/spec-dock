@@ -1166,6 +1166,76 @@ try {
       await capture("long-" + width);
     }
   }
+  if (scenario === "layout") {
+    // iss-00842 T-01 and T-02. TODO_SHOTS keeps the boxes for the before/after record.
+    const near = (a, b) => Math.abs(a - b) <= 1;
+    const record = {};
+    for (const width of [1440, 1024, 390]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
+      await go(path + "/t-0001");
+      await until("document.querySelector('figure svg') && document.querySelector('main')?.innerText.includes('末尾')", true);
+      await sleep(300);
+      const outer = await evaluate(`(()=>{
+        const box=s=>document.querySelector(s).getBoundingClientRect().toJSON();
+        return {reading:box(".td-reading"), body:box(".td-body"), panel:box(".td-panel"), frame:box(".td-body iframe"),
+          scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
+      })()`);
+      const inner = await evaluate(`(()=>{
+        const box=e=>e.getBoundingClientRect().toJSON(), main=document.querySelector("main");
+        return {main:box(main), font:parseFloat(getComputedStyle(document.documentElement).fontSize),
+          measure:getComputedStyle(document.querySelector("main>p")).maxInlineSize,
+          paragraphs:[...document.querySelectorAll("main>p")].map(box),
+          list:box(document.querySelector("main>ul")),
+          parts:[".ds-cards",".ds-compare","main>.ds-table:not(.ds-compare)","main>pre","figure"].map(s=>box(document.querySelector(s))),
+          scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
+      })()`, frame);
+      record[width] = { outer, inner };
+      if (process.env.TODO_SHOTS) writeFileSync(process.env.TODO_SHOTS + "/layout.json", JSON.stringify(record, null, 1));
+      const facts = JSON.stringify(record[width]);
+      assert(outer.scroll[0] <= outer.scroll[1] && inner.scroll[0] <= inner.scroll[1], facts);
+      assert(near(outer.body.width, outer.reading.width), facts);
+      for (const part of inner.parts) assert(near(part.width, inner.main.width) && near(part.left, inner.main.left), facts);
+      for (const p of [...inner.paragraphs, inner.list]) assert(near(p.left, inner.main.left), facts);
+      if (width === 390) {
+        assert(outer.panel.top >= outer.reading.bottom, facts);
+        // Unchanged narrow layout: no measure, paragraphs use the whole frame.
+        for (const p of inner.paragraphs) assert(near(p.width, inner.main.width), facts);
+      } else {
+        assert(outer.panel.left >= outer.reading.right, facts);
+        // The measure applies only once the frame is wider than the former 726px inner width.
+        for (const p of inner.paragraphs)
+          assert(p.width <= 46 * inner.font + 1 && (inner.main.width > 726 ? p.width < inner.main.width : near(p.width, inner.main.width)), facts);
+      }
+      if (width === 1440) {
+        assert(outer.body.width > 760, facts);
+        for (const part of inner.parts) assert(part.width > 760, facts);
+      }
+      const regions = await evaluate(`(()=>{
+        document.querySelector('figure button').click();
+        return ['main>pre','main>.ds-table:not(.ds-compare) .ds-table__scroll','.ds-diagram__canvas'].map(s=>{
+          const e=document.querySelector(s);
+          e.scrollLeft=e.scrollWidth;
+          return [e.scrollLeft,e.clientWidth,e.scrollWidth];
+        });
+      })()`, frame);
+      assert(regions.every(([x, w, total]) => x > 0 && x + w >= total - 1), JSON.stringify(regions));
+      assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth", frame));
+      assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+      if (width === 390) {
+        assert(await evaluate("Math.abs(document.querySelector('.td-dock').getBoundingClientRect().bottom-innerHeight)<1"));
+        await evaluate("document.querySelector('.td-dock button').click()");
+        assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
+        await evaluate("document.querySelector('.td-body details summary').click()");
+        assert(await evaluate("document.querySelector('.td-body details').open && document.querySelector('.td-body details pre').textContent.endsWith('末尾')"));
+      }
+    }
+    missing = "/todo-body";
+    await viewport(1440);
+    await go(path + "/t-0001?case=failed");
+    await until("document.querySelector('.td-body details[open]')&&!document.querySelector('.td-body iframe')");
+    missing = "";
+  }
   if (scenario === "diagrams") {
     await go(path + "/t-0001");
     await until("document.querySelector('main')?.innerText.includes('後の文')", true);
@@ -1255,7 +1325,7 @@ try {
     assert.deepEqual(resources.filter(url => !expected.includes(url)), []);
   }
   assert.deepEqual(errors, []);
-  if (["narrow","consumer"].includes(scenario))
+  if (["narrow","consumer","layout"].includes(scenario))
     assert(
       violations.every(
         ([rule, uri, source]) =>
@@ -1263,7 +1333,7 @@ try {
       )
     );
   else if (scenario !== "diagrams") assert.deepEqual(violations, []);
-  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer"].includes(scenario))
+  if (!["diagrams", "narrow", "recovery", "missing", "filter", "consumer", "layout"].includes(scenario))
     assert(!requests.some(([, url]) => url.includes("/vendor/plantuml")));
 } catch (e) {
   console.error(e, requests.slice(-8), errors);
