@@ -60,7 +60,11 @@ def ancestors_for(views: tuple[ScopeView, ...], target: ScopeView) -> tuple[Scop
 
 
 def read_selection(
-    context: ProjectContext, views: tuple[ScopeView, ...], *, stored: StoredSelection | None = None
+    context: ProjectContext,
+    views: tuple[ScopeView, ...],
+    *,
+    stored: StoredSelection | None = None,
+    ignore_identity_mismatch: bool = False,
 ) -> SelectionObservation:
     if stored is None:
         with WorkTargetStore(context.root) as store:
@@ -88,6 +92,8 @@ def read_selection(
         )
     try:
         if not saved_matches(context, record):
+            if ignore_identity_mismatch:
+                return SelectionObservation("empty", None, None, context.branch)
             raise ValueError("selection physical identity mismatch")
     except (OSError, ValueError) as error:
         return SelectionObservation("invalid", record, observation.handle, context.branch, reason=str(error))

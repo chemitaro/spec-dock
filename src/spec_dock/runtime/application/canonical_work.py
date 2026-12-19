@@ -36,7 +36,7 @@ from spec_dock.runtime.application.canonical_writes import (
     diagnostic_for,
     open_write_session,
 )
-from spec_dock.runtime.application.project_context import resolve_observed_context
+from spec_dock.runtime.application.project_context import NOT_MIGRATED_WORKSPACE_SCHEMA, resolve_observed_context
 from spec_dock.runtime.application.scope_check import check_scope_documents, scope_format
 from spec_dock.runtime.application.scope_completion_plan import require_descendants_settled
 from spec_dock.runtime.application.start_plan import (
@@ -147,7 +147,7 @@ class ReadinessRefused(StartPrecondition):
 
 
 def canonical_worktree_rows(
-    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float
+    context: ProjectContext, views: tuple[ScopeView, ...], *, timeout: float, for_start: bool = False
 ) -> tuple[WorktreeSelection, ...]:
     """One row per worktree of this clone, each selection read against the canonical Scope views."""
     seen: set[object] = set()
@@ -171,9 +171,14 @@ def canonical_worktree_rows(
             seen.add(other.worktree_identity)
             with WorkTargetStore(other.root) as store:
                 direct = store.read()
-            rows.append(
-                WorktreeSelection(str(entry.path), read_selection(other, views, stored=direct), views, identity, entry)
+            selection = read_selection(
+                other,
+                views,
+                stored=direct,
+                ignore_identity_mismatch=for_start
+                and (other.workspace or {}).get("schema_version") == NOT_MIGRATED_WORKSPACE_SCHEMA,
             )
+            rows.append(WorktreeSelection(str(entry.path), selection, views, identity, entry))
         except (OSError, ValueError, RuntimeError) as error:
             rows.append(
                 WorktreeSelection(
@@ -197,7 +202,7 @@ def canonical_worktree_rows(
 def _check_selection(
     context: ProjectContext, views: tuple[ScopeView, ...], target: ScopeView, *, timeout: float
 ) -> tuple[SelectionObservation, tuple[WorktreeSelection, ...]]:
-    rows = canonical_worktree_rows(context, views, timeout=timeout)
+    rows = canonical_worktree_rows(context, views, timeout=timeout, for_start=True)
     check_inventory(context, rows, target)
     return read_selection(context, views), rows
 
@@ -572,9 +577,9 @@ def start_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
                 effects.append(Effect(phase, error.effect_status, branch))
         elif isinstance(error, StartLockBusy):
             code, details, exit_code = "START_LOCK_BUSY", {}, 3
-        elif isinstance(error, ReadinessRefused):
+        elif isinstance(error, (ReadinessRefused, StartPlanError)):
             code, details, exit_code = error.code, error.details, 3
-        elif isinstance(error, (StartPrecondition, StartPlanError, StartSelectionError)):
+        elif isinstance(error, (StartPrecondition, StartSelectionError)):
             code, details, exit_code = error.code, {}, 3
         elif isinstance(error, LookupError):
             code, details, exit_code = "SCOPE_NOT_FOUND", {}, 4
