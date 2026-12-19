@@ -40,6 +40,9 @@ const state = {
     }, targets);
   },
   route: parseRoute(location.href),
+  // iss-00821: the settings and its links only in a tab of its own (never in a frame); this is no permission check
+  standalone: (() => { try { return window.top === window.self; } catch { return false; } })(),
+  hiddenCount: null, // the listing's hidden_count (null while unknown)
   repositories: [],
   orca: null, // one reader shared by every screen
   server: null, // the listing's `server` (version, restart_required)
@@ -101,6 +104,7 @@ function title() {
   const scope = state.route.scope ? `${state.route.scope} · ` : "";
   if (!repo && state.route.view === "todos") return "人のタスク · すべてのリポジトリ · SpecDock"; // iss-00554
   if (!repo && state.route.view === "allgraph") return "横断の構造 · すべてのリポジトリ · SpecDock"; // iss-00614
+  if (!repo && state.route.view === "settings") return "全体の設定 · SpecDock"; // iss-00821
   return repo ? `${scope}${module?.title ?? ""} · ${repo} · SpecDock` : "すべてのリポジトリ · SpecDock";
 }
 
@@ -120,6 +124,8 @@ function viewCtx() {
     vscode: state.server?.vscode ?? null, // iss-00709 D-06: {enabled, client, authority, problem}
     current: () => (state.moving ? null : viewCtx()),
     baseline: state.baseline, // the panels read a Scope against the same seen_id as the structure (iss-00587)
+    standalone: state.standalone && !state.route.embed, // iss-00821
+    reloadListing: () => checkServer(), // iss-00821: after a setting changed
     navigate,
     href,
   };
@@ -155,7 +161,8 @@ function render({ headerOnly = false } = {}) {
   if (headerOnly) return;
   renderNotices(noticeArea, state.data, state.error, state.server);
   const { count, total } = state.projection;
-  const filtered = !state.route.repository && count < total;
+  const settings = state.route.view === "settings";
+  const filtered = !state.route.repository && !settings && count < total;
   if (filtered) {
     const band = document.createElement("div");
     band.className = "repo-band";
@@ -177,7 +184,7 @@ function render({ headerOnly = false } = {}) {
     noticeArea.append(line);
     noticeArea.hidden = false;
   }
-  if (!state.route.repository && ((filtered && !count) || !state.loadedList)) {
+  if (!state.route.repository && !settings && ((filtered && !count) || !state.loadedList)) {
     state.view?.dispose?.();
     state.view = null;
     root.dataset.view = "";
@@ -329,7 +336,9 @@ async function checkServer() {
     const listing = await api.repositories();
     if (request !== listingRequest) return;
     const changed = state.listError || JSON.stringify(state.listing) !== JSON.stringify(listing.repositories) ||
-      state.server?.restart_required !== listing.server?.restart_required;
+      state.server?.restart_required !== listing.server?.restart_required ||
+      state.hiddenCount !== (listing.hidden_count ?? null);
+    state.hiddenCount = listing.hidden_count ?? null;
     if (!state.loadedList) bridge.setAllowedHosts(listing.server?.embed_hosts);
     state.server = listing.server ?? null;
     acceptListing(listing.repositories);
@@ -346,6 +355,7 @@ async function checkServer() {
 async function boot() {
   document.title = title(); // a `hello` answered before the first render still reports the screen's title
   if (state.route.embed) document.documentElement.dataset.embed = "1";
+  if (state.route.embed) state.standalone = false;
   document.addEventListener("click", interceptLinks);
   window.addEventListener("popstate", () => navigate(location.pathname + location.search, { push: false }));
   try {
@@ -353,6 +363,7 @@ async function boot() {
     acceptListing(listing.repositories);
     state.loadedList = true;
     state.server = listing.server ?? null;
+    state.hiddenCount = listing.hidden_count ?? null;
     bridge.setAllowedHosts(listing.server?.embed_hosts);
   } catch (error) {
     // Hosts are still unknown. Keep the load-time hello pending until the first successful listing.

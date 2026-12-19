@@ -13,11 +13,17 @@ import pytest
 
 from spec_dock.cli import main
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
+from spec_dock.runtime.infra.dashboard_store import hide_repository
+from spec_dock.runtime.infra.github_structure import GithubRepository
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, node as scope_node, snapshot
 from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import LATER, PAST, put
+
+
+def test_issue821_settings_screen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_dashboard(tmp_path, monkeypatch, 14, "issue821")
 
 
 def test_issue820_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,12 +76,21 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
             siblings = snapshot(*(scope_node(i, "issue", in_progress=True) for i in range(1, 11)))
             structure = replace(siblings, repository=key)
         write_snapshot(state, structure)
+    if case == "issue821":  # one hidden by the user's settings, two by marks (iss-00821 T-03)
+        config = tmp_path / "home" / ".config" / "spec-dock" / "config.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        hidden = {"github.com/example/repo-09": {"visible": False}}
+        config.write_text(json.dumps({"schema": "specdock.config/v1", "dashboard": {"repositories": hidden}}))
+        for index in (10, 11):
+            hide_repository(state, GithubRepository.parse(f"github.com/example/repo-{index}"), now=NOW)
     server = DashboardServer(state, port=0, probe=Probe(None))
     server.site.now = lambda: NOW
     copy = tmp_path / "other"
     shutil.copytree(state, copy)
     server.start()
     other = DashboardServer(copy, port=0, probe=Probe(None))
+    if case == "issue821":
+        other.site.user_config = tmp_path / "other-config.json"  # the other server has no settings file
     other.start()
     try:
         script = Path(__file__).parents[1] / "browser" / "repositories.mjs"
@@ -90,7 +105,7 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
                 f"http://127.0.0.1:{other.port}",
             ],
             check=True,
-            timeout=90,
+            timeout=180 if case == "issue821" else 90,
         )
     finally:
         other.stop()
