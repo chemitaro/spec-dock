@@ -1,7 +1,7 @@
 // The dashboard shell (iss-00529 D-09): routing, API reads, the top band, the 5-second refresh, the "seen"
 // record and the embedding bridge. Screens are separate modules in views/ (see views/index.js); the shell
 // calls their render(root, ctx) whenever the data or the route changes and never knows their insides.
-import { project, repositoryPreferences } from "./core/repositories.js";
+import { moveSibling, project, repositoryPreferences } from "./core/repositories.js";
 import * as api from "./core/api.js";
 import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
@@ -22,6 +22,15 @@ const noticeArea = document.getElementById("notices");
 const preferences = repositoryPreferences();
 const state = {
   listing: [],
+  reorder(order, parent, from, to) {
+    const expected = JSON.stringify(preferences.value.order);
+    const listing = state.listing;
+    const siblings = state.projection.siblings.get(parent);
+    const after = order !== null && siblings.indexOf(from) < siblings.indexOf(to);
+    const replay = order === null ? () => null :
+      saved => moveSibling(project(listing, saved), parent, from, to, after);
+    preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null, [], replay);
+  },
   choose(show, key) {
     const targets = key ? [key] : state.listing.map((row) => row.repository);
     preferences.update(({ excluded }) => {
@@ -118,6 +127,19 @@ function viewCtx() {
   return ctx;
 }
 
+// Only a catalog observation can append new siblings. Storage events only redraw.
+function acceptListing(listing) {
+  state.listing = listing;
+  const { order } = preferences.value;
+  if (order && JSON.stringify(project(listing, preferences.value).order) !== JSON.stringify(order)) {
+    preferences.update(current => {
+      if (!current.order) return null;
+      const next = project(listing, current).order;
+      return JSON.stringify(next) === JSON.stringify(current.order) ? null : { order: next };
+    });
+  }
+}
+
 function projectListing() {
   state.projection = project(state.listing, preferences.value);
   state.repositories = state.projection.selected;
@@ -138,7 +160,7 @@ function render({ headerOnly = false } = {}) {
     const band = document.createElement("div");
     band.className = "repo-band";
     band.dataset.empty = String(!count);
-    band.innerHTML = `<span>絞り込み中：${total}件のうち ${count}件を表示 · 名前順 · このブラウザーのみ</span>
+    band.innerHTML = `<span>絞り込み中：${total}件のうち ${count}件を表示 · ${state.projection.manual ? "手動順" : "名前順"} · このブラウザーのみ</span>
       <button id="repo-edit">選び直す</button><button id="repo-reset">${count ? "すべて表示" : "すべて表示に戻す"}</button>`;
     band.querySelector("#repo-reset").onclick = () => state.choose(true);
     band.querySelector("#repo-edit").onclick = () => {
@@ -310,7 +332,7 @@ async function checkServer() {
       state.server?.restart_required !== listing.server?.restart_required;
     if (!state.loadedList) bridge.setAllowedHosts(listing.server?.embed_hosts);
     state.server = listing.server ?? null;
-    state.listing = listing.repositories;
+    acceptListing(listing.repositories);
     state.loadedList = true;
     state.listError = null;
     if (changed && !state.moving) render();
@@ -328,7 +350,7 @@ async function boot() {
   window.addEventListener("popstate", () => navigate(location.pathname + location.search, { push: false }));
   try {
     const listing = await api.repositories();
-    state.listing = listing.repositories;
+    acceptListing(listing.repositories);
     state.loadedList = true;
     state.server = listing.server ?? null;
     bridge.setAllowedHosts(listing.server?.embed_hosts);

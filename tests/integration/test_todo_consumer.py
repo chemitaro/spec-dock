@@ -610,7 +610,7 @@ def test_answer_notification_wheel(tmp_path: Path, wheels: tuple[Path, Path]) ->
     stub = tmp_path / "orca"
     assert shutil.which("orca", path=c.env["PATH"]) == str(stub)
     stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$HOME/handoffs"\n')
-    parent = c.call(repo, "todo", "add", "--title", "private", "--reply-to", "bot:fixture")
+    parent = c.call(repo, "todo", "add", "--by", "human", "--title", "private", "--reply-to", "bot:fixture")
     key = parent["todo"]["id"]
     with servers(c, expect_material=False) as (base, _):
         configured = c.call(repo, "dashboard", "sender", "--set", "term_fixture")

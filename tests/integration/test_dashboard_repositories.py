@@ -12,7 +12,15 @@ from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, node as scope_node, snapshot
 from tests.support.dashboard_site import register, sample, write_snapshot
-from tests.unit.application.test_dashboard_todos import put
+from tests.unit.application.test_dashboard_todos import LATER, PAST, put
+
+
+def test_issue820_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_dashboard(tmp_path, monkeypatch, 9, "orderTasks")
+
+
+def test_issue820_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    run_dashboard(tmp_path, monkeypatch, 14, "order")
 
 
 def test_issue819_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -45,8 +53,13 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
         checkout = tmp_path / ("00/child" if index == 7 else str(index).zfill(2))
         if case == "issue819" and index in (3, 4):
             checkout = tmp_path / "00/child/third" / ("fourth" if index == 4 else "")
+        if case == "order" and index < 6:
+            name = ["a", "billing", "devices", "keyboard", "notify", "z"][index]
+            key = f"github.com/example/{name}"
+            checkout = tmp_path / ["a", "a/b", "a/d", "a/d/k", "a/n", "z"][index]
         register(state, key, checkout / "catalog")
-        put(checkout / "catalog", "t-0001", tags=["nav"])
+        due = PAST if case == "orderTasks" and index in (0, 1) else LATER
+        put(checkout / "catalog", "t-0001", due=due, tags=["nav"])
         structure = sample(key)
         if case == "issue819" and index == 4:
             siblings = snapshot(*(scope_node(i, "issue", in_progress=True) for i in range(1, 11)))

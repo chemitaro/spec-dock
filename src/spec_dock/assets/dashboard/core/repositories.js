@@ -1,11 +1,12 @@
-// Shared by cross-repository views. Persist exceptions, never a snapshot of the catalog.
+// Shared by cross-repository views. Persist exclusions and optional sibling order.
 const KEY = "specdock.repositories.v1";
 const strings = (values) => [...new Set(values.filter((key) => typeof key === "string" && key))];
 
 function normalize(value) {
   const order = Array.isArray(value?.order) ? value.order
-    .filter((row) => (row?.parent === null || typeof row?.parent === "string") && Array.isArray(row.keys))
-    .map(({ parent, keys }) => ({ parent, keys: strings(keys) })) : [];
+    .filter((row) => (row?.parent === null || (typeof row?.parent === "string" && row.parent.trim())) && Array.isArray(row.keys))
+    .map(({ parent, keys }) => ({ parent, keys: strings(keys).filter(key => key.trim() && key !== parent) }))
+    .filter(row => row.keys.length) : [];
   return { excluded: Array.isArray(value?.excluded) ? strings(value.excluded) : [], order: order.length ? order : null };
 }
 
@@ -13,6 +14,7 @@ export function repositoryPreferences() {
   const listeners = new Set();
   let prefs = normalize(null);
   let unavailable = false;
+  const pendingOrder = [];
   const pendingExcluded = new Map();
   function read() {
     try {
@@ -35,7 +37,7 @@ export function repositoryPreferences() {
     if (event.key !== KEY && event.key !== null) return;
     if (event.storageArea === window.sessionStorage) return;
     read();
-    if (!unavailable) pendingExcluded.clear();
+    if (!unavailable) { pendingExcluded.clear(); pendingOrder.length = 0; }
     notify();
   });
   return {
@@ -45,7 +47,7 @@ export function repositoryPreferences() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    update(change, targets = []) {
+    update(change, targets = [], replayOrder) {
       // A denied read hides even absent repositories. Replay only explicit choices.
       read();
       const before = new Set(prefs.excluded);
@@ -54,16 +56,32 @@ export function repositoryPreferences() {
         else before.delete(key);
       }
       const current = { ...prefs, excluded: [...before] };
-      prefs = normalize({ ...current, ...change(current) });
+      // A failed read leaves the page's choices in prefs. After a successful
+      // read replay only the operations, preserving unknown slots and groups.
+      if (!unavailable) {
+        for (const replay of pendingOrder) current.order = replay(current);
+      }
+      const patch = change(current);
+      if (!patch) {
+        prefs = current;
+        notify();
+        return;
+      }
+      prefs = normalize({ ...current, ...patch });
       if (!unavailable) {
         try {
           localStorage.setItem(KEY, JSON.stringify(prefs));
           pendingExcluded.clear();
+          pendingOrder.length = 0;
         } catch {
           unavailable = true;
         }
       }
       if (unavailable) {
+        if ("order" in patch) {
+          if (patch.order === null) pendingOrder.length = 0;
+          pendingOrder.push(replayOrder ?? (saved => change(saved)?.order ?? saved.order));
+        }
         const after = new Set(prefs.excluded);
         for (const key of targets) pendingExcluded.set(key, after.has(key));
         for (const key of before) if (!after.has(key)) pendingExcluded.set(key, false);
@@ -88,9 +106,48 @@ export function project(listing, prefs) {
     }
     return nearest;
   }
-  const tree = (visible) => listing.filter((row) => visible.has(row.repository))
+  const tree = (rows, visible) => rows.filter((row) => visible.has(row.repository))
     .map((row) => ({ ...row, parent: ancestor(row.repository, visible) }));
-  const selected = tree(keys);
-  return { all: tree(parents), selected, excluded: tree(excluded), overview: selected, keys,
+  const all = tree(listing, parents);
+  const groups = new Map();
+  for (const { parent, keys } of prefs.order || []) {
+    if (!groups.has(parent)) groups.set(parent, new Set());
+    for (const key of keys) groups.get(parent).add(key);
+  }
+  const byKey = new Map(all.map(row => [row.repository, row]));
+  for (const { repository, parent } of all) {
+    if (!groups.has(parent)) groups.set(parent, new Set());
+    groups.get(parent).add(repository);
+  }
+  const order = Array.from(groups, ([parent, set]) => ({ parent, keys: [...set] }));
+  const siblings = new Map(order.map(({parent, keys}) =>
+    [parent, keys.filter(key => byKey.get(key)?.parent === parent)]));
+  const ordered = [];
+  function visit(parent) {
+    for (const key of siblings.get(parent) || []) {
+      ordered.push(byKey.get(key));
+      visit(key);
+    }
+  }
+  visit(null);
+  const source = prefs.order ? ordered : listing;
+  const selected = tree(source, keys);
+  return { all: ordered, siblings, order, manual: !!prefs.order, selected, excluded: tree(source, excluded), overview: selected, keys,
     total: parents.size, count: keys.size };
+}
+
+// Replace only occupied slots. Missing siblings keep their position until they return.
+export function moveSibling(projection, parent, from, to, after) {
+  const live = projection.siblings.get(parent);
+  const next = [...live];
+  if (from === to || !next.includes(from) || !next.includes(to)) return null;
+  // On replay the stored order can already place from on the intended side.
+  // Resolve the insertion side on the original screen, never from that stored order.
+  after ??= next.indexOf(from) < next.indexOf(to);
+  next.splice(next.indexOf(from), 1);
+  next.splice(next.indexOf(to) + (after ? 1 : 0), 0, from);
+  const present = new Set(live);
+  let i = 0;
+  return projection.order.map(row => row.parent !== parent ? row :
+    { parent, keys: row.keys.map(key => present.has(key) ? next[i++] : key) });
 }
