@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 import secrets
 from typing import TYPE_CHECKING, Final, cast
@@ -24,8 +25,7 @@ from spec_dock.runtime.infra.dashboard_files import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from datetime import datetime
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from spec_dock.runtime.infra.github_structure import GithubRepository
@@ -95,16 +95,23 @@ def _write_marks(state_root: Path, marks: Mapping[str, object]) -> None:
     )
 
 
+def _apply_mark(state_root: Path, marks: dict[str, object], key: str, hidden: bool, now: datetime) -> bool:
+    """Set or clear one mark in `marks` (read under the held lock) and write it; False when nothing changed."""
+    if hidden == (key in marks):
+        return False
+    if hidden:
+        marks[key] = {"hidden_at": _utc(now)}
+    else:
+        del marks[key]
+    _write_marks(state_root, marks)
+    return True
+
+
 def hide_repository(state_root: Path, repository: GithubRepository, *, now: datetime, timeout: float = 10.0) -> bool:
     """Mark the repository hidden; False when it already was."""
     directory = dashboard_dir(state_root)
     with directory_lock(directory, timeout=timeout):
-        marks = _marks(directory / REPOSITORIES_FILE)
-        if repository.key in marks:
-            return False
-        marks[repository.key] = {"hidden_at": _utc(now)}
-        _write_marks(state_root, marks)
-        return True
+        return _apply_mark(state_root, _marks(directory / REPOSITORIES_FILE), repository.key, True, now)
 
 
 def show_repository(state_root: Path, repository: GithubRepository, *, timeout: float = 10.0) -> bool:
@@ -112,11 +119,32 @@ def show_repository(state_root: Path, repository: GithubRepository, *, timeout: 
     directory = dashboard_dir(state_root)
     with directory_lock(directory, timeout=timeout):
         marks = _marks(directory / REPOSITORIES_FILE)
-        if repository.key not in marks:
-            return False
-        del marks[repository.key]
-        _write_marks(state_root, marks)
-        return True
+        return _apply_mark(state_root, marks, repository.key, False, datetime.now(timezone.utc))
+
+
+def update_mark_checked(
+    state_root: Path,
+    key: str,
+    hidden: bool,
+    check: Callable[[Mapping[str, object]], None],
+    *,
+    now: datetime,
+    timeout: float = 10.0,
+) -> bool:
+    """Under the CLI's lock: re-read the marks, let `check` refuse (it raises), then set or clear the mark.
+
+    The settings screen uses it (iss-00821 D-03) so a mark changed by `dashboard hide`/`show` meanwhile is seen.
+    """
+    directory = dashboard_dir(state_root)
+    with directory_lock(directory, timeout=timeout):
+        marks = _marks(directory / REPOSITORIES_FILE)
+        check(marks)
+        return _apply_mark(state_root, marks, key, hidden, now)
+
+
+def read_marks(state_root: Path) -> dict[str, object]:
+    """The marks with their values; raises DashboardStateUnreadable."""
+    return _marks(dashboard_dir(state_root) / REPOSITORIES_FILE)
 
 
 def hidden_repositories(state_root: Path) -> frozenset[str] | None:
