@@ -12,7 +12,7 @@ ID: "iss-00854"
 
 ## Outcome
 
-案1。既存の schema 判定を使い、work start だけが schema 3 の記録を照合から外す。解除処理と work pause は変更なし。
+案1。既存の schema 判定を使い、work start だけが schema 3 の物理識別不一致を未選択として扱う。正常な選択は同一 Scope の開始を引き続き止める。解除処理と work pause は変更なし。
 
 ## Verification
 
