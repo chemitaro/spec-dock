@@ -80,6 +80,7 @@ def _write(path: Path, value: dict[str, str]) -> None:
         fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
         try:
             with os.fdopen(fd, "wb") as stream:
+                os.fchmod(fd, 0o600)
                 stream.write(json.dumps(value).encode())
                 stream.flush()
                 os.fsync(fd)

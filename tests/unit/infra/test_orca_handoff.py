@@ -8,7 +8,13 @@ from typing import TYPE_CHECKING
 import pytest
 
 from spec_dock.runtime.domain.answer_notification import target_problem, valid_sender
-from spec_dock.runtime.infra.answer_state import SENDER, configure_sender, read_sender
+from spec_dock.runtime.infra.answer_state import (
+    SENDER,
+    configure_sender,
+    notification_status,
+    read_sender,
+    record_notification,
+)
 from spec_dock.runtime.infra.orca_handoff import send
 
 if TYPE_CHECKING:
@@ -38,6 +44,18 @@ def test_handles() -> None:
     ):
         assert target_problem(value) == "unsupported"
     assert valid_sender(SESSION) and valid_sender("term_" + "x" * 128)
+
+
+def test_private_state_survives_restrictive_umask(tmp_path: Path) -> None:
+    revision = "a" * 64
+    previous = os.umask(0o277)
+    try:
+        configure_sender(tmp_path, SESSION)
+        record_notification(tmp_path, revision, "accepted")
+    finally:
+        os.umask(previous)
+    assert read_sender(tmp_path) == SESSION
+    assert notification_status(tmp_path, revision) == "accepted"
 
 
 def test_invalid_sender(tmp_path: Path) -> None:
@@ -78,7 +96,7 @@ def test_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert invoke() == "missing" and not log.exists()
     monkeypatch.setenv("PATH", str(tmp_path))
     assert invoke() == "accepted"
-    assert json.loads(log.read_text()) == [
+    expected = [
         "/",
         "orchestration",
         "send",
@@ -95,11 +113,19 @@ def test_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         "--body",
         "github.com/o/r t-0001 の最新の回答を確認してください。 " + url,
     ]
+    assert json.loads(log.read_text()) == expected
     stub.chmod(0o600)
     assert invoke() == "launch_error"
-    stub.write_text("#!/bin/sh\nexit 7\n")
+    log.unlink()
+    stub.write_text(
+        f"#!{sys.executable}\nimport sys, json, os\n"
+        f"with open({str(log)!r}, 'a') as out:\n"
+        "    print(json.dumps([os.getcwd(), *sys.argv[1:]]), file=out)\n"
+        "sys.exit(7)\n"
+    )
     stub.chmod(0o700)
     assert invoke() == "rejected"
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [expected]
     stub.write_text(f"#!/bin/sh\necho $$ > {log}\n/bin/sleep 30\n")
     assert invoke() == "timeout"
     with pytest.raises(ProcessLookupError):
