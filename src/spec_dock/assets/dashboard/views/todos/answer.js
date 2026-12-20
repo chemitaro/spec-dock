@@ -88,10 +88,8 @@ export function mountAnswer(page, ctx, doc, hooks) {
   const observer = new ResizeObserver(() => {
     if (!page.isConnected) return;
     page.style.setProperty("--dock-space", dock.offsetHeight + "px");
-    panel.style.setProperty("--panel-height", Math.max(100, page.parentElement.clientHeight - 32) + "px");
   });
   observer.observe(dock);
-  observer.observe(page.parentElement);
   const copies = [];
   let reopen = false;
   let selected = null, dirty = false, busy = false, blocked = false, disposed = false, composing = false;

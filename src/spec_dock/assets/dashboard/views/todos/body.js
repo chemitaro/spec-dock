@@ -11,11 +11,13 @@ function start(event) {
     return;
   removeEventListener("message", start);
   const [port] = event.ports;
-  port.onmessage = ({ data }) => {
+  port.onmessage = ({ data: message }) => {
     port.onmessage = null;
     try {
+      const data = message?.source;
       if (
         typeof data !== "string" ||
+        !["light", "dark"].includes(message.theme) ||
         !window.marked ||
         !getComputedStyle(document.documentElement).getPropertyValue("--ds-font-sans") ||
         !getComputedStyle(document.documentElement).getPropertyValue("--todo-body-ready") ||
@@ -23,6 +25,7 @@ function start(event) {
       ) {
         throw Error("missing dependency");
       }
+      document.documentElement.dataset.theme = message.theme; // ds.css follows data-theme only
       const main = document.querySelector("main");
       marked.use({ gfm: true, breaks: true, extensions: [container], tokenizer: linkTokenizer });
       main.className = "ds-flow";
@@ -30,6 +33,9 @@ function start(event) {
       if (front) add(main, "pre", "", front[0]);
       markdown(main, front ? data.slice(front[0].length) : data);
       port.postMessage("rendered");
+      port.onmessage = ({ data: change }) => {
+        if (["light", "dark"].includes(change?.theme)) document.documentElement.dataset.theme = change.theme;
+      };
       drawDiagrams();
       new ResizeObserver(() => port.postMessage(main.getBoundingClientRect().height)).observe(main);
     } catch {

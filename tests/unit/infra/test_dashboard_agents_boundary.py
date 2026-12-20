@@ -42,7 +42,8 @@ def test_post_message_is_limited_to_embed_routing_and_isolated_todo_body() -> No
     assert len(found) - len(windows) == 3  # the pool's request, the worker's answer and its failure
     # Only the fixed handshake addresses an opaque window. The body travels over a private port.
     windows.remove(("views/todos/frame.js", 'frame.contentWindow.postMessage("todo-body", "*", [port2]);'))
-    windows.remove(("views/todos/frame.js", "port1.postMessage(source);"))
+    windows.remove(("views/todos/frame.js", "port1.postMessage({ source, theme });"))
+    windows.remove(("views/todos/frame.js", "port1.postMessage({ theme: next });"))
     for payload in ('"ready"', '"rendered"', '"failed"'):
         windows.remove(("views/todos/body.js", f"port.postMessage({payload});"))
     windows.remove((
