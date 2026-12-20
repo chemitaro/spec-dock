@@ -1333,11 +1333,12 @@ try {
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
       await go(path + "/t-0001");
       await until("document.documentElement.dataset.theme==='dark' && document.querySelector('main')?.innerText.includes('末尾')", true);
-      const ground = await evaluate("getComputedStyle(document.querySelector('[data-view=todos]')||document.body).getPropertyValue('--ds-bg').trim()");
-      const colors = await evaluate(`[getComputedStyle(document.documentElement).getPropertyValue('--ds-bg').trim(),
+      const ground = await evaluate("[getComputedStyle(document.querySelector('[data-view=todos]')||document.body).getPropertyValue('--ds-bg').trim(), getComputedStyle(document.documentElement).backgroundColor]");
+      const colors = await evaluate(`[getComputedStyle(document.documentElement).backgroundColor,
         getComputedStyle(document.querySelector('main>p')).color, getComputedStyle(document.documentElement).colorScheme,
         document.documentElement.scrollWidth<=document.documentElement.clientWidth]`, frame);
-      assert(colors[0] === ground && colors[2] === "dark" && colors[3], JSON.stringify([ground, colors]));
+      // The painted ground of the body equals the shell's dark ground.
+      assert(colors[0] === ground[1] && colors[2] === "dark" && colors[3], JSON.stringify([ground, colors]));
       const [r, g, b] = colors[1].match(/\d+/g).map(Number);
       assert(r + g + b > 600, colors[1]);
       assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));

@@ -115,7 +115,7 @@
   & .td-answer label { font-weight: 700; }
   & .td-answer textarea { resize: vertical; width: 100%; min-height: 110px; padding: 10px; font: inherit; font-size: 16px; background: var(--ds-bg); color: inherit; border: 1px solid var(--ds-border); border-radius: 8px; }
   & .td-answer small { color: var(--ds-muted); line-height: 1.6; }
-  & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: white; border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
+  & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: var(--ds-on-accent); border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
   & .td-answer button:disabled { cursor: default; opacity: .55; }
   & .td-compare pre, & .td-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   & .td-dock { display: none; }
