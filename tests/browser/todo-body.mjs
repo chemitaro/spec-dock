@@ -452,21 +452,17 @@ try {
     assert.equal(await evaluate("document.querySelectorAll('textarea').length"), 1);
     await until("document.querySelector('.td-body iframe')?.getBoundingClientRect().height>1200");
     await evaluate("window.reading=document.querySelector('.td-body iframe')");
-    if (width === 1440) {
-      assert(await evaluate(`(()=>{
-        const panel=document.querySelector(".td-panel"), main=document.querySelector("#view");
-        main.scrollTop=500;
-        const rect=panel.getBoundingClientRect();
-        main.scrollTop=800;
-        return Math.abs(rect.top-panel.getBoundingClientRect().top)<1 && rect.bottom<=main.getBoundingClientRect().bottom &&
-          rect.left>=document.querySelector(".td-body").getBoundingClientRect().right;
-      })()`), "answer panel must stay visible beside long body");
-    }
-    if (width === 390) {
-      assert(await evaluate("Math.abs(document.querySelector('.td-dock').getBoundingClientRect().bottom-innerHeight)<1"));
-      await evaluate("document.querySelector('.td-dock button').click()");
-      assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
-    }
+    // The body reads at full width without a frame; the answer form follows it at every width (2026-12-20).
+    assert(await evaluate(`(()=>{
+      const body=document.querySelector(".td-body"), frame=body.querySelector("iframe"), panel=document.querySelector(".td-panel");
+      const cover=document.querySelector(".td-cover").getBoundingClientRect(), style=getComputedStyle(body);
+      const b=body.getBoundingClientRect(), p=panel.getBoundingClientRect(), f=frame.getBoundingClientRect();
+      return style.borderTopWidth==="0px" && style.paddingLeft==="0px" && Math.abs(b.width-cover.width)<1 &&
+        Math.abs(f.width-b.width)<1 && p.top>=b.bottom && Math.abs(p.width-b.width)<1;
+    })()`), "answer panel must follow the full-width body");
+    assert(await evaluate("Math.abs(document.querySelector('.td-dock').getBoundingClientRect().bottom-innerHeight)<1"));
+    await evaluate("document.querySelector('.td-dock button').click()");
+    assert(await evaluate("document.activeElement.matches('textarea') && !document.querySelector('.td-dock').offsetHeight"));
     assert(await evaluate(`(()=>{
       const input=document.querySelector("textarea"), choices=document.querySelectorAll(".td-options button");
       input.value=" メモ\\n\\n";
@@ -1277,11 +1273,12 @@ try {
       const outer = await evaluate(`(()=>{
         const box=s=>document.querySelector(s).getBoundingClientRect().toJSON();
         return {reading:box(".td-reading"), body:box(".td-body"), panel:box(".td-panel"), frame:box(".td-body iframe"),
+          border:getComputedStyle(document.querySelector(".td-body")).borderTopWidth,
           scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
       })()`);
       const inner = await evaluate(`(()=>{
         const box=e=>e.getBoundingClientRect().toJSON(), main=document.querySelector("main");
-        return {main:box(main), font:parseFloat(getComputedStyle(document.documentElement).fontSize),
+        return {main:box(main), font:parseFloat(getComputedStyle(document.documentElement).fontSize), theme:document.documentElement.dataset.theme,
           measure:getComputedStyle(document.querySelector("main>p")).maxInlineSize,
           paragraphs:[...document.querySelectorAll("main>p")].map(box),
           list:box(document.querySelector("main>ul")),
@@ -1295,12 +1292,14 @@ try {
       assert(near(outer.body.width, outer.reading.width), facts);
       for (const part of inner.parts) assert(near(part.width, inner.main.width) && near(part.left, inner.main.left), facts);
       for (const p of [...inner.paragraphs, inner.list]) assert(near(p.left, inner.main.left), facts);
+      // The body has no frame of its own, and reads in the light scheme the shell uses.
+      assert(outer.border === "0px" && near(outer.frame.width, outer.body.width) && inner.theme === "light", facts);
+      // The answer form follows the body at every width (2026-12-20).
+      assert(outer.panel.top >= outer.reading.bottom && near(outer.panel.width, outer.reading.width), facts);
       if (width === 390) {
-        assert(outer.panel.top >= outer.reading.bottom, facts);
         // Unchanged narrow layout: no measure, paragraphs use the whole frame.
         for (const p of inner.paragraphs) assert(near(p.width, inner.main.width), facts);
       } else {
-        assert(outer.panel.left >= outer.reading.right, facts);
         // The measure applies only once the frame is wider than the former 726px inner width.
         for (const p of inner.paragraphs)
           assert(p.width <= 46 * inner.font + 1 && (inner.main.width > 726 ? p.width < inner.main.width : near(p.width, inner.main.width)), facts);
@@ -1328,6 +1327,27 @@ try {
         assert(await evaluate("document.querySelector('.td-body details').open && document.querySelector('.td-body details pre').textContent.endsWith('末尾')"));
       }
     }
+    // The body follows the shell's scheme: dark text on the dark ground, and a scheme change redraws it.
+    for (const width of [390, 1440]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
+      await go(path + "/t-0001");
+      await until("document.documentElement.dataset.theme==='dark' && document.querySelector('main')?.innerText.includes('末尾')", true);
+      const ground = await evaluate("[getComputedStyle(document.querySelector('[data-view=todos]')||document.body).getPropertyValue('--ds-bg').trim(), getComputedStyle(document.documentElement).backgroundColor]");
+      const colors = await evaluate(`[getComputedStyle(document.documentElement).backgroundColor,
+        getComputedStyle(document.querySelector('main>p')).color, getComputedStyle(document.documentElement).colorScheme,
+        document.documentElement.scrollWidth<=document.documentElement.clientWidth]`, frame);
+      // The painted ground of the body equals the shell's dark ground.
+      assert(colors[0] === ground[1] && colors[2] === "dark" && colors[3], JSON.stringify([ground, colors]));
+      const [r, g, b] = colors[1].match(/\d+/g).map(Number);
+      assert(r + g + b > 600, colors[1]);
+      assert(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+    }
+    // A scheme change recolours the same frame and keeps the answer form (its draft) in place.
+    await evaluate("window.reading=document.querySelector('.td-body iframe');window.form=document.querySelector('.td-panel textarea')");
+    await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    await until("document.documentElement.dataset.theme==='light' && document.querySelector('main')?.innerText.includes('末尾')", true);
+    assert(await evaluate("window.reading===document.querySelector('.td-body iframe') && window.form===document.querySelector('.td-panel textarea')"));
     missing = "/todo-body";
     await viewport(1440);
     await go(path + "/t-0001?case=failed");

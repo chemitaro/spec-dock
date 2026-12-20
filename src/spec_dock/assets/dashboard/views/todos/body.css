@@ -5,8 +5,9 @@ main > :first-child { margin-top: 0; }
 main > :last-child { margin-bottom: 0; }
 main p { margin-block: .75em; }
 main pre { overflow: auto; white-space: pre; }
-.ds-diagram { margin-inline: 0; background: white; }
-.ds-diagram__canvas { display: block; min-height: 0; overflow: auto; }
+.ds-diagram { margin-inline: 0; }
+/* The drawing keeps the design system's paper in both schemes (ds.css .ds-figure__frame); its source and button follow the text colours. */
+.ds-diagram__canvas { display: block; min-height: 0; overflow: auto; background: var(--ds-paper); color: #1d2433; }
 .ds-diagram__canvas.expanded svg { max-width: none; }
 .ds-diagram text { white-space: pre; }
 .ds-table__scroll table { overflow-wrap: normal; }

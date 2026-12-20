@@ -7,6 +7,7 @@ import { bindRepositoryMenu, repositoryLink, repositoryRows } from "../core/topb
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
 import { emptyState, newTabLink } from "./_shared/parts.js";
+import { themeOf } from "./_shared/orca_logic.js";
 import {
   ACTION_WORDS,
   KIND_WORDS,
@@ -428,7 +429,7 @@ function errorView(ctx) {
 }
 
 // The original and recovery path must survive a missing frame module.
-function mountBody(slot, source) {
+function mountBody(slot, source, theme) {
   const original = document.createElement("details");
   const title = document.createElement("summary");
   title.textContent = "本文の原文";
@@ -449,17 +450,24 @@ function mountBody(slot, source) {
   import("./todos/frame.js").then((module) => {
     if (released || !slot.isConnected) return;
     clearTimeout(timer);
-    dispose = module.mountBody(slot, source, original);
+    dispose = module.mountBody(slot, source, original, theme);
   }).catch(fail);
-  return () => {
+  function release() {
     released = true;
     clearTimeout(timer);
     dispose?.();
+  }
+  release.theme = (next) => {
+    theme = next;
+    dispose?.theme(next);
   };
+  return release;
 }
 
 function draw(root, ctx) {
   const detail = ctx.route.todo && S.doc ? JSON.stringify([S.key, ctx.route.path, S.doc]) : null;
+  // A theme change recolours the kept frame; it never redraws the page or the answer form.
+  S.release?.theme(themeOf(document, matchMedia));
   if (detail && detail === S.detail && root.firstElementChild === S.page) return;
   S.answer?.dispose();
   S.answer = null;
@@ -514,7 +522,7 @@ function draw(root, ctx) {
   if (slot && !keepReading) {
     S.readingKey = S.key;
     S.source = S.doc.todo.body;
-    S.release = mountBody(slot, S.source);
+    S.release = mountBody(slot, S.source, themeOf(document, matchMedia));
   } else if (!slot) {
     S.readingKey = S.source = null;
   }

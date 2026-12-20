@@ -71,7 +71,8 @@
   & .td-cover__kicker { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 700; }
   & .td-cover__title { margin: 0; font-size: clamp(1.2rem, 1.05rem + 0.9vw, 1.7rem); line-height: 1.4; font-weight: 700; overflow-wrap: anywhere; }
   & .td-cover__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; }
-  & .td-body { max-width: 760px; padding: 12px 16px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
+  /* The body reads like an explanation document: full width, no frame (the frame keeps text at its measure). */
+  & .td-body { font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; }
   & .td-body > :first-child { margin-top: 0; }
   & .td-body > :last-child { margin-bottom: 0; }
   & .td-body pre { overflow-x: auto; padding: 10px 12px; border-radius: var(--ds-radius); background: var(--ds-surface-2); font-size: 12.5px; }
@@ -114,22 +115,15 @@
   & .td-answer label { font-weight: 700; }
   & .td-answer textarea { resize: vertical; width: 100%; min-height: 110px; padding: 10px; font: inherit; font-size: 16px; background: var(--ds-bg); color: inherit; border: 1px solid var(--ds-border); border-radius: 8px; }
   & .td-answer small { color: var(--ds-muted); line-height: 1.6; }
-  & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: white; border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
+  & :is(.td-answer,.td-dock) button { background: var(--ds-accent); color: var(--ds-on-accent); border: 0; border-radius: 8px; font: inherit; font-weight: 700; min-height: 44px; padding: 8px 16px; cursor: pointer; }
   & .td-answer button:disabled { cursor: default; opacity: .55; }
   & .td-compare pre, & .td-copy pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   & .td-dock { display: none; }
 }
-@container app (width > 900px) {
-  /* iss-00842 D-01: the body frame fills the reading column; the frame keeps text at its measure. */
-  [data-view="todos"] .td-body { width: 100%; max-width: none; }
-  [data-view="todos"] .td-decision { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 24px; align-items: start; }
-  [data-view="todos"] .td-panel { position: sticky; top: 16px; max-height: var(--panel-height, calc(100dvh - 128px)); overflow-y: auto; }
-}
-@container app (max-width: 900px) {
-  [data-view="todos"] .td-panel { margin-top: 16px; }
-  [data-view="todos"] .td-page:has(.td-dock) { padding-bottom: calc(32px + var(--dock-space, 80px)); }
-  [data-view="todos"] .td-page:not(:has(.td-panel:focus-within)) .td-dock { position: fixed; display: flex; gap: 12px; align-items: center; bottom: 0; left: 0; right: 0; z-index: 4; font-size: 13px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
-}
+/* The answer form sits below the body at every width; the dock leads to it from a long body. */
+[data-view="todos"] .td-panel { margin-top: 24px; }
+[data-view="todos"] .td-page:has(.td-dock) { padding-bottom: calc(32px + var(--dock-space, 80px)); }
+[data-view="todos"] .td-page:not(:has(.td-panel:focus-within)) .td-dock { position: fixed; display: flex; gap: 12px; align-items: center; bottom: 0; left: 0; right: 0; z-index: 4; font-size: 13px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--ds-border); background: var(--ds-surface); }
 [data-view="todos"] {
   & .td-notice { margin: 0 0 12px; padding: 12px; border-left: 4px solid var(--ds-accent); background: var(--ds-accent-soft); border-radius: 6px; font-size: 14px; }
   & .td-notify { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--ds-border); border-radius: 6px; font-size: 13px; }
@@ -141,5 +135,7 @@
   & .td-answers del { color: var(--ds-muted); }
   & .td-target { color: var(--ds-accent); }
   & .td-receipt { padding-top: 10px; border-top: 2px solid #269563; font-weight: 700; }
-  & .td-jump { flex: 1; }
+}
+@container app (max-width: 900px) {
+  [data-view="todos"] .td-jump { flex: 1; }
 }
