@@ -183,7 +183,9 @@ class DashboardHttp:
             ("Content-Type", content),
             ("X-Content-Type-Options", "nosniff"),
             ("Cache-Control", cache),
-            ("Referrer-Policy", "no-referrer"),
+            # Never send a path to another site, yet keep the Origin of the dashboard's own POST: under no-referrer
+            # WebKit sends `Origin: null` and the answer admission refuses it (iss-00864).
+            ("Referrer-Policy", "same-origin"),
         ]
 
     def _json(self, status: int, payload: object) -> Response:

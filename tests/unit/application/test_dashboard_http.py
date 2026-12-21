@@ -636,7 +636,7 @@ def test_todo_body_is_a_fixed_opaque_document(env: Env, method: str) -> None:
     assert response.status == 200 and b"SECRET" not in response.body
     assert response.header("Content-Type") == "text/html; charset=utf-8"
     assert response.header("Cache-Control") == "no-store"
-    assert response.header("Referrer-Policy") == "no-referrer"
+    assert response.header("Referrer-Policy") == "same-origin"
     assert response.header("X-Content-Type-Options") == "nosniff"
     assert response.header("Access-Control-Allow-Origin") is None
     csp = response.header("Content-Security-Policy")
