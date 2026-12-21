@@ -18,7 +18,8 @@ ID: "iss-00864"
 ## Verification
 
 - 新しい試験は、直す前に Red、直した後に Green になった（WebKit 27.2 を含む 73 件）。`make lint` も通った。
-- 本番のサーバーでの確認は、導入の後にこの節へ追記する。
+- 2026-12-21：PR #865 をマージした（`5cae0bb76`、タグ `v0.9.23`）。この Mac に 0.9.23 を導入し、Dashboard は 01:05:44Z に 0.9.23 で再起動した。
+- 本番のサーバーで確かめた：応答は `Referrer-Policy: same-origin`。WebKit 27.2 で本物の `answer()` を、Tailscale の URL と loopback の両方から、存在しない ID に送ると 404 になり、受け付けを通った。`Origin: null` と別のオリジンは 403 のまま。書き込みは起きなかった。
 
 ## Residual Risks / Follow-ups
 
