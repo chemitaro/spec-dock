@@ -777,11 +777,12 @@ def test_other_worktree_stale_selection_reserves_scope_id(world: WriteWorld, tmp
     assert git(world.main, "show-ref") == before_refs
 
 
-@pytest.mark.parametrize("location", ["unmigrated", "migrated", "current"])
+@pytest.mark.parametrize("location", ["unmigrated", "migrated", "current", "same_target"])
 def test_start_after_device_change(world: WriteWorld, location: str) -> None:
     linked = world.main if location == "current" else world.worktree("linked")
     world.edit(lambda fake: fake.issue(4).labels.append("spec-dock:in-progress"))
-    record = select_record(world, "iss-00004", 4, checkout=linked)
+    number = 3 if location == "same_target" else 4
+    record = select_record(world, f"iss-{number:05d}", number, checkout=linked)
     data = json.loads(record.read_bytes())
     data["clone_identity"]["device"] = "999999"
     record.write_text(json.dumps(data))
@@ -791,7 +792,9 @@ def test_start_after_device_change(world: WriteWorld, location: str) -> None:
         declaration.write_text(json.dumps({**json.loads(declaration.read_bytes()), "schema_version": 3}))
 
     code, result = world.run("work", "start", "iss-00003", "--base", "HEAD")
-    if location != "current":
+    if location == "same_target":
+        assert code == 3 and result["error"]["code"] == "SCOPE_ALREADY_SELECTED"
+    elif location != "current":
         assert code == 0, result
         assert result["data"]["started"]
         ignored = [w for w in result["warnings"] if w["code"] == "SIBLING_SELECTION_IGNORED"]

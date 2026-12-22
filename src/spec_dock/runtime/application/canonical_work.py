@@ -151,7 +151,7 @@ def canonical_worktree_rows(
     views: tuple[ScopeView, ...],
     *,
     timeout: float,
-    for_start: bool = False,
+    target: ScopeView,
     warnings: list[Diagnostic] | None = None,
 ) -> tuple[WorktreeSelection, ...]:
     """One row per worktree of this clone, each selection read against the canonical Scope views."""
@@ -180,7 +180,12 @@ def canonical_worktree_rows(
                 other,
                 views,
                 stored=direct,
-                ignore_identity_mismatch=for_start and identity != context.worktree_identity,
+                ignore_identity_mismatch=(
+                    identity != context.worktree_identity
+                    and direct.record is not None
+                    and direct.record.scope_id != target.id
+                    and (target.github_ref is None or direct.record.github_ref != target.github_ref)
+                ),
             )
             if warnings is not None and direct.handle is not None and selection.status == "empty":
                 record_path = str(store.path / direct.handle.basename)
@@ -220,7 +225,7 @@ def _check_selection(
     timeout: float,
     warnings: list[Diagnostic] | None = None,
 ) -> tuple[SelectionObservation, tuple[WorktreeSelection, ...]]:
-    rows = canonical_worktree_rows(context, views, timeout=timeout, for_start=True, warnings=warnings)
+    rows = canonical_worktree_rows(context, views, timeout=timeout, target=target, warnings=warnings)
     check_inventory(context, rows, target)
     return read_selection(context, views), rows
 

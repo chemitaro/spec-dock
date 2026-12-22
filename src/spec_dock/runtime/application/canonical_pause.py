@@ -107,13 +107,15 @@ def pause_work(namespace: argparse.Namespace, context: ProjectContext) -> Operat
             current = _resolve_bound_context(context, root, lock, timeout=namespace.timeout)
             current.require_writer()
             session.require_same_repository(namespace.timeout)
-            rows = canonical_worktree_rows(current, session.scopes.views, timeout=namespace.timeout)
+            rows = canonical_worktree_rows(current, session.scopes.views, timeout=namespace.timeout, target=target)
             check_inventory(current, rows, target)
             _check_selection(session, captured)
             issue = _live(session, target.id)
             marked = IN_PROGRESS_LABEL in issue.labels
             # A live GET can outlast an independent change to the clone or repository.
-            latest_rows = canonical_worktree_rows(current, session.scopes.views, timeout=namespace.timeout)
+            latest_rows = canonical_worktree_rows(
+                current, session.scopes.views, timeout=namespace.timeout, target=target
+            )
             check_inventory(current, latest_rows, target)
             _verify_inventory(current, rows, latest_rows)
             session.require_same_repository(namespace.timeout)
