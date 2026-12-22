@@ -315,3 +315,29 @@ def test_other_worktree_acquires_target_during_live_read(world: WriteWorld, monk
     code, result = world.write("work", "pause", "iss-3")
     assert code == 3 and not world.writes(), result
     assert MARK in world.fake().issue(3).labels
+
+
+@pytest.mark.parametrize("location", ["unrelated", "same", "current"])
+def test_pause_with_old_device(world: WriteWorld, location: str) -> None:
+    import json
+
+    from tests.support.canonical_repo import add_worktree
+    from tests.support.legacy_contracts_g1 import records
+
+    checkout = world.main if location == "current" else add_worktree(world.main, world.tmp_path / "old", "old")
+    number = 4 if location == "unrelated" else 3
+    world.scope("issue", 4, parent=2)
+    world.select(f"iss-{number:05d}", number, checkout=checkout)
+    (path,) = records(checkout)
+    data = json.loads(path.read_bytes())
+    data["clone_identity"]["device"] = "999999"
+    path.write_text(json.dumps(data))
+    before = path.read_bytes()
+    fake = world.fake()
+    fake.issue(3).labels.append(MARK)
+    world.gh.save(fake)
+
+    code, result = world.run("work", "pause", "iss-3", "--yes")
+    assert (code == 0) == (location == "unrelated"), result
+    assert (MARK in world.fake().issue(3).labels) == (location != "unrelated")
+    assert path.read_bytes() == before
