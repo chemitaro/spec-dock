@@ -46,3 +46,4 @@ failures: {
 // constraints: ["..."]
 // decisions: ["..."]
 // questions: ["..."]
+requirements: "R-01": {title: "別 Issue の旧記録があっても休止できる", text: "現在の作業先と対象の保護を維持する", acceptance: ["別 worktree の別 Issue の物理識別不一致では休止できる", "対象の不一致ではラベルを変更しない"]}

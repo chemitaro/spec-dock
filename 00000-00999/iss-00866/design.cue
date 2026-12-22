@@ -21,3 +21,4 @@ design: {
 // 移行・互換性、リスク（任意）。
 // compatibility: "..."
 // risks: ["..."]
+design: "D-01": {title: "休止時の一覧照合", text: "ライブ取得前後に対象 ID と GitHub 参照を照合し、別作業先の別対象だけ物理識別不一致を許容する", satisfies: ["R-01"]}

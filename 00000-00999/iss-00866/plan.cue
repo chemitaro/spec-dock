@@ -39,3 +39,5 @@ tests: {
 // 	}
 // 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
 // }
+steps: "S-01": {title: "休止の再現と修正", realizes: ["R-01"], status: "todo", session: "impl"}
+tests: "T-01": {title: "旧記録と対象の保護を CLI で確認", verifies: ["R-01"]}
