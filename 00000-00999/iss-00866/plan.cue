@@ -14,7 +14,7 @@ package spec
 // すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "done", after: ["..."], session: "impl"}
 }
 
 // テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
@@ -39,5 +39,5 @@ tests: {
 // 	}
 // 	reviews: code: {role: "コードのレビュー", after: "S-01", model: "...", effort: "..."}
 // }
-steps: "S-01": {title: "休止の再現と修正", realizes: ["R-01"], status: "todo", session: "impl"}
+steps: "S-01": {title: "休止の再現と修正", realizes: ["R-01"], status: "done", session: "impl"}
 tests: "T-01": {title: "旧記録と対象の保護を CLI で確認", verifies: ["R-01"]}
