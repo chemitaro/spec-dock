@@ -492,6 +492,17 @@ iPhone などの WebKit のブラウザー（Safari、iPhone の Chrome）から
 3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.23、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。iPhone で開いていた詳細は、再起動の後に読み込み直してから送ってください。古いタブに残った下書きは、先に写してください。
 4. 0.9.22 に戻すときは展開と回答の受付を止め、回答履歴と作業中の編集を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して2件を復元します。検証済みの 0.9.22 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新しないでください。0.9.22 では WebKit からの回答が再び 403 になるので、回答は Chromium 系のブラウザーから送ってください。
 
+## 0.9.24 への更新
+
+別の作業ツリーに古いデバイス ID の選択記録が残っていても、別の Issue の作業を開始・休止できるようになります（#866、#867）。`work start` と `work pause` は、別の作業ツリーで Scope ID と GitHub 参照の両方が対象と異なる場合に限り、物理識別の不一致を読み飛ばします。現在の作業ツリー、同じ対象、読み取れない記録の保護は維持します。古い記録は書き換えません。
+
+「版を切り替える前に」に従い、凍結中または状態を確認できない先を除きます。0.9.23 から変わる静的資産は `spec-dock/docs/migration.md`、`spec-dock/system/spec-dock-version` の2件です。
+
+1. 独立した環境に検証済みの 0.9.24 の wheel を導入します。その CLI で `spec-dock installation show --project "$ROOT" --json` を確認し、許可された対象だけで `spec-dock installation update --target "$ROOT" --dry-run --json` の変更予定を照合します。
+2. `spec-dock installation update --target "$ROOT" --backup-dir "$BACKUP" --yes` で更新します。退避先は既存の親の下の未使用の絶対パスです。途中のリンクを解決した実体がすべての作業ツリー、Git 管理領域、導入したパッケージとその環境の外にあることを確認します（#807）。
+3. 差分を PR にまとめ、検査後に本体を切り替え、常駐の Dashboard を再起動します。各作業ツリーで `spec-dock --version` が 0.9.24、`installation show` の relation が `match`、再予行で変更なしと確かめて再開します。
+4. 0.9.23 に戻すときは展開を止め、作業中の編集と選択記録を保全します。退避先の `static/` と照合し、更新の PR 全体を取り消して2件を復元します。検証済みの 0.9.23 の wheel に戻し、常駐の Dashboard を再起動して版を再確認します。旧 CLI の `installation update` で逆向きに更新しないでください。別の Issue の古い記録で休止が再び止まる場合があります。
+
 ## 新規導入
 
 ```sh
