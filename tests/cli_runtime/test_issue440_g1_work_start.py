@@ -1032,3 +1032,19 @@ def test_older_recovery_boundary(world: WriteWorld, monkeypatch: pytest.MonkeyPa
             assert code == 3 and result["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH", result
         assert tree_digest(record.parent) == before
     assert not world.writes()
+
+
+@pytest.mark.parametrize("lock", [False, True])
+def test_start_rechecks_sibling_during_checkout(world: WriteWorld, tmp_path: Path, lock: bool) -> None:
+    sibling = add_worktree(world.main, tmp_path / "peer", "peer")
+    before = git(sibling, "rev-parse", "HEAD")
+    action = "worktree lock ." if lock else "commit --allow-empty -qm advance"
+    _hook(world, f"unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ngit -C {shlex.quote(str(sibling))} {action}\n")
+    code, payload = world.run("work", "start", "iss-3", "--branch", "topic", "--base", "HEAD")
+    if lock:
+        assert code == 6
+        assert payload["error"]["code"] == "WORKTREE_INVENTORY_CHANGED"
+        assert payload["error"]["details"] == {"change": "locked", "worktree": "peer"}
+    else:
+        assert git(sibling, "rev-parse", "HEAD") != before
+        assert code == 0, payload.get("error")

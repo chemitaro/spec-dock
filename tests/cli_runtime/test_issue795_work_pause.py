@@ -341,3 +341,21 @@ def test_pause_with_old_device(world: WriteWorld, location: str) -> None:
     assert (code == 0) == (location == "unrelated"), result
     assert (MARK in world.fake().issue(3).labels) == (location != "unrelated")
     assert path.read_bytes() == before
+
+
+def test_pause_allows_sibling_commit(world: WriteWorld, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.application import canonical_pause
+    from tests.support.canonical_repo import add_worktree
+
+    world.select("iss-00003", 3)
+    peer = add_worktree(world.main, tmp_path / "peer", "peer")
+    observe = canonical_pause.canonical_worktree_rows
+
+    def observe_then_commit(*args, **kwargs):
+        rows = observe(*args, **kwargs)
+        git(peer, "commit", "--allow-empty", "-qm", "advance")
+        return rows
+
+    monkeypatch.setattr(canonical_pause, "canonical_worktree_rows", observe_then_commit)
+    code, payload = world.write("work", "pause", "iss-3")
+    assert code == 0, payload

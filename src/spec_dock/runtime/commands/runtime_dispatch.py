@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 from typing import TYPE_CHECKING
 
+from spec_dock.runtime.application.worktree_inventory import InventoryChanged
 from spec_dock.runtime.cli.catalog import MUTATING_LEAF_PATHS
 from spec_dock.runtime.presentation.command_data import DiagnosticData, FamilyData
 from spec_dock.runtime.presentation.envelope import Diagnostic, OperationResult, render_json_v2, render_text
@@ -159,6 +160,10 @@ def dispatch(namespace: argparse.Namespace, cwd: Path) -> tuple[int, str, str]:
         result = failure(command, "LOCAL_TARGET_NOT_FOUND", str(error), 4)
     except LookupError as error:
         result = failure(command, "SCOPE_NOT_FOUND", str(error), 4)
+    except InventoryChanged as error:
+        result = OperationResult(
+            command, "failed", DiagnosticData(), 3, error=Diagnostic("PRECONDITION_FAILED", str(error), error.details)
+        )
     except ValueError as error:
         result = failure(command, "PRECONDITION_FAILED", str(error), 3)
     except (OSError, RuntimeError) as error:
