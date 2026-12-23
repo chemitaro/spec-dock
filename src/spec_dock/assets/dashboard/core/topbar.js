@@ -110,7 +110,7 @@ function chooserPanel() {
   panel.innerHTML = `<input type="search" id="repo-search" aria-label="名前で探す" placeholder="名前で探す">
     <div class="rp-acts"><button type="button" id="repo-all">すべて選ぶ</button><button type="button" id="repo-none">すべて外す</button><button type="button" id="repo-back">一つ前の選択に戻す</button></div>
     <div id="repo-choices"></div>
-    <p class="rp-note"><span>⠿ を動かすと並び順が変わる。選択と並び順は全画面に同じものを使う。</span><button type="button" id="repo-name-order">名前順に戻す</button></p>
+    <p class="rp-note"><span>⠿ を動かすと並び順が変わる。選択と並び順はこのページだけのもので、画面を切り替えても変わらない。</span><button type="button" id="repo-name-order">名前順に戻す</button></p>
     <a id="repo-hidden" href="${settingsPath}"></a>`;
   let state;
   let drag = null;
@@ -118,7 +118,7 @@ function chooserPanel() {
   const parentOf = (key) => state.projection.all.find((item) => item.repository === key)?.parent ?? null;
   function move(key, to) {
     const order = moveSibling(state.projection, parentOf(key), key, to);
-    if (order) state.reorder(order, parentOf(key), key, to);
+    if (order) state.reorder(order);
   }
   function drop() {
     drag?.classList.remove("dragging");

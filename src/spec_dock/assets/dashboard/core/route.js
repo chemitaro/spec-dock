@@ -2,10 +2,13 @@
 // "allgraph"), `/gantt`, `/board`, `/timeline` and `/todos`. One thing of one repository: `/r/<host>/<owner>/<name>/
 // scopes/<ID>` and `…/todos/<ID>` (`todo` is the task ID). `/r/…/scopes/<ID>` and `?embed=1` are a stable contract.
 // The settings (iss-00821): `/settings`. A repository's other paths are links of earlier versions (oldLink).
+import { withoutChoice } from "./repositories.js";
+
 const SCREENS = { graph: "allgraph", gantt: "gantt", board: "board", timeline: "timeline", todos: "todos", settings: "settings" };
 
 export function parseRoute(url) {
   const parsed = new URL(url, location.href);
+  parsed.search = withoutChoice(parsed.search); // the page's repositories are no part of a route (repositories.js)
   const parts = parsed.pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const params = parsed.searchParams;
   const embed = params.get("embed") === "1";

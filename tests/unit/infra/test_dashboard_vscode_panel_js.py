@@ -219,8 +219,9 @@ def test_intercept_links_leaves_external_protocols_to_the_browser(tmp_path: Path
     app = (DASHBOARD / "app.js").read_text(encoding="utf-8")
     body = app[app.index("function interceptLinks(event) {") :]
     body = body[: body.index("\n}\n") + 2]
+    screen = next(line for line in app.splitlines() if line.startswith("const isScreen = "))
     out = run_node(
-        f"const SOURCE = {json.dumps(body)};\n"
+        f"const SOURCE = {json.dumps(screen + chr(10) + body)};\n"
         + """
         const calls = [];
         globalThis.location = {origin: "http://127.0.0.1:8790", href: "http://127.0.0.1:8790/r/x/graph",

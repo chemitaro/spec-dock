@@ -1,13 +1,13 @@
 // The dashboard shell (iss-00529 D-09): routing, API reads, the top band, the 5-second refresh, the "seen"
 // record and the embedding bridge. Screens are separate modules in views/ (see views/index.js); the shell
 // calls their render(root, ctx) whenever the data or the route changes and never knows their insides.
-import { back, hide, moveSibling, only, project, repositoryPreferences, shortNames, show } from "./core/repositories.js";
+import { back, hide, only, project, repositoryPreferences, shortNames, show, withChoice } from "./core/repositories.js";
 import * as api from "./core/api.js";
 import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
 import { setOpen } from "./core/folds.js";
 import { range } from "./core/range.js";
-import { oldLink, parseRoute, withEmbed } from "./core/route.js";
+import { oldLink, parseRoute, settingsPath, withEmbed } from "./core/route.js";
 import { onStructure, structureOf } from "./core/store.js";
 import { TABS, renderNotices, renderTop } from "./core/topbar.js";
 import { LIVE_MS, movedAt } from "./core/ui.js";
@@ -25,26 +25,20 @@ const noticeArea = document.getElementById("notices");
 const preferences = repositoryPreferences();
 const state = {
   listing: [],
-  reorder(order, parent, from, to) {
-    const expected = JSON.stringify(preferences.value.order);
-    const listing = state.listing;
-    const siblings = state.projection.siblings.get(parent);
-    const after = order !== null && siblings.indexOf(from) < siblings.indexOf(to);
-    const replay = order === null ? () => null :
-      saved => moveSibling(project(listing, saved), parent, from, to, after);
-    preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null, [], replay);
+  reorder(order) {
+    preferences.update(() => ({ order }));
   },
-  // The selection every screen shares: show or hide one (or all), only one, and the one before the last change.
+  // The selection every screen of this page shares: show or hide one (or all), only one, and the one before the last change.
   choose(on, key) {
     const keys = key ? [key] : state.listing.map((row) => row.repository);
-    preferences.update((prefs) => (on ? show : hide)(prefs, keys), keys);
+    preferences.update((prefs) => (on ? show : hide)(prefs, keys));
   },
   only(key) {
     setOpen(key, true);
-    preferences.update((prefs) => only(prefs, state.listing, key), state.listing.map((row) => row.repository));
+    preferences.update((prefs) => only(prefs, state.listing, key));
   },
   back() {
-    preferences.update(back, state.listing.map((row) => row.repository));
+    preferences.update(back);
   },
   get canGoBack() {
     return !!preferences.value.previous;
@@ -86,13 +80,25 @@ function href(path) {
   return withEmbed(path, state.route.embed);
 }
 
+// A route never has the page's repositories; every address does. Both are joined only here.
+const address = (path) => withChoice(path, preferences.value);
+
+// Write the page's repositories into the current history entry, keeping what a screen stored with that entry.
+function syncAddress() {
+  const path = location.pathname + location.search + location.hash;
+  if (address(path) === path) return;
+  const stored = window.navigation?.currentEntry?.getState();
+  history.replaceState(history.state, "", address(path));
+  if (stored !== undefined) window.navigation.updateCurrentEntry({ state: stored });
+}
+
 // A choice a screen keeps by itself replaces the query without a new history entry (iss-00593 D-06). It is called
 // from inside a render, so it neither redraws nor tells the embedding parent. A choice made by a drawing of another
 // route (`from`, the caller's route) is not written: it must not overwrite a newer choice (FQG-001).
 function replaceParam(name, value, from) {
   if (from && from.path !== state.route.path) return state.route;
   const path = withParam(state.route.path, name, value);
-  history.replaceState(null, "", path);
+  history.replaceState(null, "", address(path));
   state.route = parseRoute(new URL(path, location.origin).href);
   return state.route;
 }
@@ -143,7 +149,7 @@ function viewCtx() {
   return ctx;
 }
 
-// Only a catalog observation can append new siblings. Storage events only redraw.
+// Only a catalog observation can append new siblings.
 function acceptListing(listing) {
   state.listing = listing;
   const { order } = preferences.value;
@@ -152,7 +158,7 @@ function acceptListing(listing) {
       if (!current.order) return null;
       const next = project(listing, current).order;
       return JSON.stringify(next) === JSON.stringify(current.order) ? null : { order: next };
-    });
+    }, { own: true });
   }
 }
 
@@ -175,7 +181,7 @@ function render({ headerOnly = false } = {}) {
   const { count, total } = state.projection;
   // The first page shows every repository's card, chosen or not; the settings list them all.
   const chosen = !state.route.repository && !["overview", "settings"].includes(state.route.view);
-  for (const warning of [state.listError, preferences.unavailable && "表示設定を保存できません。このページ内でのみ反映します。"]) {
+  for (const warning of [state.listError, preferences.unavailable && "表示設定をブラウザーに保存できません。このページのURLにだけ残ります。"]) {
     if (!warning) continue;
     const line = document.createElement("div");
     line.className = "notice";
@@ -269,17 +275,19 @@ async function refresh() {
 
 // Same-repository moves stay in this page (baseline kept, no new "seen"); another repository loads a page.
 async function navigate(path, { push = true } = {}) {
-  const target = followOldLink(parseRoute(new URL(href(path), location.origin).href));
-  if (!push && target.path !== href(path)) history.replaceState(null, "", target.path);
+  const asked = parseRoute(new URL(href(path), location.origin).href);
+  const target = followOldLink(asked);
+  if (!push && target !== asked) history.replaceState(null, "", address(target.path));
+  if (!push) syncAddress(); // an entry of the history has the repositories of its time
   if (target.path !== state.route.path && state.view?.leave?.() === false) {
-    if (!push) history.pushState(null, "", state.route.path);
+    if (!push) history.pushState(null, "", address(state.route.path));
     return;
   }
   if (target.repository !== state.route.repository || state.route.view === "settings") {
-    location.assign(target.path);
+    location.assign(address(target.path));
     return;
   }
-  if (push && target.path !== state.route.path) history.pushState(null, "", target.path);
+  if (push && target.path !== state.route.path) history.pushState(null, "", address(target.path));
   const before = state.route;
   state.route = target;
   // Another Scope or another agent: no frame of the old agent stays usable while the Scope is read (iss-00593 D-06).
@@ -307,6 +315,19 @@ function dropAgentFrames() {
   }
 }
 
+const isScreen = (url) => TABS.some(([, path]) => path === url.pathname) || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
+
+// Give a link of this dashboard the page's repositories when it is about to be used, so that a new tab, a copied
+// address and an ordinary page load start with them too. The screens build their links without knowing them.
+function carryChoice(event) {
+  const anchor = event.target.closest?.("a[href]");
+  if (!anchor) return;
+  const url = new URL(anchor.href, location.href);
+  if (url.origin !== location.origin || !(isScreen(url) || url.pathname === settingsPath)) return;
+  const path = address(url.pathname + url.search + url.hash);
+  if (anchor.getAttribute("href") !== path) anchor.setAttribute("href", path);
+}
+
 function interceptLinks(event) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const anchor = event.target.closest("a[href]");
@@ -320,8 +341,7 @@ function interceptLinks(event) {
     window.open(url.href, "_blank", "noopener");
     return;
   }
-  const screen = TABS.some(([, path]) => path === url.pathname) || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
-  if (!screen) return; // materials and other files open as ordinary pages
+  if (!isScreen(url)) return; // materials and other files open as ordinary pages
   event.preventDefault();
   navigate(url.pathname + url.search);
 }
@@ -355,6 +375,7 @@ async function boot() {
   document.title = title(); // a `hello` answered before the first render still reports the screen's title
   if (state.route.embed) document.documentElement.dataset.embed = "1";
   if (state.route.embed) state.standalone = false;
+  for (const type of ["pointerdown", "contextmenu", "click", "auxclick"]) document.addEventListener(type, carryChoice, true);
   document.addEventListener("click", interceptLinks);
   window.addEventListener("popstate", () => navigate(location.pathname + location.search, { push: false }));
   try {
@@ -372,8 +393,9 @@ async function boot() {
   const route = followOldLink(state.route);
   if (route !== state.route) {
     state.route = route;
-    history.replaceState(history.state, "", route.path);
+    history.replaceState(history.state, "", address(route.path));
   }
+  syncAddress();
   if (state.route.repository) {
     await loadRepository();
     if (state.data) {
@@ -389,13 +411,14 @@ async function boot() {
   render();
   booted = true;
   preferences.subscribe(() => {
+    syncAddress();
     if (state.moving) return;
     // Keep individual panels mounted. Task details may need a new cross-repository next item.
     render({ headerOnly: !!state.route.repository && state.route.view !== "todos" });
   });
   onStructure(() => state.moving || state.route.repository || render({ headerOnly: true })); // the search covers it now
   document.addEventListener("visibilitychange", checkServer);
-  window.addEventListener("pageshow", (event) => { if (event.persisted) checkServer(); });
+  window.addEventListener("pageshow", (event) => { if (event.persisted) { preferences.resume(); checkServer(); } });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render); // the OS theme (iss-00593 D-06)
   setInterval(refresh, REFRESH_MS);
   setInterval(checkServer, SERVER_MS);

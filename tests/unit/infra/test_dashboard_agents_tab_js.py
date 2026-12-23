@@ -579,7 +579,9 @@ def test_the_shell_gives_the_problem_the_quiet_query_and_redraws_on_the_theme() 
     assert "ctx.replaceParam = (name, value) => replaceParam(name, value, ctx.route);" in app
     body = app[app.index("function replaceParam(") :]
     body = body[: body.index("\n}\n")]
-    assert 'history.replaceState(null, "", path);' in body and "withParam(state.route.path, name, value)" in body
+    assert (
+        'history.replaceState(null, "", address(path));' in body and "withParam(state.route.path, name, value)" in body
+    )
     assert "render(" not in body and "navigated" not in body and "pushState" not in body
     assert 'matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);' in app
     theme = app[app.index("function setTheme(") :]
