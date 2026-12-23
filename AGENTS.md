@@ -159,9 +159,8 @@ Do not collapse new work back into monolithic command files when a layer-specifi
 ## Build, Test, and Development Commands
 
 ```bash
-# Run all selected tests directly; no policy skip or regression ledger.
-uv run pytest
-uv run pytest tests/unit
+# Run lint, then the tests for the changed behavior (distribution example).
+make lint
 uv run pytest tests/unit/infra/test_provider_distribution.py
 
 # Choose unused absolute candidate directories outside all worktrees.
@@ -175,8 +174,22 @@ uv pip install --python /private/tmp/spec-dock-candidate/bin/python /absolute/pa
 spec-dock workspace validate
 ```
 
-`Provider CI` runs `make lint` and ordinary `uv run pytest` on pull requests.
-There is no separate full-regression policy, ledger, sharder, or post-merge evaluator.
+Locally, run `make lint` and select tests for the changed layer, its callers and affected
+public contracts using the surface map above. Pass the selected files or node IDs to
+one pytest process. Do not split them into parallel groups to save time.
+
+Push the branch and open or update the PR. Use Provider CI's Linux `provider-tests`
+job (`uv run pytest`, about 44 minutes) for the full suite. Work on other tasks while
+waiting for the result. If tests fail, reproduce them locally, fix the cause, rerun
+the failing tests locally and push the fix for CI to verify.
+
+Run the full suite locally only when CI cannot answer the question, such as a
+macOS-only failure. Use this command until the shared CPU-aware queue replaces it:
+
+```sh
+dockerlock run --wait 14400 --name spec-dock-full -- uv run pytest
+```
+
 Keep tests hermetic and verify installer basics on supported platforms. Agents merge a PR
 themselves once its verification passes; no human merge is required.
 
