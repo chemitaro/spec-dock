@@ -184,11 +184,17 @@ waiting for the result. If tests fail, reproduce them locally, fix the cause, re
 the failing tests locally and push the fix for CI to verify.
 
 Run the full suite locally only when CI cannot answer the question, such as a
-macOS-only failure. Use this command until the shared CPU-aware queue replaces it:
+macOS-only failure. Use the following command:
 
 ```sh
-dockerlock run --wait 14400 --name spec-dock-full -- uv run pytest
+mac-reserve run --cores 2 --mem 2 -- uv run pytest
 ```
+
+For related tests expected to take more than about a minute, use the same
+`mac-reserve` command with the selected paths or node IDs appended, run it in
+the background because it waits when the Mac is busy, and update the corresponding
+value here if the last line recommends increasing `--cores` or `--mem`.
+If you don't have `mac-reserve`, run `uv run pytest` directly with the same test selection.
 
 Keep tests hermetic and verify installer basics on supported platforms. Agents merge a PR
 themselves once its verification passes; no human merge is required.
