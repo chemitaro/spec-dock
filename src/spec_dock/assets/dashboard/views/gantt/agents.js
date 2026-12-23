@@ -104,14 +104,20 @@ export function panelContext(ctx, layout) {
   return {...ctx,orca,current:()=>panelContext(ctx.current(),layout)};
 }
 
+export function orcaText(orca) {
+  const status = orca?.status() ?? "off";
+  if (status === "ok") return "";
+  const text = status === "off" ? "Orca 無効" : status === "loading" ? "Orca 読込中" : "Orca 接続不能";
+  return text + (orca?.commandSummary?.() ? "・前回の観測（指揮のみ）" : "");
+}
+
 export function paintAgents(root, ctx, layout, narrow) {
   const reader = ctx.orca, status = reader?.status() ?? "off";
   const state = status === "ok" ? placements(ctx.data,reader.summary(),layout) : null;
   const label = root.querySelector(".gt-orca");
   if (!label) return null;
-  label.textContent = state ? (state.warning ? "一部の配置が不明" : "") :
-    status === "off" ? "Orca 無効" : status === "loading" ? "Orca 読込中" :
-    status === "ok" ? "配置の対応情報を取得できません" : "Orca 接続不能";
+  // what holds for this repository only: the reader's own state is told once above the table (orcaText)
+  label.textContent = state ? (state.warning ? "一部の配置が不明" : "") : status === "ok" ? "配置の対応情報を取得できません" : "";
   for (const slot of root.querySelectorAll(".gt-agents")) {
     const key = slot.closest("[data-row]").dataset.row;
     const unit = slot.closest(".gt-unit");

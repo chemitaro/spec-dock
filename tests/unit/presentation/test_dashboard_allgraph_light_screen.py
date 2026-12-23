@@ -236,7 +236,6 @@ def compact(pc: dict[str, Any], repo: str) -> set[str]:
 def same_order(touch: dict[str, Any], pc: dict[str, Any], repo: str) -> None:
     kids = touch["repos"][repo]["kids"]
     assert "edges" in kids[-1]  # the lines' SVG stays the last child
-    assert all("tree" not in k for k in kids[1:])  # the tree lines stay the first
     drawn = keys(touch, repo)
     assert drawn == [k for k in keys(pc, repo) if k in set(drawn)]
 

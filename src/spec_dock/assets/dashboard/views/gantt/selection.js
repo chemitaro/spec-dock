@@ -69,11 +69,11 @@ function description(chart, bundle) {
 }
 
 
-export function paintSelection(root, chart, layout, n, detail) {
+export function paintSelection(root, chart, layout, n, detail, info) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
   world.classList.toggle("gt-selected",!!n);
-  const layer = world.querySelector(".gt-links"), info = root.querySelector(".gt-info");
+  const layer = world.querySelector(".gt-links");
   for (const el of world.querySelectorAll(".is-poff,.is-sel")) el.classList.remove("is-poff","is-sel");
   for (const el of world.querySelectorAll("[data-highlight]")) {
     el.removeAttribute("data-highlight");

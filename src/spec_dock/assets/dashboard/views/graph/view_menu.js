@@ -1,5 +1,5 @@
-// The bar's "表示" menu (iss-00685 D-03): on a phone the shape and the range are one button that opens a small menu.
-// Shared by the structure graph (views/graph.js) and the cross-repository structure (views/allgraph.js).
+// The bar's "表示" menu (iss-00685 D-03): on a phone the range is one button that opens a small menu.
+// Shared by the structure (views/allgraph.js) and the schedule (views/gantt.js).
 //
 // The screen draws the bar as HTML (draw.js viewMenuHtml, given isOpen()) and calls restore() after each drawing; this
 // part keeps what lasts across the drawings (open, the focused item, whether its button had the focus) and opens and

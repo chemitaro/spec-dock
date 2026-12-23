@@ -114,12 +114,12 @@ AGENTS_ROW = '<div class="gx-agents">${orcaSlot(s.id, "all")}</div>'
 
 
 def test_graph_boxes_and_frames_put_the_agents_on_a_row_of_their_own() -> None:  # iss-00620 T-06
-    source = (VIEWS / "graph.js").read_text()
+    source = (VIEWS / "allgraph.js").read_text()
     draw = (VIEWS / "graph/draw.js").read_text()  # iss-00614: the boxes, frames and legend are drawn there
     box = _function(draw, "boxHtml")
     # the other marks stay on their row, the downstream count with them (R-01); the agents' slot is not among them
-    assert box.count('<div class="gx-marks">') == 2
-    assert box.count("${M.dnMark(s.downstream)}</div>`") == 2
+    assert box.count('<div class="gx-marks">') == 1
+    assert box.count("${M.dnMark(s.downstream)}</div>`") == 1
     assert "。後に続く ${s.downstream}件" in box
     assert "orcaSlot(s.id, 2)" not in box and "orcaSlot(s.id, 3)" not in box
     # the row of agents follows the other marks, in every box
@@ -135,124 +135,40 @@ def test_graph_boxes_and_frames_put_the_agents_on_a_row_of_their_own() -> None: 
     assert "orcaSlot(s.id, 3)" not in frame
     meta = frame[frame.index("const meta") :]
     assert "${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`" in meta and "gx-agents" not in meta
-    tap = _function(source, "onTap")
-    assert 'target.closest(".gx-box, .gx-fh")' in tap
+    assert 'target.closest?.(".gx-box, .gx-fh")' in source
     legend = _function(draw, "renderLegend")
     assert '"後に続く数"' in legend
     marks = (VIEWS / "graph/marks.js").read_text()
     assert "export const dnMark" in marks or "export function dnMark" in marks
 
 
-def test_the_graph_measures_the_marks_and_lays_out_again_only_when_the_rows_change() -> None:  # iss-00620 T-06
-    graph = (VIEWS / "graph.js").read_text()
-    # iss-00682 adds SIZE (the band's margin) and layout (the search's measure)
-    assert 'import { DEFAULTS, SIZE, index, layout, nodeMarkRows, routeLayout } from "./graph/layout.js";' in graph
-    paint = _function(graph, "paintOrca")
-    assert paint.index("paintOrcaMarks(V.el.world, V.ctx, V.data)") < paint.index("checkRows()")
-    build = _function(graph, "buildWorld")
-    assert "marks: V.marks" in build
-    assert 'querySelectorAll(".sd-orca")' in build and "V.ro.observe(" in build
-    assert "V.ro?.disconnect()" in _function(graph, "dispose")
-    assert "new ResizeObserver(" in graph
-    resized = _function(graph, "onMarksResize")
-    assert "requestAnimationFrame(" in resized and "checkRows()" in resized and "rowsRedo" not in resized
-    check = _function(graph, "checkRows")
-    assert "measureMarks(V.el.world)" in check
-    # iss-00627: the compact frames are measured with the marks; nothing measurable lays out nothing again
-    assert "if (!M && !H) return;" in check
-    assert "nodeMarkRows(n, M[n.id])" in check and "(n.rows ?? 1)" in check
-    assert "if (M) V.marks = M;" in check
-    # a different count lays out again (twice at most per news or render), keeping the zoom and the position
-    assert check.index("V.rowsRedo >= 2") < check.index("render(V.root, V.ctx)")
-    assert "V.sig = null;" in check and "V.fitted" not in check
-    assert "V.rowsRedo++" in check
-    # only a render that checkRows did not call and the reader's news start the count again
-    render = _function(graph, "render")
-    assert "if (!V.fromRows) V.rowsRedo = 0;" in render
-    assert "createOrcaWatch(onOrcaNews)" in graph
-    news = _function(graph, "onOrcaNews")
-    assert "V.rowsRedo = 0;" in news and "paintOrca()" in news
-    measure = _function(graph, "measureMarks")
-    for marker in (
-        'querySelectorAll("[data-orca-scope]")',
-        '.querySelectorAll(".orca-mark")',
-        "getBoundingClientRect().width / V.s",
-        "Math.ceil(",
-        "columnGap",
-        'flexWrap !== "wrap"',
-        "return null;",
-    ):
-        assert marker in measure, marker
-    audit = _function(graph, "edgeAudit")
-    assert "markOverflow" in audit
-
-
-def test_the_graph_css_wraps_the_row_of_agents() -> None:  # iss-00620 T-06, R-07
-    css = (VIEWS / "graph.css").read_text()
-    for rule in (
-        ".gx .gx-agents { display: flex; margin-top: 4px; }",
-        ".gx .gx-agents:not(:has(.orca-mark)) { display: none; }",
-        ".gx .gx-agents > .sd-orca { flex: 1 1 100%; margin-left: 0; min-width: 0; }",
-        ".gx .sd-orca .orca-marks { row-gap: 4px; }",
-        ".gx .gx-fh:has(> .gx-agents .orca-mark) { flex-wrap: wrap; row-gap: 0; }",
-        ".gx .gx-fh > .gx-agents { flex: 1 1 100%; }",
-    ):
-        assert rule in css, rule
-    added = [line for line in css.splitlines() if "gx-agents" in line or ".orca-marks" in line]
-    assert added and not [line for line in added if re.search(r"#[0-9a-fA-F]{3}|rgb|hsl|var\(", line)]
-    layout = (VIEWS / "graph/layout.js").read_text()
-    assert "export const MARK_ROW = 20;" in layout and "export const MARK_INSET = { box: 26 };" in layout
-
-
-def test_the_box_size_does_not_change() -> None:
-    layout = (VIEWS / "graph/layout.js").read_text()
-    start = layout.index("export const SIZE = {")
-    block = layout[start : layout.index("};", start)]
-    for value in ("boxW: 178,", "boxH: 88,", "treeFrameW: 236,", "compactW: 236,", "head: 46,"):
-        assert value in block, block
-
-
-def test_graph_and_board_paint_after_drawing_and_on_news() -> None:
-    graph = (VIEWS / "graph.js").read_text()
-    render = _function(graph, "render")
-    assert render.rstrip().endswith("paintOrca();")
-    assert "orcaWatch.follow(ctx.orca)" in render
-    paint = _function(graph, "paintOrca")
-    assert "paintOrcaMarks(V.el.world, V.ctx, V.data)" in paint and "V.pn?.refreshOrca()" in paint
-    assert "orcaWatch.stop()" in _function(graph, "dispose")
-
+def test_board_paints_after_drawing_and_on_news() -> None:
     board = (VIEWS / "board.js").read_text()
     render = _function(board, "render")
-    assert render.index("renderPage(B.page, ctx)") < render.index("paintOrca()")
+    assert render.index("renderPage(B.page, ctx, B.rows)") < render.index("paintOrca()")
     assert "orcaWatch.follow(ctx.orca)" in render
     paint = _function(board, "paintOrca")
-    assert "paintOrcaMarks(B.page, B.ctx, B.ctx.data)" in paint and "B.pn?.refreshOrca()" in paint
+    assert "B.ctx, data)" in paint and "B.pn?.refreshOrca()" in paint
     assert "orcaWatch.stop()" in _function(board, "unmount")
-    assert "card(item, ctx, { orca: true })" in board
+    assert "{ orca: true, repository: names.get(item.repo) }" in board
     assert "card(item, ctx)" not in board
 
 
 def test_pressing_a_mark_opens_the_agents_tab_on_its_agent() -> None:  # iss-00621 T-06
-    graph = (VIEWS / "graph.js").read_text()
-    # A box's or a frame heading's mark is pressed through the graph's taps.
-    tap = _function(graph, "onTap")
-    assert 'const slot = target.closest(".sd-orca");' in tap
-    assert "V.pn?.openAgent(markAgentAt(slot, target));" in tap
-    assert tap.index("select(id, true)") < tap.index("openAgent")
     allgraph = _function((VIEWS / "allgraph.js").read_text(), "onTap")
     assert 'const slot = target.closest(".sd-orca");' in allgraph
     assert "select(hit.repo, hit.id, true);\n    A.pn?.openAgent(markAgentAt(slot, target));" in allgraph
     board = _function((VIEWS / "board.js").read_text(), "onCardClick")
     assert 'const slot = event.target.closest(".sd-orca");' in board
     assert "if (slot) B.pn?.openAgent(markAgentAt(slot, event.target));" in board
-    assert board.index("plainClick(event)") < board.index("select(anchor.dataset.id)") < board.index("openAgent")
+    assert board.index("plainClick(event)") < board.index("select(sel)") < board.index("openAgent")
     panel = (SHARED / "panel.js").read_text()
     click = panel[panel.index('aside.addEventListener("click"') : panel.index("  // Choose a tab as if")]
     assert 'const slot = t.closest(".sd-orca");' in click
     assert "openAgent(markAgentAt(slot, t));" in click
-    for source in (tap, allgraph, board, click):
+    for source in (allgraph, board, click):
         assert 'preferTab("agents")' not in source
-    for name in ("graph.js", "allgraph.js", "board.js"):
+    for name in ("allgraph.js", "board.js"):
         assert (
             "markAgentAt" in (VIEWS / name).read_text().split("\n\n")[0]
             or "markAgentAt, paintOrcaMarks" in (VIEWS / name).read_text()
@@ -262,7 +178,6 @@ def test_pressing_a_mark_opens_the_agents_tab_on_its_agent() -> None:  # iss-006
 
 def test_a_mark_on_a_selected_box_opens_the_agents_tab_on_a_phone_too() -> None:  # iss-00602 T-01, iss-00621 T-06
     for name, select, call in (
-        ("graph.js", "select(id, true);", "V.pn?.openAgent(markAgentAt(slot, target));"),
         ("allgraph.js", "select(hit.repo, hit.id, true);", "A.pn?.openAgent(markAgentAt(slot, target));"),
     ):
         tap = _function((VIEWS / name).read_text(), "onTap")
@@ -580,7 +495,7 @@ def test_working_frames_show_the_worktree_mark(tmp_path: Path) -> None:
         const byId = new Map(data.scopes.map((s) => [s.id, s]));
         const V = {data, ix: {byId, kids: new Map()}, desc: () => [], cleanup: new Map(), range: "all"};
         const n = {type: "frame", x1: 0, y1: 0, x2: 300, y2: 200};
-        const t = {type: "tframe", x1: 0, y1: 0, x2: 200, y2: 80};
+        const t = {type: "box", x1: 0, y1: 0, x2: 200, y2: 80};
         const html = (s) => ({frame: draw.frameHtml(V, s, n), box: draw.boxHtml(V, s, t)});
         out.epic = html(epic);
         out.ini = html(ini);
@@ -614,7 +529,7 @@ def test_the_frame_heading_keeps_the_worktree_mark_on_the_title_row() -> None:  
     head = frame[frame.index("const head") : frame.index("const meta")]
     assert '</span>${M.wtMark(s.state === "doing" ? s.branch : null)}<div class="gx-agents">' in head
     box = _function((VIEWS / "graph/draw.js").read_text(), "boxHtml")
-    assert box.count('${M.wtMark(s.state === "doing" ? s.branch : null)}') == 2
+    assert box.count('${M.wtMark(s.state === "doing" ? s.branch : null)}') == 1
     assert ".gx .gx-fh > .wt { flex: none; }" in (VIEWS / "graph.css").read_text()
     # the title grows only to its own width, so the mark follows it instead of the heading's right end (T-04)
     css = (VIEWS / "graph.css").read_text()

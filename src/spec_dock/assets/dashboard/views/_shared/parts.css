@@ -132,3 +132,11 @@
     & .sd-table th, & .sd-table td { padding: .5em .6em; }
   }
 }
+/* What several repositories' screens say above their contents. */
+.sd-notes { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 12px; color: var(--ds-text-2); }
+.sd-notes li { display: flex; align-items: baseline; gap: 5px; min-width: 0; padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 6px; background: var(--ds-surface); overflow-wrap: anywhere; }
+.sd-notes li .ds-icon { flex: none; align-self: center; color: var(--ds-note); }
+.sd-notes li[data-level="warning"] .ds-icon { color: var(--ds-warn); }
+.sd-notes li[data-level="error"] .ds-icon { color: var(--ds-danger); }
+.sd-notes small { color: var(--ds-muted); }
+.sd-card__repo { font-size: 11px; font-weight: 650; color: var(--ds-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

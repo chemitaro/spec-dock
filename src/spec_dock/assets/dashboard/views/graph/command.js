@@ -324,7 +324,7 @@ const r1 = (v) => Math.round(v * 10) / 10;
 const pt = (p) => `${r1(p.x)} ${r1(p.y)}`;
 const rectOf = (o) => ({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 });
 const holds = (p, q) => p.x1 <= q.x1 + 0.01 && p.y1 <= q.y1 + 0.01 && p.x2 >= q.x2 - 0.01 && p.y2 >= q.y2 - 0.01;
-const isBox = (n) => n.type === "box" || n.type === "tframe";
+const isBox = (n) => n.type === "box";
 
 /** The cubic Bézier's length as a polyline of 24 pieces. */
 function bezierLength(p0, c1, c2, p3) {

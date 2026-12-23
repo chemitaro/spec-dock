@@ -64,15 +64,15 @@ export function boardColumns(scopes, { kind = "", done = false } = {}) {
   return { columns, unknown };
 }
 
-// Group a column's cards by parent; parents follow their best-ranked card.
+// Group a column's cards by parent (of the same repository); parents follow their best-ranked card.
 export function groupByParent(items) {
   const groups = new Map();
   for (const item of items) {
-    const key = item.parent_id || "";
+    const key = JSON.stringify([item.repo ?? null, item.parent_id || null]);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(item);
   }
-  return [...groups.entries()].map(([parent, members]) => ({ parent: parent || null, items: members }));
+  return [...groups.values()].map((members) => ({ repo: members[0].repo ?? null, parent: members[0].parent_id || null, items: members }));
 }
 
 // Counts for the band above the board: Issues only (the columns' unit of work), and the done share of all.

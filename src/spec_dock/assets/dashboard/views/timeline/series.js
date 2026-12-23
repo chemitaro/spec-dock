@@ -24,6 +24,13 @@ export function mergeWeeks(weeksByKind, kinds) {
   });
 }
 
+/** The same over several structures: every repository's kinds are added up. */
+export function mergeRepositories(structures, kinds) {
+  const lists = {};
+  structures.forEach((data, i) => kinds.forEach((kind) => (lists[`${i} ${kind}`] = data?.timeline?.weeks_by_kind?.[kind])));
+  return mergeWeeks(lists, Object.keys(lists));
+}
+
 /** The day (YYYY-MM-DD) of an ISO time in a time zone (the browser's when omitted). */
 export function dayOf(iso, timeZone) {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(iso));
@@ -32,13 +39,17 @@ export function dayOf(iso, timeZone) {
 }
 
 /**
- * The recent events, newest first as the model gives them, grouped by day, each with its Scope
- * ({id, title, kind, path}, or null when the Scope is not in the structure).
+ * The recent events of the repositories (`[{name, data}]`) in one order, newest first, at most `limit`, grouped by day,
+ * each with its repository's name and its Scope ({id, title, kind, path}, or null when it is not in the structure).
  */
-export function groupEvents(events, scopes, timeZone) {
-  const byId = new Map((scopes || []).map((s) => [s.id, s]));
+export function groupEvents(rows, { timeZone, limit = 200 } = {}) {
+  const all = rows.flatMap(({ name, data }) => {
+    const byId = new Map((data?.scopes || []).map((s) => [s.id, s]));
+    return (data?.timeline?.events || []).map((event) => ({ event, name, byId }));
+  });
+  all.sort((a, b) => Date.parse(b.event.at) - Date.parse(a.event.at));
   const groups = [];
-  for (const event of events || []) {
+  for (const { event, name, byId } of all.slice(0, limit)) {
     const day = dayOf(event.at, timeZone);
     let group = groups[groups.length - 1];
     if (!group || group.day !== day) {
@@ -46,7 +57,7 @@ export function groupEvents(events, scopes, timeZone) {
       groups.push(group);
     }
     const scope = byId.get(event.scope_id);
-    group.items.push({ ...event, scope: scope ? { id: scope.id, title: scope.title, kind: scope.kind, path: scope.path } : null });
+    group.items.push({ ...event, repository: name, scope: scope ? { id: scope.id, title: scope.title, kind: scope.kind, path: scope.path } : null });
   }
   return groups;
 }

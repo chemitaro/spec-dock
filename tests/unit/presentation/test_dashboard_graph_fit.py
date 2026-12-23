@@ -154,14 +154,11 @@ def test_the_page_measures_the_compact_frames_and_lays_out_again() -> None:
     )
     assert 'getComputedStyle(fm).display !== "flex") return null' in measure  # F-01: graph.css not applied yet
     assert "!root.getClientRects().length" in measure  # F-01: hidden
-    for name in ("graph.js", "allgraph.js"):
+    for name in ("allgraph.js",):
         src = (VIEWS / name).read_text(encoding="utf-8")
         assert 'from "./graph/measure.js"' in src, name
         assert "compactNeeds(" in src and "headsDiffer(" in src, name
         assert "heads:" in src, name  # passed to routeLayout
-    graph = (VIEWS / "graph.js").read_text(encoding="utf-8")
-    body = graph[graph.index("function checkRows()") : graph.index("function onMarksResize()")]
-    assert "V.rowsRedo >= 2" in body and "headsDiffer(V.EG.layout.nodes, H)" in body
     allgraph = (VIEWS / "allgraph.js").read_text(encoding="utf-8")
     body = allgraph[allgraph.index("function checkRows()") : allgraph.index("function onMarksResize()")]
     assert "r.rowsRedo >= 2" in body and "headsDiffer(r.eg.layout.nodes, h)" in body

@@ -7,24 +7,42 @@ const examples = JSON.parse(readFileSync(0, "utf8"));
 const { band } = examples;
 const load = path => import(pathToFileURL(process.argv[2] + "/" + path).href);
 const requests = [];
-const page = install({ fetch: url => new Promise((resolve, reject) => requests.push({ url, resolve, reject })) });
+// The structure and its revision are answered at once from ctx.data; every other read waits in `requests`.
+const page = install({ fetch: (url, { signal } = {}) => {
+  if (/\/(structure|revision)(\?|$)/.test(url)) return Promise.resolve(ctx.data ? json(ctx.data) : json({}, 404));
+  return new Promise((resolve, reject) => {
+    requests.push({ url, resolve, reject });
+    signal?.addEventListener("abort", () => reject(signal.reason));
+  });
+} });
+const intervals = [];
+globalThis.setInterval = fn => intervals.push(fn);
+globalThis.clearInterval = id => { intervals[id-1] = null; };
 const { parseRoute } = await load("core/route.js");
 const { repository } = band.structure;
-const route = parseRoute(`/r/${repository}/gantt?embed=1`);
+const route = parseRoute("/gantt?embed=1");
 assert.equal(route.view, "gantt");
+assert.equal(route.repository, null);
 assert.equal(route.embed, true);
-assert.equal(parseRoute("/gantt").view, "overview");
-assert.equal(parseRoute(`/r/${repository}/`).view, "graph");
 const { gantt } = (await load("views/index.js")).VIEWS;
 const root = new Element("main");
-const ctx = { href:x=>x, repository, route, data: band.structure, current: () => ctx };
-const render = () => gantt.render(root, ctx);
-const tick = async () => { await settle(2); page.flushFrames(); };
+const ctx = { href:x=>x, repository, route, data: band.structure, current: () => ctx, only() {},
+  get repositories() { return [{ repository:this.repository, parent:null }]; } };
+const { forget } = await load("core/store.js");
+const reset = await (await import("./shared_state.mjs")).sharedState(process.argv[2]);
+const render = async () => {
+  gantt.render(root, ctx);
+  for (const refresh of intervals) refresh?.();
+  await settle(8);
+};
+const leave = () => { gantt.dispose(); reset([], { value:"now" }); };
+reset([], { value:"now" });
+const tick = async () => { await settle(8); page.flushFrames(); };
 const click = async selector => { root.querySelector(selector).dispatch("click"); await tick(); };
 const range = value => click(`[data-range="${value}"]`);
 const answer = async (body, status) => { requests.at(-1).resolve(json(body, status)); await tick(); };
-render();
-render();
+await render();
+await render();
 assert.equal(requests.length, 1);
 assert.equal(requests[0].url, `/api/v1/r/${repository}/gantt?range=now`);
 await range("next");
@@ -51,6 +69,7 @@ for (const bad of [null, { ...band.now, notices:[null] }, { ...band.now, revisio
   c => c.edges.push({from: 99, to: 2}), c => c.focus[0].direct.push(999),
 ].map(mutate => { const doc = structuredClone(band.now); mutate(doc.gantt); return doc; })]) {
   await range("all");
+  forget(); // an accepted schedule of the same revision is kept
   await range("now");
   await answer(bad);
   assert.ok(root.querySelector("[data-retry]"));
@@ -67,19 +86,20 @@ await click("[data-retry]");
 await answer({ ...empty, snapshot: { ...empty.snapshot, stale: true } });
 assert.match(root.textContent, /古い/);
 await range("next");
-gantt.dispose();
-render();
+leave();
+await render();
 requests.at(-2).resolve(json(band.next));
 await tick();
 assert.match(root.textContent, /読込/);
 await answer(band.now);
 assert.match(root.textContent, /Scope 1/);
-gantt.dispose();
+leave();
 
+const revision = (data,version)=>({...data,revision:version});
 async function show(example, span = "now") {
-  gantt.dispose();
+  leave();
   ctx.data = example.structure;
-  render();
+  await render();
   if (span !== "now") await range(span);
   await answer(example[span]);
   assert.equal(root.querySelector("[data-retry]"), null, root.textContent);
@@ -607,6 +627,10 @@ marks.renderAgentMarks = (slot, worktree, options) => {
 summary.worktrees.push(free);
 reader.news();
 await tick();
+// The work places tied to no Scope are one folded line with their number.
+assert.equal(root.querySelector(".gx-band-slot"),null);
+assert.match(root.querySelector("[data-places]").textContent,/作業場所（どの仕事にも結び付かないもの） ?1/);
+await click("[data-places]");
 assert.equal(root.querySelector(".gx-band-slot").dataset.activity,"idle");
 free.agents[0].mark = "working";
 reader.news();
@@ -656,7 +680,7 @@ const timed = ctx.orca = createOrca({enabled:true,origin:"http://example.invalid
   importModule:async()=>({...reader.marks(),watchWorktreeSummary:(_,hooks)=>{feed=hooks;return {stop(){}};}}),
 });
 await tick();
-render();
+await render();
 const live = {...summary,connection:{state:"connected"}};
 feed.onDocument(live);
 await tick();
@@ -677,7 +701,7 @@ feed.onDocument(live);
 await tick();
 assert.deepEqual(commands(),["a>c"]);
 assert.equal(requests.filter(r=>r.url.includes("/gantt?")).length,beforeNews);
-gantt.dispose();
+leave();
 const disposed = root.innerHTML;
 feed.onError();
 await tick();
@@ -692,15 +716,15 @@ for (const omitted of [[12],[12,13],[32,33]]) {
   if (omitted[0]===12) structure.scopes.find(s=>s.number===11).children=
     structure.scopes.filter(s=>s.parent_id==="epic-00011").map(s=>s.id);
   assert.throws(()=>accept(now,structure,"now"),/形式/);
-  gantt.dispose();
+  leave();
   ctx.data=structure;
-  render();
+  await render();
   await answer(now);
   assert.ok(root.querySelector("[data-retry]"));
   assert.equal(root.querySelector(".gt-ring"),null);
-  ctx.data=examples.progress.structure;
-  await click("[data-retry]");
-  await answer(examples.progress.now);
+  ctx.data=revision(examples.progress.structure,"whole");
+  await render();
+  await answer(revision(examples.progress.now,"whole"));
   checkProgress(10,"2/2");
 }
 assert.doesNotThrow(()=>accept(examples.progress.now,examples.progress.structure,"now"));
@@ -773,22 +797,21 @@ ctx.orca=null;
 await show(examples.join);
 await click("[data-expand]");
 await click('[data-number="6"]');
-const revision = (data,version)=>({...data,revision:version});
 ctx.data=revision(examples.join.structure,"two");
-render();
+await render();
 const previous=requests.at(-1);
 ctx.data=revision(examples.join.structure,"three");
-render();
+await render();
 await answer(revision(examples.join.now,"three"));
 previous.reject(Error("late"));
 await tick();
 assert.equal(lines().length,5);
 ctx.data=revision(band.structure,"four");
-render();
+await render();
 await answer(revision(band.now,"four"));
 assert.equal(lines().length,0);
 assert.equal(root.querySelector("[data-highlight]"),null);
-gantt.dispose();
+leave();
 
 // A changed number of stages must not convert an undetermined column into a numbered one.
 await show(examples.counts);
@@ -797,7 +820,7 @@ const oldUnknown = lastTick().dataset.column;
 await click(`[data-column="${oldUnknown}"]`);
 async function refresh(ex, version) {
   ctx.data=revision(ex.structure,version);
-  render();
+  await render();
   await answer(revision(ex.now,version));
 }
 await refresh(examples.join,"longer");
@@ -860,7 +883,7 @@ ctx.current=()=>null;
 await answer({},503);
 ctx.current=()=>ctx;
 const interrupted=requests.length;
-render();
+await render();
 assert.equal(requests.length,interrupted+1);
 await answer({},503);
 assert.equal(root.querySelector(".sd-pn"),null);
@@ -876,21 +899,104 @@ await answer(band.all);
 assert.match(root.textContent,/読込/);
 ctx.current=()=>ctx;
 const count=requests.length;
-render();
-assert.equal(requests.length,count+1);
-await answer(band.all);
+await render();
+assert.equal(requests.length,count); // the answer was kept
+await tick();
 assert.deepEqual(rows(),[1]);
 await range("next");
 const oldRepo=requests.at(-1);
 ctx.repository="github.com/o/else";
 ctx.data={...band.structure,repository:ctx.repository};
-render();
-await answer({...empty,repository:ctx.repository});
+await render();
+await answer({...empty,repository:ctx.repository,gantt:{...empty.gantt,range:"next"}});
 oldRepo.resolve(json(band.next));
 await tick();
 assert.match(root.textContent,/対象なし/);
 assert.equal(rows().length,0);
+// A structure that cannot be read again keeps the last drawing and says so.
 ctx.data=null;
-render();
-assert.match(root.textContent,/ページを再読込/);
+await render();
+assert.match(root.querySelector(".gt-state").textContent,/更新できません/);
+leave();
+await render();
+assert.match(root.querySelector(".gt-part [role=\"alert\"]").textContent,/読めませんでした/);
+leave();
+
+// Several repositories: one axis, one foldable part each, and what fails stays in its own part.
+const names = ["a","b","c","d"].map(name=>`github.com/o/${name}`);
+const own = (doc,key)=>({...doc,repository:key});
+const docs = {[names[0]]:examples.join,[names[1]]:band,[names[2]]:band};
+const only = [];
+const reads = [];
+const several = { href:x=>x, repository:null, route, data:null, current:()=>several, only:key=>only.push(key),
+  repositories:names.map(repository=>({repository,parent:null})) };
+const answered = globalThis.fetch;
+globalThis.fetch = async url => {
+  const [,key,what] = /\/r\/([^/]+\/[^/]+\/[^/?]+)\/(\w+)/.exec(url);
+  reads.push(`${key.split("/").at(-1)} ${what}`);
+  if (!docs[key]) return json({},404);
+  if (what==="summary") return json({repository:key,marks:{doing:2,ready:5}});
+  return json(own(what==="gantt" ? docs[key][new URL(url,"http://x").searchParams.get("range")] : docs[key].structure,key));
+};
+const draw = async () => { gantt.render(root,several); await settle(12); page.flushFrames(); await settle(2); };
+const section = i => root.querySelector(`[data-repo="${names[i]}"]`);
+const fold = async i => { section(i).querySelector("[data-fold]").dispatch("click"); await settle(12); page.flushFrames(); await settle(2); };
+await draw();
+// Four are chosen: every part starts folded, and only the light counts are read.
+assert.deepEqual(reads.sort(),["a summary","b summary","c summary","d summary"]);
+assert.match(section(0).querySelector(".gt-nums").textContent,/作業中 2着手できる 5/);
+assert.equal(root.querySelectorAll(".gt-unit").length,0);
+assert.equal(root.querySelectorAll(".gt-axis").length,1);
+reads.length=0;
+await fold(0);
+await fold(1);
+await fold(3);
+assert.deepEqual(reads.sort(),["a gantt","a structure","b gantt","b structure","d structure"]);
+assert.ok(section(0).querySelector(".gt-unit") && section(1).querySelector(".gt-unit"));
+assert.equal(section(2).querySelector(".gt-unit"),null);
+assert.match(section(3).querySelector(".gt-part").textContent,/読めませんでした/);
+assert.equal(root.querySelectorAll("[role=\"alert\"]").length,1);
+// The shared axis is as long as the longest part; each part keeps its own undetermined column.
+const numbers = () => root.querySelector(".gt-axis").querySelectorAll(".gt-tick").map(el=>el.textContent);
+assert.deepEqual(numbers(),["1","2","3","4"]);
+assert.deepEqual([0,1].map(i=>section(i).querySelector(".gt-repo-head .gt-tick").dataset.column),["5","2"]);
+// One selection for the whole table, and no line leaves its part.
+section(0).querySelector("[data-toggle]").dispatch("click");
+await settle(2); page.flushFrames();
+section(0).querySelector(".gt-unit [data-number]").dispatch("click");
+await settle(2); page.flushFrames();
+assert.equal(root.querySelectorAll(".gt-row-shade").length,1);
+section(1).querySelector(".gt-unit [data-number]").dispatch("click");
+await settle(2); page.flushFrames();
+assert.equal(root.querySelectorAll(".gt-row-shade").length,1);
+assert.ok(section(1).querySelector(".gt-row-shade"));
+root.querySelector(".gt-axis [data-column=\"1\"]").dispatch("click");
+await settle(2); page.flushFrames();
+assert.equal(root.querySelectorAll(".gt-row-shade").length,0);
+assert.equal(root.querySelectorAll(".gt-col-shade").length,2);
+// The range is one for every part, and an unfolded part already read in it is not read again.
+root.querySelector("[data-range=\"next\"]").dispatch("click");
+await settle(12);
+reads.length=0;
+root.querySelector("[data-range=\"now\"]").dispatch("click");
+await settle(12);
+assert.deepEqual(reads.filter(r=>r.endsWith("gantt")),[]);
+section(1).querySelector("[data-only]").dispatch("click");
+assert.deepEqual(only,[names[1]]);
+// Folding ends a part; coming back to the tab reads only the revisions.
+await fold(1);
+assert.equal(section(1).querySelector(".gt-unit"),null);
+gantt.dispose();
+reads.length=0;
+await draw();
+assert.ok(section(0).querySelector(".gt-unit"));
+assert.deepEqual(reads.filter(r=>r.startsWith("a")),["a revision"]);
+gantt.dispose();
+// An address with ?at= opens that repository.
+reset([], { value:"now", folded:true });
+several.route = parseRoute(`/gantt?at=${encodeURIComponent(names[2])}`);
+await draw();
+assert.ok(section(2).querySelector(".gt-unit"));
+assert.equal(section(0).querySelector(".gt-unit"),null);
+globalThis.fetch = answered;
 gantt.dispose();

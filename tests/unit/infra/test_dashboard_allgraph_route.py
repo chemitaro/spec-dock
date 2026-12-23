@@ -45,7 +45,9 @@ def test_the_path_reads_as_the_cross_repository_structure(tmp_path: Path) -> Non
         out.deeper = r("/graph/x");
         out.todos = r("/todos");
         out.repo = r("/r/github.com/o/r/graph");
-        out.path = route.allGraphPath;
+        out.screens = ["/gantt", "/board", "/timeline", "/settings"].map((path) => r(path).slice(0, 2));
+        out.old = ["/r/github.com/o/r/", "/r/github.com/o/r/gantt?embed=1", "/r/github.com/o/r/board", "/r/github.com/o/r/timeline", "/r/github.com/o/r/todos", "/r/github.com/o/r/scopes/iss-00001", "/board"]
+          .map((path) => route.oldLink(route.parseRoute("http://127.0.0.1:47800" + path)));
         """,
         tmp_path,
     )
@@ -55,15 +57,26 @@ def test_the_path_reads_as_the_cross_repository_structure(tmp_path: Path) -> Non
     assert out["deeper"] == ["overview", None, None, None, False]
     assert out["todos"] == ["todos", None, None, None, False]
     assert out["repo"] == ["graph", "github.com/o/r", None, None, False]
-    assert out["path"] == "/graph"
+    assert out["screens"] == [["gantt", None], ["board", None], ["timeline", None], ["settings", None]]
+    # the links of earlier versions: the shared screen with that repository, at its frame where the screen has frames
+    repo = "github.com/o/r"
+    assert out["old"] == [
+        {"repository": repo, "path": "/graph?at=github.com%2Fo%2Fr"},
+        {"repository": repo, "path": "/gantt?embed=1&at=github.com%2Fo%2Fr"},
+        {"repository": repo, "path": "/board"},
+        {"repository": repo, "path": "/timeline"},
+        {"repository": repo, "path": "/todos"},
+        None,
+        None,
+    ]
 
 
 def test_the_shell_knows_the_screen() -> None:
     index = (ASSETS / "views" / "index.js").read_text()
     assert 'import allgraph from "./allgraph.js";' in index
     assert re.search(r"export const VIEWS = \{[^}]*\ballgraph\b[^}]*\};", index)
-    screen = re.search(r"const screen = (.*);\n", (ASSETS / "app.js").read_text())
-    assert screen and '"/graph"' in screen.group(1)
+    for name in ("gantt", "board", "timeline"):  # one screen each, for every chosen repository
+        assert re.search(rf"export const VIEWS = \{{[^}}]*\b{name}\b", index)
     allgraph = (ASSETS / "views" / "allgraph.js").read_text()
     assert "export default {" in allgraph and 'id: "allgraph"' in allgraph
 

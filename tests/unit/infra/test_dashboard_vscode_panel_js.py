@@ -230,8 +230,8 @@ def test_intercept_links_leaves_external_protocols_to_the_browser(tmp_path: Path
         const parseRoute = () => ({repository: "x"});
         const href = (p) => p;
         const state = {route: {repository: "x"}};
-        const interceptLinks = new Function("navigate", "parseRoute", "href", "state", `${SOURCE}; return interceptLinks;`)(
-          navigate, parseRoute, href, state);
+        const interceptLinks = new Function("navigate", "parseRoute", "href", "state", "TABS", `${SOURCE}; return interceptLinks;`)(
+          navigate, parseRoute, href, state, [["board", "/board"]]);
         const press = (url) => {
           let prevented = false;
           const anchor = {href: url, target: "", hasAttribute: () => false};
@@ -248,6 +248,8 @@ def test_intercept_links_leaves_external_protocols_to_the_browser(tmp_path: Path
         out.external = {prevented: press("https://example.com/x"), calls: [...calls]};
         calls.length = 0;
         out.inside = {prevented: press("http://127.0.0.1:8790/r/x/board"), calls: [...calls]};
+        calls.length = 0;
+        out.tab = {prevented: press("http://127.0.0.1:8790/board"), calls: [...calls]};
         """,
         tmp_path,
     )
@@ -255,3 +257,4 @@ def test_intercept_links_leaves_external_protocols_to_the_browser(tmp_path: Path
         assert case == {"prevented": False, "calls": []}, url
     assert out["external"] == {"prevented": True, "calls": [["open", "https://example.com/x", "_blank", "noopener"]]}
     assert out["inside"] == {"prevented": True, "calls": [["navigate", "/r/x/board"]]}
+    assert out["tab"] == {"prevented": True, "calls": [["navigate", "/board"]]}

@@ -8,7 +8,7 @@ import { assuranceMark, changeBadge, emptyState, esc, humanCount, humanMark, ico
 import { pickTab } from "./_shared/panel_logic.js";
 import { idleBadge, pageEnv, tabOpenLink, visibleTabs } from "./_shared/scope_tabs.js";
 import { paintAgentList } from "./_shared/agents_tab.js";
-import { repositoryPath } from "../core/route.js";
+import { boardPath } from "../core/route.js";
 
 function humanTag(scope, ctx, path) {
   const { count, descendants } = humanCount(scope);
@@ -47,7 +47,7 @@ function render(root, ctx) {
   follow(ctx.orca);
   const id = ctx.route.scope;
   const byId = new Map((ctx.data?.scopes || []).map((item) => [item.id, item]));
-  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(repositoryPath(ctx.repository, "board")))}">${icon("chevronLeft")}ボードへ戻る</a>`;
+  const back = `<a class="sd-back" data-nav href="${esc(ctx.href(boardPath))}">${icon("chevronLeft")}ボードへ戻る</a>`;
   const doc = ctx.scope;
   if (!doc || doc.scope?.id !== id) {
     const known = byId.has(id);

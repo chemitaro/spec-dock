@@ -44,11 +44,10 @@ const cases = {
     const box = { id: "box", type: "box", ...inside };
     const frame = { id: "frame", type: "frame", ...inside };
     const pinnedFrame = { id: "pinned", type: "frame", ...outside };
-    const treeFrame = { id: "tree-frame", type: "tframe", ...inside };
     const farBox = { id: "far", type: "box", ...outside };
     const farChip = { key: "far-group", ...outside };
     const chip = { key: "group", ...inside };
-    const layout = { nodes: [box, frame, pinnedFrame, treeFrame, farBox], groups: [farChip, chip] };
+    const layout = { nodes: [box, frame, pinnedFrame, farBox], groups: [farChip, chip] };
     const base = { x: 100, y: -50 };
     const win = { x1: 105, y1: -45, x2: 120, y2: -30 };
     const pinned = new Set(["n:pinned", "c:far-group"]);
@@ -57,7 +56,6 @@ const cases = {
       { kind: "frame", key: "n:frame", n: frame, lite: false },
       { kind: "frame", key: "n:pinned", n: pinnedFrame, lite: false },
       { kind: "box", key: "n:box", n: box, lite: false },
-      { kind: "box", key: "n:tree-frame", n: treeFrame, lite: false },
       { kind: "chip", key: "c:far-group", n: farChip, lite: false },
       { kind: "chip", key: "c:group", n: chip, lite: false },
     ]);
@@ -65,7 +63,6 @@ const cases = {
       { kind: "frame", key: "n:frame", n: frame, lite: true },
       { kind: "frame", key: "n:pinned", n: pinnedFrame, lite: false },
       { kind: "box", key: "n:box", n: box, lite: true },
-      { kind: "box", key: "n:tree-frame", n: treeFrame, lite: true },
       { kind: "box", key: "n:far", n: farBox, lite: true },
       { kind: "chip", key: "c:far-group", n: farChip, lite: false },
       { kind: "chip", key: "c:group", n: chip, lite: true },
@@ -84,7 +81,6 @@ const cases = {
       `<section class="gx-frame ${cls} is-lite" data-id="sc&amp;&quot;" data-st="ready" ${style}>` +
       `<div class="gx-fh" ${button}></div></section>`;
     assert.equal(liteBoxHtml(scope, { ...n, type: "box" }), box(""));
-    assert.equal(liteBoxHtml(scope, { ...n, type: "tframe" }), box(" is-frame"));
     assert.equal(liteFrameHtml(scope, n), frame("gx-ini"));
     assert.equal(liteFrameHtml({ ...scope, kind: "epic" }, n), frame("gx-epic"));
     assert.equal(

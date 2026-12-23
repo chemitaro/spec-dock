@@ -1,4 +1,4 @@
-// Exercise the common notice band with the structure GET responses and the real graph renderer.
+// Exercise the common notice band with the structure GET responses and the real structure screen.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -6,10 +6,13 @@ import { Element, install, json, settle } from "./fake_dom.mjs";
 
 const [assets, request] = process.argv.slice(2);
 const [cyclic, fixed, other] = JSON.parse(readFileSync(request, "utf8"));
-const calls = [];
-const page = install({ fetch: async (url) => { calls.push(url); return json({}, 404); } });
+let served = cyclic;
+install({ fetch: async (url) => (/\/(structure|revision)$/.test(url) ? json(served) : json({}, 404)) });
+globalThis.setInterval = () => 0;
+globalThis.clearInterval = () => {};
 const { renderNotices } = await import(pathToFileURL(`${assets}/core/topbar.js`).href);
-const graph = (await import(pathToFileURL(`${assets}/views/graph.js`).href)).default;
+const graph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const reset = await (await import("./shared_state.mjs")).sharedState(assets);
 const band = new Element("aside");
 const selector = '[data-code="DEPENDENCY_CYCLE"]';
 function checkNotice() {
@@ -25,44 +28,32 @@ function checkNotice() {
 
 for (const range of ["all", "now", "next"]) {
   for (const embed of [false, true]) {
-    page.store.set("specdock.graph.v3", JSON.stringify({ mode: "nest", range }));
+    const { repository } = cyclic;
+    const repositories = [{ repository, parent: null }];
+    reset(repositories, { value: range });
     const root = new Element("main");
     const ctx = {
-      data: cyclic, repository: cyclic.repository, embed, orca: null, baseline: null,
-      route: { params: new URLSearchParams(), path: "/r/github.com/o/r/" },
+      data: null, repository: null, repositories, embed, orca: null, baseline: null,
+      route: { params: new URLSearchParams(), path: "/graph" },
       current: () => ctx, navigate: () => {}, href: (p) => p,
     };
+    served = cyclic;
     renderNotices(band, cyclic);
     graph.render(root, ctx);
-    await settle();
+    await settle(40);
     checkNotice();
-    assert.ok(root.querySelector(".gx-world"));
-    assert.equal(root.querySelector(".gx-world").querySelectorAll(".is-sel").length, 0);
+    assert.ok(root.querySelector(".ax-repo .gx-box"));
     assert.equal(root.querySelector("img"), null);
-    if (range === "now") assert.ok(root.querySelector(".gx-clean"));
     if (range === "next") {
       for (const id of ["iss-00006", "iss-00007"]) assert.equal(root.querySelector(`[data-id="${id}"]`), null);
     }
     if (range === "all") {
       const target = root.querySelector('[data-id="iss-00008"]');
       assert.ok(target.textContent.includes("<img src=x onerror=alert(1)>"));
-      const view = root.querySelector(".gx-view");
-      const event = { pointerId: 1, pointerType: "mouse", button: 0, clientX: 10, clientY: 10, target };
-      for (const fn of view.listeners.pointerdown) fn(event);
-      for (const fn of view.listeners.pointerup) fn({ ...event, type: "pointerup" });
-      await settle();
-      assert.ok(root.querySelector('[data-id="iss-00008"].is-sel'));
-      checkNotice();
     }
-    ctx.data = { ...cyclic, revision: "empty", scopes: [], cleanup: [] };
-    graph.render(root, ctx);
-    await settle();
-    assert.equal(root.querySelector(".gx-empty").hidden, false);
-    checkNotice();
     graph.dispose();
   }
 }
-assert.equal(calls.filter((url) => String(url).includes("/structure")).length, 0);
 for (const replacement of [fixed, other]) {
   renderNotices(band, cyclic);
   checkNotice();

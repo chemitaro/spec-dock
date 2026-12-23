@@ -1052,7 +1052,7 @@ def main():
                     try:
                         for width in (1440, 390):
                             check_commands(browser, f"http://127.0.0.1:{server.port}", output, width)
-                        for view in ("graph", "allgraph", "gantt"):
+                        for view in ("allgraph", "gantt"):
                             for width in (1440, 390):
                                 check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width, view, state)
                         exercise(browser, f"http://127.0.0.1:{server.port}", output, state)

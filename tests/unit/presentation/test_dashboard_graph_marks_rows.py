@@ -79,8 +79,6 @@ WAYS: dict[str, dict[str, Any]] = {
     "nest|all": {"mode": "nest", "range": "all"},
     "nest|now": {"mode": "nest", "range": "now"},
     "nest|next": {"mode": "nest", "range": "next"},
-    "tree|all": {"mode": "tree", "range": "all"},
-    "tree|now": {"mode": "tree", "range": "now"},
     "nest|374": {"mode": "nest", "range": "all", "width": 374},
 }
 VARIANTS: dict[str, Any] = {"none": None, "empty": {}, "noagent": NO_AGENT, "marks": SMALL_MARKS}
@@ -132,8 +130,8 @@ def test_without_an_agent_the_layout_is_the_same(laid: dict[str, Any]) -> None:
 
 def test_a_box_grows_by_its_rows_of_agents(laid: dict[str, Any]) -> None:
     """T-02: a box with one, three and six agents is 118, 118 and 138 tall (88 + MARK_LEAD 10 + MARK_ROW a row past the
-    first; iss-00616 D-02), nested and in the tree; a box without one stays 88; widths stay."""
-    for way in ("nest|all", "tree|all"):
+    first; iss-00616 D-02); a box without one stays 88; widths stay."""
+    for way in ("nest|all",):
         plain = _nodes(laid[f"{way}|none|plain"])
         nodes = _nodes(laid[f"{way}|marks|plain"])
         height = {sid: nodes[sid]["y2"] - nodes[sid]["y1"] for sid in ("iss-00021", "iss-00022", "iss-00023")}
@@ -143,14 +141,6 @@ def test_a_box_grows_by_its_rows_of_agents(laid: dict[str, Any]) -> None:
         assert {sid: n["x2"] - n["x1"] for sid, n in nodes.items()} == {
             sid: n["x2"] - n["x1"] for sid, n in plain.items()
         }
-
-
-def test_a_tree_frame_box_grows_too(laid: dict[str, Any]) -> None:
-    """T-02: the tree's frame box (236 wide, 210 inside) with six agents holds five a row: 1 + 2 rows, + MARK_LEAD."""
-    nodes = _nodes(laid["tree|all|marks|plain"])
-    frame = nodes["epic-00010"]
-    assert frame["type"] == "tframe"
-    assert (frame["rows"], frame["y2"] - frame["y1"]) == (3, 138)
 
 
 def test_a_nested_frame_heading_grows_and_its_body_moves_down(laid: dict[str, Any]) -> None:
@@ -202,10 +192,10 @@ def audited(tmp_path_factory: pytest.TempPathFactory) -> list[dict[str, Any]]:
 
 
 def test_grown_boxes_route_cleanly(audited: list[dict[str, Any]]) -> None:
-    """T-04: nested and tree × all, now, next × focus, with boxes of one, three and six agents: no violation."""
+    """T-04: nested × all, now, next × focus, with boxes of one, three and six agents: no violation."""
     assert {run["name"] for run in audited} == {"small", "context"}
     assert all("marks" in run["opts"] for run in audited)
-    assert {run["opts"]["mode"] for run in audited} == {"nest", "tree"}
+    assert {run["opts"]["mode"] for run in audited} == {"nest"}
     assert any(run["opts"].get("focus") for run in audited)
     dirty = [
         {"name": run["name"], "opts": {k: v for k, v in run["opts"].items() if k != "marks"}}

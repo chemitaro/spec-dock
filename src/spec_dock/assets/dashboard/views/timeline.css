@@ -47,6 +47,7 @@
 .tl .ev__txt { font-size: 13px; line-height: 1.55; min-width: 0; }
 .tl .ev__txt b { font-weight: 700; font-family: var(--ds-font-mono); font-size: 12px; margin-right: 2px; }
 .tl .ev__txt small { display: block; color: var(--ds-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl .ev__txt .ev__repo { font-size: 11px; font-weight: 650; }
 .tl .ev__time { font-size: 12px; color: var(--ds-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @container app (max-width: 900px) {
   .tl .time-grid { grid-template-columns: minmax(0, 1fr); }

@@ -227,7 +227,7 @@ function checkRows() {
     const m = measureMarks(body);
     const h = compactNeeds(body, A.s); // iss-00627: the compact frames' contents, on the same count
     if (!m && !h) continue;
-    const rows = !!m && r.eg.layout.nodes.some((n) => ["box", "tframe", "frame"].includes(n.type) && nodeMarkRows(n, m[n.id]) !== (n.rows ?? 1));
+    const rows = !!m && r.eg.layout.nodes.some((n) => ["box", "frame"].includes(n.type) && nodeMarkRows(n, m[n.id]) !== (n.rows ?? 1));
     const differ = rows || headsDiffer(r.eg.layout.nodes, h);
     if (m) r.marks = m;
     if (h) r.heads = tallNeeds(r.eg.layout.nodes, h);
@@ -800,7 +800,7 @@ function forget(r) {
   r.inflight = new Map();
   r.waiting = r.failedRoute = null;
 }
-const routeOptions = (key, r, W) => ({ mode: "nest", range: A.range, focus: focusOf(key), width: W, height: A.height, marks: r.marks, heads: r.heads });
+const routeOptions = (key, r, W) => ({ range: A.range, focus: focusOf(key), width: W, height: A.height, marks: r.marks, heads: r.heads });
 
 // The unrouted size of a graph at the fold width W, {width, height, key}: kept per contents and width (D-02). counted:
 // whether a layout run here counts as the search's measure.
@@ -1089,13 +1089,9 @@ function graphHtml(key) {
   const frames = L.nodes.filter((n) => n.type === "frame").map((n) => D.frameHtml(ctx, r.ix.byId.get(n.id), n));
   const boxes = L.nodes.filter((n) => n.type !== "frame").map((n) => D.boxHtml(ctx, r.ix.byId.get(n.id), n));
   const chips = L.groups.map((g) => D.chipHtml(ctx, g));
-  r.html = treeHtml(L) + frames.join("") + boxes.join("") + chips.join("") + edgesHtml(L);
+  r.html = frames.join("") + boxes.join("") + chips.join("") + edgesHtml(L);
   return r.html;
 }
-const treeHtml = (L) => {
-  const trunks = D.treeSvgPaths(L.trunks);
-  return trunks ? `<svg class="gx-tree" width="${L.width}" height="${L.height}" aria-hidden="true">${trunks}</svg>` : "";
-};
 const edgesHtml = (L) => `<svg class="gx-edges" width="${L.width}" height="${L.height}" aria-hidden="true"></svg>`;
 
 // --- iss-00696: the light drawing of a touch device (D-01, D-04 to D-06) -----------------------------------------
@@ -1181,7 +1177,7 @@ function bodyHtml(key) {
   r.drawn = { key: drawnKey(items, edges), edges };
   r.drawnFor = r.eg;
   const ctx = dc(key);
-  return (edges === "none" ? "" : treeHtml(L)) + items.map((it) => partHtml(r, ctx, it)).join("") + edgesHtml(L);
+  return items.map((it) => partHtml(r, ctx, it)).join("") + edgesHtml(L);
 }
 
 const elementOf = (html) => {
@@ -1205,7 +1201,6 @@ function syncBody(key, body) {
   const dk = drawnKey(items, edges);
   if (r.drawn?.key === dk) return false;
   const kids = [...body.children];
-  let tree = kids.find((el) => el.classList?.contains("gx-tree")) ?? null;
   const svg = kids.find((el) => el.classList?.contains("gx-edges")) ?? null;
   const focused = globalThis.document?.activeElement ?? null;
   const want = new Map(items.map((it) => [it.key, it]));
@@ -1219,16 +1214,9 @@ function syncBody(key, body) {
       el.remove();
     }
   }
-  if (edges === "none") {
-    tree?.remove();
-    tree = null;
-  } else if (!tree) {
-    const html = treeHtml(r.eg.layout);
-    if (html) tree = body.insertBefore(elementOf(html), body.firstElementChild);
-  }
   const ctx = dc(key);
   const slots = [];
-  let prev = tree;
+  let prev = null;
   let refocused = null;
   for (const it of items) {
     let el = kept.get(it.key);

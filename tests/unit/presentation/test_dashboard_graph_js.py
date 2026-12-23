@@ -113,9 +113,9 @@ def test_every_way_of_showing_the_representative_structures_draws_clean_lines(re
 def test_the_250_scope_structure_routes_within_a_second(representative: dict[str, Any]) -> None:
     # iss-00572: "ms" is the node process's CPU time, the least of three runs, so a loaded PC does not stretch it.
     runs = [run for run in representative["audit"] if run["name"] == "generated" and not run["opts"].get("focus")]
-    # 2 ways × 3 ranges (iss-00607: no line choice), and the nested ones at a PC's and a phone's width (iss-00560),
+    # 3 ranges (iss-00607: no line choice), and each at a PC's and a phone's width (iss-00560),
     # with a height (iss-00575)
-    assert len(runs) == 6 + 7 * 3
+    assert len(runs) == 3 + 7 * 3
     assert max(run["ms"] for run in runs) < 1000
 
 
@@ -165,7 +165,6 @@ def small(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     layouts = {
         "home": {},
         "done": {"range": "all"},
-        "tree": {"mode": "tree"},
         "focus": {"focus": "epic-00001"},
         # iss-00607: a stale line choice of a caller changes nothing (all and now)
         "done|wait": {"range": "all", "deps": "wait"},
@@ -230,16 +229,6 @@ def test_home_hides_done_keeps_closed_parents_and_folds_cleanup(small: dict[str,
     unfolded = _nodes(small, "done")
     assert {"iss-00007", "epic-00008", "iss-00005", "iss-00009"} <= unfolded.keys()
     assert small["layout"]["small"]["done"]["groups"] == []
-
-
-def test_the_tree_shows_every_scope_as_a_box_with_parent_lines(small: dict[str, Any]) -> None:
-    tree = small["layout"]["small"]["tree"]
-    nodes = _nodes(small, "tree")
-    assert tree["groups"] == [] and tree["trunks"] > 0
-    assert {"epic-00008", "iss-00007"} <= nodes.keys()
-    assert {item["type"] for item in nodes.values()} == {"box", "tframe"}
-    assert nodes["iss-00002"]["x1"] > nodes["epic-00001"]["x1"]  # indented under its parent
-    assert nodes["iss-00002"]["y1"] > nodes["epic-00001"]["y2"]
 
 
 def test_focus_shows_only_the_scope_and_its_descendants(small: dict[str, Any]) -> None:
@@ -385,7 +374,6 @@ def _missing_times() -> dict[str, Any]:
 def context(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     layouts = {
         "home": {},
-        "tree": {"mode": "tree"},
         "wait": {"deps": "wait"},
         "none": {"deps": "none"},
         "done": {"range": "all"},
@@ -420,39 +408,6 @@ def context(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
             },
             "gaps": {"inits": {"gapped": {"all.x": 12, "all.y": 12, "wcroot": 30}}},
             "checks": ["layout", "audit"],
-            "prefs": [
-                # iss-00603 T-06: version 3 {mode, range, legend}; legacies = [version 2, version 1]
-                # iss-00607 T-03: a deps saved by the old line choice is in versions 3 and 2 and is never read
-                {"current": None, "legacies": [None, None]},
-                {
-                    "current": {"mode": "tree", "range": "next", "deps": "wait", "legend": True},
-                    "legacies": [None, None],
-                },
-                {"current": {"mode": "box", "range": "later", "deps": "some", "legend": 1}, "legacies": [None, None]},
-                {"current": {"mode": "tree", "range": "x"}, "legacies": [{"mode": "nest", "showDone": True}, None]},
-                {
-                    "current": None,
-                    "legacies": [
-                        {"mode": "tree", "showDone": True, "deps": "wait", "fold": False, "legend": True},
-                        {"mode": "nest", "legend": False},
-                    ],
-                },
-                {"current": None, "legacies": [{"showDone": False, "deps": "none", "fold": False}, None]},
-                {
-                    "current": None,
-                    "legacies": [{"showDone": "yes", "mode": "box", "deps": "some", "legend": "no"}, None],
-                },
-                {"current": None, "legacies": [{"legend": True}, None]},
-                {
-                    "current": None,
-                    "legacies": [
-                        None,
-                        {"mode": "tree", "showDone": True, "deps": "wait", "fold": False, "legend": True},
-                    ],
-                },
-                {"current": [1, 2], "legacies": ["x", 3]},
-                {"current": "broken", "legacies": None},
-            ],
         },
     )
 
@@ -461,12 +416,8 @@ def _ids(result: dict[str, Any], key: str) -> dict[str, dict[str, Any]]:
     return {item["id"]: item for item in result["layout"]["context"][key]["nodes"]}
 
 
-def _top_down(nodes: dict[str, dict[str, Any]], ids: tuple[str, ...]) -> list[str]:
-    return [item["id"] for item in sorted((nodes[i] for i in ids), key=lambda item: item["y1"])]
-
-
 def test_the_default_view_keeps_done_scopes_under_open_parents(context: dict[str, Any]) -> None:
-    for key in ("home", "tree"):
+    for key in ("home",):
         nodes = _ids(context, key)
         assert {"iss-00003", "iss-00004", "epic-00008"} <= nodes.keys(), key
         assert not {"iss-00009", "epic-00010", "iss-00011"} & nodes.keys(), key
@@ -476,11 +427,6 @@ def test_the_default_view_keeps_done_scopes_under_open_parents(context: dict[str
     assert folded["nodes"] and all(item["id"] != "iss-00009" for item in folded["nodes"])
     assert {"iss-00009", "epic-00010", "iss-00011"} <= _ids(context, "done").keys()
     assert "iss-00009" in _ids(context, "focus8")  # narrowed to a done Epic: its children show
-    # the done children of an open Epic whose every child is done (a cleanup candidate) are not shown, folded or not
-    # (iss-00603: the tree is the unfolded "now")
-    for key in ("tree",):
-        nodes = _ids(context, key)
-        assert "epic-00080" in nodes and not {"iss-00081", "iss-00082"} & nodes.keys(), key
     assert {"iss-00081", "iss-00082"} <= _ids(context, "focus80").keys()
 
 
@@ -510,13 +456,10 @@ def test_frames_follow_activity_and_boxes_put_done_below(context: dict[str, Any]
     assert home["iss-00003"]["y1"] == home["iss-00005"]["y1"]
     # the groups in the activity order: open boxes by the recommended order, then the done ones, most recent first
     assert _reading(home, ("iss-00007", "iss-00006", "iss-00004")) == ["iss-00007", "iss-00006", "iss-00004"]
-    tree = _ids(context, "tree")
-    assert _top_down(tree, roots) == ["init-00001", "epic-00020", "epic-00030", "init-00060"]  # the tree: unchanged
     # a closed parent with open children shows no done child: its dependencies are the open ones, so 92 (waiting
-    # only for the done 91) is on the first stage with 95, before 96 that waits for 95. iss-00603: the unfolded way
-    # without the done Scopes is the tree ("all" shows 91; "now" folds the candidates 92, 95 and 96)
-    assert "iss-00091" not in tree and "iss-00091" not in home
-    assert _top_down(tree, ("iss-00092", "iss-00095", "iss-00096")) == ["iss-00095", "iss-00092", "iss-00096"]
+    # only for the done 91) is on the first stage with 95, before 96 that waits for 95 ("all" shows 91; "now" folds the
+    # candidates 92, 95 and 96)
+    assert "iss-00091" not in home
     folded = [group["ids"] for group in context["layout"]["context"]["home"]["groups"]]
     assert sorted(["iss-00092", "iss-00095", "iss-00096"]) in [sorted(ids) for ids in folded]
 
@@ -529,37 +472,6 @@ def test_scopes_without_times_are_the_oldest(context: dict[str, Any]) -> None:
     # done 105 has neither completion nor activity time: after 106
     done = sorted(("iss-00105", "iss-00106"), key=lambda i: (nodes[i]["y1"], nodes[i]["x1"]))
     assert done == ["iss-00106", "iss-00105"]
-
-
-def test_saved_choices_carry_over_into_the_range(context: dict[str, Any]) -> None:
-    """iss-00603 T-06 (R-07, F-02): version 3 as saved, version 2's showDone as the range, version 1's mode and legend.
-    iss-00607 T-03 (R-04, F-01): the opts are only {mode, range}; a saved deps is dropped from every version."""
-    assert all(set(p["opts"]) == {"mode", "range"} for p in context["prefs"])
-    empty, v3, v3_wrong, v3_partial, v2_all, v2_now, v2_wrong, v2_legend, v1, broken, junk = context["prefs"]
-    defaults = {"mode": "nest", "range": "now"}
-    assert empty == {"opts": defaults, "legend": False}
-    assert v3 == {"opts": {"mode": "tree", "range": "next"}, "legend": True}
-    assert v3_wrong == {"opts": defaults, "legend": False}
-    assert v3_partial == {"opts": {**defaults, "mode": "tree"}, "legend": False}  # version 2 is not read
-    assert v2_all == {"opts": {"mode": "tree", "range": "all"}, "legend": True}
-    assert v2_now == {"opts": defaults, "legend": False}  # neither fold nor deps is used
-    assert v2_wrong == {"opts": defaults, "legend": False}
-    assert v2_legend == {"opts": defaults, "legend": True}
-    assert v1 == {"opts": {**defaults, "mode": "tree"}, "legend": True}  # neither showDone, deps nor fold
-    assert broken == {"opts": defaults, "legend": False}
-    assert junk == {"opts": defaults, "legend": False}
-
-
-def test_the_graph_saves_its_choices_under_the_new_key() -> None:
-    source = (ASSETS / "views" / "graph.js").read_text(encoding="utf-8")
-    assert '"specdock.graph.v1"' not in source and '"specdock.graph.v2"' not in source
-    assert "specdock.graph.v" not in source  # the keys are written only in graph/prefs.js
-    assert "restorePrefs" in source and "PREFS_KEY" in source and "LEGACY_KEYS" in source
-    assert "deps" not in source  # iss-00607 T-03: no line choice to draw, press or save
-    prefs = (ASSETS / "views" / "graph" / "prefs.js").read_text(encoding="utf-8")
-    assert 'PREFS_KEY = "specdock.graph.v3"' in prefs
-    assert "deps" not in prefs  # iss-00607 T-03: the saved choices hold no line choice
-    assert 'LEGACY_KEYS = ["specdock.graph.v2", "specdock.graph.v1"]' in prefs
 
 
 def test_groups_without_dependencies_wrap_at_the_width_seen(context: dict[str, Any]) -> None:
@@ -751,17 +663,6 @@ def test_the_rows_stay_when_the_routing_widens_the_gaps(context: dict[str, Any])
     plain, gapped = (context["layout"]["inits"][k] for k in ("w1400", "gapped"))
     assert _rows(plain) == _rows(gapped)
     assert len(_rows(plain)) == 4  # the visible width fits one natural-width Initiative per row
-
-
-def test_the_graph_lays_out_again_when_the_room_it_is_seen_in_changes() -> None:
-    source = (ASSETS / "views" / "graph.js").read_text(encoding="utf-8")
-    # iss-00682 D-02: the fold width is the chosen one, else the width seen at 100%
-    assert "width: layoutWidth(), height: V.height" in source and "seenWidth()" in source and "seenHeight()" in source
-    assert "const layoutWidth = () => V.plan?.width ?? seenWidth();" in source
-    # the width, the height and the chosen width tell a new layout
-    assert '|${seenWidth()}|${seenHeight()}|${V.plan?.width ?? ""}`' in source
-    assert "seenWidth() === V.width && seenHeight() === V.height" in source  # a zoom keeps the layout
-    assert "setTimeout(relayout, RESIZE_SETTLE)" in source  # once the resizing has stopped
 
 
 # --- iss-00583: dependency groups first, single Scopes in the space beside and below them ---------------------
