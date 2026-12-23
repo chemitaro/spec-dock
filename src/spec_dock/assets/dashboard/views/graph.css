@@ -399,13 +399,16 @@
 .gx .gx-band > .gx-band-cr { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .gx .gx-band-slot { display: inline-flex; }
 .gx .pn-cmd-mark { margin-right: 4px; }
+.gx .pn-head > b:has(.pn-cmd-name) { min-width: 0; }
+.gx .pn-cmd-name { display: flex; min-width: 0; }
+.gx .pn-wt-agents li { min-width: 0; }
 /* iss-00668 D-07: an item's worktree in the panel */
 .gx .pn-wt { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0 0 12px; font-size: 13px; }
 .gx .pn-wt dt { color: var(--ds-text-2); }
 .gx .pn-wt dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .gx .pn-wt-path { font-family: var(--ds-font-mono); font-size: 12px; }
 .gx .pn-wt-agents, .gx .pn-wt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.gx .pn-wt-agent { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); color: var(--ds-text); font: inherit; cursor: pointer; }
+.gx .pn-wt-agent { display: inline-flex; max-width: 100%; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius); background: var(--ds-surface); color: var(--ds-text); font: inherit; cursor: pointer; }
 .gx .pn-wt-list li { display: flex; flex-direction: column; gap: 2px; }
 .gx .pn-wt-list small { font-family: var(--ds-font-mono); color: var(--ds-text-2); overflow-wrap: anywhere; }
 .gx .pn-head .gx-band-badge { display: inline-block; vertical-align: middle; margin: 0 4px 0 0; }

@@ -2,9 +2,9 @@
 // The choice itself is agents_logic.js; this module gathers its inputs from an env, draws the tab's contents as a
 // string that depends only on the Scope, the chosen agent, the theme and the reason (so a redraw leaves the frame
 // alone), and paints the strip into its slot afterwards. It never calls orca-web's write endpoints.
-import { AGENT_SANDBOX, agentFrame, agentTypeLabel, agentsVisibility, createAgentMemory, forgetGone, memoryFor, noteDrift, noteGone, noteShown, pickAgent, scopeAgents, stripForm } from "./agents_logic.js";
+import { AGENT_SANDBOX, agentFrame, agentName, agentTypeLabel, agentsVisibility, createAgentMemory, forgetGone, memoryFor, noteDrift, noteGone, noteShown, pickAgent, scopeAgents, stripForm } from "./agents_logic.js";
 import { withoutEmbed } from "./logic.js";
-import { esc, icon } from "./parts.js";
+import { agentNameHtml, esc, icon } from "./parts.js";
 import { frameBar } from "./scope_tabs.js";
 
 // One memory for the page: the panel and the detail screen show one Scope at a time (D-02). A reload clears it.
@@ -127,8 +127,13 @@ export function agentsTab(env) {
 function stripHtml(env, state, pick) {
   const form = stripForm(state.agents, pick.selected, pick.gone);
   const marks = env.ctx.orca?.marks?.() ?? null;
-  const inner = (agent) =>
-    `<span class="sd-agentpick__mark" data-orca-agent="${esc(agent.id)}"></span><span>${esc(agentTypeLabel(marks, agent.agentType, "種類不明"))}</span><span class="sd-mono">${esc(agent.branch ?? "ブランチ不明")}</span>`;
+  const inner = (agent) => {
+    const mark = `<span class="sd-agentpick__mark" data-orca-agent="${esc(agent.id)}"></span>`;
+    const name = agentName(agent.raw, agent.branch);
+    return mark + (name ? agentNameHtml(name) : kindAndBranch(agent));
+  };
+  const kindAndBranch = (agent) =>
+    `<span>${esc(agentTypeLabel(marks, agent.agentType, "種類不明"))}</span><span class="sd-mono">${esc(agent.branch ?? "ブランチ不明")}</span>`;
   let html =
     form === "label"
       ? `<span class="sd-agentpick" aria-current="true">${inner(state.agents[0])}</span>`
@@ -250,6 +255,9 @@ export function paintAgentList(root, env, { redraw } = {}) {
   // A second load means a link inside the frame opened another agent's screen: close it (F-08).
   const frame = root.querySelector("iframe.sd-agent");
   const id = pick.selected?.id ?? null;
+  // The name goes on the frame here, not in the tab's string: a rename must not load the chat again.
+  const name = agentName(pick.selected?.raw);
+  if (frame && name) frame.title = "エージェント：" + name.text;
   if (frame && id !== null && !frame.dataset.loadWatch) {
     frame.dataset.loadWatch = "1";
     let loads = 0;

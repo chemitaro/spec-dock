@@ -1355,3 +1355,24 @@ def test_the_strip_and_the_frame_name_the_kind_from_the_component(tmp_path: Path
     for key in ("plain", "broken"):
         assert kinds(out[key]["strip"]) == ["antigravity", "claude", "cursor", "種類不明", "種類不明"], key
         assert 'title="エージェント：antigravity・one"' in out[key]["html"], key
+
+
+@node
+def test_the_strip_names_the_agents_and_a_rename_leaves_the_chat_loaded(tmp_path: Path) -> None:
+    out = _run(
+        """
+        reset();
+        const draw = () => { const env = panel(new Map([["agent", "a"]])); const html = at.agentsTab(env); const root = fakeRoot(html); at.paintAgentList(root, env); return {html, strip: root.strip.innerHTML}; };
+        const set = (name) => { world.trees[sid] = [tree("w1", "one", [raw("a", {name, subtitle: "Home"}), raw("b", {name: "<b>"}), raw("c")])]; };
+        set("Alpha"); out.first = draw();
+        set("Bravo"); out.renamed = draw();
+        world.trees[sid] = [tree("w1", "one", [raw("a")])];
+        """,
+        tmp_path,
+    )
+    name = '<span class="sd-name" title="{0}（Home）"><span>{0}</span><small>Home</small></span>'
+    assert name.format("Alpha") in out["first"]["strip"]
+    assert name.format("Bravo") in out["renamed"]["strip"] and "Alpha" not in out["renamed"]["strip"]
+    assert "<span>&lt;b&gt;</span><small>one</small>" in out["first"]["strip"]
+    assert '<span>claude</span><span class="sd-mono">one</span>' in out["first"]["strip"]  # no name: as before
+    assert out["first"]["html"] == out["renamed"]["html"]

@@ -2,6 +2,8 @@ import { createMotion } from "../graph/command_view.js";
 import { paintCommands } from "./commands.js";
 import { createOrcaWatch } from "../_shared/orca_marks.js";
 import { paintAgents, panelContext } from "./agents.js";
+import { agentName } from "../_shared/agents_logic.js";
+import { agentNameHtml } from "../_shared/parts.js";
 import { indexEdges, paintSelection, traceRoute } from "./selection.js";
 import { prepare, spanStyle, visible, table, sizeFrames } from "./rows.js";
 import { createScopePanel } from "../_shared/panel.js";
@@ -155,7 +157,7 @@ export function mountChart(root, ctx, slots, hooks) {
     list.innerHTML = (roster ? '<button data-close-roster>閉じる</button>' : "") +
       (entries.length ? entries.map(({agent,scope,view,outside})=>
         `<div tabindex="-1" class="gt-person" data-member="${esc(agent.id)}"><span class="gt-logo"></span>
-        #${scope.number}${outside ? "（範囲外）" : ""} ${esc(agent.name?.trim?.() || `名前不明 · ${agent.agentType || "種類不明"} · ${agent.id}`)}
+        #${scope.number}${outside ? "（範囲外）" : ""} ${agent.name?.trim?.() ? agentNameHtml(agentName(agent)) : esc(`名前不明 · ${agent.agentType || "種類不明"} · ${agent.id}`)}
         ${esc(view?.label || agent.mark || "不明")} · 経過 ${esc(view?.elapsed || "不明")}</div>`).join("")
         : placements && !placements.unknown.has(key) ? "配置0体" : "配置不明");
     const people = [...list.querySelectorAll(".gt-person")];

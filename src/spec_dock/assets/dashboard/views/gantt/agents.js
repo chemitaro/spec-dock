@@ -1,6 +1,7 @@
 import { esc } from "../../core/ui.js";
 import { matchWorktrees, normPath, summaryValid } from "../../core/orca_match.js";
 import { ownWorktrees } from "../graph/command.js";
+import { agentName } from "../_shared/agents_logic.js";
 
 
 const valid = value => typeof value === "string" && value.trim().length > 0;
@@ -127,7 +128,7 @@ export function paintAgents(root, ctx, layout, narrow) {
     const count = unknown && !agents.length ? "配置不明" :
       (unknown ? "一部不明・確認分 " : "") + `配置${agents.length}体・${working}体稼働${extra ? `（範囲外${extra}体）` : ""}`;
     const text = unit.querySelector(".gt-staff");
-    if (text) text.textContent = count + " " + agents.map(a=>a.name || a.id).join("、");
+    if (text) text.textContent = count + " " + agents.map(a=>agentName(a)?.text ?? a.id).join("、");
     slot.innerHTML = `<span class="gt-sr">${count}</span>`;
     const left = unit.querySelector(".gt-marks"), dots = unit.querySelector(".gt-dots");
     const focused = left.contains(document.activeElement);
@@ -151,7 +152,7 @@ export function paintAgents(root, ctx, layout, narrow) {
       if (marks.length!==agents.length || !marks.every(m=>ids.delete(m.id))) throw Error("mark IDs");
       const shown = marks.length>max ? max-1 : marks.length;
       left.innerHTML = marks.slice(0,shown).map(m=>
-        `<button data-person="${esc(m.id)}" aria-label="${esc(m.label || m.id)}"></button>`).join("")
+        `<button data-person="${esc(m.id)}" aria-label="${esc([m.name,m.label].filter(Boolean).join("、") || m.id)}"></button>`).join("")
         + (shown<marks.length ? `<button data-more>+${marks.length-shown}</button>` : "");
       for (const button of left.querySelectorAll("[data-person]")) {
         const {agent} = state.members.get(button.dataset.person);

@@ -30,6 +30,11 @@ export function scopesOf(data) {
 // Kept as the screens' name for the shell's icons.
 export const icon = ic;
 
+// An agent's name (agents_logic.js agentName): the main name and the small text, which is cut first (parts.css).
+export function agentNameHtml(name) {
+  return `<span class="sd-name" title="${esc(name.text)}"><span>${esc(name.main)}</span>${name.sub === null ? "" : `<small>${esc(name.sub)}</small>`}</span>`;
+}
+
 export const kindLabel = (kind) => KIND_LABEL[kind] ?? kind ?? "";
 
 export function assuranceMark(level) {

@@ -103,6 +103,15 @@ export function agentTypeLabel(marks, agentType, fallback) {
   }
 }
 
+// The name of one agent of the summary: orca-web's `name` (Orca's own; no table of names here) and, beside it, the
+// conversation's title (`subtitle`) when it differs, else what the place shows there today. null without a name (an older
+// orca-web): each place then draws what it drew before. The caller escapes the result.
+export function agentName(agent, beside = null) {
+  if (!filled(agent?.name)) return null;
+  const sub = filled(agent.subtitle) && agent.subtitle !== agent.name ? agent.subtitle : filled(beside) && beside !== agent.name ? beside : null;
+  return { main: agent.name, sub, text: sub === null ? agent.name : `${agent.name}（${sub}）` };
+}
+
 // The frame's address and title (R-03). The detail is used as given: the id is never encoded again. The title names
 // the kind from orca-web's marks component when one is given (iss-00674).
 export function agentFrame(origin, agent, theme, marks = null) {

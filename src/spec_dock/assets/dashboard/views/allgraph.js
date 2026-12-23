@@ -333,7 +333,7 @@ function paintCommand() {
     clearCommand();
     dropGone(summary);
     paintCmdSel();
-    if (A.wtPanel) renderPanel();
+    if (A.wtPanel || A.agentPanel) renderPanel();
     return;
   }
   const input = crossKey({ summary, repos, comp: null, visible, range });
@@ -355,7 +355,7 @@ function paintCommand() {
   dropGone(summary);
   paintCmdSel();
   paintBandMarks();
-  if (A.wtPanel) renderPanel(); // the item's worktree in the panel follows its row (or closes with its item)
+  if (A.wtPanel || A.agentPanel) renderPanel(); // the item's worktree in the panel follows its row (or closes with its item), a chat's heading its agent's name
 }
 
 function spotsFor(repos, node, k) {

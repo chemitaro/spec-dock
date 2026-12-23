@@ -16,6 +16,7 @@ export const agentRef = (agent, worktree) => ({
   workingMode: agent.workingMode,
   agentType: agent.agentType,
   detail: agent.detail,
+  ...(typeof agent.name === "string" ? { name: agent.name, subtitle: agent.subtitle } : {}),
   worktree,
 });
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
