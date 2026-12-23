@@ -318,6 +318,15 @@ def render_text(
             native_stderr = str(_redact(git_details["stderr"]))
         else:
             stderr_lines.append(f"error [{result.error.code}] {message(result.error)}")
+        if result.error.code == "INSTALLATION_INCOMPLETE" and "exception_type" in result.error.details:
+            details = result.error.details
+            stderr_lines.append(
+                " ".join(
+                    f"{key}={_field_text(details[key])}"
+                    for key in ("exception_type", "errno", "target")
+                    if key in details
+                )
+            )
         if result.command.startswith("experiment ") and "stage" in result.error.details:
             details = result.error.details
             stderr_lines.append(

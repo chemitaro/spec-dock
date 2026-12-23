@@ -789,3 +789,97 @@ def check_distribution(provider: Path, tmp_path: Path) -> None:
     assert refused["error"]["code"] == "SPEC_DOCK_VERSION_MISMATCH" and not refused["effects"]
     assert (root / MARKER).read_bytes() == b"999.0.0\n" and not extra.exists()
     assert declaration.read_bytes() == original and user.read_bytes() == b"untouched" and tree_digest(fresh) == before
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+@pytest.mark.parametrize("fault", ["io", "timeout"])
+def test_static_update_reports_failure_without_exception_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], as_json: bool, fault: str
+) -> None:
+    import errno
+    import subprocess
+
+    from spec_dock.runtime.application import direct_static_update as update
+    from spec_dock.runtime.infra.git_process import GitProcessError
+
+    root = checkout(tmp_path / "root")
+    target = "spec-dock/docs/todo.md"
+    (root / target).unlink()
+    (root / MARKER).unlink()
+    private = str(tmp_path / "private-source")
+
+    def interrupt(path, *args, **kwargs):
+        assert path == root / target
+        if fault == "io":
+            raise PermissionError(errno.EACCES, "denied", private)
+        raise GitProcessError(("git",), b"", None, timed_out=True) from subprocess.TimeoutExpired([private], 1)
+
+    monkeypatch.setattr(update, "publish_file", interrupt)
+    args = ["installation", "update", "--target", str(root), "--backup-dir", str(tmp_path / "backup"), "--yes"]
+    assert main(args + (["--json"] if as_json else [])) == 6
+    output = capsys.readouterr()
+    assert private not in output.out + output.err
+    expected = {"target": target, "exception_type": "PermissionError" if fault == "io" else "TimeoutExpired"}
+    if as_json:
+        result = json.loads(output.out)
+        details = result["error"]["details"]
+        assert expected.items() <= details.items()
+        assert [e["status"] for e in result["effects"][-2:]] == ["not_attempted", "not_attempted"]
+        assert details.get("errno") == (errno.EACCES if fault == "io" else None)
+    else:
+        for key, value in expected.items():
+            assert f"{key}={value}" in output.err
+        assert (f"errno={errno.EACCES}" in output.err) == (fault == "io")
+
+
+@pytest.mark.parametrize("change", ["sibling_commit", "target_commit", "sibling_lock"])
+def test_update_checks_target_head_but_allows_another_worktree_to_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
+) -> None:
+    from spec_dock.runtime.application import direct_static_update as update
+
+    root = checkout(tmp_path / "root")
+    sibling = tmp_path / "sibling"
+    commit = (
+        "-c",
+        "user.name=fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "step",
+    )
+    run_git(root, *commit, mutation=True)
+    run_git(root, "worktree", "add", "-b", "sibling", str(sibling), mutation=True)
+    todo = "spec-dock/docs/todo.md"
+    for name in (OTHER, todo, MARKER):
+        (root / name).unlink()
+    publish = update.publish_file
+
+    def change_before_todo(path, *args, **kwargs):
+        if path == root / todo:
+            if change == "sibling_lock":
+                run_git(root, "worktree", "lock", str(sibling), mutation=True)
+            else:
+                run_git(root if change == "target_commit" else sibling, *commit, mutation=True)
+        return publish(path, *args, **kwargs)
+
+    monkeypatch.setattr(update, "publish_file", change_before_todo)
+    code = main([
+        "installation",
+        "update",
+        "--target",
+        str(root),
+        "--backup-dir",
+        str(tmp_path / "backup"),
+        "--yes",
+        "--json",
+    ])
+    result = json.loads(capsys.readouterr().out)
+    if change != "sibling_commit":
+        assert code == 6 and result["error"]["details"]["target"] == todo
+        assert [e["status"] for e in result["effects"][-2:]] == ["not_attempted", "not_attempted"]
+    else:
+        assert code == 0, result
+        assert result["data"]["result"]["created_paths"] == [OTHER, todo, MARKER]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import errno
 import os
 from pathlib import Path
@@ -45,6 +45,7 @@ from spec_dock.runtime.presentation.envelope import Diagnostic, Effect, Operatio
 if TYPE_CHECKING:
     import argparse
 
+    from spec_dock.runtime.application.contracts import GitWorktreeRecord
     from spec_dock.runtime.application.project_context import GitContext, ProjectContext
     from spec_dock.runtime.infra.static_assets import StaticAsset
 
@@ -126,7 +127,15 @@ def update_static_assets(
     kinds.update(dict.fromkeys(retired, "installation.retire"))
     if VERSION_FILE in replacements:
         order.append(VERSION_FILE)
-    inventory = worktree_list(git.root, timeout=namespace.timeout)
+
+    def inventory_snapshot() -> list[GitWorktreeRecord]:
+        records = worktree_list(git.root, timeout=namespace.timeout)
+        if uninstall:
+            return records
+        # Sibling commits do not change the roots excluded from backup destinations.
+        return [item if item.path == git.root else replace(item, head=None) for item in records]
+
+    inventory = inventory_snapshot()
     if not inventory or any(item.inventory_error is not None for item in inventory):
         raise ValueError("native Git worktree inventory is incomplete")
     roots = tuple(item.path for item in inventory)
@@ -163,7 +172,7 @@ def update_static_assets(
             context.branch,
         ):
             raise ValueError("installation worktree identity or Git state changed")
-        if worktree_list(git.root, timeout=namespace.timeout) != inventory:
+        if inventory_snapshot() != inventory:
             raise ValueError("native Git worktree inventory changed during static update")
         if destination is not None:
             destination.verify()
@@ -311,7 +320,12 @@ def update_static_assets(
         data["created_paths"] = tuple(created)
         data["retired_paths"] = tuple(removed)
         return _incomplete(
-            namespace, data, effects, error, warnings=_missing_skill_links(git.root, removed, uninstall=uninstall)
+            namespace,
+            data,
+            effects,
+            error,
+            target=attempted,
+            warnings=_missing_skill_links(git.root, removed, uninstall=uninstall),
         )
     data["changed_paths"] = tuple(applied)
     data["created_paths"] = tuple(created)
@@ -525,12 +539,19 @@ def _incomplete(
     effects: list[Effect],
     error: BaseException,
     *,
+    target: str | None = None,
     warnings: tuple[Diagnostic, ...] = (),
 ) -> OperationResult[object]:
     native = error
     while native.__cause__ is not None:
         native = native.__cause__
     details = native.details() if isinstance(native, GitProcessError) else {}
+    # Exception messages and filenames can contain private absolute paths.
+    details["exception_type"] = type(native).__name__
+    if isinstance(native, OSError) and native.errno is not None:
+        details["errno"] = native.errno
+    if target is not None:
+        details["target"] = target
     return OperationResult(
         namespace.command_path,
         "partial",
