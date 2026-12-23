@@ -1,11 +1,14 @@
 // The dashboard shell (iss-00529 D-09): routing, API reads, the top band, the 5-second refresh, the "seen"
 // record and the embedding bridge. Screens are separate modules in views/ (see views/index.js); the shell
 // calls their render(root, ctx) whenever the data or the route changes and never knows their insides.
-import { moveSibling, project, repositoryPreferences } from "./core/repositories.js";
+import { back, hide, moveSibling, only, project, repositoryPreferences, shortNames, show } from "./core/repositories.js";
 import * as api from "./core/api.js";
 import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
-import { parseRoute, withEmbed } from "./core/route.js";
+import { setOpen } from "./core/folds.js";
+import { range } from "./core/range.js";
+import { oldLink, parseRoute, repositoryPath, withEmbed } from "./core/route.js";
+import { onStructure, structureOf } from "./core/store.js";
 import { renderNotices, renderTop } from "./core/topbar.js";
 import { LIVE_MS, movedAt } from "./core/ui.js";
 import { VIEWS } from "./views/index.js";
@@ -31,13 +34,20 @@ const state = {
       saved => moveSibling(project(listing, saved), parent, from, to, after);
     preferences.update(current => JSON.stringify(current.order) === expected ? { order } : null, [], replay);
   },
-  choose(show, key) {
-    const targets = key ? [key] : state.listing.map((row) => row.repository);
-    preferences.update(({ excluded }) => {
-      const next = new Set(excluded);
-      for (const target of targets) show ? next.delete(target) : next.add(target);
-      return { excluded: [...next] };
-    }, targets);
+  // The selection every screen shares: show or hide one (or all), only one, and the one before the last change.
+  choose(on, key) {
+    const keys = key ? [key] : state.listing.map((row) => row.repository);
+    preferences.update((prefs) => (on ? show : hide)(prefs, keys), keys);
+  },
+  only(key) {
+    setOpen(key, true);
+    preferences.update((prefs) => only(prefs, state.listing, key), state.listing.map((row) => row.repository));
+  },
+  back() {
+    preferences.update(back, state.listing.map((row) => row.repository));
+  },
+  get canGoBack() {
+    return !!preferences.value.previous;
   },
   route: parseRoute(location.href),
   // iss-00821: the settings and its links only in a tab of its own (never in a frame); this is no permission check
@@ -67,7 +77,7 @@ function setTheme(scheme) {
 }
 
 const bridge = createEmbedBridge({
-  getState: () => ({ repository: state.route.repository, path: state.route.path, scope: state.route.scope }),
+  getState: () => ({ repository: state.route.repository ?? state.route.params.get("at"), path: state.route.path, scope: state.route.scope }),
   navigate: (path) => navigate(path),
   setTheme,
 });
@@ -102,10 +112,8 @@ function title() {
   const module = VIEWS[state.route.view];
   const repo = state.route.repository?.split("/").slice(1).join("/");
   const scope = state.route.scope ? `${state.route.scope} · ` : "";
-  if (!repo && state.route.view === "todos") return "人のタスク · すべてのリポジトリ · SpecDock"; // iss-00554
-  if (!repo && state.route.view === "allgraph") return "横断の構造 · すべてのリポジトリ · SpecDock"; // iss-00614
-  if (!repo && state.route.view === "settings") return "全体の設定 · SpecDock"; // iss-00821
-  return repo ? `${scope}${module?.title ?? ""} · ${repo} · SpecDock` : "すべてのリポジトリ · SpecDock";
+  if (!repo) return `${module?.title ?? ""} · SpecDock`;
+  return `${scope}${module?.title ?? ""} · ${repo} · SpecDock`;
 }
 
 // The ctx a screen draws with. current() gives a new one from the state for a screen's own redraw (the orca-web
@@ -116,7 +124,7 @@ function viewCtx() {
     route: state.route,
     data: state.data,
     scope: state.scope,
-    repositories: state.route.view === "overview" ? state.projection.overview : state.repositories,
+    repositories: state.repositories,
     projection: state.projection,
     embed: state.route.embed,
     orca: state.orca,
@@ -126,6 +134,8 @@ function viewCtx() {
     baseline: state.baseline, // the panels read a Scope against the same seen_id as the structure (iss-00587)
     standalone: state.standalone && !state.route.embed, // iss-00821
     reloadListing: () => checkServer(), // iss-00821: after a setting changed
+    choose: state.choose,
+    only: state.only,
     navigate,
     href,
   };
@@ -149,7 +159,6 @@ function acceptListing(listing) {
 function projectListing() {
   state.projection = project(state.listing, preferences.value);
   state.repositories = state.projection.selected;
-  state.excludedRepositories = state.projection.excluded;
 }
 
 function render({ headerOnly = false } = {}) {
@@ -157,25 +166,16 @@ function render({ headerOnly = false } = {}) {
   const module = VIEWS[state.route.view] || VIEWS.graph;
   document.title = title();
   renderTop(top, mobileTabs, state);
-  mountSearch(top.querySelector("#search-slot"), { route: state.route, data: state.data, navigate }); // iss-00531
+  const names = shortNames(state.listing);
+  const sources = state.route.repository ? [{ name: "", data: state.data }]
+    : state.repositories.map(({ repository }) => ({ name: names.get(repository), data: structureOf(repository) }));
+  mountSearch(top.querySelector("#search-slot"), { sources, navigate }); // iss-00531
   if (headerOnly) return;
   renderNotices(noticeArea, state.data, state.error, state.server);
   const { count, total } = state.projection;
-  const settings = state.route.view === "settings";
-  const filtered = !state.route.repository && !settings && count < total;
-  if (filtered) {
-    const band = document.createElement("div");
-    band.className = "repo-band";
-    band.dataset.empty = String(!count);
-    band.innerHTML = `<span>絞り込み中：${total}件のうち ${count}件を表示 · ${state.projection.manual ? "手動順" : "名前順"} · このブラウザーのみ</span>
-      <button id="repo-edit">選び直す</button><button id="repo-reset">${count ? "すべて表示" : "すべて表示に戻す"}</button>`;
-    band.querySelector("#repo-reset").onclick = () => state.choose(true);
-    band.querySelector("#repo-edit").onclick = () => {
-      if (document.getElementById("repo-panel").hidden) document.getElementById("repo-filter").click();
-    };
-    noticeArea.prepend(band);
-    noticeArea.hidden = false;
-  }
+  // The first page shows every repository's card, chosen or not; the settings list them all.
+  const chosen = !state.route.repository && !["overview", "settings"].includes(state.route.view);
+  if (["gantt", "board", "timeline"].includes(state.route.view)) noticeArea.prepend(oneRepository(names));
   for (const warning of [state.listError, preferences.unavailable && "表示設定を保存できません。このページ内でのみ反映します。"]) {
     if (!warning) continue;
     const line = document.createElement("div");
@@ -184,24 +184,21 @@ function render({ headerOnly = false } = {}) {
     noticeArea.append(line);
     noticeArea.hidden = false;
   }
-  if (!state.route.repository && !settings && ((filtered && !count) || !state.loadedList)) {
+  if (chosen && (!count || !state.loadedList)) {
     state.view?.dispose?.();
     state.view = null;
     root.dataset.view = "";
-    root.innerHTML = filtered ? '<h1 class="repo-empty">表示するリポジトリを選んでいません</h1>' : "";
-    if (filtered && state.route.view === "todos" && state.route.params.has("repo")) {
-      const clear = document.createElement("a");
-      clear.href = href(withParam(state.route.path, "repo", null));
-      clear.dataset.nav = "";
-      clear.textContent = "リポジトリ条件を解除";
-      root.append(clear);
-    }
+    root.innerHTML = state.loadedList && total
+      ? '<div class="repo-empty"><p>表示するリポジトリを選んでいません</p><button type="button">すべて選ぶ</button></div>' : "";
+    const all = root.querySelector("button");
+    if (all) all.onclick = () => state.choose(true);
     return;
   }
   const tree = JSON.stringify(state.repositories.map(({ repository, parent }) => [repository, parent]));
-  const reset = ["overview", "allgraph"].includes(state.route.view) && state.tree !== tree;
+  const reset = state.route.view === "allgraph" && state.tree !== tree;
   state.tree = tree;
   if (state.view !== module || reset) {
+    if (state.view && state.view !== module) range.leave(); // "all" ends with its screen
     state.view?.dispose?.();
     root.replaceChildren();
     root.dataset.view = module.id;
@@ -209,6 +206,30 @@ function render({ headerOnly = false } = {}) {
     state.view = module;
   }
   module.render(root, viewCtx());
+}
+
+// The schedule, the board and the timeline show one repository until they join the shared screens.
+function oneRepository(names) {
+  const { repository, view } = state.route;
+  const bar = document.createElement("label");
+  bar.className = "one-repo";
+  bar.append("この画面は1リポジトリずつ表示します：");
+  const select = document.createElement("select");
+  const keys = new Set([...state.repositories.map((row) => row.repository), repository]);
+  for (const key of keys) select.add(new Option(names.get(key) ?? key, key, false, key === repository));
+  select.onchange = () => location.assign(href(repositoryPath(select.value, view)));
+  bar.append(select);
+  noticeArea.hidden = false;
+  return bar;
+}
+
+// A link of an earlier version to one repository's structure or tasks: the shared screen, with it selected and open.
+function followOldLink(route) {
+  const old = oldLink(route);
+  if (!old) return route;
+  state.choose(true, old.repository);
+  if (route.view === "graph") setOpen(old.repository, true);
+  return parseRoute(new URL(old.path, location.origin).href);
 }
 
 async function loadRepository() {
@@ -264,12 +285,13 @@ async function refresh() {
 
 // Same-repository moves stay in this page (baseline kept, no new "seen"); another repository loads a page.
 async function navigate(path, { push = true } = {}) {
-  const target = parseRoute(new URL(href(path), location.origin).href);
+  const target = followOldLink(parseRoute(new URL(href(path), location.origin).href));
+  if (!push && target.path !== href(path)) history.replaceState(null, "", target.path);
   if (target.path !== state.route.path && state.view?.leave?.() === false) {
     if (!push) history.pushState(null, "", state.route.path);
     return;
   }
-  if (target.repository !== state.route.repository) {
+  if (target.repository !== state.route.repository || state.route.view === "settings") {
     location.assign(target.path);
     return;
   }
@@ -314,15 +336,8 @@ function interceptLinks(event) {
     window.open(url.href, "_blank", "noopener");
     return;
   }
-  const screen = url.pathname === "/" || url.pathname === "/todos" || url.pathname === "/graph" || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
+  const screen = ["/", "/todos", "/graph"].includes(url.pathname) || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
   if (!screen) return; // materials and other files open as ordinary pages
-  const target = parseRoute(url.href);
-  if (!target.repository || target.repository !== state.route.repository) {
-    event.preventDefault();
-    if (state.view?.leave?.() === false) return;
-    location.assign(href(url.pathname + url.search)); // another repository or the overview: a page load
-    return;
-  }
   event.preventDefault();
   navigate(url.pathname + url.search);
 }
@@ -370,6 +385,11 @@ async function boot() {
     state.listError = `リポジトリの一覧を読めませんでした（${error.message}）。`;
   }
   state.orca = createOrca(state.server?.orca_web ?? null);
+  const route = followOldLink(state.route);
+  if (route !== state.route) {
+    state.route = route;
+    history.replaceState(history.state, "", route.path);
+  }
   if (state.route.repository) {
     await loadRepository();
     if (state.data) {
@@ -389,6 +409,7 @@ async function boot() {
     // Keep individual panels mounted. Task details may need a new cross-repository next item.
     render({ headerOnly: !!state.route.repository && state.route.view !== "todos" });
   });
+  onStructure(() => state.moving || state.route.repository || render({ headerOnly: true })); // the search covers it now
   document.addEventListener("visibilitychange", checkServer);
   window.addEventListener("pageshow", (event) => { if (event.persisted) checkServer(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render); // the OS theme (iss-00593 D-06)

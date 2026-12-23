@@ -1,12 +1,18 @@
 // The cross-repository structure (`/graph`, iss-00614; Epic epic-00612 R-04 to R-09): every shown repository's
 // structure graph in one world, each inside a repository frame, the frames nested as the main checkouts' paths
-// contain one another (the list API's parent; no directory name means anything, iss-00635). The default range is "next".
+// contain one another (the list API's parent; no directory name means anything, iss-00635). With more than three
+// repositories chosen the frames start folded, and a repository is read and laid out only when it is unfolded.
 //
 // Each repository keeps the structure graph's own placement (graph/layout.js, nest), lines (graph/router.js) and parts
 // (graph/draw.js); graph/../allgraph/compose.js only places the frames. The selection, the panel, the dependency lines
 // and orca-web's marks stay inside one repository; the command lines of orca-web's agents run across the frames
 // (iss-00617, allgraph/command.js and graph/command_view.js). This screen never records "seen".
 import * as api from "../core/api.js";
+import { isOpen, setOpen } from "../core/folds.js";
+import { range as shared } from "../core/range.js";
+import { atPath } from "../core/route.js";
+import { shortNames } from "../core/repositories.js";
+import { cardOf, readCard, readStructure } from "../core/store.js";
 import { graphInput, index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
 import { audit, svg as edgeSvg, svgMerged } from "./graph/router.js";
 import * as M from "./graph/marks.js";
@@ -37,8 +43,6 @@ const RESIZE_SETTLE = 200; // ms the window's size must hold before the frames a
 const ARRANGE_TRIES = 3; // iss-00693 D-08: a press goes on again at most this often; the last routes on the page (F-04)
 const LIGHT_IDLE_MS = 3000; // iss-00696 D-08: a touch device's one routing worker stops after this long with no work
 const REFRESH_MS = 5000; // the revisions are read this often while the page is seen (R-08)
-const PREFS_KEY = "specdock.allgraph.v1"; // {range}; the structure graph's specdock.graph.v3 is not read or written
-const RANGE_VALUES = D.RANGES.map(([v]) => v);
 const EMPTY = "表示しているリポジトリがありません。`spec-dock dashboard list` で確かめてください。";
 const NONE = "これから進める Scope は、どのリポジトリにもありません。全体で、終わったものを見られます。";
 const LINES = {
@@ -48,7 +52,7 @@ const LINES = {
 };
 
 const A = {
-  range: "next",
+  range: "now", // core/range.js keeps it
   hl: null, // the state chip pressed
   detailOpen: false,
   sel: null, // {repo, id}
@@ -115,6 +119,10 @@ const A = {
   level: null,
   full: false,
   moving: false,
+  abort: null, // ends this visit's reads
+  cards: new Set(), // the folded repositories whose light summary was asked for
+  at: null, // the ?at= already brought into view
+  hold: false, // that frame stays at the top until the reader moves the view
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
 // measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
@@ -125,35 +133,23 @@ const ROUTES_MAX = 4; // routed results kept per repository (the least recently 
 const ROUTES_MAX_LIGHT = 2; // iss-00696 D-08: on a touch device (arrange, rewrap, arrange still reuses its routing)
 const stats = { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} };
 
-// Filtering remounts the same display root. Seed each independent root from storage only once.
-const ranges = new WeakMap();
-function loadPrefs(root) {
-  if (ranges.has(root)) {
-    A.range = ranges.get(root);
-    return;
-  }
-  try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    const range = raw == null ? null : JSON.parse(raw)?.range;
-    A.range = RANGE_VALUES.includes(range) ? range : "next";
-  } catch {
-    A.range = "next"; // private windows, blocked storage and broken values: the default
-  }
-  ranges.set(root, A.range);
-}
-function savePrefs() {
-  ranges.set(A.root, A.range);
-  try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ range: A.range }));
-  } catch {
-    // The current range still applies to this document.
-  }
-}
-
 const isPhone = () => (A.root?.clientWidth || innerWidth) <= PHONE;
 const seenWidth = () => Math.max(1, (A.el?.view.clientWidth || innerWidth) - 16);
 const seenHeight = () => Math.max(1, (A.el?.view.clientHeight || innerHeight) - 16);
 const items = () => A.ctx?.repositories || [];
+const unfolded = (key) => isOpen(key, items().length);
+// The Scope one repository's graph is narrowed to: ?at=<repository>&focus=<Scope>, or null.
+function focusOf(key) {
+  const params = A.ctx?.route?.params;
+  return params?.get("at") === key ? params.get("focus") || null : null;
+}
+// The laid-out graphs outlive the screen: coming back to the same structure lays out nothing again.
+const LAID = new Map(); // repository -> {structure, measures, routes, marks, heads}
+function keepLayouts() {
+  for (const [key, { structure, measures, routes, marks, heads }] of R) {
+    if (structure) LAID.set(key, { structure, measures, routes, marks, heads });
+  }
+}
 const count = (key, what) => {
   const c = (stats.repos[key] ||= { layouts: 0, loads: 0, reuses: 0 });
   c[what]++;
@@ -557,10 +553,11 @@ export function cmdAudit() {
 // --- Shell DOM ------------------------------------------------------------------------------------------------
 
 function mount(root) {
-  loadPrefs(root);
+  A.range = shared.value;
+  A.abort = new AbortController();
   root.innerHTML =
-    `<section class="gx" data-screen="allgraph" aria-label="横断の構造">` +
-    `<div class="gx-view" tabindex="0" aria-label="横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
+    `<section class="gx" data-screen="allgraph" aria-label="構造">` +
+    `<div class="gx-view" tabindex="0" aria-label="構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
     `<div class="gx-bar"><div class="gx-left"><div class="gx-next" role="group" aria-label="状態で目立たせる"></div><ul class="ax-sum" aria-label="リポジトリの知らせ" hidden></ul></div><div class="gx-tools"></div></div>` +
     `<div class="legend"></div>` +
     `<aside class="panel" aria-hidden="true" aria-label="Scope の欄"></aside>` +
@@ -609,6 +606,9 @@ function mount(root) {
 }
 
 function dispose() {
+  A.abort?.abort(new Error("left"));
+  A.abort = null;
+  keepLayouts();
   cancelIntent({ bar: false }); // D-04 step 6, D-08: before the page is let go
   clearTimeout(resizeTimer);
   A.settling = false;
@@ -670,6 +670,9 @@ function dispose() {
   A.shapeRedo = 0;
   A.shapeInput = null;
   R.clear();
+  A.cards.clear();
+  A.at = null;
+  A.hold = false;
   depths.clear(); // A new selection can change parents without changing the viewport width.
   Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
@@ -701,10 +704,12 @@ async function load(key) {
   count(key, "loads");
   let fresh = false;
   try {
-    const structure = await api.structure(key, null);
+    const read = await readStructure(key, A.abort?.signal);
     if (!A.el || R.get(key) !== r) return;
-    const scopes = Array.isArray(structure?.scopes) ? structure.scopes : [];
-    r.structure = { ...structure, scopes };
+    const scopes = Array.isArray(read?.scopes) ? read.scopes : [];
+    const laid = LAID.get(key);
+    const structure = laid?.structure.source === read ? laid.structure : { ...read, scopes, source: read };
+    r.structure = structure;
     r.failure = null;
     r.revision = structure?.revision ?? null;
     r.ix = index(scopes);
@@ -713,6 +718,7 @@ async function load(key) {
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
     if (useWorker(r)) r.eg = r.html = null;
     forget(r); // D-02: a new structure uses none of the old sizes and routings
+    if (laid?.structure === structure) Object.assign(r, { measures: laid.measures, routes: laid.routes, marks: laid.marks, heads: laid.heads });
     dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
     fresh = true;
   } catch (error) {
@@ -744,8 +750,11 @@ function stepLayout() {
   // geometry that checkRows would immediately discard. Keep the preview busy.
   for (const key of missing) {
     const r = R.get(key);
-    if (!useWorker(r) || r.eg?.layout.opts.range === A.range) continue;
-    const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(r, graphWidthOf(key)), {});
+    const opts = r.eg?.layout.opts;
+    if (!useWorker(r) || (opts?.range === A.range && opts.focus === focusOf(key))) continue;
+    // A finished routing (the screen came back, or a frame was folded in between) is drawn at once.
+    if (r.routes.size && r.routes.has(routeKey(key))) continue;
+    const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, graphWidthOf(key)), {});
     r.eg = { layout: L, G: graphInput(L), routes: [], widen: [], iters: 0, unmapped: 0, ms: 0 };
     r.html = null;
     draw();
@@ -779,11 +788,11 @@ function liveIds(r) {
 // (no height: layout() does not place by it).
 function contentKey(key) {
   const r = R.get(key);
-  return `${r.revision}|${A.range}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+  return `${r.revision}|${A.range}|${focusOf(key) ?? ""}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
 }
 function sigOf(key, W = graphWidthOf(key)) {
   const r = R.get(key);
-  return `${r.revision}|${A.range}|${W}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
+  return `${r.revision}|${A.range}|${focusOf(key) ?? ""}|${W}|${liveIds(r).join(",")}|${JSON.stringify(r.marks)}|${JSON.stringify(r.heads)}`;
 }
 function forget(r) {
   r.measures = new Map();
@@ -791,7 +800,7 @@ function forget(r) {
   r.inflight = new Map();
   r.waiting = r.failedRoute = null;
 }
-const routeOptions = (r, W) => ({ mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads });
+const routeOptions = (key, r, W) => ({ mode: "nest", range: A.range, focus: focusOf(key), width: W, height: A.height, marks: r.marks, heads: r.heads });
 
 // The unrouted size of a graph at the fold width W, {width, height, key}: kept per contents and width (D-02). counted:
 // whether a layout run here counts as the search's measure.
@@ -801,7 +810,7 @@ function measureOf(key, W, { counted = false, content = contentKey(key) } = {}) 
   const kept = r.measures.get(k);
   if (kept) return { ...kept };
   if (counted) stats.measures++;
-  const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W), {});
+  const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, W), {});
   const m = { width: L.width, height: L.height, key: wrapsKey(L.wraps) };
   r.measures.set(k, m);
   if (r.measures.size > MEASURES_MAX) r.measures.delete(r.measures.keys().next().value);
@@ -825,11 +834,12 @@ function keepRoute(r, k, eg) {
 // A failed job gets one synchronous fallback, as on a browser without workers.
 // Keep small graphs inline to avoid a worker round trip and an extra draw.
 const useWorker = (r) => livePool() && r.structure.scopes.length >= 32;
+const routeKey = (key, W = graphWidthOf(key)) => `${contentKey(key)}|${measureOf(key, W).key}`;
 function waitingForRoute(key) {
   const r = R.get(key);
   if (!useWorker(r)) return false;
   const W = graphWidthOf(key);
-  const k = `${contentKey(key)}|${measureOf(key, W).key}`;
+  const k = routeKey(key, W);
   if (r.routes.has(k) || r.failedRoute === k) return false;
   const job = routeOnWorker(key, k, W);
   if (r.waiting !== job) {
@@ -847,7 +857,7 @@ function waitingForRoute(key) {
 
 function needsLayout(key) {
   const r = R.get(key);
-  return !!r && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);
+  return !!r && unfolded(key) && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);
 }
 
 // The width a repository's graph folds at: the one "整えて収める" chose, else the one its depth leaves (D-03).
@@ -874,7 +884,7 @@ function layoutRepo(key) {
     return;
   }
   const t0 = performance.now();
-  const res = routeLayout(r.structure.scopes, r.structure.cleanup, routeOptions(r, W));
+  const res = routeLayout(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, W));
   r.eg = { ...res, ms: Math.round(performance.now() - t0) };
   r.sig = sig;
   r.html = null;
@@ -893,7 +903,7 @@ async function tick() {
   await Promise.all(
     items().map(async ({ repository: key }) => {
       const r = R.get(key);
-      if (!r || r.status === "loading") return;
+      if (!r || r.status === "loading" || !unfolded(key)) return;
       try {
         const { revision } = await api.revision(key);
         if (!A.el || R.get(key) !== r) return;
@@ -945,8 +955,18 @@ function render(root, ctx) {
     updateDepths();
   }
   A.height = seenHeight();
-  const fresh = items().filter((it) => !R.has(it.repository));
-  for (const it of fresh) load(it.repository);
+  for (const { repository: key } of items()) {
+    if (unfolded(key)) {
+      if (!R.has(key)) load(key);
+    } else if (!cardOf(key) && !A.cards.has(key)) {
+      A.cards.add(key);
+      readCard(key, A.abort.signal).then(() => {
+        if (!A.el) return;
+        paintHead(key);
+        renderBar();
+      }, () => {}); // the counts on its folded line
+    }
+  }
   if (!A.timer) A.timer = setInterval(tick, REFRESH_MS);
   for (const it of items()) if (needsLayout(it.repository)) queue();
   draw();
@@ -969,7 +989,7 @@ function notices() {
   return splitNotices(
     items().map((it) => {
       const r = R.get(it.repository);
-      return { ...it, failed: r?.status === "failed", warnings: !r || r.status === "loading" ? null : r.warnings };
+      return { ...it, failed: r?.status === "failed", warnings: !r || r.status === "loading" || !unfolded(it.repository) ? null : r.warnings };
     }),
   );
 }
@@ -977,6 +997,10 @@ function notices() {
 function sizes(own) {
   const out = {};
   for (const it of items()) {
+    if (!unfolded(it.repository)) {
+      out[it.repository] = { status: "folded" };
+      continue;
+    }
     const r = R.get(it.repository);
     if (!r || r.status === "loading") continue;
     const kept = own.get(it.repository) || [];
@@ -995,14 +1019,50 @@ function sizes(own) {
   return out;
 }
 
-const repoPath = (key) => `/r/${key}/`;
-
 function headHtml(it) {
-  const name = `${it.owner ?? ""}/${it.name ?? ""}`;
+  const key = esc(it.repository);
+  const open = unfolded(it.repository);
+  const name = esc(shortNames(items()).get(it.repository));
+  const r = R.get(it.repository);
+  const lanes = r?.structure ? D.hlCounts(r.structure.scopes, Object.fromEntries(D.HL.map(([k]) => [k, 0]))) : cardOf(it.repository)?.marks;
+  const count = (st, label, n) => `<span data-st="${st}" title="${label}">${stateIcon(st, false)}${n}</span>`;
+  const focus = focusOf(it.repository);
   return (
-    `<header class="ax-head"><span class="ax-icon">${ic("folder")}</span><span class="ax-name" title="${esc(it.repository)}">${esc(name)}</span>` +
-    `<a class="ax-link" href="${esc(A.ctx.href(repoPath(it.repository)))}" title="このリポジトリの構造の図" aria-label="${esc(name)} の構造の図">${ic("arrowRight")}</a></header>`
+    `<header class="ax-head"><button type="button" class="ax-fold" data-fold="${key}" aria-expanded="${open}" title="${key}">${ic(open ? "chevronDown" : "chevronRight")}<span class="ax-name">${name}</span></button>` +
+    (lanes ? `<span class="ax-counts">${count("doing", "作業中", lanes.doing)}${count("ready", "着手できる", lanes.ready)}</span>` : "") +
+    (focus ? `<button type="button" class="ax-only" data-unfocus="${key}">${esc(focus)} だけ表示中・戻す</button>`
+      : items().length > 1 ? `<button type="button" class="ax-only" data-only="${key}" aria-label="${name}だけ表示">これだけ表示</button>` : "") +
+    `</header>`
   );
+}
+function paintHead(key) {
+  const head = A.el.world.querySelector(`.ax-repo[data-repo="${CSS.escape(key)}"] > .ax-head`);
+  const it = items().find((item) => item.repository === key);
+  if (head && it) head.outerHTML = headHtml(it);
+}
+
+// Fold or unfold one repository. Unfolding reads it when it was not read in this visit.
+function toggleFold(key) {
+  setOpen(key, !unfolded(key));
+  if (!unfolded(key) && A.sel?.repo === key) select(null);
+  cancelIntent({ bar: false });
+  render(A.root, A.ctx);
+  A.el.world.querySelector(`[data-fold="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+// ?at=<repository>: once its frame has its contents, its top left corner comes to the top left of the view.
+function bringAt() {
+  const key = A.ctx.route?.params.get("at");
+  if (!key || (A.at === key && !A.hold)) return;
+  const frame = A.comp.frames.get(key);
+  if (!frame || frame.body.kind === "loading") return;
+  A.at = key;
+  if (items().length < 2) return;
+  const v = A.el.view;
+  markMoved();
+  const s = isPhone() ? 0.74 : Math.min(1, (v.clientWidth - 16) / Math.max(1, frame.x2 - frame.x1));
+  setCamera({ s, tx: 8 - frame.x1 * s, ty: barBottom() + 8 - frame.y1 * s });
+  A.hold = true;
 }
 
 function warnHtml(warnings) {
@@ -1257,7 +1317,7 @@ function frameHtml(it, f, own) {
   if (b.kind === "graph") body = `<div class="ax-body" style="${rel(b.x, b.y, b.w, b.h)}">${bodyHtml(key)}</div>`;
   else if (b.h > 0 && LINES[b.kind]) body = `<div class="ax-body" style="${rel(b.x, b.y, f.x2 - f.x1 - 2 * REPO.pad, b.h)}"><p class="ax-line">${LINES[b.kind]}</p></div>`;
   return (
-    `<section class="ax-repo" data-repo="${esc(key)}" data-depth="${f.depth}" data-kind="${b.kind}" style="${D.pos(f)}"${r?.status === "loading" || !r ? ' aria-busy="true"' : ""}>` +
+    `<section class="ax-repo" data-repo="${esc(key)}" data-depth="${f.depth}" data-kind="${b.kind}" style="${D.pos(f)}"${b.kind === "loading" ? ' aria-busy="true"' : ""}>` +
     headHtml(it) +
     warnHtml(own.get(key) || []) +
     body +
@@ -1323,9 +1383,11 @@ function draw() {
       if (A.el && !A.moved) {
         initialView();
         applyT();
+        bringAt();
       }
     });
   }
+  if (A.hold) bringAt();
   applyT();
   paint();
   renderPanel();
@@ -1468,7 +1530,8 @@ function renderBar() {
   const n = Object.fromEntries(D.HL.map(([key]) => [key, 0]));
   for (const key of A.comp?.order || []) {
     const r = R.get(key);
-    if (r?.structure) D.hlCounts(r.structure.scopes, n);
+    if (r?.structure && unfolded(key)) D.hlCounts(r.structure.scopes, n);
+    else if (!unfolded(key)) for (const [state] of D.HL) n[state] += cardOf(key)?.marks[state] ?? 0;
   }
   A.el.next.innerHTML = D.chipsHtml(n, (key) => !A.sel && A.hl === key);
   // iss-00683 D-07: arranging and fitting, and fitting as it is composed (the 0 key), as the structure graph's;
@@ -1566,6 +1629,12 @@ function onClick(event) {
     pressBandAgent(inPanel.dataset.wtAgent); // iss-00668 D-07: an agent of the worktree's panel opens its chat
     return;
   }
+  const fold = t.closest("[data-fold]");
+  if (fold) return toggleFold(fold.dataset.fold);
+  const only = t.closest("[data-only]");
+  if (only) return A.ctx.only(only.dataset.only);
+  const wide = t.closest("[data-unfocus]");
+  if (wide) return A.ctx.navigate(atPath(wide.dataset.unfocus));
   const act = t.closest("[data-act]");
   if (act) {
     const a = act.dataset.act;
@@ -1581,10 +1650,10 @@ function onClick(event) {
     } else if (a === "close") {
       closePanel();
     } else if (a === "focus") {
-      if (A.sel) A.ctx.navigate(`/r/${A.sel.repo}/?focus=${encodeURIComponent(act.dataset.focus)}`);
+      if (A.sel) A.ctx.navigate(atPath(A.sel.repo, act.dataset.focus));
     } else if (a === "range") {
-      A.range = act.dataset.range;
-      savePrefs();
+      shared.set(act.dataset.range);
+      A.range = shared.value;
       render(A.root, A.ctx);
     }
     return;
@@ -1860,6 +1929,7 @@ function markMoved() {
   A.anim?.finish(); // F-01: a pan starts from the end of the moving
   A.moved = true;
   if (A.plan) A.plan.moved = true;
+  A.hold = false;
 }
 
 // "配置を変えずに収める" (the 0 key): the frames as they are, at most at 100%.
@@ -1996,11 +2066,11 @@ function bindView() {
 // --- "整えて収める" (iss-00683 D-03 to D-05, D-07) ---------------------------------------------------------------
 
 // The context a plan belongs to: the range, and the listed repositories with their parents.
-const planCtx = () => `${A.range}|${items().map((r) => `${r.repository}>${r.parent ?? ""}`).join(",")}`;
+const planCtx = () => `${A.range}|${A.ctx?.route?.params.get("focus") ?? ""}|${items().map((r) => `${r.repository}>${r.parent ?? ""}>${unfolded(r.repository)}`).join(",")}`;
 
 // A listed repository is not read yet, is loading, or waits for its layout: "整えて収める" waits (R-07).
 function busy() {
-  return items().some(({ repository: key }) => !R.has(key) || R.get(key).status === "loading" || needsLayout(key));
+  return items().some(({ repository: key }) => unfolded(key) && (!R.has(key) || R.get(key).status === "loading" || needsLayout(key)));
 }
 
 // The room the whole world is fitted in, as fitCamera measures it.
@@ -2271,7 +2341,7 @@ function routeOnWorker(key, k, W) {
   const routes = r.routes;
   const content = contentKey(key);
   const job = A.pool
-    .route(r.structure.scopes, r.structure.cleanup, routeOptions(r, W))
+    .route(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, W))
     .then((eg) => {
       const ok = eg && eg.layout && Array.isArray(eg.layout.nodes) && Array.isArray(eg.routes) && eg.G;
       if (ok && R.get(key) === r && r.routes === routes && contentKey(key) === content) keepRoute(r, k, eg);
@@ -2641,7 +2711,7 @@ function measureEdges(options) {
 
 export default {
   id: "allgraph",
-  title: "横断の構造",
+  title: "構造",
   icon: "layers",
   styles: ["/assets/views/_shared/parts.css", "/assets/views/_shared/scope_tabs.css", "/assets/views/_shared/panel.css", "/assets/views/graph.css", "/assets/views/allgraph.css"],
   render,

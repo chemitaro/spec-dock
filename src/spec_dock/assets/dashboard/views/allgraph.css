@@ -11,13 +11,15 @@
 .gx .ax-head { position: absolute; left: 0; right: 0; top: 0; height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px 0 14px; border-bottom: 1px solid var(--ds-border); color: var(--ds-text); }
 .gx .ax-icon { display: inline-flex; flex: none; color: var(--ds-muted); font-size: 16px; }
 .gx .ax-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 750; }
-.gx .ax-link { display: inline-flex; flex: none; margin-left: auto; padding: 4px; border-radius: 6px; color: var(--ds-link); font-size: 15px; }
-.gx .ax-link:hover { background: var(--ds-surface); }
+.gx .ax-fold { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 6px 4px 2px; border: 0; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; }
+.gx .ax-counts { display: inline-flex; flex: none; gap: 8px; font-size: 12px; color: var(--ds-text-2); white-space: nowrap; }
+.gx .ax-counts > span { display: inline-flex; align-items: center; gap: 3px; }
+.gx .ax-only { flex: none; margin-left: auto; padding: 3px 6px; border: 0; border-radius: 6px; color: var(--ds-link); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.gx :is(.ax-fold, .ax-only):hover { text-decoration: underline; }
 /* iss-00617 D-06：見出しは指揮の線より上。その子の背に、その子の範囲だけ枠の地の色（上の .ax-repo の背景の写し）を敷く */
 .gx .ax-head { z-index: 2; }
 .gx .ax-head > * { position: relative; background-color: var(--ds-bg-2); }
 .gx .ax-repo:is([data-depth="1"], [data-depth="3"]) .ax-head > * { background-color: var(--ds-surface-2); }
-.gx .ax-repo:is([data-depth]) .ax-head > .ax-link:hover { background: var(--ds-surface); }
 
 /* ---------- The warnings: one line each, the whole text in the title ---------- */
 .gx .ax-warn { position: absolute; left: 0; right: 0; top: 40px; margin: 0; padding: 0; list-style: none; }

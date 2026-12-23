@@ -29,7 +29,7 @@ def test_the_screen_is_a_slot_and_the_shell_knows_its_routes() -> None:
     assert "export default {" in source and 'id: "todos"' in source
     assert '"/assets/views/_shared/parts.css"' in source and '"/assets/views/todos.css"' in source
     assert "todos" in (VIEWS / "index.js").read_text()
-    assert '["todos", "人のタスク", "person"]' in (ASSETS / "core" / "topbar.js").read_text()
+    assert '"人のタスク"' in (ASSETS / "core" / "topbar.js").read_text()
 
 
 def test_the_only_task_write_is_a_parent_answer() -> None:
@@ -37,10 +37,10 @@ def test_the_only_task_write_is_a_parent_answer() -> None:
         text = path.read_text()
         assert not re.search(r"https?://(?!x\")", text.replace("^https?:\\/\\/", "")), path
         if path.name != "api.js":
-            # The list has only a menu trigger, never a completion or snooze action.
+            # The list has only its order switch, never a completion or snooze action.
             buttons = re.findall(r"<button[^>]*>", text)
             assert len(buttons) == (1 if path.name == "todos.js" else 0)
-            assert all('type="button"' in tag and 'id="td-repo-btn"' in tag for tag in buttons)
+            assert all('type="button" data-order=' in tag for tag in buttons)
     api = (ASSETS / "core" / "api.js").read_text()
     tail = api[api.index("// The human tasks") :]
     assert tail.count("method:") == 1 and 'method: "POST"' in tail
@@ -95,11 +95,12 @@ def _run(script: str, tmp_path: Path) -> dict:
 
 
 ITEMS = """
+const TODAY = {list_group: "今日まで・仕事が止まっている", display_group: "作業"};
 const item = (id, repository, derived, todo = {}) => ({repository, derived, todo: {id, status: "open", kind: "todo", tags: [], ...todo}});
 const items = [
-  item("t-0001", "github.com/o/r", {overdue: true, effective_status: "open"}, {tags: ["a"]}),
-  item("t-0002", "github.com/o/s", {due_soon: true, effective_status: "open"}, {kind: "decide"}),
-  item("t-0003", "github.com/o/s", {blocking: true, effective_status: "open"}),
+  item("t-0001", "github.com/o/r", {overdue: true, effective_status: "open", ...TODAY}, {tags: ["a"]}),
+  item("t-0002", "github.com/o/s", {due_soon: true, effective_status: "open", list_group: "今週", display_group: "決める"}, {kind: "decide"}),
+  item("t-0003", "github.com/o/s", {blocking: true, effective_status: "open", ...TODAY}),
   item("t-0004", "github.com/o/r", {effective_status: "open"}, {tags: ["a", "b"]}),
   item("t-0005", "github.com/o/r", {effective_status: "snoozed"}, {status: "snoozed"}),
   item("t-0006", "github.com/o/r", {effective_status: "done"}, {status: "done"}),
@@ -112,10 +113,11 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
         ITEMS
         + """
         out.groups = logic.groupItems(items).map((group) => [group.key, group.items.map((i) => i.todo.id)]);
-        const params = new URLSearchParams("repo=github.com/o/r&tag=a&kind=bogus&closed=1");
+        const params = new URLSearchParams("tag=a&kind=bogus&closed=1");
         out.options = logic.todoOptions(params);
         out.filtered = logic.applyFilters(items, out.options).map((i) => i.todo.id);
-        out.kind = logic.applyFilters(items, {repo: "", tag: "", kind: "decide"}).map((i) => i.todo.id);
+        out.kind = logic.applyFilters(items, {tag: "", kind: "decide"}).map((i) => i.todo.id);
+        out.oldKind = logic.todoOptions(new URLSearchParams("kind=operate")).kind;
         out.tags = logic.tagsOf(items);
         out.kinds = logic.kindsOf(items);
         const now = Date.parse("2026-11-04T12:00:00Z");
@@ -131,36 +133,20 @@ def test_groups_filters_and_words(tmp_path: Path) -> None:
         tmp_path,
     )
     assert out["groups"] == [
-        ["overdue", ["t-0001"]],
-        ["soon", ["t-0002"]],
-        ["blocking", ["t-0003"]],
+        ["today", ["t-0001", "t-0003"]],
+        ["week", ["t-0002"]],
         ["later", ["t-0004"]],
         ["snoozed", ["t-0005"]],
         ["closed", ["t-0006"]],
     ]
-    assert out["options"] == {"repo": "github.com/o/r", "tag": "a", "kind": "", "closed": True}
+    assert out["options"] == {"tag": "a", "kind": "", "closed": True}
     assert out["filtered"] == ["t-0001", "t-0004"] and out["kind"] == ["t-0002"]
-    assert out["tags"] == ["a", "b"] and out["kinds"] == ["decide", "todo"]
+    assert out["tags"] == ["a", "b"] and out["kinds"] == ["decide", "work"] and out["oldKind"] == "work"
     assert out["overdue"] == {"text": "期限切れ（3時間超過）", "tone": "danger"}
     assert out["skew"].startswith("期限 ")
     assert out["soon"] == "warning" and out["later"] == "" and out["none"] == "期限なし"
     assert out["param"] == "/todos?embed=1" and out["param2"] == "/todos?embed=1&closed=1"
     assert out["name"] == ["o/r", "example.com/o/r"]
-
-
-def test_safe_markdown_never_passes_html_or_script_links(tmp_path: Path) -> None:
-    out = _run(
-        """
-        out.html = logic.safeMarkdown('# 見出し\\n<script>alert(1)</script> **太字** `<i>`\\n\\n- [x](javascript:alert(1))\\n- [ok](https://example.com/a?b=1&c=2)\\n1. one\\n\\n```\\n<img src=x onerror=alert(1)>\\n```\\n<img src=x onerror=alert(1)>');
-        """,
-        tmp_path,
-    )
-    html = out["html"]
-    assert "<script" not in html and "<img" not in html and "javascript:" not in html.replace("(javascript:", "")
-    assert '<a href="javascript' not in html
-    assert "&lt;script&gt;" in html and "<strong>太字</strong>" in html and "<code>&lt;i&gt;</code>" in html
-    assert '<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">ok</a>' in html
-    assert "<ol><li>one</li></ol>" in html and "<pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre>" in html
 
 
 def test_history_words_cover_every_record_action(tmp_path: Path) -> None:
@@ -180,7 +166,7 @@ def test_routes_and_paths(tmp_path: Path) -> None:
         out.one = r("/r/github.com/o/r/todos/t-0001");
         out.overview = r("/");
         out.graph = r("/r/github.com/o/r/");
-        out.paths = [route.todosPath(null), route.todosPath("github.com/o/r"), route.todoPath("github.com/o/r", "t-0001")];
+        out.paths = [route.todosPath, route.todoPath("github.com/o/r", "t-0001")];
         """,
         tmp_path,
     )
@@ -188,7 +174,7 @@ def test_routes_and_paths(tmp_path: Path) -> None:
     assert out["repo"] == ["todos", "github.com/o/r", None]
     assert out["one"] == ["todos", "github.com/o/r", "t-0001"]
     assert out["overview"] == ["overview", None, None] and out["graph"] == ["graph", "github.com/o/r", None]
-    assert out["paths"] == ["/todos", "/r/github.com/o/r/todos", "/r/github.com/o/r/todos/t-0001"]
+    assert out["paths"] == ["/todos", "/r/github.com/o/r/todos/t-0001"]
 
 
 def test_human_marks_on_issues_parents_and_cards(tmp_path: Path) -> None:
@@ -242,12 +228,12 @@ def test_isolated_body_has_no_html_sink_or_persistence_client() -> None:
     assert not (ASSETS.parent / "spec_dock" / "dashboard").exists()
 
 
-def test_turns_keep_server_order_and_count_overlapping_flags(tmp_path: Path) -> None:
+def test_turns_keep_server_order_in_the_three_groups_and_count_flags(tmp_path: Path) -> None:
     out = _run(
         ITEMS
         + """
         items[0].todo.due = "2026-11-03T20:00:00Z";
-        items.push(item("second", "github.com/o/r", {effective_status:"open", overdue:true}),
+        items.push(item("second", "github.com/o/r", {effective_status:"open", overdue:true, ...TODAY}),
           item("expired", "r", {effective_status:"open", answer_state:"none"}, {status:"snoozed"}),
           item("pending", "r", {effective_status:"answered", answer_state:"pending"}, {status:"answered"}),
           item("edited", "r", {effective_status:"answered", answer_state:"pending"}, {status:"answered"}),
@@ -268,11 +254,10 @@ def test_turns_keep_server_order_and_count_overlapping_flags(tmp_path: Path) -> 
         """,
         tmp_path,
     )
-    assert out["queue"] == ["t-0001", "second", "t-0002", "t-0003", "t-0004", "expired"]
+    assert out["queue"] == ["t-0001", "t-0003", "second", "t-0002", "t-0004", "expired"]
     assert out["groups"] == [
-        ["overdue", 2],
-        ["soon", 1],
-        ["blocking", 1],
+        ["today", 3],
+        ["week", 1],
         ["later", 2],
         ["pending", 2],
         ["collected", 1],
@@ -308,3 +293,41 @@ def test_notification_words_cover_every_result_and_default_to_unknown(tmp_path: 
         *[unknown] * 5,
     ]
     assert out["missing"] == [unknown] * 6
+
+
+def test_the_list_groups_by_repository_in_the_shared_order_most_urgent_first(tmp_path: Path) -> None:
+    out = _run(
+        ITEMS
+        + """
+        const view = logic.turns({items, generated_at: "2026-11-04T12:00:00Z"}, {}, ["github.com/o/s", "github.com/o/none", "github.com/o/r"]);
+        out.human = view.human.map((group) => [group.label, group.items.map((i) => i.todo.id)]);
+        out.queue = view.unanswered.map((i) => i.todo.id);
+        """,
+        tmp_path,
+    )
+    assert out["human"] == [["o/s", ["t-0003", "t-0002"]], ["o/r", ["t-0001", "t-0004"]]]
+    assert out["queue"] == ["t-0003", "t-0002", "t-0001", "t-0004"]
+
+
+def test_summaries_follow_the_selection_and_a_child_stays_in_its_parent(tmp_path: Path) -> None:
+    out = _run(
+        """
+        const entry = (repo, id, number = 1) => ({repo, id, number, status: "open"});
+        const summaries = [
+          {repo: "h/o/a", id: "s-aaaa", closed: false, entries: [entry("h/o/a", "t-1111"), entry("h/o/b", "s-bbbb", 2)]},
+          {repo: "h/o/b", id: "s-bbbb", closed: false, entries: [entry("h/o/b", "t-2222", 3)]},
+          {repo: "h/o/c", id: "s-cccc", closed: true, entries: [entry("h/o/a", "t-3333")]},
+          {repo: "h/o/c", id: "s-dddd", closed: false, entries: [entry("h/o/c", "t-4444")]},
+        ];
+        const top = (keys, closed = false) => logic.blocks(summaries, new Set(keys), closed).top.map((s) => s.id);
+        out.a = top(["h/o/a"]);
+        out.b = top(["h/o/b"]);
+        out.closed = top(["h/o/a"], true);
+        out.none = top([]);
+        out.member = logic.membership(summaries, "h/o/b", "t-2222").map(({summary, number}) => [summary.id, number]);
+        out.absent = logic.membership(undefined, "h/o/b", "t-2222");
+        """,
+        tmp_path,
+    )
+    assert out["a"] == ["s-aaaa"] and out["b"] == ["s-aaaa"] and out["closed"] == ["s-aaaa", "s-cccc"]
+    assert out["none"] == [] and out["member"] == [["s-bbbb", 3]] and out["absent"] == []

@@ -1,7 +1,7 @@
 // The server's JSON API (specdock.dashboard/v1). Only same-origin requests; never GitHub (Epic R-04, D-03).
 
-async function getJson(path) {
-  const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store", credentials: "omit" });
+async function getJson(path, signal) {
+  const response = await fetch(path, { signal, headers: { Accept: "application/json" }, cache: "no-store", credentials: "omit" });
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(body?.error?.message || `HTTP ${response.status}`);
@@ -15,11 +15,11 @@ async function getJson(path) {
 const api = (repository, op) => `/api/v1/r/${repository}/${op}`;
 
 export const repositories = () => getJson("/api/v1/repositories");
-export const revision = (repository) => getJson(api(repository, "revision"));
-export const summary = (repository) => getJson(api(repository, "summary"));
+export const revision = (repository, signal) => getJson(api(repository, "revision"), signal);
+export const card = (repository, signal) => getJson(api(repository, "summary?view=card"), signal);
 
-export function structure(repository, baseline) {
-  return getJson(api(repository, "structure") + (baseline ? `?baseline=${encodeURIComponent(baseline)}` : ""));
+export function structure(repository, baseline, signal) {
+  return getJson(api(repository, "structure") + (baseline ? `?baseline=${encodeURIComponent(baseline)}` : ""), signal);
 }
 
 export function scope(repository, scopeId, baseline) {
@@ -71,7 +71,6 @@ export async function setHidden(repository, hidden, revision) {
 const statusQuery = (status) => (status && status !== "open" ? `?status=${encodeURIComponent(status)}` : "");
 export const todos = (status) => getJson(`/api/v1/todos${statusQuery(status)}`);
 export const todosRevision = () => getJson("/api/v1/todos/revision");
-export const repositoryTodos = (repository, status) => getJson(api(repository, "todos") + statusQuery(status));
 export const todo = (repository, todoId) => getJson(api(repository, `todos/${encodeURIComponent(todoId)}`));
 export const gantt = (repository, range) => getJson(api(repository, `gantt?range=${range}`));
 

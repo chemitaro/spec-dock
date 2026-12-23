@@ -445,6 +445,22 @@ def test_summary_matches_the_cli(env: Env) -> None:
     assert status == 503 and error["error"]["code"] == "DASHBOARD_SNAPSHOT_MISSING"
 
 
+def test_the_card_has_the_counts_of_the_structure_without_its_scopes(env: Env) -> None:
+    structure = env.json("/api/v1/r/github.com/o/r/structure")[1]
+    status, card = env.json("/api/v1/r/github.com/o/r/summary?view=card")
+    issues = [scope for scope in structure["scopes"] if scope["kind"] == "issue"]
+    assert status == 200 and "scopes" not in card and card["revision"] == structure["revision"]
+    assert card["total"] == len(structure["scopes"])
+    assert card["done"] == sum(scope["state"] == "done" for scope in structure["scopes"])
+    for lane in ("doing", "ready", "blocked"):
+        assert card["lanes"][lane] == sum(scope["lane"] == lane for scope in issues)
+    assert sum(card["marks"].values()) == sum(scope["state"] != "done" for scope in issues)
+    assert card["snapshot"] == structure["snapshot"] and card["todos"] == structure["todos"]
+    snapshot_file(env.state, "github.com/o/r").unlink()
+    status, card = env.json("/api/v1/r/github.com/o/r/summary?view=card")
+    assert status == 200 and card["total"] == 0 and card["snapshot"]["status"] != "ok"  # the card says why
+
+
 def test_scope_detail_and_unknown_scope(env: Env) -> None:
     status, body = env.json("/api/v1/r/github.com/o/r/scopes/epic-00001")
     assert status == 200 and body["child_stages"]["stages"] == [["iss-00002"], ["iss-00003"]]
@@ -649,7 +665,7 @@ def test_todo_body_is_a_fixed_opaque_document(env: Env, method: str) -> None:
         "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
         f"style-src {ORIGIN}/ds/ds.css {ORIGIN}/assets/views/todos/body.css",
         f"script-src {ORIGIN}/assets/views/todos/body.js {ORIGIN}/ds/vendor/marked.umd.js "
-        f"{ORIGIN}/vendor/plantuml/1.2026.6/viz-global.js {ORIGIN}/vendor/plantuml/1.2026.6/plantuml.js 'wasm-unsafe-eval'",
+        f"{ORIGIN}/ds/code-block.js {ORIGIN}/vendor/plantuml/1.2026.6/viz-global.js {ORIGIN}/vendor/plantuml/1.2026.6/plantuml.js 'wasm-unsafe-eval'",
     }
     assert env.get("/todo-body", host="evil:47800").status == 421
     assert env.http.handle(Request("POST", "/todo-body", headers={"host": HOST})).status == 405

@@ -1,4 +1,4 @@
-// 上の帯の検索（iss-00531 D-09；Epic R-17）。今のリポジトリの Scope を ID、番号、題名で探し、詳しい画面へ移る。
+// 上の帯の検索（iss-00531 D-09；Epic R-17）。読み込み済みのリポジトリの Scope を ID、番号、題名で探し、詳しい画面へ移る。
 // 骨組みの app.js が render() のたびに mountSearch(slot, …) を呼ぶ。上の帯は描き直されるので、部品はここで
 // 1回だけ作り、新しい #search-slot へ移す。骨組みは5秒ごとに上の帯だけを描き直し、そのときは mountSearch を
 // 呼ばないので、上の帯を MutationObserver で見張って付け直す（入力の値とフォーカスを保つ）。
@@ -6,7 +6,7 @@ import { esc, ic, stateMark } from "../../core/ui.js";
 import { searchScopes } from "./logic.js";
 
 let box = null; // the persistent search element
-let current = { data: null, navigate: null, repository: null };
+let current = { sources: [], navigate: null }; // sources: [{name, data}], the structures read so far
 let results = [];
 let active = -1;
 let listOpen = false; // the candidate list is open (closed by Escape, a choice or a click outside)
@@ -97,12 +97,14 @@ function close(element, clear) {
   element.querySelector(".sd-search__open").setAttribute("aria-expanded", "false");
 }
 
-// The Scopes of the shown structure by ID, for a parent's ring (iss-00574); remade only when the data changes.
-let mapped = { data: null, byId: new Map() };
+// The Scopes of one structure by ID, for a parent's ring (iss-00574).
+const maps = new WeakMap();
 function byIdOf(data) {
-  if (mapped.data !== data) mapped = { data, byId: new Map((data?.scopes || []).map((item) => [item.id, item])) };
-  return mapped.byId;
+  if (!maps.has(data)) maps.set(data, new Map(data.scopes.map((item) => [item.id, item])));
+  return maps.get(data);
 }
+// Two repositories can hold the same ID: a path is unique.
+const sourceOf = (item) => current.sources.find(({ data }) => byIdOf(data).get(item.id) === item);
 
 function go(element, scope) {
   close(element, true);
@@ -112,9 +114,9 @@ function go(element, scope) {
 // keep: a redraw recomputes the same query; the arrow-key choice stays on the same Scope when it is still there.
 function update(element, { keep = false } = {}) {
   const input = element.querySelector("input");
-  const chosen = keep && active >= 0 ? results[active]?.id : null;
-  results = searchScopes(current.data?.scopes || [], input.value);
-  const kept = chosen ? results.findIndex((item) => item.id === chosen) : -1;
+  const chosen = keep && active >= 0 ? results[active]?.path : null;
+  results = searchScopes(current.sources.flatMap(({ data }) => data.scopes), input.value);
+  const kept = chosen ? results.findIndex((item) => item.path === chosen) : -1;
   active = kept >= 0 ? kept : results.length ? 0 : -1;
   listOpen = input.value.trim().length > 0;
   paint(element);
@@ -134,10 +136,10 @@ function paint(element) {
   }
   list.innerHTML = results.length
     ? results
-        .map(
-          (item, index) =>
-            `<li role="option" id="sd-search-${index}" data-index="${index}" aria-selected="${index === active}">${stateMark(item, byIdOf(current.data))}<span class="ds-docid">${esc(item.id)}</span><span class="sd-search__t">${esc(item.title)}</span></li>`,
-        )
+        .map((item, index) => {
+          const { name, data } = sourceOf(item);
+          return `<li role="option" id="sd-search-${index}" data-index="${index}" aria-selected="${index === active}">${stateMark(item, byIdOf(data))}<span class="ds-docid">${esc(item.id)}</span><span class="sd-search__t">${esc(item.title)}</span>${current.sources.length > 1 ? `<small>${esc(name)}</small>` : ""}</li>`;
+        })
         .join("")
     : `<li class="sd-search__none" role="presentation">見つからない</li>`;
   if (active >= 0) input.setAttribute("aria-activedescendant", `sd-search-${active}`);
@@ -164,7 +166,7 @@ function watch(header) {
   if (!header || observer?.header === header) return;
   observer?.disconnect();
   observer = new MutationObserver(() => {
-    if (!box || box.isConnected || !current.repository) return;
+    if (!box || box.isConnected || !current.sources.length) return;
     const slot = header.querySelector("#search-slot");
     if (slot) attach(slot);
   });
@@ -172,16 +174,14 @@ function watch(header) {
   observer.observe(header, { childList: true, subtree: true });
 }
 
-export function mountSearch(slot, { route, data, navigate }) {
+export function mountSearch(slot, { sources, navigate }) {
   if (!slot) return;
   watch(slot.closest("header"));
-  if (!route?.repository || !data?.scopes?.length) {
-    current = { data: null, navigate: null, repository: null };
+  current = { sources: sources.filter(({ data }) => data?.scopes?.length), navigate };
+  if (!current.sources.length) {
     slot.replaceChildren();
     return;
   }
   box = box || build();
-  if (current.repository !== route.repository) close(box, true);
-  current = { data, navigate, repository: route.repository };
   attach(slot);
 }

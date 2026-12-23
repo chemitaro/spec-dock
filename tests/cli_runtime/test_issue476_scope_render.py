@@ -144,7 +144,7 @@ def test_inline_embeds_the_design_system_and_reports_no_base(world: CanonicalWor
     code, out, err = text_run(world, "scope", "render", "iss-3", "--design-system", "inline")
     assert code == 0, err
     assert "file:" not in out and "ds.css" not in out and "<style>\n" in out
-    assert out.count('<script src="data:text/javascript;base64,') == 2
+    assert out.count('<script src="data:text/javascript;base64,') == 3  # marked, code-block.js, ds.js
     assert '<h3 id="R-01">' in out
     code, payload = world.run("scope", "render", "iss-3", "--design-system", "inline")
     result = payload["data"]["result"]

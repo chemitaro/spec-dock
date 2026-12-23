@@ -1,9 +1,8 @@
-// 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は表示中の全リポジトリ（横断の概況と同じ層）、
-// `/r/<repo>/todos` はそのリポジトリ、`/r/<repo>/todos/<ID>` は1件。回答は親の詳細だけ。登録・完了・延期の口も、写せる
-// コマンドも置かない（epic-00427 R-04）。並びと状態はサーバー（`specdock.todo-list/v1` の derived と並び）を写す。
+// 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は選んだリポジトリの一覧、`/r/<repo>/todos/<ID>` は
+// 1件で、戻る先はいつも `/todos`。回答は親の詳細だけ。登録・完了・延期の口も、写せるコマンドも置かない
+// （epic-00427 R-04）。並び・状態・まとめはサーバー（`specdock.todo-list/v1`）を写す。
 import { answerEvent, answerHistory, answerNotice, answerNotification, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
-import { bindRepositoryMenu, repositoryLink, repositoryRows } from "../core/topbar.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
 import { emptyState, newTabLink } from "./_shared/parts.js";
@@ -12,12 +11,16 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
+  blocks as summaryBlocks,
+  displayKind,
   dueWords,
   groupOf,
   kindsOf,
   localTime,
+  membership,
   repoName,
   selectedTasks,
+  summaryKey,
   tagsOf,
   todoOptions,
   turns,
@@ -32,6 +35,8 @@ const S = {
   nextPending: false,
   origin: null,
   queue: [],
+  summaries: [],
+  opened: new Set(), // the unfolded summaries
   detail: null,
   release: null,
   key: null, // Lists share data across filters. A detail also depends on its originating list.
@@ -44,32 +49,45 @@ const S = {
   saved: null, // {revision, message, notification} of an answer saved in this page
 };
 
-function keyOf(ctx) {
-  return `${ctx.repository || "*"}|${ctx.route.todo || ""}`;
+const ORDER_KEY = "specdock.todos.v1"; // {order: "urgency" | "repository"}, kept per browser
+let order = readOrder();
+function readOrder() {
+  try {
+    return JSON.parse(localStorage.getItem(ORDER_KEY))?.order === "repository" ? "repository" : "urgency";
+  } catch {
+    return "urgency";
+  }
 }
+function setOrder(value) {
+  order = value;
+  try {
+    localStorage.setItem(ORDER_KEY, JSON.stringify({ order }));
+  } catch {
+    // it stays for this page only
+  }
+}
+// The repositories in the shared order when the list is grouped by repository, else null.
+const groupKeys = (ctx) => (order === "repository" ? ctx.projection.all.map((row) => row.repository) : null);
 
-const readList = (repo) => repo ? api.repositoryTodos(repo, "all") : api.todos("all");
+const keyOf = (ctx) => `${ctx.repository || "*"}|${ctx.route.todo || ""}`;
+const readList = () => api.todos("all");
 
-function listPath({ repository, options }) {
-  let path = todosPath(repository);
+function listPath(options) {
+  let path = todosPath;
   for (const [name, value] of Object.entries(options)) {
     if (value) path = withParam(path, name, value);
   }
   return path;
 }
+const filtersOf = (options) => listPath(options).split("?")[1] || "";
 
-// Keep the origin on this detail entry so back/forward cannot borrow a later list.
-// Store only filters and scope, never an arbitrary URL or a different repository.
-function detailOrigin(ctx) {
+// Keep the filters on this detail entry so back/forward cannot borrow a later list. Never store an arbitrary URL.
+function detailOrigin() {
   const carried = history.state?.todoFilters;
   const saved = window.navigation?.currentEntry?.getState()?.todoOrigin ?? history.state?.todoOrigin;
-  if (typeof saved?.filters === "string") {
-    return { repository: saved.cross ? null : ctx.repository, options: todoOptions(new URLSearchParams(saved.filters)) };
-  }
-  const origin = typeof carried === "string"
-    ? { repository: null, options: todoOptions(new URLSearchParams(carried)) }
-    : S.origin ?? { repository: ctx.repository, options: {} };
-  const todoOrigin = { cross: !origin.repository, filters: listPath(origin).split("?")[1] || "" };
+  if (typeof saved?.filters === "string") return todoOptions(new URLSearchParams(saved.filters));
+  const origin = typeof carried === "string" ? todoOptions(new URLSearchParams(carried)) : S.origin ?? {};
+  const todoOrigin = { filters: filtersOf(origin) };
   if (window.navigation?.currentEntry) {
     if (typeof carried === "string") history.replaceState(null, "");
     window.navigation.updateCurrentEntry({ state: { todoOrigin } });
@@ -80,13 +98,13 @@ function detailOrigin(ctx) {
 }
 
 function carryFilters(event) {
-  if (S.origin.repository || event.defaultPrevented || event.button !== 0 ||
+  if (event.defaultPrevented || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const link = event.target.closest("a.td-card, a.td-next");
+  const link = event.target.closest("a.td-card, a.td-next, a.td-ref");
   if (!link || link.origin !== location.origin || link.pathname.startsWith(`/r/${S.mounted.ctx.repository}/`)) return;
   event.preventDefault();
   if (S.answer && !S.answer.leave()) return;
-  const todoFilters = listPath(S.origin).split("?")[1] || "";
+  const todoFilters = filtersOf(S.origin);
   if (S.mounted.ctx.route.todo) history.replaceState({ todoFilters }, "");
   history.pushState({ todoFilters }, "", link.href);
   location.reload();
@@ -109,30 +127,40 @@ function drawNext() {
   if (!current) nav.append(link);
 }
 
+// The summary this task belongs to, and its place in it.
+function drawMembership() {
+  const slot = S.page?.querySelector(".td-member");
+  if (!slot || !S.doc?.todo) return;
+  const { ctx } = S.mounted;
+  slot.innerHTML = membership(S.summaries, ctx.repository, S.doc.todo.id).map(({ summary, number }) =>
+    `<p>${ic("layers")}まとめ「${esc(summary.title)}」の ${number}番目 <small>残り ${summary.remaining}／${summary.total}</small></p>`).join("");
+}
+
 async function refreshNext(force = false) {
   if ((document.hidden && !force) || !S.mounted?.ctx.route.todo || (S.nextPending && !force)) return;
   const request = ++S.nextRequest;
   S.nextPending = true;
-  const { repository, options } = S.origin;
+  const { ctx } = S.mounted;
   try {
-    const keys = repository ? null : S.mounted.ctx.projection.keys;
-    const doc = selectedTasks(await readList(repository), keys);
+    const doc = selectedTasks(await readList(), ctx.projection.keys);
     if (request !== S.nextRequest) return;
-    const partial = doc.repositories?.some((row) => (!options.repo || row.repository === options.repo) &&
-      (row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length));
-    S.queue = partial ? [] : turns(doc, options).unanswered;
+    const partial = doc.repositories?.some((row) =>
+      row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length);
+    S.queue = partial ? [] : turns(doc, S.origin, groupKeys(ctx)).unanswered;
+    S.summaries = doc.summaries || [];
   } catch {
     if (request !== S.nextRequest) return;
     S.queue = [];
   }
   S.nextPending = false;
   drawNext();
+  drawMembership();
 }
 
 async function load(ctx, request) {
   const repo = ctx.repository;
   try {
-    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : await readList(repo);
+    const doc = ctx.route.todo ? await api.todo(repo, ctx.route.todo) : await readList();
     if (S.request !== request) return;
     if (S.answer?.observe(doc)) return;
     S.doc = doc;
@@ -156,7 +184,7 @@ function reload(ctx, force = false) {
   return S.loading;
 }
 
-// Every repository's screen watches the combined revision itself; a repository's screens follow the shell's.
+// The list watches the combined revision itself; one task is read again on every tick.
 async function tick(event) {
   const mounted = S.mounted;
   if (!mounted || document.hidden) return;
@@ -165,7 +193,7 @@ async function tick(event) {
     if (S.loading && !force) return refreshNext();
     return reload(mounted.ctx, force);
   }
-  if (S.loading || mounted.ctx.repository) return;
+  if (S.loading) return;
   try {
     const { revision } = await api.todosRevision();
     if (mounted !== S.mounted) return;
@@ -180,7 +208,10 @@ async function tick(event) {
 
 // --- Parts ---------------------------------------------------------------------------------------------------
 
-const kindBadge = (kind) => `<span class="sd-badge" data-kind="${esc(kind)}">${esc(KIND_WORDS[kind] ?? kind ?? "")}</span>`;
+function kindBadge(item) {
+  const kind = displayKind(item);
+  return `<span class="sd-badge" data-kind="${kind}">${KIND_WORDS[kind]}</span>${item.derived?.legacy_checklist ? '<span class="sd-badge">旧形式の束</span>' : ""}`;
+}
 
 function dueBadge(todo, derived, now) {
   const absolute = ["done", "cancelled", "answered"].includes(todo.status) || derived?.effective_status === "snoozed";
@@ -224,7 +255,7 @@ function card(item, ctx, now) {
   if (event) meta.push(`<span>${esc(ACTION_WORDS[event.action])} ${esc(localTime(event.at))} ${esc(event.by ?? "")}</span>`);
   return (
     `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(derived.effective_status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
-    `<span class="td-card__r1">${kindBadge(todo.kind)}<span class="td-card__ttl">${esc(todo.title)}</span></span>` +
+    `<span class="td-card__r1">${kindBadge(item)}<span class="td-card__ttl">${esc(todo.title)}</span></span>` +
     `<span class="td-card__meta">${meta.join("")}</span>${dueBadge(todo, derived, now)}` +
     `</a>`
   );
@@ -249,21 +280,41 @@ function rowProblems(rows) {
   return notes.join("");
 }
 
-function repositoryFilter(ctx, rows, selected) {
-  const available = new Set(rows.map(row => row.repository));
-  const choices = repositoryRows(ctx.repositories.filter(item => available.has(item.repository)));
-  const href = (key) => ctx.href(withParam(ctx.route.path, "repo", key));
-  const label = selected ? repoName(selected) : `すべて（${choices.length}件）`;
-  const items = choices.map(({ item, depth }) =>
-    repositoryLink(href(item.repository), repoName(item.repository), depth, selected === item.repository)).join("");
-  return `<div class="td-repo"><button type="button" class="repo-btn" id="td-repo-btn" aria-controls="td-repo-menu" aria-haspopup="menu" aria-expanded="false"><span>リポジトリ：${esc(label)}</span>${ic("chevronDown")}</button>` +
-    `<ul class="repo-menu" id="td-repo-menu" role="menu" hidden><li><a role="menuitem" href="${esc(href(null))}"${selected ? "" : ' aria-current="page"'}>${ic("globe")}<span>すべて</span></a></li>${items}</ul></div>`;
+// One summary: what is left of it, what comes next, and its entries in order when opened. A task of a repository
+// that is not shown stays plain text.
+function summaryRow(summary, ctx, now, shown) {
+  const { keys } = ctx.projection;
+  const ref = (entry) => {
+    const name = esc(entry.title ?? "");
+    const id = `<span class="ds-docid">${esc(entry.id)}</span>`;
+    return keys.has(entry.repo) && entry.id.startsWith("t-") && entry.status !== "unknown"
+      ? `<a class="td-ref" data-nav href="${esc(ctx.href(todoPath(entry.repo, entry.id)))}">${name} ${id}</a>`
+      : `<span>${name} ${id}</span>`;
+  };
+  const words = { open: "未完", done: "完了", cancelled: "取り消し", unknown: "読めない" };
+  const rows = (entries) => `<ol class="td-sum__list">${entries.map((entry) => {
+    const child = shown.get(summaryKey(entry));
+    return `<li data-status="${esc(entry.status)}"><b>${entry.number}</b><div>${ref(entry)} <small>${words[entry.status] ?? ""}・${esc(repoName(entry.repo))}${entry.due && entry.status === "open" ? `・${esc(dueWords(entry.due, {}, now).text)}` : ""}</small>${child ? rows(child.entries) : ""}</div></li>`;
+  }).join("")}</ol>`;
+  const next = summary.closed ? "すべて終わった" : summary.next.length ? `次 ${summary.next.map(ref).join("、")}` : "次を決められない（読めない項目がある）";
+  const due = summary.due && !summary.closed ? dueWords(summary.due, { overdue: Date.parse(summary.due) < now }, now) : null;
+  const key = summaryKey(summary);
+  return `<details class="td-sum" data-summary="${esc(key)}"${S.opened.has(key) ? " open" : ""}><summary>${ic("chevronRight")}<span class="td-sum__ttl">${esc(summary.title)}</span><span class="td-sum__left">残り <b>${summary.remaining}</b>／${summary.total}</span>${due ? `<span class="td-due" data-tone="${due.tone}">${ic(due.tone === "danger" ? "alert" : "clock")}${esc(due.text)}</span>` : ""}<span class="td-sum__next">${next}</span></summary>` +
+    `<p class="td-sum__why">${esc(summary.purpose)}</p>${rows(summary.entries)}</details>`;
 }
 
-function controls(ctx, items, rows, options) {
+function summariesView(doc, ctx, options, now) {
+  if (options.kind || options.tag) return "";
+  const { top, all } = summaryBlocks(doc.summaries, ctx.projection.keys, options.closed);
+  if (!top.length) return "";
+  return `<section class="td-sums" aria-label="まとめ"><h2 class="td-turn">まとめ <small>順番に進めるもの ${top.length}件</small></h2>${top.map((summary) => summaryRow(summary, ctx, now, all)).join("")}</section>`;
+}
+
+function controls(ctx, items, options) {
   const path = ctx.route.path;
   const link = (name, value, label, on) => `<a role="button" data-nav href="${esc(ctx.href(withParam(path, name, on ? null : value)))}" aria-pressed="${on}">${label}</a>`;
-  const repoSeg = ctx.repository ? "" : repositoryFilter(ctx, rows, options.repo);
+  const seg = (value, label) => `<button type="button" data-order="${value}" aria-pressed="${order === value}">${label}</button>`;
+  const orderSeg = `<span class="sd-seg" role="group" aria-label="並べ方">${seg("urgency", "急ぎ順")}${seg("repository", "リポジトリごと")}</span>`;
   const kinds = kindsOf(items);
   const kindSeg = kinds.length > 1 || options.kind
     ? `<span class="sd-seg" role="group" aria-label="種類"><a role="button" data-nav href="${esc(ctx.href(withParam(path, "kind", null)))}" aria-pressed="${!options.kind}">すべて</a>${kinds.map((kind) => link("kind", kind, esc(KIND_WORDS[kind]), options.kind === kind)).join("")}</span>`
@@ -273,19 +324,16 @@ function controls(ctx, items, rows, options) {
     ? `<span class="td-tags" role="group" aria-label="タグ">${tags.map((tag) => link("tag", tag, `#${esc(tag)}`, options.tag === tag)).join("")}</span>`
     : "";
   const toggle = `<a class="sd-toggle" role="switch" aria-checked="${options.closed}" data-nav href="${esc(ctx.href(withParam(path, "closed", !options.closed)))}"><span class="sd-toggle__box">${options.closed ? ic("check") : ""}</span>延期中と閉じたものも</a>`;
-  return `<div class="sd-ctl">${repoSeg}${kindSeg}${tagList}${toggle}</div>`;
+  return `<div class="sd-ctl">${orderSeg}${kindSeg}${tagList}${toggle}</div>`;
 }
 
 function listView(ctx) {
-  const doc = selectedTasks(S.doc, ctx.repository ? null : ctx.projection.keys);
+  const doc = selectedTasks(S.doc, ctx.projection.keys);
   const options = todoOptions(ctx.route.params);
   const all = doc.items || [];
-  const { human, agent, other, unanswered, counts } = turns(doc, options);
+  const { human, agent, other, unanswered, counts } = turns(doc, options, groupKeys(ctx));
   const rows = doc.repositories || [];
-  const selected = rows.filter((row) => !options.repo || row.repository === options.repo);
-  const failed = selected.length && selected.every((row) => row.status === "unreadable");
-  const heading = ctx.repository ? "人のタスク" : "人のタスク（すべてのリポジトリ）";
-  const link = ctx.repository ? `<a data-nav href="${esc(ctx.href(todosPath(null)))}">${ic("globe")}すべてのリポジトリ</a>` : "";
+  const failed = rows.length && rows.every((row) => row.status === "unreadable");
   const now = Date.parse(doc.generated_at);
   const pending = agent.find((group) => group.key === "pending")?.items.length || 0;
   const total = agent.reduce((n, group) => n + group.items.length, 0);
@@ -297,12 +345,12 @@ function listView(ctx) {
     count(counts.blocking, "person", "仕事を止めている", `止まる Scope ${counts.scopes}件`) +
     count(total, "check", "エージェントの番", `回収待ち ${pending}件・対応中 ${total - pending}件`) + "</div>";
   const sections = (groups) => groups.map((group) =>
-    `<section class="td-group" data-group="${esc(group.key)}" aria-label="${esc(group.label)}"><h3 class="td-group__head">${group.key === "overdue" ? ic("alert") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h3>` +
+    `<section class="td-group" data-group="${esc(group.key)}"${group.repository ? ` data-repo="${esc(group.repository)}"` : ""} aria-label="${esc(group.label)}"><h3 class="td-group__head">${group.key === "today" ? ic("alert") : group.repository ? ic("folder") : ""}${esc(group.label)}<b>${group.items.length}</b><small>${esc(group.note)}</small></h3>` +
     `<div class="td-list">${group.items.map((item) => card(item, ctx, now)).join("")}</div></section>`,
   ).join("");
   return (
-    `<div class="sd-page-head"><h1>${heading}</h1><p>${ctx.repository ? esc(repoName(ctx.repository)) : `このPCで表示しているリポジトリ ${rows.length}件`}。あなたが答えるものを上に、答えた後のものを下に並べる。 ${link}</p></div>` +
-    rowProblems(selected) + (failed ? "" : strip) + controls(ctx, all, rows, options) +
+    `<div class="sd-page-head"><h1>人のタスク</h1></div>` +
+    rowProblems(rows) + (failed ? "" : strip) + controls(ctx, all, options) + (failed ? "" : summariesView(doc, ctx, options, now)) +
     (failed ? "" :
       `<h2 class="td-turn">あなたの番 <small>未回答 ${unanswered.length}件</small></h2>` + sections(human) +
       `<h2 class="td-turn">エージェントの番 <small>${total}件</small></h2>` + sections(agent) + sections(other))
@@ -376,10 +424,10 @@ function oneView(ctx) {
   return (
     `<nav class="td-navigation">${back}</nav>` +
     `<header class="td-cover" data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(todo.status)}">` +
-    `<p class="td-cover__kicker">${kindBadge(todo.kind)}<span class="ds-docid">${esc(todo.id)}</span><span class="sd-muted">${esc(repoName(repo))}</span></p>` +
+    `<p class="td-cover__kicker">${kindBadge(view)}<span class="ds-docid">${esc(todo.id)}</span><span class="sd-muted">${esc(repoName(repo))}</span></p>` +
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
-    `</header>` +
+    `</header><div class="td-member"></div>` +
     `<div class="td-decision"><div class="td-reading">` +
     (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
     (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +
@@ -388,7 +436,7 @@ function oneView(ctx) {
     (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
     `<div class="td-answer"></div>${answerHistory(view)}</aside><!-- todo-answer --></div>` +
     kv([
-      ["種類", esc(KIND_WORDS[todo.kind] ?? todo.kind ?? "")],
+      ["種類", KIND_WORDS[displayKind(view)]],
       ["状態", esc(state) + (todo.status === "snoozed" && todo.snooze_until ? `<span class="sd-muted">（${esc(localTime(todo.snooze_until))} まで）</span>` : "")],
       ["期限", dueBadge(todo, derived)],
       ["依頼者", `${esc(origin.by === "agent" ? "エージェント" : "人")}${origin.role ? `<span class="sd-muted">（${esc(origin.role)}）</span>` : ""}`],
@@ -482,9 +530,6 @@ function draw(root, ctx) {
   if (S.error) body = errorView(ctx);
   else if (!S.doc) body = `<p class="sd-muted" aria-busy="true">読み込んでいます…</p>`;
   else body = ctx.route.todo ? oneView(ctx) : listView(ctx);
-  const menu = root.querySelector("#td-repo-menu:not([hidden])");
-  const focused = menu?.contains(document.activeElement) && document.activeElement.href;
-  const offset = menu?.scrollTop;
   const scrollTop = root.scrollTop;
   const reading = keepReading && S.page.querySelector(".td-body");
   const bodyTop = reading && reading.getBoundingClientRect().top;
@@ -505,19 +550,20 @@ function draw(root, ctx) {
     root.innerHTML = `<div class="sd-page td-page">${content}</div>`;
     S.page = root.firstElementChild;
     S.page.addEventListener("click", carryFilters);
-    const filter = S.page.querySelector("#td-repo-btn");
-    if (filter) {
-      const choices = S.page.querySelector("#td-repo-menu");
-      bindRepositoryMenu(filter, choices);
-      if (menu) {
-        filter.click();
-        const link = [...choices.querySelectorAll("a")].find((item) => item.href === focused);
-        link?.focus({ preventScroll: true });
-        choices.scrollTop = offset;
-      }
-    }
+    S.page.addEventListener("click", ({ target }) => {
+      const value = target.closest("[data-order]")?.dataset.order;
+      if (!value || value === order) return;
+      setOrder(value);
+      draw(root, S.mounted.ctx);
+      S.page.querySelector(`[data-order="${value}"]`)?.focus({ preventScroll: true });
+    });
+    S.page.addEventListener("toggle", ({ target }) => {
+      const key = target.dataset.summary;
+      if (key) S.opened[target.open ? "add" : "delete"](key);
+    }, true);
   }
   drawNext();
+  drawMembership();
   const slot = root.querySelector(".td-body");
   if (slot && !keepReading) {
     S.readingKey = S.key;
@@ -557,11 +603,9 @@ function draw(root, ctx) {
 function render(root, ctx) {
   const previous = S.mounted?.ctx.projection?.keys;
   S.mounted = { root, ctx };
-  S.origin = ctx.route.todo
-    ? detailOrigin(ctx)
-    : { repository: ctx.repository, options: todoOptions(ctx.route.params) };
-  const keys = !S.origin.repository && ctx.projection.keys;
-  const changed = keys && previous && (previous.size !== keys.size || [...keys].some((key) => !previous.has(key)));
+  S.origin = ctx.route.todo ? detailOrigin() : todoOptions(ctx.route.params);
+  const { keys } = ctx.projection;
+  const changed = previous && (previous.size !== keys.size || [...keys].some((key) => !previous.has(key)));
   const key = ctx.route.todo ? `${keyOf(ctx)}|${listPath(S.origin)}` : keyOf(ctx);
   const revision = ctx.repository ? ctx.data?.revision ?? null : S.revision;
   if (key !== S.key) {
@@ -576,7 +620,7 @@ function render(root, ctx) {
     S.error = null;
     S.revision = revision;
     reload(ctx, true);
-  } else if (ctx.route.todo && !S.origin.repository && changed) {
+  } else if (ctx.route.todo && changed) {
     S.queue = [];
     drawNext();
     refreshNext(true);

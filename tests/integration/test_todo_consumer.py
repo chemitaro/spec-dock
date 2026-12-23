@@ -335,7 +335,7 @@ def exercise(c: Consumer, repo: Path, other: Path, width: int, base: str, materi
         )
         return str(shown["revision"])
 
-    observe("open", "none", "blocking", a)
+    observe("open", "none", "today", a)
     events.append(("answered", a, None))
     stale = observe("answered", "pending", "pending", b)
     events.append(("answer_edited", b, None))
@@ -452,11 +452,14 @@ def tree(root: Path) -> dict[str, bytes]:
 def update(c: Consumer, repo: Path) -> None:
     previous = inventory(c.old.parents[2] / "source/src/spec_dock/assets")
     current = inventory(ASSETS)
-    assert previous.keys() == current.keys()
+    created = current.keys() - previous.keys()
+    assert previous.keys() <= current.keys()
     (repo / "notes.txt").write_text("利用者の記録")
     before = tree(repo)
     changed = {}
     for name, row in current.items():
+        if name in created:
+            continue
         digest = hashlib.sha256(before[name]).hexdigest()
         assert digest == previous[name]["sha256"]
         if not row["init_only"] and digest != row["sha256"]:
@@ -465,13 +468,15 @@ def update(c: Consumer, repo: Path) -> None:
     backup = c.root / "backup"
     args = ("installation", "update", "--target", str(repo))
     plan = c.call(repo, *args, "--backup-dir", str(backup), "--dry-run")
-    assert changed and set(plan["planned_paths"]) == changed.keys()
+    assert changed and set(plan["planned_paths"]) == changed.keys() | created
     assert tree(repo) == before and not backup.exists()
     result = c.call(repo, *args, "--backup-dir", str(backup), "--yes")
     assert result["backup_verified"] and result["restore_verified"]
-    assert set(result["changed_paths"]) == changed.keys() and tree(backup / "static") == changed
+    assert set(result["changed_paths"]) == changed.keys() and set(result["created_paths"]) == created
+    assert tree(backup / "static") == changed
     after = tree(repo)
-    assert after.keys() == before.keys() and {k for k in after if after[k] != before[k]} == changed.keys()
+    assert after.keys() == before.keys() | created
+    assert {k for k in before if after[k] != before[k]} == changed.keys()
     again = c.call(repo, *args, "--dry-run")
     assert (
         not again.get("planned_retired_paths")

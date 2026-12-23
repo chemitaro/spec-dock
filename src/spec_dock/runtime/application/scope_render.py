@@ -11,9 +11,9 @@ Entry for hosts such as the dashboard server (epic-00427)::
         vendor_base="/vendor/",                # URL head of the bundled diagram parts, or None for the CDN
     )
 
-`embed_design_system=<the spec-dock/design-system directory>` (iss-00489) carries ds.css, ds.js and
-vendor/marked.umd.js inside the page instead of linking them, so the page keeps its style on another machine;
-it stops with DESIGN_SYSTEM_MISSING (exit 3) when one of them cannot be read. The default None keeps the links.
+`embed_design_system=<the spec-dock/design-system directory>` (iss-00489) carries ds.css, ds.js,
+code-block.js and vendor/marked.umd.js inside the page instead of linking them, so the page keeps its style on
+another machine; it stops with DESIGN_SYSTEM_MISSING (exit 3) when one of them cannot be read. The default None keeps the links.
 
 The Scope is evaluated once by I-2's check (contract K1; `cue` v0.17.1 or later on PATH, no network), and the
 evaluation is laid out by `presentation.spec_page` in the thin explanation shape. Nothing is written.
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 SCOPE_NOT_CUE: Final = "SCOPE_NOT_CUE"
 SCOPE_RENDER_INCOMPLETE: Final = "SCOPE_RENDER_INCOMPLETE"
 DESIGN_SYSTEM_MISSING: Final = "DESIGN_SYSTEM_MISSING"
-EMBEDDED_FILES: Final = ("ds.css", "vendor/marked.umd.js", "ds.js")
+EMBEDDED_FILES: Final = ("ds.css", "vendor/marked.umd.js", "code-block.js", "ds.js")
 _INSTALL_STEP: Final = "Run spec-dock installation update in this checkout."
 _NOT_CUE_STEP: Final = (
     "Read requirement.md, design.md and plan.md directly; scope render draws only CUE Scopes (requirement.cue)."
@@ -130,9 +130,9 @@ def render_scope_html(
 
 
 def read_design_system(directory: Path) -> EmbeddedDesignSystem:
-    """ds.css, marked and ds.js of `directory`, or DESIGN_SYSTEM_MISSING (exit 3) before anything is evaluated."""
+    """ds.css and the scripts of `directory`, or DESIGN_SYSTEM_MISSING (exit 3) before anything is evaluated."""
     try:
-        css, marked, script = (Path(directory, name).read_bytes() for name in EMBEDDED_FILES)
+        css, *scripts = (Path(directory, name).read_bytes() for name in EMBEDDED_FILES)
         text = css.decode("utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise CanonicalCommandError(
@@ -142,7 +142,7 @@ def read_design_system(directory: Path) -> EmbeddedDesignSystem:
             recovery=(_INSTALL_STEP,),
             details={"path": os.fspath(directory), "next_step": _INSTALL_STEP},
         ) from error
-    return EmbeddedDesignSystem(text, (marked, script))
+    return EmbeddedDesignSystem(text, tuple(scripts))
 
 
 def _shown(source: ScopeRenderSource) -> str:

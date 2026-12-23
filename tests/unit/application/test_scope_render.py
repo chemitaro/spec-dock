@@ -163,7 +163,7 @@ class TestEmbeddedDesignSystem:
         assert '<link rel="stylesheet" href="/ds/ds.css">' in linked and '<script src="/ds/ds.js">' in linked
 
     @pytest.mark.usefixtures("no_network")
-    def test_an_embedded_page_carries_the_three_files_and_no_path(self, tmp_path: Path) -> None:
+    def test_an_embedded_page_carries_its_files_and_no_path(self, tmp_path: Path) -> None:
         import base64
 
         ds = self.design_system()
@@ -177,8 +177,8 @@ class TestEmbeddedDesignSystem:
         assert f"<style>\n{(ds / 'ds.css').read_text(encoding='utf-8')}" in page
         scripts = re.findall(r'<script src="data:text/javascript;base64,([A-Za-z0-9+/=]+)"></script>', page)
         decoded = [base64.b64decode(item) for item in scripts]
-        # marked comes first, so ds.js finds window.marked and never asks for vendor/marked.umd.js.
-        assert decoded == [(ds / "vendor/marked.umd.js").read_bytes(), (ds / "ds.js").read_bytes()]
+        # ds.js comes last, so it finds window.marked and window.DSCode and never asks for their files.
+        assert decoded == [(ds / name).read_bytes() for name in ("vendor/marked.umd.js", "code-block.js", "ds.js")]
         assert page.index('id="ds-source"') < page.index("data:text/javascript")
         assert '<h3 id="R-01">' in page and "<title>iss-00003 書き出し &lt;b&gt;</title>" in page
 

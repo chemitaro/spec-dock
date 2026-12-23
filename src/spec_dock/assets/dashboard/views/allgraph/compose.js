@@ -60,6 +60,7 @@ function parents(repos) {
 function bodyOf(size, range) {
   const next = range === "next";
   if (size.status === "failed") return { kind: "failed", w: 0, h: 0 };
+  if (size.status === "folded") return { kind: "folded", w: 0, h: 0 }; // its heading only
   if (size.status !== "ok") return { kind: "loading", w: 0, h: REPO.line };
   if ((size.shown || 0) > 0) return { kind: "graph", w: size.w || 0, h: size.h || 0 };
   const kind = (size.scopes || 0) > 0 ? "quiet" : "empty";
@@ -140,7 +141,7 @@ export function worldBox(top, other) {
 /**
  * The repository frames.
  * @param repos   the list API's repositories in its order: [{repository, parent, …}]
- * @param sizes   key → {status: "loading"|"failed"|"ok", w, h, shown, scopes, warns, alerts} (a Map or an object;
+ * @param sizes   key → {status: "loading"|"failed"|"folded"|"ok", w, h, shown, scopes, warns, alerts} (a Map or an object;
  *                a missing key is loading)
  * @param options {range, width: the graph area's width at 100%, bands: key → the band's height (px, missing is 0) or
  *                {h, w} (iss-00617: w widens the frame to it), keep: the keys shown whatever the range (a frame kept for

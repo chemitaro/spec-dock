@@ -72,6 +72,7 @@ Element.prototype.getClientRects = function getClientRects() {
 };
 
 const mod = (await import(pathToFileURL(`${assets}/views/${screen}.js`).href)).default;
+const reset = await (await import("./shared_state.mjs")).sharedState(assets);
 
 const inRoot = (root, el) => {
   for (let x = el; x; x = x.parent) if (x === root) return true;
@@ -144,6 +145,7 @@ for (const r of request.runs || []) {
   viewHidden = false;
   intervals.length = 0;
   page.store.clear();
+  if (screen === "allgraph") reset(request.repos);
   globalThis.document.activeElement = null;
   const root = new Element("main");
   current = root;

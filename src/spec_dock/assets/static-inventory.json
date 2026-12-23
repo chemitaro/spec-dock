@@ -82,6 +82,14 @@
       ]
     },
     {
+      "path": "spec-dock/design-system/code-block.js",
+      "source": "spec_dock/design-system/code-block.js",
+      "sha256": "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",
+      "mode": 420,
+      "init_only": false,
+      "known_old_sha256": []
+    },
+    {
       "path": "spec-dock/design-system/ds.css",
       "source": "spec_dock/design-system/ds.css",
       "sha256": "b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",
@@ -92,10 +100,12 @@
     {
       "path": "spec-dock/design-system/ds.js",
       "source": "spec_dock/design-system/ds.js",
-      "sha256": "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f",
+      "sha256": "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f"
+      ]
     },
     {
       "path": "spec-dock/design-system/explanation-skeleton.html",
@@ -491,7 +501,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "f2efaa63573cca85701db90decbd807aa8b87d6db19db0abf8b681f9774e3b2a",
+      "sha256": "151cac6fae3b108ebfe5fe2cdae295ded9b12ea397dcb19ff9a2d6e5d5eddbc8",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -568,7 +578,8 @@
         "5ec94895185bbe62353d3069936b960823aa7e1c50b37a95929ca6358cae3854",
         "ec606ff9f0d28f4e4fce0447f0f3460447285eda81cf22577fe675f467ed3ecc",
         "af8217b8e2c7aca4a6240aaa1e3b2f330f6b568ca58c9d7f2b4ec24e3a079d10",
-        "ad6928a336a2f11c103aa230235d08f363bd473f38ab1dcd65f0695b04dd4f79"
+        "ad6928a336a2f11c103aa230235d08f363bd473f38ab1dcd65f0695b04dd4f79",
+        "f2efaa63573cca85701db90decbd807aa8b87d6db19db0abf8b681f9774e3b2a"
       ]
     },
     {
@@ -703,7 +714,7 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "f66fa131a9c4b2f15c456c8f05bedd59ad14c095a991090eff35fcd57ae949cb",
+      "sha256": "42a218f20062ed91021955213a2f6ec17c2cd8f227348fd9f79d337bafd7205d",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -715,7 +726,8 @@
         "555e71e2dfc67a90df55081b763dbbf3b56520befc2e0b321a78edefb73a6479",
         "970334dbd03246c4a046bd13a03b68fe49fa59c15364f17fd946720a4b53edee",
         "1b2eb9836915fb6fbc0b817019606965f392197c951b758a63badc332f60f8cc",
-        "0fdae155f8d2bc971e9807210ed17c73363684955165e80cf6e783811af59d31"
+        "0fdae155f8d2bc971e9807210ed17c73363684955165e80cf6e783811af59d31",
+        "f66fa131a9c4b2f15c456c8f05bedd59ad14c095a991090eff35fcd57ae949cb"
       ]
     },
     {

@@ -1,15 +1,6 @@
 /* 人のタスクの画面（iss-00554 D-05）。試作 d2 と既存の画面の部品（_shared/parts.css）にそろえ、期限切れは
    danger の色・記号・言葉の3つで示す（epic-00427 R-11）。この画面の中だけに閉じる。 */
 [data-view="todos"] {
-  & .td-repo { min-width: 0; max-width: 100%; }
-  & .td-repo .repo-btn { max-width: min(100%, 480px); }
-  @media (max-width: 640px) {
-    & .td-repo .repo-menu {
-      top: auto; bottom: max(8px, env(safe-area-inset-bottom)); left: var(--edge);
-      width: calc(100vw - 2 * var(--edge)); max-height: min(75dvh, 100dvh - 24px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
-    }
-    & .td-repo .repo-menu a { min-height: 44px; }
-  }
   & .td-navigation { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
   & .td-next { font-size: 13px; font-weight: 700; }
   & .sd-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 12px; padding: 4px 0; font-size: 13px; font-weight: 600; text-decoration: none; }
@@ -34,13 +25,31 @@
   & .td-counts small { flex-basis: 100%; }
   & .td-rec { color: var(--ds-accent-strong); font-weight: 700; }
 
+  /* ---------- Summaries ---------- */
+  & .td-sums { margin: 0 0 18px; }
+  & .td-sum { margin: 0 0 4px; padding: 8px 12px; border: 1px solid var(--ds-border); border-left: 4px solid var(--ds-accent); border-radius: var(--ds-radius); background: var(--ds-surface); font-size: 13px; }
+  & .td-sum > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; cursor: pointer; list-style: none; }
+  & .td-sum > summary::-webkit-details-marker { display: none; }
+  & .td-sum[open] > summary > .ds-icon:first-child { transform: rotate(90deg); }
+  & .td-sum__ttl { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+  & .td-sum__left { color: var(--ds-text-2); font-size: 12px; white-space: nowrap; }
+  & .td-sum__next { flex-basis: 100%; padding-left: 20px; overflow-wrap: anywhere; }
+  & .td-sum p { margin: 6px 0 0; overflow-wrap: anywhere; }
+  & .td-sum__why { color: var(--ds-text-2); }
+  & .td-sum__list { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+  & .td-sum__list li { display: grid; grid-template-columns: 22px minmax(0, 1fr); overflow-wrap: anywhere; }
+  & .td-sum__list li:is([data-status="done"], [data-status="cancelled"]) { color: var(--ds-muted); }
+  & .td-sum__list small, & .td-member small { color: var(--ds-muted); }
+  & .td-member p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 10px 0 0; font-size: 13px; }
+
   /* ---------- Groups and cards ---------- */
   & .td-group { margin: 0 0 18px; }
   & .td-group__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 8px; font-size: 14px; font-weight: 700; }
   & .td-group__head b { font-variant-numeric: tabular-nums; color: var(--ds-text-2); }
   & .td-group__head small { color: var(--ds-muted); font-size: 12px; font-weight: 500; }
-  & .td-group[data-group="overdue"] .td-group__head { color: var(--ds-danger-ink); }
-  & .td-group[data-group="overdue"] .td-group__head .ds-icon { align-self: center; color: var(--ds-danger); }
+  & .td-group[data-group="today"] .td-group__head { color: var(--ds-danger-ink); }
+  & .td-group[data-group="today"] .td-group__head .ds-icon { align-self: center; color: var(--ds-danger); }
+  & .td-group[data-repo] .td-repo { display: none; }
   & .td-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; }
   & .td-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; min-width: 0; padding: 9px 11px 10px 12px; border: 1px solid var(--ds-border); border-left: 4px solid var(--ds-accent); border-radius: var(--ds-radius); background: var(--ds-surface); color: inherit; text-decoration: none; box-shadow: var(--ds-shadow-s); }
   & .td-card:hover { border-color: var(--ds-border-2); box-shadow: var(--ds-shadow); }

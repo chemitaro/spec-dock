@@ -47,7 +47,9 @@ const navigated = [];
 const plainStyle = globalThis.getComputedStyle;
 const styledStyle = (el) => ({ ...plainStyle(el), position: el?.classList?.contains("gx") ? "absolute" : "" });
 const frames = () => run.styled && page.flushFrames();
+const { sharedState } = await import("./shared_state.mjs");
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const reset = await sharedState(assets);
 const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
 
 function snap(root, orca) {
@@ -161,11 +163,23 @@ async function step(root, s, ctx, orca) {
     root.replaceChildren();
     allgraph.render(root, ctx);
   } else if (s.release) {
-    for (const resolve of held.splice(0)) resolve();
+    while (held.length) { // the reads after the first three start when those end
+      for (const resolve of held.splice(0)) resolve();
+      await settle();
+    }
   }
   frames();
   await settle();
   frames();
+}
+
+// the range these runs were written with: the saved one, else "next"
+function savedRange({ saved }) {
+  try {
+    return JSON.parse(saved["specdock.allgraph.v1"]).range;
+  } catch {
+    return "next";
+  }
 }
 
 const out = {};
@@ -177,6 +191,7 @@ for (const r of request.runs) {
   held = [];
   globalThis.getComputedStyle = run.styled ? styledStyle : plainStyle;
   for (const [k, v] of Object.entries(run.saved || {})) page.store.set(k, v);
+  reset(run.repos, { folded: run.folded, value: run.range ?? savedRange(run) });
   globalThis.innerWidth = run.width ?? 1440;
   // run.view {width, height, bar, sum}: the graph area's size and the bottom of the bar above it (px), for the fit;
   // sum: the bottom of the notices' summary under the chips (iss-00632, default: the bar's)

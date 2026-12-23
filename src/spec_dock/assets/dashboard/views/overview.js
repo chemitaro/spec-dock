@@ -1,151 +1,155 @@
-// 横断の概況（`/`。iss-00531 D-08；Epic D-16、R-09、R-22）。表示中のリポジトリごとの札。札は各リポジトリの
-// 構造の JSON から作り、「見た」は送らない（概況を開いても見たにしない。Epic R-29）。
-import * as api from "../core/api.js";
+// トップ（`/`。Epic D-16、R-09、R-22）。表示できる全リポジトリの札。選んでいないものも出し、札の印で全画面に共通の選択を
+// 変える。読むのは軽い概要（`summary?view=card`）だけで、構造は読まない。「見た」は送らない（Epic R-29）。
+import { shortNames } from "../core/repositories.js";
+import { cardOf, readCard } from "../core/store.js";
 import { ago } from "../core/ui.js";
-import { boardCounts, byRank, overviewWarnings, stateCounts } from "./_shared/logic.js";
-import { emptyState, esc, icon, legend, newTabLink, stateCountList, stateIcon, stateMark } from "./_shared/parts.js";
+import { overviewWarnings } from "./_shared/logic.js";
+import { emptyState, esc, icon, newTabLink, stateIcon } from "./_shared/parts.js";
 
 const REFRESH_MS = 60000;
-const PER_SECTION = 3;
 
-const results = new Map(); // repository -> {structure, failure, loadedAt}
+const loaded = new Map(); // repository -> {failure, at}
 let timer = null;
 let mounted = null; // {root, ctx}
-let loading = null;
-let generation = 0;
+let abort = null;
 
-async function load(repositories, token) {
-  await Promise.all(
-    repositories.map(async (item) => {
-      try {
-        const structure = await api.structure(item.repository, null);
-        if (token !== generation) return;
-        results.set(item.repository, { structure, failure: null, loadedAt: performance.now() });
-      } catch (error) {
-        if (token !== generation) return;
-        results.set(item.repository, { structure: null, failure: error.message, loadedAt: performance.now() });
-      }
-      if (mounted) draw(mounted.root, mounted.ctx); // draw each card as soon as it arrives
-    }),
-  );
-}
+const items = () => mounted?.ctx.projection.all ?? [];
 
-function refresh(ctx) {
-  if (loading) return loading;
-  const token = generation;
-  loading = load(ctx.repositories, token).finally(() => {
-    if (token === generation) loading = null;
-  });
-  return loading;
-}
-
-// Each Issue in progress shows its progress ring (iss-00574 R-03; still: a list never moves).
-function section(state, label, items, iconHtml, byId = null) {
-  const list = items.length
-    ? items
-        .slice(0, PER_SECTION)
-        .map((item) => `<li>${byId ? stateMark(item, byId, { label: false }) : ""}<small>#${esc(item.number)}</small>${esc(item.title)}</li>`)
-        .join("") + (items.length > PER_SECTION ? `<li class="sd-none">ほか ${items.length - PER_SECTION}件</li>` : "")
-    : `<li class="sd-none">ない</li>`;
-  return `<div class="sd-ov__sec" data-st="${state}"><h3>${iconHtml}${label}<b>${items.length}</b></h3><ul>${list}</ul></div>`;
-}
-
-// The card's human tasks (iss-00554 D-06; Epic R-13): open and overdue, the counts of `dashboard summary`.
-function todoFlags(structure) {
-  const todos = structure?.todos;
-  if (!todos) return "";
-  if (todos.status !== "ok") {
-    return `<span class="sd-badge" data-tone="warning" data-todos="unavailable" title="${esc(todos.problem?.message ?? "")}">${icon("person")}人のタスクが読めない</span>`;
+async function read({ repository }) {
+  const { signal } = abort;
+  let failure = null;
+  try {
+    await readCard(repository, signal);
+  } catch (error) {
+    failure = error.message;
   }
+  if (signal.aborted) return;
+  loaded.set(repository, { failure, at: performance.now() });
+  paint(repository); // each card as soon as it arrives
+}
+
+function counts(card) {
+  const { lanes, todos } = card;
+  const count = (state, mark, label, value) =>
+    `<li data-st="${state}" data-zero="${!value}">${mark}<span>${label}</span><b>${esc(value)}</b></li>`;
+  const todo = !todos ? "" : todos.status !== "ok"
+    ? `<li data-todos="unavailable" title="${esc(todos.problem?.message ?? "")}">${icon("alert")}<span>人のタスクが読めない</span></li>`
+    : `<li data-todos="open" data-zero="${!todos.open}">${icon("person")}<span>人のタスク</span><b>${esc(todos.open)}</b></li>` +
+      (todos.overdue ? `<li data-todos="overdue">${icon("alert")}<span>期限切れ</span><b>${esc(todos.overdue)}</b></li>` : "");
+  return `<ul class="sd-ov__counts">${count("doing", stateIcon("doing", false), "作業中", lanes.doing)}${count("ready", stateIcon("ready", false), "着手できる", lanes.ready)}` +
+    `${count("blocked", stateIcon("blocked", false), "止まっている", lanes.blocked)}${count("merge", icon("branch"), "マージ待ち", lanes.awaiting_merge)}${todo}</ul>`;
+}
+
+function body(card) {
+  if (!card.total) return card.snapshot?.fetched_at ? `<p class="sd-ov__none">Scope はまだありません</p>` : "";
+  const doing = card.doing.map((scope) => `<li>${stateIcon("doing", false)}<span>${esc(scope.title)}</span></li>`).join("");
+  const more = card.lanes.doing - card.doing.length;
+  const facts = [`終わった ${card.done}／${card.total}`];
+  if (card.cleanup) facts.push(`片付けの候補 ${card.cleanup}`);
+  if (card.changes_count) facts.push(`変化 ${card.changes_count}`);
+  return counts(card) +
+    (doing ? `<ul class="sd-ov__doing">${doing}${more > 0 ? `<li>ほか ${more}件</li>` : ""}</ul>` : "") +
+    `<p class="sd-ov__facts">${facts.map(esc).join("<span>・</span>")}</p>`;
+}
+
+function cardHtml(item, name, chosen, ctx) {
+  const key = item.repository;
+  const card = cardOf(key);
+  const state = loaded.get(key);
+  const warnings = card || state?.failure ? overviewWarnings(card, state?.failure) : [];
+  const band = warnings.map((warning) =>
+    `<p class="sd-ov__warn" data-level="${warning.level}">${icon(warning.level === "info" ? "info" : "zap")}<span>${esc(warning.text)}${warning.next.length ? ` 次の1手：${warning.next.map((step) => `<code>${esc(step)}</code>`).join("、")}` : ""}</span></p>`).join("");
+  const snapshot = card?.snapshot;
+  const age = snapshot?.age_seconds == null ? null : snapshot.age_seconds + (performance.now() - (state?.at ?? performance.now())) / 1000;
+  const time = snapshot?.fetched_at ? `<small title="GitHub から構造を取得した時刻：${esc(snapshot.fetched_at)}">${esc(ago(age))}に取得</small>` : "";
+  const id = `ov-${esc(key)}`;
   return (
-    `<span class="sd-badge" data-tone="${todos.open ? "accent" : ""}" data-todos="open">${icon("person")}人のタスク ${esc(todos.open)}</span>` +
-    `<span class="sd-badge" data-tone="${todos.overdue ? "danger" : ""}" data-todos="overdue">${icon(todos.overdue ? "alert" : "clock")}期限切れ ${esc(todos.overdue)}</span>`
+    `<article class="sd-ov" data-repo="${esc(key)}" data-chosen="${chosen}"${card || state ? "" : ' aria-busy="true"'}>` +
+    `<header><input type="checkbox" id="${id}" value="${esc(key)}"${chosen ? " checked" : ""} aria-label="${esc(name)}を表示する">` +
+    `<h2><a href="${esc(ctx.href("/graph"))}" data-only="${esc(key)}" title="${esc(key)}（これだけを選んで構造を開く）">${esc(name)}</a></h2>${time}</header>` +
+    band + (card ? body(card) : state ? "" : `<p class="sd-ov__none">読み込んでいます…</p>`) +
+    `</article>`
   );
 }
 
-function repoCard(item, ctx) {
-  const result = results.get(item.repository);
-  const name = item.owner + "/" + item.name; // escaped where it is written
-  const href = ctx.href(item.path);
-  if (!result) {
-    return `<a class="sd-ov" data-repo="${esc(item.repository)}" href="${esc(href)}" aria-busy="true"><div class="sd-ov__head"><span class="sd-ov__icon">${icon("folder")}</span><p class="sd-ov__name">${esc(name)}</p></div><p class="sd-muted">読み込んでいます…</p></a>`;
-  }
-  const { structure, failure } = result;
-  const warnings = overviewWarnings(structure, failure);
-  const band = warnings.length
-    ? `<div class="sd-ov__warn">${warnings
-        .map(
-          (warning) =>
-            `<p data-level="${warning.level}">${icon(warning.level === "info" ? "info" : "zap")}<span>${esc(warning.text)}${warning.next.length ? `<span class="sd-ov__next">次の1手：${warning.next.map((step) => `<code>${esc(step)}</code>`).join("、")}</span>` : ""}</span></p>`,
-        )
-        .join("")}</div>`
-    : "";
-  const scopes = structure?.scopes || [];
-  const snapshot = structure?.snapshot;
-  const age = snapshot?.age_seconds == null ? null : snapshot.age_seconds + (performance.now() - result.loadedAt) / 1000;
-  const stale = snapshot && (snapshot.stale || snapshot.status !== "ok");
-  const status = snapshot?.fetched_at
-    ? `<span class="sd-ov__time"${stale ? ' data-state="stale"' : ""} title="GitHub から構造を取得した時刻：${esc(snapshot.fetched_at)}">${esc(ago(age))}に取得</span>`
-    : `<span class="sd-ov__time" data-state="stale">取得なし</span>`;
-  let body = "";
-  // iss-00572: a repository whose structure was read but holds no Scope says so (not a head with nothing under it)
-  if (structure && !scopes.length) body = `<p class="sd-muted sd-ov__none">Scope はまだありません</p>`;
-  if (scopes.length) {
-    const issues = scopes.filter((scope) => scope.kind === "issue");
-    const lane = (name) => issues.filter((scope) => scope.lane === name).sort(byRank);
-    const counts = stateCounts(issues.filter((scope) => scope.lane !== "awaiting_merge"));
-    const board = boardCounts(scopes);
-    const cleanup = (structure.cleanup || []).length;
-    const changes = structure.changes_count || 0;
-    body =
-      `<div class="sd-ov__next">${section("merge", "マージ待ち", lane("awaiting_merge"), icon("branch"))}${section("doing", "作業中", lane("doing"), stateIcon("doing", false), new Map(scopes.map((scope) => [scope.id, scope])))}${section("ready", "着手できる", lane("ready"), stateIcon("ready", false))}</div>` +
-      `<div class="sd-ov__counts">${stateCountList(counts, { done: false })}<span class="sd-cnt" data-st="merge" title="マージ待ち ${board.merge}">${icon("branch")}<span class="vh">マージ待ち</span>${board.merge}</span><span class="sd-ov__frac">${board.done}<small>／${board.total} 終わった</small></span></div>` +
-      `<div class="sd-ov__flags"><span class="sd-badge" data-tone="${board.blocked ? "blocked" : ""}">${stateIcon("blocked", false)}止められている ${board.blocked}</span><span class="sd-badge" data-tone="${cleanup ? "warning" : ""}">${icon("box")}片付けの候補 ${cleanup}</span><span class="sd-badge" data-tone="${changes ? "accent" : ""}" data-changes="${changes}">${icon("bell")}変化 ${changes}</span>${todoFlags(structure)}</div>`;
-  }
-  return (
-    `<a class="sd-ov" data-repo="${esc(item.repository)}" href="${esc(href)}"${warnings.some((warning) => warning.level !== "info") ? ' data-warn="1"' : ""}>` +
-    band +
-    `<div class="sd-ov__head"><span class="sd-ov__icon">${icon("folder")}</span><p class="sd-ov__name">${esc(name)}</p>${status}</div>` +
-    body +
-    `</a>`
-  );
+function paint(repository) {
+  const old = [...mounted.root.querySelectorAll(".sd-ov")].find((el) => el.dataset.repo === repository);
+  const item = items().find((row) => row.repository === repository);
+  if (!old || !item) return;
+  const focused = old.contains(document.activeElement) ? document.activeElement.tagName : null;
+  const holder = document.createElement("template");
+  holder.innerHTML = cardHtml(item, shortNames(items()).get(repository), mounted.ctx.projection.keys.has(repository), mounted.ctx);
+  const next = holder.content.firstElementChild;
+  old.replaceWith(next);
+  if (focused) next.querySelector(focused)?.focus({ preventScroll: true });
 }
 
-function draw(root, ctx) {
-  const repositories = ctx.repositories || [];
-  const cards = repositories.map((item) => repoCard(item, ctx)).join("");
+function draw() {
+  const { root, ctx } = mounted;
+  const { keys, count } = ctx.projection;
+  const all = items();
+  const names = shortNames(all);
+  const active = root.contains(document.activeElement) ? document.activeElement : null;
+  const focus = active && { id: active.id, only: active.dataset.only, act: active.dataset.act };
   root.innerHTML =
-    `<div class="sd-page">${newTabLink(ctx)}` +
-    `<div class="sd-page-head"><h1>横断の概況</h1><p>このPCで表示しているリポジトリ ${repositories.length}件。札を押すと、そのリポジトリの構造の図へ。</p></div>` +
-    `<div class="sd-ctl">${legend()}</div>` +
-    (repositories.length ? `<div class="sd-ov-grid">${cards}</div>` : emptyState("表示しているリポジトリがありません。`spec-dock dashboard list` で確かめてください。")) +
+    `<div class="sd-page">${newTabLink(ctx)}<h1 class="vh">トップ</h1>` +
+    (all.length
+      ? `<div class="sd-ov-acts"><button type="button" class="sd-btn" data-act="all">すべて選ぶ</button><button type="button" class="sd-btn" data-act="none">すべて外す</button>` +
+        `<a class="sd-btn" data-act="open" data-primary data-nav href="${esc(ctx.href("/graph"))}"${count ? "" : ' aria-disabled="true" tabindex="-1"'}>選んだ${count}件の構造を開く</a></div>` +
+        `<div class="sd-ov-grid">${all.map((item) => cardHtml(item, names.get(item.repository), keys.has(item.repository), ctx)).join("")}</div>`
+      : emptyState("表示しているリポジトリがありません。`spec-dock dashboard list` で確かめてください。")) +
     `</div>`;
+  if (!focus) return;
+  const same = (el) => (focus.id ? el.id === focus.id : focus.only ? el.dataset.only === focus.only : focus.act && el.dataset.act === focus.act);
+  [...root.querySelectorAll("input, a, button")].find(same)?.focus({ preventScroll: true });
 }
+
+function click(event) {
+  const { ctx } = mounted;
+  const act = event.target.closest("[data-act]")?.dataset.act;
+  if (act === "all" || act === "none") return ctx.choose(act === "all");
+  const name = event.target.closest("[data-only]");
+  // A modified click is the browser's own; the plain one selects this repository, and the shell follows the link.
+  if (name && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    ctx.only(name.dataset.only);
+    ctx.navigate("/graph");
+  }
+}
+const change = ({ target }) => {
+  if (target.type === "checkbox") mounted.ctx.choose(target.checked, target.value);
+};
 
 function render(root, ctx) {
   const first = mounted === null;
   mounted = { root, ctx };
-  draw(root, ctx);
   if (first) {
-    refresh(ctx);
+    abort = new AbortController();
+    root.addEventListener("click", click);
+    root.addEventListener("change", change);
     timer = setInterval(() => {
-      if (!document.hidden && mounted) refresh(mounted.ctx);
+      if (!document.hidden) items().forEach(read);
     }, REFRESH_MS);
+  }
+  draw();
+  for (const item of items()) if (!loaded.has(item.repository)) {
+    loaded.set(item.repository, null); // being read
+    read(item);
   }
 }
 
 export default {
   id: "overview",
-  title: "横断の概況",
+  title: "トップ",
   icon: "globe",
   styles: ["/assets/views/_shared/parts.css", "/assets/views/overview.css"],
   render,
   dispose() {
+    abort?.abort(new Error("left"));
     clearInterval(timer);
-    timer = null;
-    generation++;
-    loading = null;
-    results.clear();
-    mounted = null;
+    mounted?.root.removeEventListener("click", click);
+    mounted?.root.removeEventListener("change", change);
+    loaded.clear();
+    timer = mounted = abort = null;
   },
 };

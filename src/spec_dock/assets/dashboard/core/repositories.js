@@ -7,7 +7,9 @@ function normalize(value) {
     .filter((row) => (row?.parent === null || (typeof row?.parent === "string" && row.parent.trim())) && Array.isArray(row.keys))
     .map(({ parent, keys }) => ({ parent, keys: strings(keys).filter(key => key.trim() && key !== parent) }))
     .filter(row => row.keys.length) : [];
-  return { excluded: Array.isArray(value?.excluded) ? strings(value.excluded) : [], order: order.length ? order : null };
+  const out = { excluded: Array.isArray(value?.excluded) ? strings(value.excluded) : [], order: order.length ? order : null };
+  if (Array.isArray(value?.previous)) out.previous = strings(value.previous); // the selection before the last change
+  return out;
 }
 
 export function repositoryPreferences() {
@@ -135,6 +137,26 @@ export function project(listing, prefs) {
   return { all: ordered, siblings, order, manual: !!prefs.order, selected, excluded: tree(source, excluded), overview: selected, keys,
     total: parents.size, count: keys.size };
 }
+
+// The short name of each repository: the name alone, with the owner when two share it.
+export function shortNames(listing) {
+  const seen = new Map();
+  for (const { name } of listing) seen.set(name, (seen.get(name) || 0) + 1);
+  return new Map(listing.map(({ repository, owner, name }) => [repository, seen.get(name) > 1 ? `${owner}/${name}` : name]));
+}
+
+// The next stored selection, remembering the one before it; null when nothing changes.
+export function reselect({ excluded }, next) {
+  const after = new Set(next);
+  if (after.size === excluded.length && excluded.every((key) => after.has(key))) return null;
+  return { excluded: [...after], previous: excluded };
+}
+const keysOf = (listing) => listing.map((row) => row.repository);
+export const show = (prefs, keys) => reselect(prefs, prefs.excluded.filter((key) => !keys.includes(key)));
+export const hide = (prefs, keys) => reselect(prefs, [...prefs.excluded, ...keys]);
+export const only = (prefs, listing, key) =>
+  reselect(prefs, [...prefs.excluded, ...keysOf(listing)].filter((other) => other !== key));
+export const back = (prefs) => (prefs.previous ? reselect(prefs, prefs.previous) : null);
 
 // Replace only occupied slots. Missing siblings keep their position until they return.
 export function moveSibling(projection, parent, from, to, after) {

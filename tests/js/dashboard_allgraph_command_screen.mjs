@@ -58,7 +58,9 @@ hooks.rect = (el) =>
       : null;
 globalThis.setInterval = () => 0;
 globalThis.clearInterval = () => {};
+const { sharedState } = await import("./shared_state.mjs");
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const reset = await sharedState(assets);
 
 const ids = new WeakMap();
 let next = 0;
@@ -257,7 +259,7 @@ for (const r of request.runs) {
   motion.useObserver(!!run.io);
   motion.useLongTasks(!!run.longTasks); // iss-00724
   globalThis.getComputedStyle = run.styled ? styledStyle : plainStyle;
-  if (run.range) page.store.set("specdock.allgraph.v1", JSON.stringify({ range: run.range }));
+  reset(run.repos, { value: run.range ?? "next" });
   const root = new Element("main");
   root.setAttribute("data-view", "allgraph");
   let orca = null;

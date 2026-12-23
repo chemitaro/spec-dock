@@ -72,7 +72,13 @@ from spec_dock.runtime.infra.dashboard_assets import (
     vendor_asset,
 )
 from spec_dock.runtime.infra.dashboard_store import append_seen, find_seen
-from spec_dock.runtime.presentation.dashboard_api import API_SCHEMA, gantt_document, scope_document, structure_document
+from spec_dock.runtime.presentation.dashboard_api import (
+    API_SCHEMA,
+    card_document,
+    gantt_document,
+    scope_document,
+    structure_document,
+)
 from spec_dock.runtime.presentation.dashboard_summary import summary_document
 
 if TYPE_CHECKING:
@@ -218,13 +224,14 @@ class DashboardHttp:
             f"frame-ancestors {self.embed_ancestors}; "
             f"style-src {origin}/ds/ds.css {origin}/assets/views/todos/body.css; "
             f"script-src {origin}/assets/views/todos/body.js {origin}/ds/vendor/marked.umd.js "
-            f"{vendor}/viz-global.js {vendor}/plantuml.js 'wasm-unsafe-eval'",
+            f"{origin}/ds/code-block.js {vendor}/viz-global.js {vendor}/plantuml.js 'wasm-unsafe-eval'",
         ))
         page = """<!doctype html><html lang="ja"><meta charset="utf-8">
 <title>人のタスクの本文</title>
 <link rel="stylesheet" href="/ds/ds.css">
 <link rel="stylesheet" href="/assets/views/todos/body.css">
 <script defer src="/ds/vendor/marked.umd.js"></script>
+<script defer src="/ds/code-block.js"></script>
 <script defer src="/assets/views/todos/body.js"></script>
 <body><main class="ds-prose"></main></body></html>"""
         return Response(200, headers, page.encode())
@@ -579,6 +586,10 @@ class DashboardHttp:
                 progress=progress,
             )
             return self._json(200, document)
+        if op == ["summary"] and request.param("view") == "card":  # the first page: counts only, for any snapshot
+            latest = find_seen(self.site.state_root, site.repository, None)
+            todos = self.site.todos.annotations(site, view.model)
+            return self._json(200, card_document(view, now=self.now(), latest=latest, todos=todos))
         if op == ["summary"]:
             return self._summary(view)
         if op == ["todos"]:

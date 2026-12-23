@@ -9,7 +9,7 @@ ASSETS = Path(__file__).resolve().parents[3] / "src" / "spec_dock" / "assets" / 
 
 def test_a_repository_without_scopes_says_so_on_its_card() -> None:
     script = (ASSETS / "views" / "overview.js").read_text(encoding="utf-8")
-    assert "if (structure && !scopes.length) body =" in script and "Scope はまだありません" in script
+    assert "if (!card.total) return card.snapshot?.fetched_at" in script and "Scope はまだありません" in script
     assert ".sd-ov__none" in (ASSETS / "views" / "overview.css").read_text(encoding="utf-8")
 
 
