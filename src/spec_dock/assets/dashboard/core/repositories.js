@@ -1,4 +1,4 @@
-// Shared by cross-repository views. Persist exclusions and optional sibling order.
+// The repositories one page shows (exclusions and an optional sibling order), shared by all its screens.
 const KEY = "specdock.repositories.v1";
 const strings = (values) => [...new Set(values.filter((key) => typeof key === "string" && key))];
 
@@ -12,36 +12,108 @@ function normalize(value) {
   return out;
 }
 
+// The choice in a page's address, short and readable:
+//   ?repos=all-owner/a,b,other/c&repos_order=owner/b,a;owner/a:x,y
+// `repos` names what is NOT shown, so a repository registered later is shown. `repos_order` has one group per parent
+// (`parent:children`, no parent for the roots). A name without an owner has the owner of the name before it.
+const PARAM = "repos";
+const ORDER = "repos_order";
+const NAME = /^github\.com\/([\w.-]+)\/([\w.-]+)$/;
+
+function pack(keys) {
+  let last = null;
+  return keys.map((key) => NAME.exec(key)).filter(Boolean).map(([, owner, name]) => {
+    const text = owner === last ? name : `${owner}/${name}`;
+    last = owner;
+    return text;
+  });
+}
+function unpack(names) {
+  let last = null;
+  return names.map((text) => {
+    const parts = text.split("/");
+    if (parts.length === 2) last = parts[0];
+    const key = `github.com/${last}/${parts.at(-1)}`;
+    return last && parts.length <= 2 && NAME.test(key) ? key : null;
+  });
+}
+
+function encodeChoice({ excluded, order }) {
+  const names = pack(excluded).join(",");
+  const groups = (order || []).map(({ parent, keys }) => {
+    if (parent === null) return pack(keys).join(",");
+    const [head, ...rest] = pack([parent, ...keys]);
+    return NAME.test(parent) && rest.length ? `${head}:${rest.join(",")}` : "";
+  }).filter(Boolean).join(";");
+  return `${PARAM}=all${names && `-${names}`}${groups && `&${ORDER}=${groups}`}`;
+}
+
+/** The choice a query string carries, or null when it has none that can be read. */
+export function choiceOf(search) {
+  const params = new URLSearchParams(search);
+  const hidden = /^all(?:-(.*))?$/.exec(params.get(PARAM) ?? "");
+  if (!hidden) return null;
+  const order = (params.get(ORDER) || "").split(";").map((group) => {
+    const [first, ...rest] = unpack(group.split(/[:,]/));
+    return group.includes(":") ? (first && { parent: first, keys: rest }) : { parent: null, keys: [first, ...rest] };
+  });
+  return normalize({ excluded: unpack((hidden[1] || "").split(",")), order });
+}
+
+/** A query string without the choice; the rest stays as it is written. */
+export function withoutChoice(search) {
+  const rest = search.replace(/^\?/, "").split("&").filter((item) => item && ![PARAM, ORDER].includes(item.split("=")[0]));
+  return rest.length ? `?${rest.join("&")}` : "";
+}
+
+/** The same path with this choice as the last part of its query. */
+export function withChoice(path, prefs) {
+  const [, name, search, hash] = /^([^?#]*)(\?[^#]*)?(#.*)?$/.exec(path);
+  const rest = withoutChoice(search || "");
+  return `${name}${rest ? `${rest}&` : "?"}${encodeChoice(prefs)}${hash || ""}`;
+}
+
+// Each page has its own choice. It starts from the address, else from this tab's sessionStorage, else from the last
+// choice made in any page (localStorage), and then never follows another page. The shell keeps it in the address.
 export function repositoryPreferences() {
   const listeners = new Set();
-  let prefs = normalize(null);
   let unavailable = false;
-  const pendingOrder = [];
-  const pendingExcluded = new Map();
-  function read() {
+  function load(area) {
     try {
-      const raw = localStorage.getItem(KEY);
-      unavailable = false;
+      const raw = window[area].getItem(KEY);
       try {
-        prefs = normalize(JSON.parse(raw));
+        const value = JSON.parse(raw);
+        return value && typeof value === "object" ? normalize(value) : null;
       } catch {
-        prefs = normalize(null);
+        return null;
       }
     } catch {
       unavailable = true;
+      return null;
     }
   }
-  function notify() {
-    for (const listener of listeners) listener();
+  function save(areas) {
+    unavailable = false;
+    for (const area of areas) {
+      try {
+        window[area].setItem(KEY, JSON.stringify(prefs));
+      } catch {
+        unavailable = true;
+      }
+    }
   }
-  read();
-  window.addEventListener("storage", (event) => {
-    if (event.key !== KEY && event.key !== null) return;
-    if (event.storageArea === window.sessionStorage) return;
-    read();
-    if (!unavailable) { pendingExcluded.clear(); pendingOrder.length = 0; }
-    notify();
-  });
+  function start() {
+    const linked = choiceOf(location.search);
+    const kept = load("sessionStorage");
+    // Back and forward reach an address written before the latest change in this tab. The same choice in the tab
+    // also has what the address leaves out (the selection before).
+    const back = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+    if (linked && !(kept && (back || encodeChoice(kept) === encodeChoice(linked)))) return linked;
+    return kept ?? load("localStorage") ?? normalize(null);
+  }
+  let prefs = start();
+  save(["sessionStorage"]);
+  const notify = () => listeners.forEach((listener) => listener());
   return {
     get value() { return prefs; },
     get unavailable() { return unavailable; },
@@ -49,46 +121,18 @@ export function repositoryPreferences() {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    update(change, targets = [], replayOrder) {
-      // A denied read hides even absent repositories. Replay only explicit choices.
-      read();
-      const before = new Set(prefs.excluded);
-      for (const [key, excluded] of pendingExcluded) {
-        if (excluded) before.add(key);
-        else before.delete(key);
+    // A person's change is also where the next new page starts; what a page adds by itself is not (`own`).
+    update(change, { own = false } = {}) {
+      const patch = change(prefs);
+      if (patch) {
+        prefs = normalize({ ...prefs, ...patch });
+        save(own ? ["sessionStorage"] : ["sessionStorage", "localStorage"]);
       }
-      const current = { ...prefs, excluded: [...before] };
-      // A failed read leaves the page's choices in prefs. After a successful
-      // read replay only the operations, preserving unknown slots and groups.
-      if (!unavailable) {
-        for (const replay of pendingOrder) current.order = replay(current);
-      }
-      const patch = change(current);
-      if (!patch) {
-        prefs = current;
-        notify();
-        return;
-      }
-      prefs = normalize({ ...current, ...patch });
-      if (!unavailable) {
-        try {
-          localStorage.setItem(KEY, JSON.stringify(prefs));
-          pendingExcluded.clear();
-          pendingOrder.length = 0;
-        } catch {
-          unavailable = true;
-        }
-      }
-      if (unavailable) {
-        if ("order" in patch) {
-          if (patch.order === null) pendingOrder.length = 0;
-          pendingOrder.push(replayOrder ?? (saved => change(saved)?.order ?? saved.order));
-        }
-        const after = new Set(prefs.excluded);
-        for (const key of targets) pendingExcluded.set(key, after.has(key));
-        for (const key of before) if (!after.has(key)) pendingExcluded.set(key, false);
-        for (const key of after) if (!before.has(key)) pendingExcluded.set(key, true);
-      }
+      notify();
+    },
+    // The browser shows this page again as it was left: take the choice made in this tab since then.
+    resume() {
+      prefs = load("sessionStorage") ?? prefs;
       notify();
     },
   };
@@ -159,13 +203,11 @@ export const only = (prefs, listing, key) =>
 export const back = (prefs) => (prefs.previous ? reselect(prefs, prefs.previous) : null);
 
 // Replace only occupied slots. Missing siblings keep their position until they return.
-export function moveSibling(projection, parent, from, to, after) {
+export function moveSibling(projection, parent, from, to) {
   const live = projection.siblings.get(parent);
   const next = [...live];
   if (from === to || !next.includes(from) || !next.includes(to)) return null;
-  // On replay the stored order can already place from on the intended side.
-  // Resolve the insertion side on the original screen, never from that stored order.
-  after ??= next.indexOf(from) < next.indexOf(to);
+  const after = next.indexOf(from) < next.indexOf(to);
   next.splice(next.indexOf(from), 1);
   next.splice(next.indexOf(to) + (after ? 1 : 0), 0, from);
   const present = new Set(live);

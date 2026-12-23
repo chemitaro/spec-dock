@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const [chrome, base, input] = process.argv.slice(2);
@@ -83,7 +83,7 @@ const fits = () => evaluate("document.documentElement.scrollWidth <= innerWidth 
 try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
-  const checks = { settings: checkSettings, screens: checkScreens, order: checkOrder, storage: checkStorage, tasks: checkTasks };
+  const checks = { settings: checkSettings, screens: checkScreens, order: checkOrder, storage: checkStorage, tasks: checkTasks, pages: checkPages };
   await checks[process.argv[5]]();
 } finally {
   sessionId = undefined;
@@ -164,7 +164,9 @@ async function checkScreens() {
   // links of earlier versions add their repository to the selection
   await go("/r/github.com/example/repo-00/?focus=epic-00001");
   await until('location.pathname === "/graph" && !!document.querySelector(".ax-repo[data-repo$=repo-00][data-kind=graph]")');
-  assert.deepEqual(await evaluate("Object.fromEntries(new URLSearchParams(location.search))"), { focus: "epic-00001", at: "github.com/example/repo-00" });
+  const { repos, ...query } = await evaluate("Object.fromEntries(new URLSearchParams(location.search))");
+  assert.deepEqual(query, { focus: "epic-00001", at: "github.com/example/repo-00" });
+  assert.match(repos, /^all-example\/repo-01,/);
   assert.equal(await evaluate(FILTER), "表示中 2 / 14 リポジトリ");
   assert.ok(await evaluate('!!document.querySelector("[data-unfocus$=repo-00]")'));
   await go("/r/github.com/example/repo-01/todos");
@@ -208,7 +210,7 @@ async function checkScreens() {
     assert.ok(await evaluate('document.querySelector("#repo-panel").scrollWidth <= innerWidth'), path);
   }
   await go("/?embed=1");
-  await until('location.search === "?embed=1" && document.querySelectorAll(".sd-ov").length === 14');
+  await until('location.search === "?embed=1&repos=all" && document.querySelectorAll(".sd-ov").length === 14');
 }
 
 async function checkOrder() {
@@ -220,11 +222,7 @@ async function checkOrder() {
     window.saved = () => localStorage.getItem("specdock.repositories.v1");
     document.querySelector("#repo-filter").click()`);
   assert.deepEqual(await evaluate(`(async () => {
-    const {project,moveSibling,repositoryPreferences} = await import("/assets/core/repositories.js");
-    const key = "specdock.repositories.v1";
-    localStorage.setItem(key,JSON.stringify({order:[null,{parent:"",keys:["bad"]},{parent:null,keys:[null,""]}]}));
-    const invalid = repositoryPreferences().value.order;
-    localStorage.removeItem(key);
+    const {project,moveSibling} = await import("/assets/core/repositories.js");
     const rows = ["A","B","C"].map(repository=>({repository,parent:null}));
     const prefs = {excluded:[],order:[{parent:null,keys:["A","B","C","A"]},{parent:null,keys:["C"]}]};
     const absent = project([rows[0],rows[2]],prefs);
@@ -232,8 +230,8 @@ async function checkOrder() {
     const names = () => project(rows,{excluded:[],order}).all.map(row=>row.repository);
     const restored = names();
     rows[1].parent="A";
-    return [invalid,restored,names()];
-  })()`),[null,["C","B","A"],["C","A","B"]]);
+    return [restored,names()];
+  })()`),[["C","B","A"],["C","A","B"]]);
   const first = () => evaluate('names("#repo-choices [data-repo]").slice(0,5)');
   assert.deepEqual(await first(), ["a","billing","devices","keyboard","notify"]);
   const drag = async (from, to, cancel = "") => {
@@ -243,9 +241,6 @@ async function checkOrder() {
     await send("Input.dispatchMouseEvent",{type:"mousePressed",button:"left",buttons:1,clickCount:1,...start});
     await send("Input.dispatchMouseEvent",{type:"mouseMoved",button:"left",buttons:1,...end});
     if (cancel === "escape") await key("Escape");
-    if (cancel === "storage") await evaluate(`const changed = JSON.parse(saved());
-      changed.order[0].keys.reverse();
-      localStorage.setItem("specdock.repositories.v1", JSON.stringify(changed))`);
     await send("Input.dispatchMouseEvent",{type:"mouseReleased",button:"left",clickCount:1,...end});
   };
   await drag("billing","notify");
@@ -256,13 +251,7 @@ async function checkOrder() {
   await drag("billing","a");
   await drag("billing","devices","escape");
   assert.equal(await evaluate("saved()"),original);
-  await drag("billing","devices","storage"); // another tab changed the order meanwhile
-  const changed = JSON.parse(original);
-  changed.order[0].keys.reverse();
-  assert.deepEqual(await evaluate("JSON.parse(saved())"),changed);
-  await evaluate(`localStorage.setItem("specdock.repositories.v1",${JSON.stringify(original)});
-    window.dispatchEvent(new StorageEvent("storage",{key:"specdock.repositories.v1"}));
-    row("a").querySelector(".grip").focus()`);
+  await evaluate('row("a").querySelector(".grip").focus()');
   await key("ArrowDown");
   assert.deepEqual(await first(), ["repo-06","a","devices","keyboard","notify"]);
   assert.ok(await evaluate('row("a").contains(document.activeElement)'));
@@ -270,7 +259,7 @@ async function checkOrder() {
   const expected = ["a","devices","keyboard","notify","billing"];
   assert.deepEqual(await first(), expected);
 
-  // every screen uses it, here and in another tab, and so does the grouping of the tasks
+  // every screen uses it, a page opened later starts with it, and so does the grouping of the tasks
   const main = sessionId;
   const graph = await openTab(base + "/graph?embed=1");
   await until('document.querySelectorAll(".ax-repo").length === 14');
@@ -286,7 +275,8 @@ async function checkOrder() {
   assert.deepEqual(await first(), ["a","billing","devices","keyboard","notify"]);
   assert.ok(await evaluate('document.querySelector("#repo-name-order").hidden'));
   sessionId = graph;
-  await until('[...document.querySelectorAll(".ax-repo")][1].dataset.repo.endsWith("/billing")');
+  await sleep(300); // the page already open keeps its own order
+  assert.deepEqual(await evaluate('[...document.querySelectorAll(".ax-repo")].slice(0,5).map(el=>el.dataset.repo.split("/").pop())'), expected);
   sessionId = main;
   await evaluate('row("a").querySelector(".grip").focus()');
   await key("ArrowDown");
@@ -304,7 +294,8 @@ async function checkOrder() {
     }`);
   await evaluate('additions.push("aa"); document.dispatchEvent(new Event("visibilitychange"))');
   await until('document.querySelectorAll(".sd-ov[data-chosen=\'true\']").length === 15');
-  assert.equal(await evaluate('JSON.parse(saved()).order.find(row=>!row.parent).keys.at(-1)'),"github.com/example/aa");
+  assert.ok(await evaluate('new URLSearchParams(location.search).get("repos_order").split(";").find(group => !group.includes(":")).endsWith(",aa")'));
+  assert.ok(!(await evaluate("saved()")).includes("/aa"), "only a person's change is where the next page starts");
 }
 
 async function checkStorage() {
@@ -313,13 +304,15 @@ async function checkStorage() {
   await size(1440, 900);
   await go("/");
   await chosen(14);
-  // another tab of this browser follows; another profile and another server do not
+  // an open page never follows another one, and another profile and another server share nothing
   const second = await openTab(base + "/graph");
   await until('document.querySelectorAll(".ax-repo").length === 14');
   sessionId = first;
   await evaluate('document.querySelector("#repo-choices input").click()');
+  await chosen(13);
   sessionId = second;
-  await until('document.querySelectorAll(".ax-repo").length === 13');
+  await sleep(300);
+  assert.equal(await evaluate('document.querySelectorAll(".ax-repo").length'), 14);
   await openTab(process.argv[6] + "/");
   await chosen(14);
   sessionId = undefined;
@@ -327,35 +320,11 @@ async function checkStorage() {
   await openTab(base + "/", browserContextId);
   await chosen(14);
   sessionId = first;
-  await evaluate('localStorage.setItem("specdock.repositories.v1", "{")');
+  await evaluate('localStorage.setItem("specdock.repositories.v1", "{"); sessionStorage.setItem("specdock.repositories.v1", "{"); history.replaceState(null, "", "/?repos=x&repos_order=%E0")');
   await send("Page.reload");
   await chosen(14);
-  assert.deepEqual(await evaluate(`(async () => {
-    const { repositoryPreferences, project } = await import("/assets/core/repositories.js");
-    const key = "specdock.repositories.v1";
-    const store = repositoryPreferences();
-    const order = [{parent:null,keys:["missing"]}];
-    localStorage.setItem(key, JSON.stringify({order,excluded:["missing","missing"]}));
-    store.update(({excluded}) => ({excluded:[...excluded,"A"]}));
-    const saved = JSON.parse(localStorage.getItem(key));
-    const rows = ["A","B","C","D"].map((repository,i) => ({repository,parent:"ABC"[i-1]}));
-    const parent = excluded => project(rows,{excluded}).selected.at(-1).parent;
-    return [saved, project([{repository:"A"},{repository:"new"}],saved).count, parent(["B","C"]), parent(["A","B","C"])];
-  })()`), [{excluded:["missing","A"],order:[{parent:null,keys:["missing"]}]},1,"A",null]);
-  assert.deepEqual(await evaluate(`(async () => {
-    const { repositoryPreferences } = await import("/assets/core/repositories.js");
-    const key = "specdock.repositories.v1";
-    localStorage.setItem(key, JSON.stringify({excluded:["missing","C"],order:[{parent:null,keys:["C"]}]}));
-    const get = Storage.prototype.getItem;
-    Storage.prototype.getItem = () => { throw new Error("denied") };
-    const store = repositoryPreferences();
-    store.update(({excluded}) => ({excluded:[...excluded,"A"]}));
-    Storage.prototype.getItem = get;
-    store.update(({excluded}) => ({excluded:[...excluded,"B"]}));
-    return JSON.parse(localStorage.getItem(key));
-  })()`), {excluded:["missing","C","A","B"],order:[{parent:null,keys:["C"]}]});
-  // without storage the choice lasts for the page, says so, and is written once it can be
-  await evaluate(`localStorage.clear(); window.dispatchEvent(new StorageEvent("storage", {key: null}));
+  // without storage the choice lasts in the address, the page says so, and it is written once it can be
+  await evaluate(`localStorage.clear(); sessionStorage.clear();
     window.saveItem = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException("", "QuotaExceededError") };
     document.querySelector("#repo-none").click()`);
   await chosen(0);
@@ -413,7 +382,6 @@ async function checkStorage() {
 // The person's tasks: the order switch, one task and the way back, the summary, and the next task of the selection.
 async function checkTasks() {
   await size(1440, 900);
-  const list = sessionId;
   const filters = "?kind=work&tag=nav&closed=1";
   const cards = () => evaluate('[...document.querySelectorAll(".td-card")].map(el => el.pathname.split("/")[4])');
   await go("/todos" + filters);
@@ -444,9 +412,7 @@ async function checkTasks() {
   assert.equal(await evaluate('document.querySelector(".sd-back").pathname'), "/todos");
   await go("/todos" + filters);
   await until('document.querySelectorAll(".td-card").length === 14');
-  const other = await openTab(base + "/");
   await evaluate('document.querySelector("#repo-choices input").click()');
-  sessionId = list;
   await until('document.querySelectorAll(".td-card").length === 13');
   assert.equal(await evaluate('document.querySelector(".td-counts b").innerText'), "13");
   await send("Page.bringToFront");
@@ -481,15 +447,186 @@ async function checkTasks() {
   await until(nextPath + ' === "/r/github.com/example/repo-03/todos/t-0001"');
   await evaluate('document.dispatchEvent(new Event("visibilitychange"))');
   await until('!!window.finishOld');
-  sessionId = other;
   await evaluate(`document.querySelector('#repo-choices input[value$="repo-03"]').click()`);
-  sessionId = list;
   const expected = "/r/github.com/example/repo-04/todos/t-0007";
   await until(nextPath + ' === "' + expected + '"');
   await evaluate("finishOld(); void 0");
   await sleep(300);
   assert.equal(await evaluate(nextPath), expected);
   assert.ok(await evaluate('draft === document.querySelector("#td-answer") && draft.value === "入力中"'));
+}
+
+// Two pages side by side in one browser: each keeps its own choice and order through every screen.
+async function checkPages() {
+  const total = 14;
+  const keep = (numbers) => evaluate(`document.querySelector("#repo-none").click();
+    for (const n of ${JSON.stringify(numbers)}) [...document.querySelectorAll("#repo-choices input")].find(box => box.value.includes("/repo-" + n)).click()`);
+  // The chosen repositories in their order, as the panel (which every screen draws with) has them.
+  const view = () => evaluate(`[...document.querySelectorAll("#repo-choices input")].filter(box => box.checked).map(box => box.value.match(/repo-\\d\\d/)[0])`);
+  const params = () => evaluate('location.search.slice(location.search.indexOf("repos="))');
+  const ready = async (path) => {
+    await until(`location.pathname === ${JSON.stringify(path)} && !!document.querySelector("#repo-choices input") && !!document.querySelector("#view").childElementCount`);
+  };
+  const follow = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const moveUp = async (n) => {
+    await evaluate(`document.querySelector("#repo-panel").hidden = false; document.querySelector('#repo-choices [data-repo*="/repo-${n}"] .grip').focus()`);
+    await key("ArrowUp");
+  };
+  await size(1440, 900);
+  const first = await openTab(base + "/");
+  await size(1440, 900);
+  const second = await openTab(base + "/");
+  await size(1440, 900);
+  await ready("/");
+  sessionId = first;
+  await ready("/");
+  const length = await evaluate("history.length");
+  await keep(["01", "03", "04"]);
+  await moveUp("04");
+  sessionId = second;
+  assert.equal((await view()).length, total, "the other page does not change");
+  await keep(["10", "11"]);
+  await moveUp("11");
+  const want = { [first]: ["repo-01", "repo-04", "repo-03"], [second]: ["repo-11", "repo-10"] };
+  const address = {};
+  for (const page of [first, second]) {
+    sessionId = page;
+    assert.deepEqual(await view(), want[page]);
+    address[page] = await params();
+    assert.match(address[page], /^repos=all-example\/repo-00,repo-0.*&repos_order=example\/repo-00,/);
+  }
+  sessionId = first;
+  assert.equal(await evaluate("history.length"), length, "a change adds no history entry");
+  if (process.env.SPECDOCK_SHOT) {
+    await evaluate('document.querySelector("#repo-panel").hidden = false; document.querySelector(".rp-note").scrollIntoView({block: "end"})');
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(process.env.SPECDOCK_SHOT, Buffer.from(data, "base64"));
+  }
+
+  const same = async (page, label) => {
+    assert.deepEqual(await view(), want[page], label);
+    assert.equal(await params(), address[page], label);
+  };
+  for (const page of [first, second]) {
+    sessionId = page;
+    await send("Page.bringToFront");
+    for (const path of ["/graph", "/gantt", "/board", "/timeline", "/todos", "/"]) {
+      await tab(path);
+      await ready(path);
+      await same(page, path);
+      await send("Page.reload");
+      await sleep(200);
+      await ready(path);
+      await same(page, "reload " + path);
+    }
+    // a detail of one repository, its tabs, and the ways back
+    await tab("/board");
+    await until('!!document.querySelector("a.sd-card")');
+    await follow("a.sd-card");
+    await until('!!document.querySelector(".sd-pn.is-open .is-primary")');
+    await follow(".sd-pn.is-open .is-primary");
+    await until('location.pathname.includes("/scopes/") && !!document.querySelector("a.sd-tab")');
+    await same(page, "scope");
+    await follow('a.sd-tab[aria-selected="false"]');
+    await until('new URLSearchParams(location.search).get("tab") !== "summary"');
+    await same(page, "scope tab");
+    await follow(".sd-back");
+    await ready("/board");
+    await same(page, "back link");
+    await tab("/todos");
+    await until('!!document.querySelector(".td-card")');
+    await follow(".td-card");
+    await until('location.pathname.includes("/todos/") && !!document.querySelector(".sd-back")');
+    await same(page, "task");
+    await follow(".sd-back");
+    await ready("/todos");
+    await same(page, "task list");
+    await follow("#settings-link");
+    await until('location.pathname === "/settings" && !!document.querySelector(".st-table")');
+    assert.equal(await params(), address[page], "settings");
+    await follow(".brand__link");
+    await ready("/");
+    await same(page, "brand");
+    // a link of a chat, in the same page: no parameter, so the tab's own choice
+    await go("/r/github.com/example/repo-05" + "x".repeat(90) + "/todos/t-0001");
+    await until('location.pathname.includes("/todos/") && !!document.querySelector(".sd-back")');
+    await same(page, "a link without the parameter");
+    await go("/");
+    await ready("/");
+    await same(page, "a screen without the parameter");
+  }
+
+  // the browser's Back after a change on another document: the latest choice of the page, not the old address
+  await tab("/board");
+  await until('!!document.querySelector("a.sd-card")');
+  await go("/r/github.com/example/repo-10/scopes/iss-00002?repos=all");
+  await until('!!document.querySelector("a.sd-tab")');
+  assert.equal((await view()).length, 14, "a pasted address wins over the tab");
+  await keep(["10", "11"]);
+  const latest = [await view(), await params()];
+  await evaluate("history.back()");
+  await ready("/board");
+  await until(`location.search.endsWith(${JSON.stringify(latest[1])})`);
+  assert.deepEqual(await view(), latest[0], "browser Back");
+  // and inside one document
+  await tab("/graph");
+  await ready("/graph");
+  await keep(["12"]);
+  const one = await params();
+  await evaluate("history.back()");
+  await ready("/board");
+  await until(`location.search.endsWith(${JSON.stringify(one)})`);
+  assert.deepEqual(await view(), ["repo-12"]);
+
+  // the choice changes on a task: the filters the way back leads to stay with the entry, also after a reload
+  await go("/todos?tag=nav");
+  await until('!!document.querySelector(".td-card")');
+  await follow(".td-card");
+  await until('location.pathname.includes("/todos/") && !!document.querySelector(".sd-back")');
+  await keep(["12", "13"]);
+  await send("Page.reload");
+  await sleep(200);
+  await until('!!document.querySelector(".sd-back")');
+  assert.equal(await evaluate('new URLSearchParams(document.querySelector(".sd-back").search).get("tag")'), "nav");
+
+  // the first page is as it was; its address opens the same in a new page, which is independent afterwards
+  sessionId = first;
+  await same(first, "after all the other page did");
+  const copied = await evaluate("location.href");
+  const third = await openTab(copied);
+  await ready("/");
+  await same(first, "the copied address");
+  await keep(["06"]);
+  sessionId = first;
+  await same(first, "independent of the copy");
+  // a link opened in a new tab (no opener, so no shared sessionStorage)
+  const known = new Set((await targets()).map(({ targetId }) => targetId));
+  await send("Page.bringToFront");
+  const point = await evaluate(`(() => { const r = document.querySelector('.tabs a[href^="/todos"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, button: "middle", clickCount: 1, ...point });
+  let opened;
+  for (let i = 0; i < 100 && !opened; i++) {
+    await sleep(80);
+    opened = (await targets()).find(({ targetId, type }) => type === "page" && !known.has(targetId));
+  }
+  assert.ok(opened, "the link opened a tab");
+  sessionId = undefined;
+  ({ sessionId } = await send("Target.attachToTarget", { targetId: opened.targetId, flatten: true }));
+  await ready("/todos");
+  await same(first, "a link in a new tab");
+  // a new page with neither starts from the last change made anywhere
+  await openTab(base + "/");
+  await ready("/");
+  assert.deepEqual(await view(), ["repo-06"]);
+  sessionId = third;
+  assert.deepEqual(await view(), ["repo-06"]);
+}
+async function targets() {
+  const page = sessionId;
+  sessionId = undefined;
+  const call = send("Target.getTargets");
+  sessionId = page;
+  return (await call).targetInfos;
 }
 
 // iss-00821 T-03, T-04: the settings screen, two profiles on one server, the embedded shell and failed writes.

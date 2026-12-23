@@ -1,4 +1,4 @@
-// トップ（`/`。Epic D-16、R-09、R-22）。表示できる全リポジトリの札。選んでいないものも出し、札の印で全画面に共通の選択を
+// トップ（`/`。Epic D-16、R-09、R-22）。表示できる全リポジトリの札。選んでいないものも出し、札の印でこのページの全画面に共通の選択を
 // 変える。読むのは軽い概要（`summary?view=card`）だけで、構造は読まない。「見た」は送らない（Epic R-29）。
 import { shortNames } from "../core/repositories.js";
 import { cardOf, readCard } from "../core/store.js";

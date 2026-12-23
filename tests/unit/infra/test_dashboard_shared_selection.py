@@ -125,6 +125,91 @@ def test_links_of_earlier_versions_open_the_shared_screens(tmp_path: Path) -> No
         assert out[path] is None
 
 
+def test_a_choice_goes_through_the_address_and_back(tmp_path: Path) -> None:
+    out = _run(
+        """
+        const { choiceOf, withChoice, withoutChoice, project } = await load("repositories");
+        const { parseRoute } = await load("route");
+        const k = (name) => "github.com/" + name;
+        const prefs = {excluded: [k("o/a"), k("o/b.c"), k("p/-x"), "not a repository"],
+          order: [{parent: null, keys: [k("o/z"), k("o/a"), k("p/q")]}, {parent: k("o/a"), keys: [k("o/y"), k("p/x_1")]}]};
+        const read = (path) => choiceOf(new URL(path, location.href).search);
+        out.path = withChoice("/graph?at=github.com%2Fo%2Fr&repos=all-o/old#x", prefs);
+        out.back = read(out.path);
+        out.encoded = read("/?" + new URLSearchParams(new URL(out.path, location.href).search));
+        out.all = withChoice("/", {excluded: [], order: null});
+        out.none = [read(out.all), read("/"), read("/?repos="), read("/?repos=%E0"), read("/?repos_order=o/a")];
+        out.broken = read("/?repos=all-,b,o/a,o/,/,x/y/z,<b>&repos_order=;:,;o/a:;o/a:o/a,c;:o/d");
+        out.route = parseRoute("http://127.0.0.1:47800" + out.path).path;
+        out.rest = withoutChoice("?a=%2F~&repos=all&repos_order=o/a&reposx=1");
+        const now = ["o/a", "o/new", "o/z"].map((name) => ({repository: k(name), parent: null}));
+        const seen = project(now, read(out.path));
+        out.shown = [seen.selected.map((row) => row.repository), seen.all.map((row) => row.repository)];
+        """,
+        tmp_path,
+    )
+    a, b, x = "github.com/o/a", "github.com/o/b.c", "github.com/p/-x"
+    order = [
+        {"parent": None, "keys": ["github.com/o/z", a, "github.com/p/q"]},
+        {"parent": a, "keys": ["github.com/o/y", "github.com/p/x_1"]},
+    ]
+    assert out["path"] == ("/graph?at=github.com%2Fo%2Fr&repos=all-o/a,b.c,p/-x&repos_order=o/z,a,p/q;o/a:y,p/x_1#x")
+    assert out["back"] == out["encoded"] == {"excluded": [a, b, x], "order": order}
+    assert out["all"] == "/?repos=all" and out["none"] == [{"excluded": [], "order": None}, None, None, None, None]
+    assert out["broken"] == {"excluded": [a], "order": [{"parent": a, "keys": ["github.com/o/c"]}]}
+    assert out["route"] == "/graph?at=github.com%2Fo%2Fr" and out["rest"] == "?a=%2F~&reposx=1"
+    # a repository registered later is shown, at the end of its siblings; a missing one keeps its place
+    assert out["shown"] == [["github.com/o/z", "github.com/o/new"], ["github.com/o/z", a, "github.com/o/new"]]
+
+
+def test_where_a_page_starts_and_what_it_saves(tmp_path: Path) -> None:
+    out = _run(
+        """
+        const { repositoryPreferences } = await load("repositories");
+        const KEY = "specdock.repositories.v1", k = (name) => "github.com/o/" + name;
+        const tab = new Map();
+        globalThis.window = globalThis;
+        globalThis.sessionStorage = {getItem: (key) => tab.get(key) ?? null, setItem: (key, v) => void tab.set(key, v)};
+        let type = "navigate";
+        performance.getEntriesByType = () => [{type}];
+        const page = (search) => { location.search = search; return repositoryPreferences(); };
+        const at = (search) => page(search).value.excluded;
+        const has = (map) => JSON.parse(map.get(KEY)).excluded;
+        out.nothing = at("");
+        tab.clear();
+        kept.set(KEY, JSON.stringify({order: [null, {parent: "", keys: ["bad"]}, {parent: null, keys: [null, ""]}]}));
+        out.invalid = page("").value;
+        kept.set(KEY, "{"); tab.clear();
+        out.unreadable = at("");
+        tab.clear(); kept.set(KEY, JSON.stringify({excluded: [k("l")]}));
+        out.last = [at(""), has(tab)];
+        tab.set(KEY, JSON.stringify({excluded: [k("s")], previous: []}));
+        out.tab = [at(""), at("?repos=bad"), page("?repos=all-o/s").value.previous];
+        type = "back_forward"; out.back = at("?repos=all-o/u");
+        type = "navigate"; out.address = [at("?repos=all-o/u"), has(tab), has(kept)];
+        const one = page(""), two = page("");
+        let calls = 0; two.subscribe(() => calls++);
+        one.update(() => ({excluded: [k("1")]}));
+        out.apart = [two.value.excluded, calls, has(kept)];
+        one.update(() => ({excluded: [k("2")]}), {own: true});
+        out.own = [has(tab), has(kept)];
+        two.resume(); out.resumed = two.value.excluded;
+        for (const area of [localStorage, sessionStorage]) area.getItem = area.setItem = () => { throw new Error("denied"); };
+        const denied = page("?repos=all-o/u");
+        denied.update(() => ({excluded: [k("3")]}));
+        out.denied = [denied.value.excluded, denied.unavailable];
+        """,
+        tmp_path,
+    )
+    of = lambda *names: [f"github.com/o/{name}" for name in names]  # noqa: E731
+    assert out["nothing"] == out["unreadable"] == [] and out["invalid"] == {"excluded": [], "order": None}
+    assert out["last"] == [of("l"), of("l")]
+    assert out["tab"] == [of("s"), of("s"), []] and out["back"] == of("s")
+    assert out["address"] == [of("u"), of("u"), of("l")]
+    assert out["apart"] == [of("u"), 0, of("1")] and out["own"] == [of("2"), of("1")]
+    assert out["resumed"] == of("2") and out["denied"] == [of("3"), True]
+
+
 def test_reads_run_three_at_once_are_reused_by_revision_and_end_with_the_screen(tmp_path: Path) -> None:
     out = _run(
         """

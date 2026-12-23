@@ -306,13 +306,14 @@ async function until(expression, inside = false) {
   );
 }
 const path = "/r/github.com/example/repo/todos";
+const address = String.raw`location.href.replace(/[?&]repos=.*$/, "")`; // the page adds its repositories to every address
 async function openDetail(id) {
   if (!embedded) return go(path + "/" + id);
   if (scenario === "framed") {
     host = base + "/test-host";
     await send("Page.navigate", { url: host });
     await until(`parent !== self && parent.location.origin === location.origin &&
-      location.pathname === ${JSON.stringify(path + "/" + id)} && !location.search && document.readyState === 'complete'`);
+      location.pathname === ${JSON.stringify(path + "/" + id)} && location.search === '?repos=all' && document.readyState === 'complete'`);
     return;
   }
   // A real second loopback origin exercises frame-ancestors on both descendants.
@@ -324,7 +325,7 @@ async function openDetail(id) {
   await once(outer, "listening");
   host = "http://127.0.0.1:" + outer.address().port + "/test-host";
   await send("Page.navigate", { url: host });
-  await until("parent !== self && location.search === '?embed=1' && document.readyState === 'complete'");
+  await until("parent !== self && location.search === '?embed=1&repos=all' && document.readyState === 'complete'");
   assert(await evaluate(`new Promise(resolve=>{
     const child=document.querySelector("iframe").contentWindow;
     addEventListener("message", e=>{
@@ -337,7 +338,7 @@ async function openDetail(id) {
 async function go(url) {
   frame = null;
   await send("Page.navigate", { url: base + url });
-  await until("document.readyState==='complete' && location.href===" + JSON.stringify(base + url));
+  await until("document.readyState==='complete' && " + address + "===" + JSON.stringify(base + url));
 }
 async function viewport(width) {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
@@ -1469,7 +1470,7 @@ try {
     );
   }
   if (["filter", "denied", "diagrams", "recovery"].includes(scenario)) {
-    assert.equal(await evaluate("location.href"), base + path + "/t-0001");
+    assert.equal(await evaluate(address), base + path + "/t-0001");
     assert.equal(await evaluate("location.href", frame), base + "/todo-body");
     assert.equal(popups.size, 0);
     const resources = await evaluate('performance.getEntriesByType("resource").map(r=>r.name)', frame);

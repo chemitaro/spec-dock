@@ -21,7 +21,7 @@ from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import LATER, PAST, put
 
 
-@pytest.mark.parametrize("case", ["settings", "screens", "order", "storage", "tasks"])
+@pytest.mark.parametrize("case", ["settings", "screens", "order", "storage", "tasks", "pages"])
 def test_the_screens_in_a_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     run_dashboard(tmp_path, monkeypatch, 14, case)
 
