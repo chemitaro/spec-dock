@@ -1,0 +1,53 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-tr6w",
+  "title": "SpecDockを複数リポジトリ前提の画面に変えてよいか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-23T00:50:01Z",
+  "updated_at": "2026-12-23T00:50:01Z",
+  "origin": {
+    "by": "agent",
+    "role": "coordinator"
+  },
+  "body": "## 決めてほしいこと\nSpecDockの画面を、次の案で作り始めてよいか。\n\n資料（見本の画像つき）：http://100.85.74.8:8765/specdock-multi-repo.html\n\n## 前提\n絞り込みと並び順は今もブラウザーごとに保存されるが、効くのは概況・構造・人のタスクだけ。工程表・ボード・時間の軸は、リポジトリを1つ選ばないと見られない。\n\n## 目的\n選んだ複数のリポジトリを、選び直さずに、どの画面でもまとめて見られるようにする。\n\n## すること\n- リポジトリの切り替えを廃止し、左上の1つのボタンで、表示するリポジトリと並び順を決める。\n- 工程表・ボード・時間の軸も複数リポジトリに対応させる。\n- 1つだけ見るときは「これだけ表示」を使う。専用の画面は、最後に廃止する。\n- 工程表は、リポジトリごとに段を分けて縦に並べる。\n\n## しないこと\n- 仕事の詳細と人のタスクのURLは変えない。\n- 選択に名前を付けて保存する機能は、今回は入れない。\n\n## 分析\n工程表の横軸は日付ではなく、リポジトリごとに計算した着手の順。混ぜて並べると同じ時期に見えてしまうため、段を分けるほうが正しく読める。\n",
+  "options": [
+    {
+      "key": "a",
+      "text": "この案のまま進める"
+    },
+    {
+      "key": "b",
+      "text": "直してから進める（直す点を回答に書く）"
+    }
+  ],
+  "recommendation": {
+    "key": "a",
+    "reason": "選択を一度決めれば全画面で使え、工程表も段を分ければ読み違えない"
+  },
+  "reply_to": "CTO（bot）のHome Chat",
+  "effort": "5m",
+  "due": "2026-12-26T14:59:00Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [
+    "http://100.85.74.8:8765/specdock-multi-repo.html"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-23T00:50:01Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
