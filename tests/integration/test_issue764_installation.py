@@ -832,7 +832,7 @@ def test_static_update_reports_failure_without_exception_paths(
         assert (f"errno={errno.EACCES}" in output.err) == (fault == "io")
 
 
-@pytest.mark.parametrize("change", ["sibling_commit", "target_commit", "sibling_lock"])
+@pytest.mark.parametrize("change", ["sibling_commit", "target_commit", "sibling_lock", "uninstall_commit"])
 def test_update_checks_target_head_but_allows_another_worktree_to_commit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], change: str
 ) -> None:
@@ -852,6 +852,27 @@ def test_update_checks_target_head_but_allows_another_worktree_to_commit(
     )
     run_git(root, *commit, mutation=True)
     run_git(root, "worktree", "add", "-b", "sibling", str(sibling), mutation=True)
+    if change == "uninstall_commit":
+        backup = update.create_verified_backup
+
+        def advance(*args, **kwargs):
+            run_git(sibling, *commit, mutation=True)
+            return backup(*args, **kwargs)
+
+        monkeypatch.setattr(update, "create_verified_backup", advance)
+        code = main([
+            "installation",
+            "uninstall",
+            "--target",
+            str(root),
+            "--backup-dir",
+            str(tmp_path / "backup"),
+            "--yes",
+            "--json",
+        ])
+        assert code == 0, capsys.readouterr().out
+        assert not (root / MARKER).exists()
+        return
     todo = "spec-dock/docs/todo.md"
     for name in (OTHER, todo, MARKER):
         (root / name).unlink()
@@ -879,6 +900,7 @@ def test_update_checks_target_head_but_allows_another_worktree_to_commit(
     result = json.loads(capsys.readouterr().out)
     if change != "sibling_commit":
         assert code == 6 and result["error"]["details"]["target"] == todo
+        assert result["error"]["details"]["change"] == ("locked" if change == "sibling_lock" else "head")
         assert [e["status"] for e in result["effects"][-2:]] == ["not_attempted", "not_attempted"]
     else:
         assert code == 0, result

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from spec_dock.runtime.application.project_context import resolve_context
+from spec_dock.runtime.application.worktree_inventory import InventoryChanged, verify_record
 from spec_dock.runtime.infra.git_process import GitProcessError, run_git
 
 if TYPE_CHECKING:
@@ -65,10 +66,12 @@ def _verify_inventory(
     old = {row.path: row for row in before}
     current = {row.path: row for row in after}
     if old.keys() != current.keys():
-        raise StartPrecondition("WORKTREE_INVENTORY_CHANGED", "Git worktree inventory changed during Start")
+        path = min(old.keys() ^ current.keys())
+        raise InventoryChanged(path, "added" if path in current else "removed")
     for path, row in current.items():
         expected = old[path]
-        if refresh_other and row.worktree_identity != context.worktree_identity:
+        sibling = row.worktree_identity != context.worktree_identity
+        if refresh_other and sibling:
             row = replace(
                 row,
                 git=replace(
@@ -93,8 +96,11 @@ def _verify_inventory(
             if row.selection.status != "empty" or row.selection.record is not None or row.selection.handle is not None:
                 raise StartPrecondition("SELECTION_CHANGED", "direct target appeared after captured target removal")
             row = replace(row, selection=expected.selection, views=expected.views)
-        if row != expected:
-            raise StartPrecondition("WORKTREE_INVENTORY_CHANGED", "Git worktree or direct target changed during Start")
+        verify_record(expected.git, row.git, sibling=sibling)
+        if row.worktree_identity != expected.worktree_identity:
+            raise InventoryChanged(path, "identity")
+        if replace(row, git=expected.git) != expected:
+            raise InventoryChanged(path, "selection")
 
 
 def _check_private_state(context: ProjectContext, timeout: float, proposed_token: str) -> None:

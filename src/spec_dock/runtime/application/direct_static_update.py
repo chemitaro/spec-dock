@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import errno
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from spec_dock.runtime.application.project_context import resolve_context
 from spec_dock.runtime.application.version_guidance import compare_observation, version_diagnostic
+from spec_dock.runtime.application.worktree_inventory import InventoryChanged, verify_record
 from spec_dock.runtime.infra.file_publication import (
     DirectoryCreationIncomplete,
     FilePublicationIncomplete,
@@ -129,11 +130,7 @@ def update_static_assets(
         order.append(VERSION_FILE)
 
     def inventory_snapshot() -> list[GitWorktreeRecord]:
-        records = worktree_list(git.root, timeout=namespace.timeout)
-        if uninstall:
-            return records
-        # Sibling commits do not change the roots excluded from backup destinations.
-        return [item if item.path == git.root else replace(item, head=None) for item in records]
+        return worktree_list(git.root, timeout=namespace.timeout)
 
     inventory = inventory_snapshot()
     if not inventory or any(item.inventory_error is not None for item in inventory):
@@ -165,15 +162,22 @@ def update_static_assets(
     def verify() -> None:
         fresh = resolve_context(str(git.root), git.root, timeout=namespace.timeout)
         fresh.require_writer()
-        if (fresh.clone_identity, fresh.worktree_identity, fresh.head, fresh.branch) != (
-            context.clone_identity,
-            context.worktree_identity,
-            context.head,
-            context.branch,
-        ):
-            raise ValueError("installation worktree identity or Git state changed")
-        if inventory_snapshot() != inventory:
-            raise ValueError("native Git worktree inventory changed during static update")
+        if (fresh.clone_identity, fresh.worktree_identity) != (context.clone_identity, context.worktree_identity):
+            raise InventoryChanged(git.root, "identity")
+        if fresh.branch != context.branch:
+            raise InventoryChanged(git.root, "branch")
+        if fresh.head != context.head:
+            raise InventoryChanged(git.root, "head")
+        records = inventory_snapshot()
+        current = {item.path: item for item in records}
+        if len(current) != len(records) or len(set(roots)) != len(roots):
+            raise InventoryChanged(git.root, "duplicate")
+        paths = current.keys() ^ set(roots)
+        if paths:
+            path = min(paths)
+            raise InventoryChanged(path, "added" if path in current else "removed")
+        for item in inventory:
+            verify_record(item, current[item.path], sibling=item.path != git.root)
         if destination is not None:
             destination.verify()
         if verified is not None:
@@ -547,6 +551,8 @@ def _incomplete(
         native = native.__cause__
     details = native.details() if isinstance(native, GitProcessError) else {}
     # Exception messages and filenames can contain private absolute paths.
+    if isinstance(native, InventoryChanged):
+        details.update(native.details)
     details["exception_type"] = type(native).__name__
     if isinstance(native, OSError) and native.errno is not None:
         details["errno"] = native.errno
