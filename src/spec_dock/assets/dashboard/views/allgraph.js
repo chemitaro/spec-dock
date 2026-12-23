@@ -7,7 +7,7 @@
 // and orca-web's marks stay inside one repository; the command lines of orca-web's agents run across the frames
 // (iss-00617, allgraph/command.js and graph/command_view.js). This screen never records "seen".
 import * as api from "../core/api.js";
-import { index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
+import { graphInput, index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
 import { audit, svg as edgeSvg, svgMerged } from "./graph/router.js";
 import * as M from "./graph/marks.js";
 import * as D from "./graph/draw.js";
@@ -238,7 +238,8 @@ function checkRows() {
     if (!differ || r.rowsRedo >= 2) continue;
     r.rowsRedo++;
     r.sig = null;
-    redo.push(key);
+    if (useWorker(r)) queue();
+    else redo.push(key);
   }
   if (!redo.length) return;
   A.fromRows = true;
@@ -710,6 +711,7 @@ async function load(key) {
     r.desc = D.descendants(r.ix);
     r.warnings = overviewWarnings(structure, null);
     r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
+    if (useWorker(r)) r.eg = r.html = null;
     forget(r); // D-02: a new structure uses none of the old sizes and routings
     dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
     fresh = true;
@@ -737,7 +739,21 @@ function queue() {
 function stepLayout() {
   A.queued = false;
   if (!A.el) return;
-  const key = items().map((it) => it.repository).find((k) => needsLayout(k));
+  const missing = items().map((it) => it.repository).filter(needsLayout);
+  // Measure wrapped titles and agent rows before spending a routing pass on
+  // geometry that checkRows would immediately discard. Keep the preview busy.
+  for (const key of missing) {
+    const r = R.get(key);
+    if (!useWorker(r) || r.eg?.layout.opts.range === A.range) continue;
+    const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(r, graphWidthOf(key)), {});
+    r.eg = { layout: L, G: graphInput(L), routes: [], widen: [], iters: 0, unmapped: 0, ms: 0 };
+    r.html = null;
+    draw();
+    queue();
+    return;
+  }
+  const key = missing.find((k) => !waitingForRoute(k));
+  if (missing.length && !key) return; // all outstanding jobs wake the queue on completion
   if (key) layoutRepo(key);
   draw();
   if (items().some((it) => needsLayout(it.repository))) {
@@ -773,6 +789,7 @@ function forget(r) {
   r.measures = new Map();
   r.routes = new Map();
   r.inflight = new Map();
+  r.waiting = r.failedRoute = null;
 }
 const routeOptions = (r, W) => ({ mode: "nest", range: A.range, focus: null, width: W, height: A.height, marks: r.marks, heads: r.heads });
 
@@ -804,6 +821,30 @@ function keepRoute(r, k, eg) {
   r.routes.set(k, eg);
   while (r.routes.size > (A.light ? ROUTES_MAX_LIGHT : ROUTES_MAX)) r.routes.delete(r.routes.keys().next().value);
 }
+// Initial loads, range changes and refreshes share the arrange pool and its wrap cache.
+// A failed job gets one synchronous fallback, as on a browser without workers.
+// Keep small graphs inline to avoid a worker round trip and an extra draw.
+const useWorker = (r) => livePool() && r.structure.scopes.length >= 32;
+function waitingForRoute(key) {
+  const r = R.get(key);
+  if (!useWorker(r)) return false;
+  const W = graphWidthOf(key);
+  const k = `${contentKey(key)}|${measureOf(key, W).key}`;
+  if (r.routes.has(k) || r.failedRoute === k) return false;
+  const job = routeOnWorker(key, k, W);
+  if (r.waiting !== job) {
+    r.waiting = job;
+    const routes = r.routes;
+    job.then(() => {
+      if (R.get(key) !== r || r.routes !== routes || r.waiting !== job) return;
+      r.waiting = null;
+      r.failedRoute = routes.has(k) ? null : k;
+      queue();
+    });
+  }
+  return true;
+}
+
 function needsLayout(key) {
   const r = R.get(key);
   return !!r && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);

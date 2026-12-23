@@ -262,6 +262,15 @@ def _runs() -> list[dict[str, Any]]:
         {"name": "interrupt-leave", **fam, "steps": [ARRANGE, {"remount": True}, {"advance": 300, "frames": 3}]},
         {"name": "keyboard", **fam, "steps": [{"focusBox": [key("b"), "iss-00007"]}, ARRANGE]},
     ]
+    large = {
+        "repos": [_repo("large")],
+        "docs": {key("large"): doc_of("large", *(node(i, "issue") for i in range(1, 201)))},
+    }
+    runs.extend([
+        {"name": "large", **large, "worker": True, "steps": [{"answer": {}}, {"act": "fit"}]},
+        {"name": "large-sync", **large, "steps": []},
+        {"name": "large-failure", **large, "worker": True, "steps": [{"answer": {"mode": "fail"}}]},
+    ])
     return runs
 
 
@@ -971,3 +980,22 @@ def test_a_second_press_takes_the_place_of_the_one_going_on(runs: dict[str, Any]
     assert shots[2]["audit"]["intent"] == {"kind": "fit", "tries": 1}
     assert shots[3]["audit"]["intent"] == {"kind": "fit", "tries": 0}
     _drawn(_final(shots), 0)
+
+
+def test_large_initial_layout_routes_once_off_thread(runs: dict[str, Any]) -> None:
+    initial, done, fit = runs["large"]
+    assert initial["audit"]["busy"] is True
+    assert initial["boxes"]
+    assert initial["waiting"] == 1
+    assert initial["audit"]["routes"] == 0
+    assert done["audit"]["busy"] is False
+    assert _layout(done) == _layout(runs["large-sync"][0])
+    assert fit["posts"] == 1
+    assert fit["audit"]["routes"] == 0
+
+
+def test_large_initial_layout_falls_back_once_on_worker_failure(runs: dict[str, Any]) -> None:
+    done = runs["large-failure"][-1]
+    assert done["posts"] == done["audit"]["routes"] == 1
+    assert done["audit"]["busy"] is False
+    assert _layout(done) == _layout(runs["large-sync"][0])
