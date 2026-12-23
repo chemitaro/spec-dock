@@ -951,7 +951,7 @@ try {
     await until("document.querySelector('main')?.textContent.includes('末尾')", true);
     assert.equal(await evaluate("document.querySelector('main>ol:nth-of-type(2)').start", frame), 2);
     assert.equal(
-      await evaluate("document.querySelector('.ds-code pre').textContent.trim()", frame),
+      await evaluate("document.querySelector('main>pre').textContent.trim()", frame),
       "---\ntitle: 前付け\n---"
     );
     const expected = {
@@ -1294,7 +1294,7 @@ try {
       expected[".ds-callout[data-tone=" + tone + "]"] = text;
     for (const [selector, text] of Object.entries(expected))
       assert(await evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`, frame), selector);
-    assert.equal(await evaluate("document.querySelectorAll('.ds-code pre').length", frame), 1);
+    assert.equal(await evaluate("document.querySelectorAll('main>pre').length", frame), 1);
     assert.equal(await evaluate("document.querySelectorAll('.ds-diagram svg').length", frame), 1);
   }
   if (scenario === "layout") {
