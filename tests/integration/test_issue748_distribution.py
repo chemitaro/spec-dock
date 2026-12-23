@@ -137,7 +137,7 @@ def test_the_distribution_ships_the_same_guide_and_all_86_commands(
         assert BEFORE_ISS_00748[f"spec-dock/docs/{name}"] in known[f"spec-dock/docs/{name}"]["known_old_sha256"]
     probe = "from spec_dock.runtime.cli.catalog import LEAF_PATHS; print('\\n'.join(LEAF_PATHS))"
     leaves = subprocess.check_output([str(installed / "bin/python"), "-I", "-c", probe], text=True).splitlines()
-    assert len(leaves) == 87 and set(leaves) == set(LEAF_PATHS)
+    assert len(leaves) == 91 and set(leaves) == set(LEAF_PATHS)
     reference = (world.main / "spec-dock/docs/reference_cli.md").read_text(encoding="utf-8")
     for leaf in leaves:
         assert f"`{leaf}`" in reference, leaf

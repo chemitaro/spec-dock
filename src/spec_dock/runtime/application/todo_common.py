@@ -111,3 +111,10 @@ def todo_handler(
             raise command_error(error) from error
 
     return wrapped
+
+
+def open_scope_ids(repository: GithubRepository | None, state_root: Path | None = None) -> set[str]:
+    if repository is None:
+        return set()
+    snapshot, _ = SnapshotStore(state_root or resolve_state_root(), repository).load()
+    return {node.id for node in snapshot.scopes if node.id and node.state == "open"} if snapshot else set()

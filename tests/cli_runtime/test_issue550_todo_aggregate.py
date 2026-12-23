@@ -19,6 +19,7 @@ from spec_dock.cli import main
 from spec_dock.runtime.application import todo_common
 from spec_dock.runtime.domain.canonical_sync_state import RegistryEntry, SyncRegistry
 from spec_dock.runtime.infra.canonical_registry import write_registry_locked
+from tests.cli_runtime.test_issue549_todo import legacy_checklist
 from tests.support.canonical_writes import WriteWorld
 from tests.support.dashboard_site import sample, write_snapshot
 
@@ -252,7 +253,7 @@ def test_broken_records_and_conflict_copies_stay_in_their_repository(
 
 
 def test_show_ref_reads_one_task_outside_a_checkout(world: WriteWorld, clock: Clock, outside: Path) -> None:
-    result = add(world, "--title", "束", "--kind", "checklist", "--item", "一", "--item", "二")
+    result = legacy_checklist(world, "--title", "束", "--kind", "checklist", "--item", "一", "--item", "二")
     todo_id = result["todo"]["id"]
     register(world, [(MAIN, world.catalog, world.main)])
     before = len(world.requests())
@@ -291,7 +292,7 @@ def test_dashboard_summary_counts_parent_tasks(world: WriteWorld, clock: Clock) 
     closed = add(world, "--title", "済み")
     code, payload = world.run("todo", "done", closed["todo"]["id"], "--by", "human")
     assert code == 0, payload
-    add(world, "--title", "束", "--kind", "checklist", "--item", "一", "--item", "二")
+    legacy_checklist(world, "--title", "束", "--kind", "checklist", "--item", "一", "--item", "二")
     clock.advance(hours=1)  # the first task is now overdue
     before = len(world.requests())
     code, payload = world.run("dashboard", "summary")
@@ -519,3 +520,60 @@ def test_pending_counts_through_closure(world: WriteWorld, clock: Clock) -> None
         summary = summary_todos(world.catalog, str(world.main), now=clock())
         assert summary["open"] == summary["blocking"] == active
         assert summary["overdue"] == overdue and not view["due_soon"]
+
+
+def test_remote_summary_membership_and_late_conflict(world: WriteWorld, clock: Clock) -> None:
+    task = add(world, "--title", "確認", "--due", "3d")
+    other = other_catalog(world, "other", [world.catalog / task["path"]])
+    register(world, [(MAIN, world.catalog, world.main), (OTHER, other, other.parent.parent)])
+    key = task["todo"]["id"]
+    args = (
+        "todo",
+        "summary",
+        "create",
+        "--title",
+        "準備",
+        "--purpose",
+        "確認する。",
+        "--by",
+        "human",
+        "--entry",
+        f"1={OTHER}#{key}",
+        "--entry",
+        f"1={key}",
+    )
+    code, payload = world.run(*args)
+    assert code == 0, payload
+    row = payload["data"]["result"]
+    assert len(row["next"]) == 2 and row["due"] == task["todo"]["due"]
+    target = other / "summaries/s-1234.json"
+    target.parent.mkdir()
+    target.write_text(
+        json.dumps({"title": "別", "purpose": "目的", "entries": [{"repo": MAIN, "id": key, "number": 1}]})
+    )
+    code, payload = world.run("todo", "check")
+    assert code == 7 and "already belongs" in str(payload["data"])
+    assert world.run(*args)[0] == 2
+    target.unlink()
+    (other / task["path"]).unlink()
+    code, payload = world.run("todo", "summary", "show", row["id"])
+    result = payload["data"]["result"]
+    assert result["remaining"] == 2 and result["unknown"][0]["repo"] == OTHER and result["next"][0]["repo"] == MAIN
+
+
+def test_jst_groups_and_open_scope(world: WriteWorld, clock: Clock) -> None:
+    for label, due, flags in [
+        ("later", "7d", ()),
+        ("this week", "6d", ()),
+        ("blocked", "9d", ("--blocks", "iss-531")),
+        ("missing", "9d", ("--blocks", "iss-999")),
+        ("today", "30m", ()),
+    ]:
+        add(world, "--title", label, "--due", due, *flags)
+    code, payload = world.run("todo", "list")
+    assert code == 0
+    items = payload["data"]["result"]["items"]
+    assert [i["derived"]["list_group"] for i in items] == ["今日まで・仕事が止まっている"] * 2 + ["今週"] + [
+        "急がない"
+    ] * 2
+    assert {i["todo"]["title"] for i in items[:2]} == {"blocked", "today"}

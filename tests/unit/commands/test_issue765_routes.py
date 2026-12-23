@@ -28,6 +28,7 @@ READS = (
     | _paths("workspace", "sync validate doctor")
     | _paths("dashboard", "summary hide show")
     | _paths("todo", "list show check")
+    | _paths("todo summary", "list show")
 )
 CHANGES = (
     _paths("scope create", "initiative epic issue")
@@ -42,6 +43,7 @@ CHANGES = (
     | _paths("worktree", "create bootstrap remove")
     | _paths("canonical", "link sync accept restore resume remove")
     | _paths("todo", "add update done snooze cancel reopen collect")
+    | _paths("todo summary", "create edit")
 )
 DUAL = {"canonical sync", "dashboard summary", "dashboard hide", "dashboard show", "todo list", "todo show"}
 EARLY = (
@@ -63,13 +65,13 @@ UTILITIES = {"help", "completion"}
 
 
 def test_route_policy_covers_exactly_the_catalog() -> None:
-    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 87
+    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 91
     assert set(LEAF_PATHS) == READS | CHANGES | EARLY | INSTALL | UTILITIES
     assert CHANGES | (INSTALL - {"installation show"}) | {"canonical unregister"} == MUTATING_LEAF_PATHS
     assert set(routes.CANONICAL_HANDLERS) == READS | CHANGES
     assert set(routes.REPOSITORY_INDEPENDENT_HANDLERS) == EARLY
     assert (READS | CHANGES) & EARLY == DUAL
-    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (27, 43, 17, 6)
+    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (29, 45, 17, 6)
     assert {
         **{("canonical", p): "read" for p in READS},
         **{("canonical", p): "change" for p in CHANGES},

@@ -105,8 +105,15 @@ def list_todos(namespace: argparse.Namespace, context: ProjectContext) -> Operat
     records = [item.record for item in classified.valid]
     shown = [record for record in order(records, now) if matches(record, filters, now)]
     store = repository.store
+    open_scopes = todo_common.open_scope_ids(repository.repository, repository.state_root)
     items = [
-        list_item(record, now=now, repository=repository.repository, path=store.relative(by_record[id(record)].path))
+        list_item(
+            record,
+            now=now,
+            open_scopes=open_scopes,
+            repository=repository.repository,
+            path=store.relative(by_record[id(record)].path),
+        )
         for record in shown
     ]
     document = todo_list_document(
@@ -246,6 +253,7 @@ def show_from_store(
     warnings = (*warnings, *record_conflicts(store, todo_id))
     view = todo_view(
         loaded.record,
+        open_scopes=todo_common.open_scope_ids(repository),
         now=now,
         repository=repository,
         path=store.relative(loaded.path),

@@ -77,6 +77,22 @@ def added(world: WriteWorld, *argv: str) -> dict[str, Any]:
     return payload["data"]["result"]
 
 
+def legacy_checklist(world: WriteWorld, *args: str) -> dict[str, Any]:
+    title = args[args.index("--title") + 1]
+    result = added(world, "--title", title)
+    key = result["todo"]["id"]
+    for i, arg in enumerate(args):
+        if arg == "--item":
+            added(world, "--parent", key, "--title", args[i + 1])
+    path = world.catalog / result["path"]
+    record = json.loads(path.read_text())
+    record["kind"] = "checklist"
+    path.write_text(json.dumps(record))
+    code, payload = todo(world, "show", key)
+    assert code == 0 and payload["data"]["result"]["derived"]["legacy_checklist"]
+    return payload["data"]["result"]
+
+
 def text(world: WriteWorld, *argv: str) -> str:
     from spec_dock.cli import main
 
@@ -185,7 +201,7 @@ def test_subtasks_and_a_checklist(world: WriteWorld, clock: Clock) -> None:
     assert payload["data"]["result"]["next_step"] == f"spec-dock todo done {parent}"
     code, payload = todo(world, "show", f"{parent}.9")
     assert (code, payload["error"]["code"]) == (3, "TODO_NOT_FOUND")
-    bundle = added(world, "--title", "まとめて", "--kind", "checklist", *AGENT, "--item", "A", "--item", "B")
+    bundle = legacy_checklist(world, "--title", "まとめて", "--kind", "checklist", *AGENT, "--item", "A", "--item", "B")
     assert [item["title"] for item in bundle["todo"]["subtasks"]] == ["A", "B"]
     assert bundle["todo"]["due"] == "2026-11-04T05:00:00Z"
     bundle_id = bundle["todo"]["id"]
@@ -575,7 +591,7 @@ def test_todo_handoff_text(world: WriteWorld, clock: Clock) -> None:
     from spec_dock.runtime.domain.todo_record import transition
     from spec_dock.runtime.infra.todo_store import encode
 
-    item = added(world, "--title", "問", "--kind", "checklist", "--item", "済")
+    item = legacy_checklist(world, "--title", "問", "--kind", "checklist", "--item", "済")
     task = item["todo"]["id"]
     path = world.catalog / item["path"]
     child = task + ".1"
@@ -601,7 +617,7 @@ def test_todo_collect_cli(world: WriteWorld, clock: Clock, tmp_path: Path) -> No
     from spec_dock.runtime.application.todo_commands import save_answer
     from spec_dock.runtime.infra.github_structure import GithubRepository
 
-    item = added(world, "--title", "問", "--kind", "checklist", "--item", "子")
+    item = legacy_checklist(world, "--title", "問", "--kind", "checklist", "--item", "子")
     task = item["todo"]["id"]
     path = world.catalog / item["path"]
     repo = GithubRepository("example", "repo")
@@ -742,7 +758,7 @@ def legacy(world: WriteWorld, **fields: object) -> dict[str, Any]:
 
 @pytest.mark.parametrize("child", [False, True])
 def test_update_note_history(world: WriteWorld, clock: Clock, child: bool) -> None:
-    task = added(world, "--title", "親", "--kind", "checklist", "--item", "子", "--item", "兄弟")
+    task = legacy_checklist(world, "--title", "親", "--kind", "checklist", "--item", "子", "--item", "兄弟")
     path = world.catalog / task["path"]
     expected = task["todo"]
     expected["extra"] = {"keep": True}
@@ -1228,3 +1244,32 @@ def test_explicit_actor_history(world: WriteWorld, tmp_path: Path) -> None:
     assert saved["subtasks"][0]["status"] == "done"
     assert world.run("todo", "add", "--title", "不足", "--by", "agent")[0] == 2
     assert world.run("todo", "add", "--title", "無効", "--by", "other")[0] == 2
+
+
+def test_summary(world: WriteWorld, clock: Clock) -> None:
+    task = added(world, "--title", "A", "--kind", "check")
+    key = task["todo"]["id"]
+    for args in [("add", "--title", "old"), ("update", key)]:
+        code, payload = todo(world, *args, "--kind", "checklist")
+        assert code == 2 and "summary" in payload["error"]["message"]
+    assert task["derived"]["display_group"] == "確認"
+    assert "今日まで・仕事が止まっている" in text(world, "list")
+
+    def summary(*args: str) -> dict[str, Any]:
+        code, payload = todo(world, "summary", *args)
+        assert code == 0, payload
+        return payload["data"]["result"]
+
+    create = ("create", "--title", "A", "--purpose", "確認する。", "--by", "human")
+    child = summary(*create, "--entry", "1=github.com/example/other#t-0001", "--entry", f"2={key}")
+    assert child["remaining"] == 2 and child["unknown"][0]["number"] == 1 and child["next"][0]["id"] == key
+    parent = summary(*create, "--entry", "1=" + child["id"])
+    assert parent["next"][0]["id"] == child["id"]
+    for ref in (key, parent["id"]):
+        assert todo(world, "summary", *create, "--entry", "1=" + ref)[0] == 2
+    assert todo(world, "done", key)[0] == 0
+    assert not summary("show", parent["id"])["closed"]
+    summary("edit", child["id"], "--by", "human", "--remove", "github.com/example/other#t-0001", "--move", f"1={key}")
+    assert summary("show", parent["id"])["closed"]
+    assert len(summary("list")["summaries"]) == 2
+    assert todo(world, "check")[0] == 0

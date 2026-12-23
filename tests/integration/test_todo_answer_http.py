@@ -17,7 +17,7 @@ from spec_dock.runtime.infra.canonical_registry import write_registry_locked
 from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from spec_dock.runtime.infra.orca_handoff import send as real_send
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
-from tests.cli_runtime.test_issue549_todo import Clock, added, todo
+from tests.cli_runtime.test_issue549_todo import Clock, added, legacy_checklist, todo
 from tests.support.canonical_writes import WriteWorld
 from tests.support.dashboard_site import sample, write_snapshot
 
@@ -127,7 +127,7 @@ def test_save(linked: tuple[WriteWorld, DashboardServer]) -> None:
     from tests.cli_runtime.test_issue550_todo_aggregate import other_catalog
     from tests.support.dashboard_site import register
 
-    first = added(world, "--title", "問い", "--kind", "checklist", "--item", "子")
+    first = legacy_checklist(world, "--title", "問い", "--kind", "checklist", "--item", "子")
     key = first["todo"]["id"]
     route = ROUTE.replace("t-0001", key)
     path = world.catalog / first["path"]
@@ -265,7 +265,7 @@ def test_browser_boundaries(linked: tuple[WriteWorld, DashboardServer], scenario
     from tests.integration.test_dashboard_todo_body import browser
 
     world, server = linked
-    first = added(world, "--title", "問い", "--kind", "checklist", "--item", "子")
+    first = legacy_checklist(world, "--title", "問い", "--kind", "checklist", "--item", "子")
     key = first["todo"]["id"]
     if scenario == "draft":
         body = json.dumps({"text": "初回", "revision": first["revision"]}).encode()

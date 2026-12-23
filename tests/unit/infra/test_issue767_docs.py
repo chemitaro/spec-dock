@@ -249,7 +249,7 @@ def test_the_quick_table_classifies_all_86_leaves_like_the_runtime() -> None:
         ]
         expected.setdefault(kind, set()).add(path)
     assert documented == expected
-    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 87
+    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 91
 
 
 def test_the_reference_explains_the_diagnostic_fields_and_points_to_the_guide() -> None:
@@ -324,6 +324,13 @@ def _base_lines_kept(relative: str) -> str:
     if relative == ".agents/skills/spec-dock/SKILL.md":
         # iss-00844 requires the agent to identify itself when closing a task.
         expected = expected.replace("todo done <ID> --record", "todo done <ID> --by agent --record")
+        expected = expected.replace("、`checklist` から選ぶ", " から選ぶ").replace(
+            "背景と問い。束にも要る", "背景と問い"
+        )
+        expected = "\n".join(
+            "- まとめ：1つの作業の手順は本文の `:::steps` に書く。" if line.startswith("- 束：") else line
+            for line in expected.splitlines()
+        )
     missing = [line for line in expected.splitlines() if line.strip() and line not in current]
     assert missing == [], relative
     return current

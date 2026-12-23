@@ -153,10 +153,16 @@ def check_todos(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         missing = content_missing(record)
         if missing:
             warnings.append(_content_warning(relative, str(record["id"]), missing))
+    from spec_dock.runtime.application.todo_summary import load_summaries
+
+    summaries = load_summaries(repository)
+    for location, message in summaries.errors + summaries.violations():
+        errors.append(_error("TODO_RECORD_INVALID", location, None, message, "python"))
+    warnings.extend(conflict_warning(path) for path in summaries.conflicts)
     valid = not errors
     result: dict[str, object] = {
         "valid": valid,
-        "checked_files": len(read.records) + len(read.invalid),
+        "checked_files": len(read.records) + len(read.invalid) + len(summaries.rows) + len(summaries.errors),
         "errors": errors,
         "warnings": [{"code": item.code, "message": item.message, "details": item.details} for item in warnings],
         "cue": {"status": cue_status, "version": cue_version},

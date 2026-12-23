@@ -310,7 +310,13 @@ def _publish(
         store, repository, path, encode(record) if changed or expected is None else expected.payload
     )
     view = todo_view(
-        record, now=todo_common.utc_now(), repository=repository, path=shown, warnings=warnings, revision=revision
+        record,
+        now=todo_common.utc_now(),
+        open_scopes=todo_common.open_scope_ids(repository),
+        repository=repository,
+        path=shown,
+        warnings=warnings,
+        revision=revision,
     )
     if dry_run:
         if command == "todo collect":
@@ -362,6 +368,8 @@ _RECORD_ARGUMENTS: Final = (
 
 @todo_handler
 def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    if namespace.kind == "checklist":
+        raise _invalid("--kind", "checklist は旧形式です。todo summary create または本文の :::steps を使ってください。")
     repository = open_repository(context, namespace)
     now, stamp = _now()
     by, role = _actor(namespace)
@@ -393,8 +401,8 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
             namespace, repository, build_subtask, extra_warnings=lambda todo_id: _limit_warnings(repository, todo_id)
         )
     kind = namespace.kind
-    if namespace.item and kind != "checklist":
-        raise _invalid("subtasks", "--item is only for --kind checklist")
+    if namespace.item:
+        raise _invalid("subtasks", "--item は旧形式です。todo summary create を使ってください。")
     due = _when(namespace.due, now, "due")
     if due is None:
         span = relative(str(repository.settings.value("default_due")))
@@ -579,6 +587,8 @@ def _edited(current: Sequence[object], add: Sequence[str] | None, remove: Sequen
 
 @todo_handler
 def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    if namespace.kind == "checklist":
+        raise _invalid("--kind", "checklist は旧形式です。todo summary create または本文の :::steps を使ってください。")
     repository = open_repository(context, namespace)
     now, stamp = _now()
     by, role = _actor(namespace)
