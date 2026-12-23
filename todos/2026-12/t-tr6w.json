@@ -3,9 +3,9 @@
   "id": "t-tr6w",
   "title": "SpecDockを複数リポジトリ前提の画面に変えてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-23T00:50:01Z",
-  "updated_at": "2026-12-23T01:01:44Z",
+  "updated_at": "2026-12-23T01:25:57Z",
   "origin": {
     "by": "agent",
     "role": "coordinator"
@@ -38,7 +38,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-23T01:25:57Z",
+    "by": "agent",
+    "role": null,
+    "choice": null,
+    "note": null,
+    "record": "本人のチャットの指示（2026-12-23 10時台、CTOのHome Chat）：単独表示の廃止と複数前提を指示。Item 329"
+  },
   "history": [
     {
       "at": "2026-12-23T00:50:01Z",
@@ -61,6 +68,15 @@
         "recommendation",
         "links"
       ]
+    },
+    {
+      "at": "2026-12-23T01:25:57Z",
+      "by": "agent",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": null,
+      "fields": []
     }
   ]
 }
