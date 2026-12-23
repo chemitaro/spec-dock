@@ -79,7 +79,10 @@ provider側の正本は `src/spec_dock/`、通常runtimeは `src/spec_dock/runti
 
 ```sh
 make lint
-uv run pytest
+# 配布処理を変更した場合の例
+uv run pytest tests/unit/infra/test_provider_distribution.py
 ```
 
-Provider CIもlintと通常のpytestを実行します。[CIの役割・対応OSの配布検証・再実行権限](docs/ci.md)に各チェックの目的と失敗時の確認手順をまとめています。仕様と検証記録は対象IssueのRequirement、Design、Plan、Reportで追跡します。
+ローカルでは変更した層・呼び出し元・公開仕様に関係するテストを選び、並列に分割せず1つのpytestプロセスで実行します。全件はPRを作成・更新してProvider CIに任せ、結果を待つ間は別の作業を進めます。失敗したテストはローカルで再現し、修正後に再実行してpushします。CIで判断できない場合の全件実行は[検証手順](AGENTS.md#build-test-and-development-commands)に従います。
+
+[CIの役割・対応OSの配布検証・再実行権限](docs/ci.md)に各チェックの目的と失敗時の確認手順をまとめています。仕様と検証記録は対象IssueのRequirement、Design、Plan、Reportで追跡します。
