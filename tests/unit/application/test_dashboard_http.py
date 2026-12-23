@@ -264,6 +264,11 @@ def test_revision_follows_the_snapshot_and_not_seen(env: Env) -> None:
     "path",
     [
         "/",
+        "/graph",
+        "/gantt",
+        "/board",
+        "/timeline",
+        "/todos",
         "/r/github.com/o/r/",
         "/r/github.com/o/r",
         "/r/github.com/o/r/graph",

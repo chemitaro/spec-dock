@@ -324,10 +324,8 @@ class DashboardHttp:
             return self._static(vendor_asset(rest), cors=True)
         if head == "api" and rest[:1] == ["v1"]:
             return self._api(request, rest[1:])
-        if head == "todos" and not rest:
-            return self._shell(request, embed)  # every repository's human tasks (iss-00554 D-04)
-        if head == "graph" and not rest:
-            return self._shell(request, embed)  # the cross-repository structure (iss-00614 D-01)
+        if head in SCREENS and not rest:
+            return self._shell(request, embed)  # the screens of the chosen repositories
         if head == "settings" and not rest:
             if "embed" in request.query:
                 return self._plain(404, "not found")  # the settings are never embedded (iss-00821 D-01)

@@ -1,5 +1,5 @@
-// The Unscoped row (iss-00668 D-02): the items of one repository's row above its structure, shared by the structure
-// graph (graph.js) and each repository's frame of the cross-repository structure (allgraph/command.js). The main
+// The Unscoped row (iss-00668 D-02): the items of one repository's row above its structure, shared by each
+// repository's frame of the structure (allgraph/command.js) and its part of the schedule (gantt/commands.js). The main
 // checkout (Primary) is always first; the worktrees of git linked to no Scope (Unlinked) follow; the ends of the command
 // lines in no such item keep today's items; the idle Unlinked worktrees fold into one "+N" when there are FOLD or more.
 // Pure computation like command.js: no DOM, no clock, no network.

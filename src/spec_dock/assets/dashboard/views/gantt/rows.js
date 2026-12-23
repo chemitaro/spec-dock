@@ -2,6 +2,7 @@ import { counts } from "./selection.js";
 import { descendants, boxShell, frameShell, scopeMark } from "../graph/draw.js";
 import { asMark, humanCount, idleText, prMark, wtMark } from "../graph/marks.js";
 import { esc, STATES } from "../../core/ui.js";
+import { icon } from "../_shared/parts.js";
 
 export function scale(max, width = () => 48) {
   const ends = [0];
@@ -289,13 +290,13 @@ export function sizeFrames(root,layout) {
   for (const entry of heights) if (entry) entry[0].style.height = entry[1]+"px";
 }
 
-export function table(chart, open, layout) {
+// `places`: whether the work places tied to no Scope are unfolded; paintCommands counts and draws them.
+export function table(chart, open, layout, places) {
   const { axis } = chart;
-  const ticks = axis.ends.slice(1).map((_,i) => `<button class="gt-tick" data-column="${i+1}" style="${spanStyle(axis.interval(i+1,i+1))}">${i===chart.max ? "未定" : i+1}</button>`);
   const grid = axis.ends.map(x=>`<i style="left:${x}px"></i>`).join("");
-  return `<div class="gx gt-scroll"><div class="gt-world" style="--track:${axis.width}px">
-    <div class="gt-axis"><div class="gt-label">着手の順<button data-resize aria-label="固定列の幅を変更">↔</button></div><div class="gt-track">${ticks.join("")}</div></div>
-    <div class="gt-spacer"></div><div class="gt-overlay"><div class="gx-world"></div></div>
+  return `<div class="gt-world" style="--track:${axis.width}px"><div class="gt-overlay"><div class="gx-world"></div></div>
     <div class="gt-body"><div class="gt-shades"></div><div class="gt-grid">${grid}</div>${layout.rows.map(row => rowHtml(row, chart, open)).join("")}</div>
-    <div class="gt-exceptions"></div><svg class="gx-edges gt-links" aria-hidden="true"></svg></div></div>`;
+    ${chart.nodes.length ? "" : '<p class="gt-none">対象なし</p>'}
+    <button class="gt-places" data-places aria-expanded="${places}" hidden>${icon(places ? "chevronDown" : "chevronRight")}<span>作業場所（どの仕事にも結び付かないもの）</span><b></b></button><div class="gt-spacer"></div>
+    <div class="gt-exceptions"></div><svg class="gx-edges gt-links" aria-hidden="true"></svg></div>`;
 }

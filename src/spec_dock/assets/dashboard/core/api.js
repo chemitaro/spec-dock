@@ -72,7 +72,7 @@ const statusQuery = (status) => (status && status !== "open" ? `?status=${encode
 export const todos = (status) => getJson(`/api/v1/todos${statusQuery(status)}`);
 export const todosRevision = () => getJson("/api/v1/todos/revision");
 export const todo = (repository, todoId) => getJson(api(repository, `todos/${encodeURIComponent(todoId)}`));
-export const gantt = (repository, range) => getJson(api(repository, `gantt?range=${range}`));
+export const gantt = (repository, range, signal) => getJson(api(repository, `gantt?range=${range}`), signal);
 
 export async function answer(repository, id, text, revision) {
   const response = await fetch(api(repository, `todos/${encodeURIComponent(id)}/answer`), {

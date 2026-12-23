@@ -1,8 +1,8 @@
-// Screen paths (Epic D-03, R-17): `/` is the overview; a repository's screens live under
-// `/r/<host>/<owner>/<name>/` (home = graph), `…/graph`, `…/board`, `…/timeline`, `…/scopes/<ID>`.
-// `/r/…/scopes/<ID>` and `?embed=1` are a stable contract. The human tasks (iss-00554): `/todos` (every repository),
-// `/r/<repo>/todos` and `/r/<repo>/todos/<ID>`, all with view "todos" (`todo` is the task ID on the one-task screen).
-// The cross-repository structure (iss-00614): `/graph`, view "allgraph". The settings (iss-00821): `/settings`.
+// Screen paths (Epic D-03, R-17). The screens of the chosen repositories: `/` (the first page), `/graph` (view
+// "allgraph"), `/gantt`, `/board`, `/timeline` and `/todos`. One thing of one repository: `/r/<host>/<owner>/<name>/
+// scopes/<ID>` and `…/todos/<ID>` (`todo` is the task ID). `/r/…/scopes/<ID>` and `?embed=1` are a stable contract.
+// The settings (iss-00821): `/settings`. A repository's other paths are links of earlier versions (oldLink).
+const SCREENS = { graph: "allgraph", gantt: "gantt", board: "board", timeline: "timeline", todos: "todos", settings: "settings" };
 
 export function parseRoute(url) {
   const parsed = new URL(url, location.href);
@@ -10,8 +10,7 @@ export function parseRoute(url) {
   const params = parsed.searchParams;
   const embed = params.get("embed") === "1";
   if (parts[0] !== "r" || parts.length < 4) {
-    const one = parts.length === 1 ? parts[0] : null;
-    const view = one === "todos" ? "todos" : one === "graph" ? "allgraph" : one === "settings" ? "settings" : "overview";
+    const view = (parts.length === 1 && Object.hasOwn(SCREENS, parts[0]) && SCREENS[parts[0]]) || "overview";
     return { view, repository: null, scope: null, todo: null, params, embed, path: parsed.pathname + parsed.search };
   }
   const repository = parts.slice(1, 4).join("/");
@@ -40,20 +39,19 @@ export function withEmbed(path, embed) {
 }
 
 // The one-repository links of earlier versions open the shared screens at that repository.
-const SHARED = { graph: "/graph", todos: "/todos" };
+// The structure and the schedule open its frame (`at`); the other screens only have it selected.
 export function oldLink({ repository, view, scope, todo, params, embed }) {
-  if (!repository || scope || todo || !SHARED[view]) return null;
+  if (!repository || scope || todo) return null;
   const query = new URLSearchParams(params);
-  if (view !== "todos") query.set("at", repository);
+  if (view === "graph" || view === "gantt") query.set("at", repository);
   const text = query.toString();
-  return { repository, path: withEmbed(SHARED[view] + (text ? `?${text}` : ""), embed) };
+  return { repository, path: withEmbed(`/${view}${text ? `?${text}` : ""}`, embed) };
 }
 export const atPath = (repository, focus) =>
   `/graph?at=${encodeURIComponent(repository)}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}`;
 
-export const repositoryPath = (repository, view = "graph") => (view === "graph" ? `/r/${repository}/` : `/r/${repository}/${view}`);
 export const scopePath = (repository, scopeId) => `/r/${repository}/scopes/${scopeId}`;
-export const allGraphPath = "/graph";
+export const boardPath = "/board";
 export const settingsPath = "/settings"; // iss-00821: never embedded
 export const todosPath = "/todos";
 export const todoPath = (repository, todoId) => `/r/${repository}/todos/${encodeURIComponent(todoId)}`;

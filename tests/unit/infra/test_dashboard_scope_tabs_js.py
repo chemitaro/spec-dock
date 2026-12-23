@@ -177,9 +177,9 @@ def test_the_panel_draws_its_tabs_from_the_same_list_and_the_graph_uses_it() -> 
     panel = (SHARED / "panel.js").read_text()
     assert 'from "./scope_tabs.js"' in panel and "visibleTabs(first)" in panel and "pickTab(" in panel
     assert "export function createScopePanel(" in panel
-    graph = (VIEWS / "graph.js").read_text()
+    graph = (VIEWS / "allgraph.js").read_text()
     assert 'import { createScopePanel, SHEET_GRAB } from "./_shared/panel.js";' in graph
-    assert "V.pn.show(" in graph and "V.pn.hide()" in graph
+    assert "A.pn.show(" in graph and "A.pn.hide()" in graph
     assert '"/assets/views/_shared/panel.css"' in graph and '"/assets/views/_shared/scope_tabs.css"' in graph
     assert ".gx .panel" not in (VIEWS / "graph.css").read_text()  # the panel's look moved to panel.css
 
@@ -198,8 +198,9 @@ def test_the_board_opens_the_same_panel_only_on_a_plain_click() -> None:
 
 def test_the_panels_read_against_the_page_baseline_and_keep_the_structure_first() -> None:
     assert "baseline: state.baseline," in (VIEWS.parent / "app.js").read_text()
-    assert "api.scope(V.ctx.repository, id, V.ctx.baseline)" in (VIEWS / "graph.js").read_text()
-    assert "api.scope(B.ctx.repository, id, B.ctx.baseline)" in (VIEWS / "board.js").read_text()
+    # a screen of several repositories compares with no visit
+    assert "api.scope(repo, id, null)" in (VIEWS / "allgraph.js").read_text()
+    assert "api.scope(sel.repo, sel.id, null)" in (VIEWS / "board.js").read_text()
     assert "{ ...state.doc.scope, ...state.scope }" in (SHARED / "panel.js").read_text()
 
 

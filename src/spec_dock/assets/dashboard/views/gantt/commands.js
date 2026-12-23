@@ -8,28 +8,21 @@ function measure(el, origin) {
   return {x:r.left-origin.left, y:r.top-origin.top, w:r.width, h:r.height};
 }
 
-export function paintCommands(root, ctx, layout, live, motion, selectedId) {
+// `open`: the work places tied to no Scope are unfolded. They come from git, so they stay without Orca.
+export function paintCommands(root, ctx, layout, live, motion, selectedId, { head, scroll, open }) {
   const world = root.querySelector(".gt-world");
   if (!world) return;
   const host = world.querySelector(".gx-world"), spacer = world.querySelector(".gt-spacer");
   const doc = ctx.orca?.commandSummary?.();
-  const state = doc && (live && doc === ctx.orca.summary() ? live : placements(ctx.data,doc,layout));
+  const found = doc && (live && doc === ctx.orca.summary() ? live : placements(ctx.data,doc,layout));
+  const state = found?.failed ? null : found;
   const held = state && ctx.orca.status() !== "ok";
-  const history = root.querySelector(".gt-history");
-  history.textContent = held ? "前回の観測（指揮のみ）" : "";
-  if (!state || state.failed) {
-    host.innerHTML = "";
-    host.lastLayers = null;
-    spacer.style.height = "0px";
-    motion.watch(null);
-    return;
-  }
-  const { structure, summary, assigned } = state;
-  const pairs = commandPairs(summary);
+  const { structure, summary, assigned } = state ?? { structure:ctx.data, summary:null, assigned:new Map() };
+  const pairs = state ? commandPairs(summary) : [];
   const elements = new Map([...world.querySelectorAll("[data-row]")].map(el=>[el.dataset.row,el]));
   const nodes = [...new Set([...assigned.values()].filter(Boolean))].map(id=>({id,type:"box"}));
   const byKey = new Map(nodes.map(n=>[n.id,n]));
-  const placed = placeAgents(pairs,{structure,summary,layout:{nodes}});
+  const placed = state ? placeAgents(pairs,{structure,summary,layout:{nodes}}) : { pairs, places:new Map() };
   // All endpoints, including hidden descendants and out-of-range agents, share the count's owner.
   for (const pair of pairs) for (const ref of [pair.parent,pair.child]) {
     const node = byKey.get(assigned.get(ref.worktree));
@@ -37,11 +30,15 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   }
   const used = new Set([...assigned].filter(([,key])=>key).map(([w])=>w.path));
   const git = structure.worktrees;
-  const free = {...structure, worktrees:{...git,items:git.items.filter(i=>!used.has(i?.path?.replace?.(/\/+$/,"")))}};
-  const {items,places} = unscopedItems({...placed,structure:free,summary,orderOf:orderOf(ctx.orca.marks())});
+  const free = !used.size ? structure : {...structure, worktrees:{...git,items:git.items.filter(i=>!used.has(i?.path?.replace?.(/\/+$/,"")))}};
+  const {items:all,places} = unscopedItems({...placed,structure:free,summary,orderOf:orderOf(ctx.orca?.marks?.())});
+  const fold = world.querySelector(".gt-places"), total = all.reduce((sum,it)=>sum+(it.folded?.length ?? 1),0);
+  fold.hidden = !total;
+  fold.querySelector("b").textContent = total;
+  const items = open ? all : [];
   const lead = held ? "Unscoped · 前回の観測" : "Unscoped";
-  const left = world.querySelector(".gt-label").getBoundingClientRect().width + 8;
-  const width = Math.max(300,world.clientWidth-left-16);
+  const left = 16;
+  const width = Math.max(300,scroll.clientWidth-left-16);
   const height = items.length ? bandRowHeight(items,{lead,width})+32 : 0;
   spacer.style.height = String(height)+"px";
   const origin = world.getBoundingClientRect(), spots = new Map(), dots = new Map();
@@ -61,14 +58,13 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
   }
   const top = spacer.getBoundingClientRect().top-origin.top+18;
   // Membership belongs to the observed scope, even when a folded row hosts other agents.
-  const members = new Set((state.byScope.get(selectedId) ?? []).flatMap(w=>w.agents.map(a=>a.id)));
-  const selectedPairs = placed.pairs.filter(({parent,child})=>members.has(parent.id) || members.has(child.id));
+  const members = new Set((state?.byScope.get(selectedId) ?? []).flatMap(w=>w.agents.map(a=>a.id)));
+  const selectedPairs = placed.pairs.filter(({parent,child})=>(members.has(parent.id) || members.has(child.id))
+    && (open || [parent,child].every(a=>places.get(a.id)?.kind !== "band")));
   const model = commandModel({pairs:selectedPairs,places,layout:{nodes,width:origin.width,height:origin.height},
     spotsOf:n=>spots.get(n),rows:[{key:"unscoped",left,top,lead,width,items}],ceiling:0});
-  const axis = world.querySelector(".gt-axis");
-  const ceiling = axis.getBoundingClientRect().bottom-origin.top;
-  const scroll = root.querySelector(".gt-scroll");
-  const visibleLeft = axis.querySelector(".gt-label").getBoundingClientRect().right-origin.left;
+  const ceiling = head.getBoundingClientRect().bottom-origin.top;
+  const visibleLeft = head.querySelector(".gt-label").getBoundingClientRect().right-origin.left;
   const visibleRight = scroll.getBoundingClientRect().left-origin.left+scroll.clientWidth;
   connectDots(model.links,dots,origin.width,ceiling,visibleLeft,visibleRight);
   const html = layersHtml(model);
@@ -79,7 +75,7 @@ export function paintCommands(root, ctx, layout, live, motion, selectedId) {
     host.innerHTML = next;
   }
   // The band skeleton does not encode activity. Cache rendered marks by slot instead.
-  paintBandMarks(host.querySelector(".gx-band"),model,ctx.orca.marks(),host.markCache ??= new WeakMap());
+  paintBandMarks(host.querySelector(".gx-band"),model,ctx.orca?.marks?.(),host.markCache ??= new WeakMap());
   if (changed) motion.watch(host);
 }
 

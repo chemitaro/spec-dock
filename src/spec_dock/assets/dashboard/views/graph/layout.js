@@ -1,5 +1,5 @@
 // The structure graph's placement (iss-00532 D-03): from the structure API's Scopes and the chosen way of showing
-// them, the coordinates of every box, frame, folded group and tree line, and the dependency pairs to draw.
+// them, the coordinates of every box, frame and folded group, and the dependency pairs to draw.
 // Pure computation: no DOM. The page puts the elements at these coordinates, so the routing (router.js) and its
 // check see the same rectangles in the page and in the node check of the tests.
 //
@@ -13,7 +13,6 @@ import { audit, portNeed, route } from "./router.js";
 export const SIZE = {
   boxW: 178,
   boxH: 88,
-  treeFrameW: 236,
   chipW: 150,
   chipH: 30,
   compactW: 236,
@@ -21,9 +20,8 @@ export const SIZE = {
   pad: { initiative: [16, 16, 16], epic: [9, 12, 12], issue: [9, 12, 12] }, // top, sides, bottom
   minFrameW: { initiative: 420, epic: 300, issue: 300 },
   margin: 24,
-  indent: 40,
 };
-const BASE = { world: 28, body: 12, wrapRow: 14, wrapCol: 14, cols: 44, col: 12, treeRow: 14, treeIndent: 0 };
+const BASE = { world: 28, body: 12, wrapRow: 14, wrapCol: 14, cols: 44, col: 12 };
 // iss-00620: the agents' marks (orca-web) sit on rows of their own below a box's other marks (a frame's heading).
 // Copies of graph.css: change them together.
 export const MARK_ROW = 20; // one row of agents: the 4px above it and the component's sm height 16px (.gx-agents, .orca-marks row-gap)
@@ -31,7 +29,7 @@ export const MARK_INSET = { box: 26 }; // a box's width less its inner width: le
 
 // iss-00616 D-02: where the agents' marks sit in a box or a nested frame (markSpots). Copies of graph.css too.
 export const MARK_H = 16; // the component's sm mark (.orca-mark)
-// A box (or the tree's frame box) with a row of agents is this much taller: room for a two-line title and a 17px row of
+// A box with a row of agents is this much taller: room for a two-line title and a 17px row of
 // marks above the agents' row, which the box's column never shrinks (.gx .gx-box > * { flex-shrink: 0 } in graph.css).
 export const MARK_LEAD = 10;
 export const MARK_LEFT = { box: 15 }; // a box's left edge 4 + left padding 11 (.gx-box)
@@ -77,7 +75,7 @@ export function markRows(m, avail) {
 }
 
 /**
- * The agents' marks of a laid out box, tframe or nested frame in world coordinates: [{id, x, y, w, h}] in the order
+ * The agents' marks of a laid out box or frame in world coordinates: [{id, x, y, w, h}] in the order
  * drawn, or null when the position is not known (iss-00616 F-04): no measured widths or recorded ids, their numbers
  * differ, or the rows they take are not the rows the layout used for the node.
  * @param node a layout node
@@ -88,7 +86,7 @@ export function markSpots(node, m) {
   const w = node.x2 - node.x1;
   const rows = node.rows ?? 1;
   let avail;
-  if (node.type === "box" || node.type === "tframe") avail = w - MARK_INSET.box;
+  if (node.type === "box") avail = w - MARK_INSET.box;
   else if (node.type === "frame") avail = w - 2 * (SIZE.pad[node.kind] || SIZE.pad.epic)[1] - 2;
   else return null;
   const packed = packMarks(m, avail);
@@ -111,11 +109,11 @@ export function markSpots(node, m) {
   }));
 }
 
-/** markRows of a laid out node (box, tframe, frame) at its own width: what the layout used for it. */
+/** markRows of a laid out node (box, frame) at its own width: what the layout used for it. */
 export function nodeMarkRows(node, m) {
   if (!m || !node) return 1;
   const w = node.x2 - node.x1;
-  if (node.type === "box" || node.type === "tframe") return markRows(m, w - MARK_INSET.box);
+  if (node.type === "box") return markRows(m, w - MARK_INSET.box);
   if (node.type === "frame") {
     const padX = (SIZE.pad[node.kind] || SIZE.pad.epic)[1];
     return markRows(m, w - 2 * padX - 2);
@@ -139,7 +137,7 @@ export const WRAP_WIDTH = 1240;
 // iss-00556: finished dependencies between what is shown are drawn by default (faint), the waiting ones stand out.
 // iss-00603: one range of what is shown replaces "done too" and "fold the cleanup candidates".
 // iss-00607: the lines are always every line; there is no choice of them.
-export const DEFAULTS = { mode: "nest", range: "now", focus: null };
+export const DEFAULTS = { range: "now", focus: null };
 export const RANGES = ["all", "now", "next"];
 
 // iss-00603 D-01: the range as the inner choices. "all" is the old "done too" unfolded, "now" the old default (the
@@ -149,13 +147,13 @@ function rangeOpts(options) {
   const opts = { ...DEFAULTS, ...options };
   opts.range = RANGES.includes(opts.range) ? opts.range : "now";
   opts.showDone = opts.range === "all";
-  opts.fold = opts.range === "now" && opts.mode !== "tree"; // the tree shows every Scope as a box
+  opts.fold = opts.range === "now";
   opts.next = opts.range === "next";
   return opts;
 }
 
-// The axis a gap key spreads: x for widths (wrap items, columns, the tree's indent), y for heights.
-const axisOf = (key) => (key.startsWith("wc") || /^c/.test(key) || key === "tree.indent" ? "x" : "y");
+// The axis a gap key spreads: x for widths (wrap items, columns), y for heights.
+const axisOf = (key) => (key.startsWith("wc") || /^c/.test(key) ? "x" : "y");
 // A gap of a container: its base, what routing added to the whole container (key), to the i-th gap (key#i), and to
 // every gap of the axis (all.x, all.y: the fallback for a channel that no single gap widens).
 const gap = (gaps, key, base, i = null) =>
@@ -668,31 +666,11 @@ function frameBlock(s, kids, ctx, avail) {
   return { t: "frame", s, w, h, compact, head: padT + head, padT, body, key: `f${s.id}`, rows };
 }
 
-// --- The nested and the tree layout ---------------------------------------------------------------------------
+// --- The nested layout ---------------------------------------------------------------------------
 
 function nest(roots, ctx, avail) {
   const top = childrenBlock(null, roots, ctx, avail);
   return { ...top, x: 0, y: 0 };
-}
-
-function tree(roots, ctx) {
-  const rows = [];
-  const walk = (s, depth) => {
-    const kids = ctx.visibleKids(s).slice().sort(byStageActivity(ctx.showsDone(s), ctx.ix));
-    rows.push({ s, depth, frame: s.kind !== "issue" || kids.length > 0 });
-    kids.forEach((k) => walk(k, depth + 1));
-  };
-  roots.forEach((r) => walk(r, 0));
-  const indent = SIZE.indent + gap(ctx.gaps, "tree.indent", BASE.treeIndent);
-  let y = 0;
-  const items = rows.map((r, i) => {
-    const w = r.frame ? SIZE.treeFrameW : SIZE.boxW;
-    const marked = markRows(markOf(ctx, r.s), w - MARK_INSET.box);
-    const it = { t: "tbox", s: r.s, depth: r.depth, frame: r.frame, x: r.depth * indent, y, w, h: boxHeight(ctx, r.s, marked), rows: marked };
-    y += it.h + (i < rows.length - 1 ? gap(ctx.gaps, `tree.row.${i}`, BASE.treeRow) : 0);
-    return it;
-  });
-  return { t: "group", key: "tree.row", axis: "y", x: 0, y: 0, w: Math.max(0, ...items.map((it) => it.x + it.w)), h: y, kids: items, tree: true };
 }
 
 // --- Flatten ---------------------------------------------------------------------------------------------------
@@ -704,8 +682,8 @@ function flatten(block, ox, oy, path, out) {
   const rect = { x1: x, y1: y, x2: x + block.w, y2: y + block.h };
   const marked = block.rows > 1 ? { rows: block.rows } : {}; // only a grown node carries rows (iss-00620)
   if (block.fit) marked.fit = block.fit; // and only a measured compact frame its height (iss-00627)
-  if (block.t === "box" || block.t === "tbox") {
-    out.nodes.push({ type: block.t === "box" || !block.frame ? "box" : "tframe", id: block.s.id, depth: block.depth ?? null, ...rect, path, ...marked });
+  if (block.t === "box") {
+    out.nodes.push({ type: "box", id: block.s.id, ...rect, path, ...marked });
     return;
   }
   if (block.t === "chip") {
@@ -724,7 +702,7 @@ function flatten(block, ox, oy, path, out) {
  * Lay the Scopes out.
  * @param scopes  structure API `scopes`
  * @param cleanup structure API `cleanup` ([{id, code, text}])
- * @param options {mode: "nest"|"tree", range: "all"|"now"|"next", focus, width, height, marks} — width: the fold
+ * @param options {range: "all"|"now"|"next", focus, width, height, marks} — width: the fold
  *                width in world px, where the groups wrap (WRAP_WIDTH when absent): the page passes the visible width at
  *                100% or the width "整えて収める" chose (iss-00682); height is accepted
  *                but unused by placement (the page keeps it as a resize signal, iss-00583); marks: {Scope id:
@@ -747,7 +725,7 @@ export function layout(scopes, cleanup, options = {}, gaps = {}) {
   const visible = (s) => inFocus(s) && (s.id === focus || visibleBase(s));
   const visibleKids = (s) => ix.kids.get(s.id).filter(visible);
   // the shelves of the layout without the routing's widening (computed first when there is any widening)
-  const breaks = Object.keys(gaps).length && opts.mode !== "tree" ? layout(scopes, cleanup, options, {}).wraps : null;
+  const breaks = Object.keys(gaps).length ? layout(scopes, cleanup, options, {}).wraps : null;
   const ctx = { opts, gaps, ix, focus, cleanup: candidates, visibleKids, showsDone, breaks, wraps: new Map() };
   ctx.node = (s, avail) => {
     const kids = visibleKids(s);
@@ -759,31 +737,14 @@ export function layout(scopes, cleanup, options = {}, gaps = {}) {
     .sort(byActivity(ix));
   const mx = SIZE.margin + (gaps["margin.x"] || 0);
   const seen = Number(opts.width) > 0 ? Number(opts.width) : WRAP_WIDTH;
-  const top = opts.mode === "tree" ? tree(roots, ctx) : nest(roots, ctx, seen - 2 * SIZE.margin);
-  const out = { nodes: [], groups: [], trunks: [] };
+  const top = nest(roots, ctx, seen - 2 * SIZE.margin);
+  const out = { nodes: [], groups: [] };
   const my = SIZE.margin + (gaps["margin.y"] || 0);
   flatten(top, mx, my, [], out);
   const width = top.w + 2 * mx;
   const height = top.h + 2 * my;
-  if (opts.mode === "tree") out.trunks = treeLines(out.nodes, ix);
   const edges = pairs(scopes, ix, out, opts);
-  return { opts, width, height, nodes: out.nodes, groups: out.groups, trunks: out.trunks, edges, focus, ancestors: focus ? ix.ancestors(focus) : [], wraps: ctx.wraps };
-}
-
-// The tree's parent lines: a vertical trunk from the parent's lower left, a short stub into each child's left side
-// (14px below its top, above the ports where dependency lines enter).
-function treeLines(nodes, ix) {
-  const at = new Map(nodes.map((n) => [n.id, n]));
-  const lines = [];
-  for (const n of nodes) {
-    const kids = ix.kids.get(n.id).map((k) => at.get(k.id)).filter(Boolean);
-    if (!kids.length) continue;
-    const tx = n.x1 + 14;
-    const last = Math.max(...kids.map((k) => k.y1 + 14));
-    lines.push({ key: `t:${n.id}`, lane: "v", x1: tx - 1, x2: tx + 1, y1: n.y2, y2: last + 1, path: n.path });
-    for (const k of kids) lines.push({ key: `t:${n.id}>${k.id}`, lane: "h", x1: tx, x2: k.x1, y1: k.y1 + 13, y2: k.y1 + 15, path: k.path });
-  }
-  return lines;
+  return { opts, width, height, nodes: out.nodes, groups: out.groups, edges, focus, ancestors: focus ? ix.ancestors(focus) : [], wraps: ctx.wraps };
 }
 
 // The dependency pairs to draw, between what is shown: a box, a frame or the folded group holding the Scope. Next
@@ -817,8 +778,7 @@ function pairs(scopes, ix, out, opts) {
       if (opts.next && (src.state === "done" || s.state === "done")) continue;
       const done = src.state === "done";
       const ra = rect.get(a), rz = rect.get(z);
-      if (opts.mode !== "tree" && (contains(ra, rz) || contains(rz, ra))) continue; // parent and child: no line
-      if (opts.mode === "tree" && (ix.ancestors(s.id).includes(b) || ix.ancestors(b).includes(s.id))) continue;
+      if (contains(ra, rz) || contains(rz, ra)) continue; // parent and child: no line
       const key = `${a}>${z}`;
       const e = edges.get(key);
       if (e) {
@@ -836,7 +796,6 @@ function pairs(scopes, ix, out, opts) {
 export function graphInput(L) {
   const obs = [];
   const at = new Map();
-  const tree = L.opts.mode === "tree";
   for (const n of L.nodes) {
     let o;
     if (n.type === "frame") {
@@ -844,7 +803,7 @@ export function graphInput(L) {
         ? { x1: n.x1, y1: n.y1, x2: n.x2, y2: n.y2, p1: n.y1 + 10, p2: n.y2 - 8 }
         : { x1: n.x1, y1: n.y1, x2: n.x2, y2: n.headY2 + 3, p1: n.y1 + 11, p2: n.headY2 - 2 };
     } else {
-      o = { x1: n.x1, y1: n.y1, x2: n.x2, y2: n.y2, p1: n.y1 + (tree ? 28 : 12), p2: n.y2 - 12 };
+      o = { x1: n.x1, y1: n.y1, x2: n.x2, y2: n.y2, p1: n.y1 + 12, p2: n.y2 - 12 };
     }
     at.set(`n:${n.id}`, obs.length);
     obs.push({ ...o, key: `n:${n.id}`, path: n.path });
@@ -853,29 +812,21 @@ export function graphInput(L) {
     at.set(`c:${g.key}`, obs.length);
     obs.push({ x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2, p1: g.y1 + 9, p2: g.y2 - 9, key: `c:${g.key}`, path: g.path });
   }
-  for (const t of L.trunks) obs.push({ ...t, p1: t.y1, p2: t.y1 });
   const frames = L.nodes
     .filter((n) => n.type === "frame")
     .map((n) => ({ x1: n.x1, y1: n.y1, x2: n.x2, y2: n.y2, cls: n.kind === "initiative" ? "ini" : n.state === "done" ? "done" : "epic", id: n.id }));
   const edges = L.edges.map((e) => ({ a: at.get(e.a), z: at.get(e.z), done: e.done, pairs: e.pairs }));
   // nested: in the nested layout a crowded entry side takes a port every lane (a tall box widens its whole row) and a run
   // through empty space keeps its routed place (iss-00578)
-  return { obs, frames, edges, bounds: { x1: 0, y1: 0, x2: L.width, y2: L.height }, nested: !tree };
+  return { obs, frames, edges, bounds: { x1: 0, y1: 0, x2: L.width, y2: L.height }, nested: true };
 }
 
 /**
  * The gap keys to widen for a channel between obstacles a (low side) and b (high side) on the axis ("x" = widths,
  * "y" = heights); -1 is the edge of the graph. An empty list: no gap lies between them on that axis.
  */
-export function gapFor(G, axis, a, b, tree = false) {
+export function gapFor(G, axis, a, b) {
   if (a === -1 || b === -1) return [`margin.${axis}`]; // the channel runs along the edge of the graph
-  if (tree) {
-    if (axis === "x") return ["tree.indent"];
-    const row = (o) => o?.path?.find((step) => step.c === "tree.row")?.i;
-    const ra = row(G.obs[a]), rb = row(G.obs[b]);
-    if (ra == null || rb == null) return [];
-    return [`tree.row.${ra === rb ? ra : Math.min(ra, rb)}`];
-  }
   const pa = G.obs[a]?.path, pb = G.obs[b]?.path;
   if (!pa || !pb) return [];
   let k = 0;
@@ -953,7 +904,7 @@ export function routeLayout(scopes, cleanup, options = {}, start = {}) {
     for (const w of growing ? [] : res.widen) {
       const sig = `${w.axis}|${G.obs[w.oa]?.key ?? w.oa}|${G.obs[w.ob]?.key ?? w.ob}`;
       now.add(sig);
-      let keys = gapFor(G, w.axis, w.oa, w.ob, L.opts.mode === "tree");
+      let keys = gapFor(G, w.axis, w.oa, w.ob);
       if (!keys.length) round.unmapped++;
       // a channel that no gap reaches, or that widening did not relieve: every gap of the axis grows a little
       if (!keys.length || before.has(sig)) keys = [...keys, `all.${w.axis}`];

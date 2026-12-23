@@ -45,9 +45,8 @@ export function pick(layout, base, { win, level, pinned }) {
 }
 
 export function liteBoxHtml(s, n) {
-  const frame = n.type === "tframe" ? " is-frame" : "";
   return (
-    `<div class="gx-box is-lite${frame}" data-id="${esc(s.id)}" data-st="${esc(s.state)}" role="button" tabindex="0" ` +
+    `<div class="gx-box is-lite" data-id="${esc(s.id)}" data-st="${esc(s.state)}" role="button" tabindex="0" ` +
     `aria-label="${esc(`${s.id} ${s.title}`)}" style="${pos(n)}"></div>`
   );
 }

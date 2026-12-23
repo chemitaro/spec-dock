@@ -11,13 +11,10 @@
 //   };
 //   ctx = {repository, route: {view, repository, scope, params, embed, path}, data (structure JSON),
 //          scope (scope JSON on the detail screen), repositories, embed, navigate(path), href(path)}
-//   The screens without a repository (overview, todos, allgraph) have repository and data null and read
-//   `repositories` (the list API's repositories, with parent) themselves.
-//
-// #531 (board, scope, overview) and #532 (graph, timeline) replace their own file (and add CSS) only.
+//   Only one Scope and one task have a repository. The other screens have repository and data null and read the
+//   chosen `repositories` (the list API's, with parent) themselves, through core/store.js.
 import allgraph from "./allgraph.js"; // iss-00614
 import board from "./board.js";
-import graph from "./graph.js";
 import gantt from "./gantt.js";
 import overview from "./overview.js";
 import scope from "./scope.js";
@@ -25,4 +22,4 @@ import settings from "./settings.js"; // iss-00821
 import timeline from "./timeline.js";
 import todos from "./todos.js"; // iss-00554
 
-export const VIEWS = { graph, gantt, board, timeline, scope, overview, todos, allgraph, settings };
+export const VIEWS = { gantt, board, timeline, scope, overview, todos, allgraph, settings };

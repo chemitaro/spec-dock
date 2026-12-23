@@ -2,15 +2,15 @@
 // every screen, the tabs and a search slot; the change count and the fetch time on a repository's own pages. Notices
 // go below the band.
 import { ago, esc, ic } from "./ui.js";
-import { repositoryPath, settingsPath, withEmbed } from "./route.js";
+import { settingsPath, withEmbed } from "./route.js";
 import { moveSibling, shortNames } from "./repositories.js";
 
 export const TABS = [
   ["overview", "/", "トップ", "globe"],
   ["allgraph", "/graph", "構造", "layers"],
-  ["gantt", null, "工程表", "table"],
-  ["board", null, "ボード", "table"],
-  ["timeline", null, "時間の軸", "history"],
+  ["gantt", "/gantt", "工程表", "table"],
+  ["board", "/board", "ボード", "table"],
+  ["timeline", "/timeline", "時間の軸", "history"],
   ["todos", "/todos", "人のタスク", "person"], // iss-00554
 ];
 
@@ -18,12 +18,9 @@ export function renderTop(target, mobileTabs, state) {
   const { route, data } = state;
   const repo = route.repository;
   const current = route.view;
-  // The schedule, the board and the timeline still show one repository: the one on the page, else the first chosen.
-  const first = repo ?? state.repositories?.[0]?.repository;
-  const tabs = TABS.map(([view, path, label, icon]) => {
-    const to = path ?? (first ? repositoryPath(first, view) : "/");
-    return `<a class="tab" role="tab" data-nav href="${esc(withEmbed(to, route.embed))}" aria-selected="${current === view}">${ic(icon)}<span>${label}</span></a>`;
-  }).join("");
+  const tabs = TABS.map(([view, path, label, icon]) =>
+    `<a class="tab" role="tab" data-nav href="${esc(withEmbed(path, route.embed))}" aria-selected="${current === view}">${ic(icon)}<span>${label}</span></a>`,
+  ).join("");
   const chooser = current !== "settings" && state.projection && !(repo && route.embed);
   const kept = chooser ? target.querySelector("#repo-panel") : null;
   const scroll = kept?.scrollTop;

@@ -298,12 +298,7 @@
 .gx .gx-ini > .gx-fh .gx-fttl, .gx .gx-epic > .gx-fh .gx-fttl { max-width: none; }
 /* iss-00621 D-04: the title grows only to its own width, so a worktree mark follows it, not the heading's end */
 .gx :is(.gx-ini, .gx-epic) > .gx-fh > .gx-fttl { max-width: max-content; }
-.gx .gx-ttl.is-one { -webkit-line-clamp: 1; }
-.gx .gx-box.is-frame { background: var(--ds-surface); border-left-width: 4px; }
-.gx .gx-box.is-frame .gx-marks { gap: 7px; }
 .gx .gx-clean { justify-content: flex-start; }
-.gx .gx-tree { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 0; }
-.gx .gx-tree path { fill: none; stroke: var(--ds-border-2); stroke-width: 1.4; }
 .gx .gx-edges { z-index: 5; }
 .gx .gx-view[hidden], .gx .gx-bar[hidden] { display: none; }
 .gx .gx-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -311,7 +306,6 @@
 .gx .gx-crumbs[hidden] { display: none; }
 .gx .gx-crumbs .path { margin: 0; padding: 4px 10px; border: 1px solid var(--ds-border); border-radius: 8px; background: color-mix(in srgb, var(--ds-surface) 92%, transparent); }
 .gx .gx-tools .tool-group[role="group"] .tool { min-width: 0; }
-.gx .lg-tree { width: 26px; height: 12px; border-left: 1.4px solid var(--ds-border-2); border-bottom: 1.4px solid var(--ds-border-2); }
 .gx .legend li.wide { white-space: normal; }
 .gx .pn-head > b { display: inline-flex; align-items: center; gap: 6px; }
 .gx .pn-clean { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -325,10 +319,10 @@
 .gx .gx-none[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .gx .gx-box { transition: none; } .gx .ci[data-ci="running"] { animation: none; } }
 /* iss-00682 D-04: while a new arrangement moves the boxes, the lines and the command layers wait and come back after it */
-.gx .gx-world > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { transition: opacity .15s; }
-.gx .gx-world.is-arranging > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { opacity: 0; transition: none; }
+.gx .gx-world > :is(.gx-edges, .gx-cmd, .gx-cmd-top, .gx-band) { transition: opacity .15s; }
+.gx .gx-world.is-arranging > :is(.gx-edges, .gx-cmd, .gx-cmd-top, .gx-band) { opacity: 0; transition: none; }
 .gx .gx-world.is-arranging :is(.gx-box, .gx-frame, .gx-clean) { transition: none; }
-@media (prefers-reduced-motion: reduce) { .gx .gx-world > :is(.gx-edges, .gx-tree, .gx-cmd, .gx-cmd-top, .gx-band) { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .gx .gx-world > :is(.gx-edges, .gx-cmd, .gx-cmd-top, .gx-band) { transition: none; } }
 
 /* ============================================================
    8. 指揮の線と帯（iss-00616 D-04・D-05、iss-00648）。線の本体と下地の光は枠の上・箱の下の .gx-cmd、子の端の矢じり・受けた印の縁・

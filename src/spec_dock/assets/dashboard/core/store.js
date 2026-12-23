@@ -34,6 +34,7 @@ export const onStructure = (listener) => void listeners.add(listener);
 export function forget() {
   structures.clear();
   cards.clear();
+  schedules.clear();
 }
 export const structureOf = (repository) => structures.get(repository) ?? null;
 export const cardOf = (repository) => cards.get(repository) ?? null;
@@ -49,10 +50,70 @@ export function readStructure(repository, signal) {
   }, signal);
 }
 
+// A repository's schedule in one range, kept while the structure has the same revision. Each caller gets its own copy.
+const schedules = new Map(); // "repository range" -> its document
+export function readGantt(repository, range, revision, signal) {
+  const key = `${repository} ${range}`;
+  const kept = schedules.get(key);
+  if (kept?.revision === revision) return Promise.resolve(structuredClone(kept));
+  return limited(async () => {
+    const document = await api.gantt(repository, range, signal);
+    if (document?.revision === revision) schedules.set(key, structuredClone(document));
+    return document;
+  }, signal);
+}
+
+// A document the schedule could not draw is read again, not kept.
+export const dropGantt = (repository, range) => void schedules.delete(`${repository} ${range}`);
+
 export function readCard(repository, signal) {
   return limited(async () => {
     const document = await api.card(repository, signal);
     cards.set(repository, document);
     return document;
   }, signal);
+}
+
+// The structures a screen of several repositories draws: each is read once, then again when its revision changed.
+// `news(repository)` follows every answer that changed something. stop() drops what is still waiting.
+const REFRESH_MS = 5000;
+export function watchStructures(news) {
+  const rows = new Map(); // repository -> {data, error}; no row: not answered yet
+  const reading = new Set();
+  const abort = new AbortController();
+  let keys = [];
+  async function read(key) {
+    if (reading.has(key)) return;
+    reading.add(key);
+    const before = rows.get(key);
+    let row;
+    try {
+      row = { data: await readStructure(key, abort.signal), error: null };
+    } catch (error) {
+      row = { data: before?.data ?? structureOf(key), error: error.message };
+    }
+    reading.delete(key);
+    if (abort.signal.aborted) return;
+    rows.set(key, row);
+    if (!before || row.data !== before.data || row.error !== before.error) news(key);
+  }
+  const tick = () => {
+    if (!document.hidden) keys.forEach(read);
+  };
+  const timer = setInterval(tick, REFRESH_MS);
+  document.addEventListener("visibilitychange", tick);
+  return {
+    follow(next) {
+      const fresh = next.filter((key) => !keys.includes(key));
+      keys = next;
+      fresh.forEach(read);
+    },
+    row: (key) => rows.get(key) ?? { data: structureOf(key), error: null },
+    answered: (key) => rows.has(key),
+    stop() {
+      abort.abort(new Error("left"));
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    },
+  };
 }

@@ -7,9 +7,9 @@ import { createEmbedBridge } from "./core/embed.js";
 import { createOrca } from "./core/orca.js";
 import { setOpen } from "./core/folds.js";
 import { range } from "./core/range.js";
-import { oldLink, parseRoute, repositoryPath, withEmbed } from "./core/route.js";
+import { oldLink, parseRoute, withEmbed } from "./core/route.js";
 import { onStructure, structureOf } from "./core/store.js";
-import { renderNotices, renderTop } from "./core/topbar.js";
+import { TABS, renderNotices, renderTop } from "./core/topbar.js";
 import { LIVE_MS, movedAt } from "./core/ui.js";
 import { VIEWS } from "./views/index.js";
 import { mountSearch } from "./views/_shared/search.js";
@@ -163,7 +163,7 @@ function projectListing() {
 
 function render({ headerOnly = false } = {}) {
   projectListing();
-  const module = VIEWS[state.route.view] || VIEWS.graph;
+  const module = VIEWS[state.route.view];
   document.title = title();
   renderTop(top, mobileTabs, state);
   const names = shortNames(state.listing);
@@ -175,7 +175,6 @@ function render({ headerOnly = false } = {}) {
   const { count, total } = state.projection;
   // The first page shows every repository's card, chosen or not; the settings list them all.
   const chosen = !state.route.repository && !["overview", "settings"].includes(state.route.view);
-  if (["gantt", "board", "timeline"].includes(state.route.view)) noticeArea.prepend(oneRepository(names));
   for (const warning of [state.listError, preferences.unavailable && "表示設定を保存できません。このページ内でのみ反映します。"]) {
     if (!warning) continue;
     const line = document.createElement("div");
@@ -208,27 +207,12 @@ function render({ headerOnly = false } = {}) {
   module.render(root, viewCtx());
 }
 
-// The schedule, the board and the timeline show one repository until they join the shared screens.
-function oneRepository(names) {
-  const { repository, view } = state.route;
-  const bar = document.createElement("label");
-  bar.className = "one-repo";
-  bar.append("この画面は1リポジトリずつ表示します：");
-  const select = document.createElement("select");
-  const keys = new Set([...state.repositories.map((row) => row.repository), repository]);
-  for (const key of keys) select.add(new Option(names.get(key) ?? key, key, false, key === repository));
-  select.onchange = () => location.assign(href(repositoryPath(select.value, view)));
-  bar.append(select);
-  noticeArea.hidden = false;
-  return bar;
-}
-
-// A link of an earlier version to one repository's structure or tasks: the shared screen, with it selected and open.
+// A link of an earlier version to one repository's screen: the shared screen, with it selected and open.
 function followOldLink(route) {
   const old = oldLink(route);
   if (!old) return route;
   state.choose(true, old.repository);
-  if (route.view === "graph") setOpen(old.repository, true);
+  setOpen(old.repository, true);
   return parseRoute(new URL(old.path, location.origin).href);
 }
 
@@ -336,7 +320,7 @@ function interceptLinks(event) {
     window.open(url.href, "_blank", "noopener");
     return;
   }
-  const screen = ["/", "/todos", "/graph"].includes(url.pathname) || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
+  const screen = TABS.some(([, path]) => path === url.pathname) || (url.pathname.startsWith("/r/") && !url.pathname.includes("/files/"));
   if (!screen) return; // materials and other files open as ordinary pages
   event.preventDefault();
   navigate(url.pathname + url.search);

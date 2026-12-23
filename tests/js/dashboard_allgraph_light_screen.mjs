@@ -18,7 +18,7 @@
 //       (animation frames).
 // Each snapshot: arrangeAudit() (with drawn), a summary of cmdAudit(), the camera, the panel, the focus and, per
 // repository, its graph area's world rectangle and its drawn children in order: [{key, lite, uid, rect, cls}] (uid: the
-// same element keeps its number), plus the tree and lines' SVGs. Prints {runs: {name: [snapshots]}}.
+// same element keeps its number), plus the lines' SVG. Prints {runs: {name: [snapshots]}}.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Element, fakeOrca, hooks, install, json, settle } from "./fake_dom.mjs";
@@ -142,7 +142,6 @@ function snap(root) {
     const body = section.elements.find((el) => el.classList.contains("ax-body"));
     if (!body || section.dataset.kind !== "graph") continue;
     const kids = body.elements.map((el) => {
-      if (el.classList.contains("gx-tree")) return { tree: true };
       if (el.classList.contains("gx-edges")) return { edges: el.querySelectorAll("*").length, classes: [...new Set(el.querySelectorAll(".e").map((e) => e.className))].sort() };
       return {
         key: keyOf(el),

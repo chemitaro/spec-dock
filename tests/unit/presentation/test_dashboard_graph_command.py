@@ -289,9 +289,9 @@ SCENARIOS |= {
         {"iss-00001": [ag("p")]} | {f"iss-0000{i}": [ag(c, parent="p")] for i, c in LEVELS.items()},
         {"iss-00001": mark("p")} | {f"iss-0000{i}": mark(c) for i, c in LEVELS.items()},
     ),
-    # a tree's frame box directed from the band, its two marks one hop
-    "tframe": _raw(
-        [{"type": "tframe", "id": "iss-00001", "x1": 300, "y1": 200, "x2": 536, "y2": 308, "rows": 2}],
+    # a wide box directed from the band, its two marks one hop
+    "wide": _raw(
+        [{"type": "box", "id": "iss-00001", "x1": 300, "y1": 200, "x2": 536, "y2": 308, "rows": 2}],
         {"iss-00001": [ag("p", parent="m"), ag("c", parent="p")]},
         {"iss-00001": mark("p", "c")},
         band=[ag("m")],
@@ -426,7 +426,7 @@ def _row_cases() -> list[tuple[Any, float, int]]:
 
 BOX1 = {"type": "box", "id": "b", "x1": 100, "y1": 200, "x2": 278, "y2": 288, "rows": 2}
 BOX2 = {"type": "box", "id": "b", "x1": 100, "y1": 200, "x2": 278, "y2": 308, "rows": 3}
-TFRAME = {"type": "tframe", "id": "t", "x1": 40, "y1": 0, "x2": 276, "y2": 128, "rows": 3}
+WIDE = {"type": "box", "id": "t", "x1": 40, "y1": 0, "x2": 276, "y2": 128, "rows": 3}
 EPIC = {"type": "frame", "kind": "epic", "id": "e", "x1": 0, "y1": 0, "x2": 300, "y2": 500, "rows": 2, "compact": False}
 INI = {
     "type": "frame",
@@ -460,7 +460,7 @@ def _six() -> dict[str, Any]:
 SPOT_CASES: list[tuple[dict[str, Any], Any]] = [
     (BOX1, mark("a", "b")),
     (BOX2, _six()),
-    (TFRAME, _six()),
+    (WIDE, _six()),
     (EPIC, mark("a", "b")),
     (INI, mark("a")),
     (COMPACT, mark("a")),
@@ -631,7 +631,7 @@ def _spot(entry: dict[str, Any], scope: str, agent: str) -> dict[str, Any]:
 
 
 def test_ends_of_marks_and_the_band_sit_on_the_upper_edge_right_above_the_mark(got: dict[str, Any]) -> None:
-    """T-01 / R-01: the band slot's middle on its item's upper edge; a box's, a tree frame box's and a nested frame's
+    """T-01 / R-01: the band slot's middle on its item's upper edge; a box's, a wide box's and a nested frame's
     heading mark's middle on that box's or frame's upper edge."""
     five = got["five"]
     link = _link(five, "a-coord>a-own21")
@@ -642,11 +642,11 @@ def test_ends_of_marks_and_the_band_sit_on_the_upper_edge_right_above_the_mark(g
     frame = _link(five, "a-coord>a-e30")
     fspot = five["spots"]["epic-00030"][0]
     assert frame["to"] == {"x": fspot["x"] + fspot["w"] / 2, "y": five["nodes"]["epic-00030"]["y1"]}
-    tframe = got["tframe"]
-    tnode = tframe["nodes"]["iss-00001"]
-    assert tnode["type"] == "tframe"
-    tspot = _spot(tframe, "iss-00001", "p")
-    assert _link(tframe, "m>p")["to"] == {"x": tspot["x"] + tspot["w"] / 2, "y": tnode["y1"]}
+    wide = got["wide"]
+    tnode = wide["nodes"]["iss-00001"]
+    assert tnode["type"] == "box"
+    tspot = _spot(wide, "iss-00001", "p")
+    assert _link(wide, "m>p")["to"] == {"x": tspot["x"] + tspot["w"] / 2, "y": tnode["y1"]}
 
 
 def test_ends_on_groups_and_frames_sit_on_the_middle_of_the_upper_edge(got: dict[str, Any]) -> None:
@@ -777,14 +777,14 @@ def _bulge(link: dict[str, Any]) -> float:
 
 
 def test_hops_in_one_box_frame_heading_and_band_item(got: dict[str, Any]) -> None:
-    """T-01 / R-03: one row, two rows, a tree frame box, a frame's heading and a band item: from the upper edge right
+    """T-01 / R-03: one row, two rows, a wide box, a frame's heading and a band item: from the upper edge right
     above each mark back to the same edge, 18 above it, the chord 12 or more."""
-    five, epic, tframe = got["five"], got["epic"], got["tframe"]
+    five, epic, wide = got["five"], got["epic"], got["wide"]
     cases = [
         (five, "a-own21>a-impl21", five["nodes"]["iss-00021"]["y1"], ("iss-00021", "a-own21", "a-impl21")),
         (epic, "a-p23>a-c23", epic["nodes"]["iss-00023"]["y1"], ("iss-00023", "a-p23", "a-c23")),
         (epic, "a-e30>a-e30b", epic["nodes"]["epic-00030"]["y1"], ("epic-00030", "a-e30", "a-e30b")),
-        (tframe, "p>c", tframe["nodes"]["iss-00001"]["y1"], ("iss-00001", "p", "c")),
+        (wide, "p>c", wide["nodes"]["iss-00001"]["y1"], ("iss-00001", "p", "c")),
         (got["room"], "p>c", A["y1"], ("iss-00001", "p", "c")),
         (five, "a-coord>a-research", -16, None),
     ]
@@ -867,7 +867,7 @@ def test_the_top_holds_every_hop_above_the_band(got: dict[str, Any]) -> None:
     assert model["top"] == min(-32, min(peaks) - 6)
     assert model["top"] <= _link(got["five"], "a-coord>a-research")["peak"] - 6 == -16 - 18 - 6
     assert model["top"] < -16 - 18 - 6  # the band's hops to the boxes rise higher still
-    for name in ("levels", "tframe"):
+    for name in ("levels", "wide"):
         top = got[name]["model"]["top"]
         assert top == min(
             0,

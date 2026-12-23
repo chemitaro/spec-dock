@@ -1,10 +1,10 @@
-// The structure graph's parts as HTML (iss-00614 D-02): boxes, frames, folded groups, the tree's lines, the class of a
-// dependency line, the state chips, the toolbar's buttons and the legend. Shared by the structure graph (views/graph.js)
-// and the cross-repository structure (views/allgraph.js), which draws one graph per repository frame.
+// The structure graph's parts as HTML (iss-00614 D-02): boxes, frames, folded groups, the class of a
+// dependency line, the state chips, the toolbar's buttons and the legend. The structure (views/allgraph.js)
+// draws one graph per repository frame with them; the schedule (views/gantt.js) shares the ranges and the edge classes.
 //
 // Pure: the functions read no module state. The drawing context `V` is {data (the structure JSON), ix (index of its
 // Scopes), desc (descendants(ix)), cleanup (Map id → cleanup candidate), range (the layout's range), path and sel
-// (the selection, for the lines' classes)}; graph.js passes its own state.
+// (the selection, for the lines' classes)}.
 import * as M from "./marks.js";
 import { orcaSlot } from "../_shared/parts.js";
 
@@ -15,12 +15,6 @@ export const RANGES = [
   ["all", "全体", "layers", "終わったものも、片付けの候補も出す"],
   ["now", "いま", "clock", "開いている親の中の終わったものを灰色で出し、片付けの候補は畳む"],
   ["next", "これから", "ahead", "着手できる・作業中・止められている・不明だけを出す"],
-];
-
-// The shapes of the structure graph (iss-00685 D-02): value, label and icon.
-export const MODES = [
-  ["nest", "入れ子", "nest"],
-  ["tree", "木", "tree"],
 ];
 
 // The board's lane order (Epic R-13): blocked, ready, doing, awaiting merge (needs fix, mergeable), unknown.
@@ -51,7 +45,7 @@ export function descendants(ix) {
 
 export const cleanupMap = (data) => new Map((data.cleanup || []).map((c) => [c.id, c]));
 
-export function tally(V, id) {
+function tally(V, id) {
   const cnt = { done: 0, doing: 0, ready: 0, blocked: 0, unknown: 0 };
   const list = V.desc(id);
   for (const d of list) cnt[d.state] = (cnt[d.state] || 0) + 1;
@@ -79,20 +73,13 @@ export function boxHtml(V, s, n) {
   const stg = of >= 2 ? M.stageMark(s.stage?.open, of) : "";
   const human = M.humanCount(s);
   const label = `${s.id} ${s.title}。${STATES[s.state]?.label ?? s.state}（${s.reason?.text ?? ""}）${s.downstream ? `。後に続く ${s.downstream}件` : ""}${human.count ? `。人のタスク ${human.count}件が止めている${human.descendants ? "（配下を含む）" : ""}` : ""}`;
-  const frame = n.type === "tframe";
   const cln = range === "all" ? clnMark(s, cleanup) : "";
-  let marks;
-  if (frame) {
-    const { cnt, total } = tally(V, s.id);
-    marks = `<div class="gx-marks">${M.sbar(cnt, total, 64)}${M.frac(cnt, total)}${M.counts(cnt)}${M.asMark(s.assurance)}${cln}${M.wtMark(s.state === "doing" ? s.branch : null)}${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`;
-  } else {
-    marks = `<div class="gx-marks">${M.asMark(s.assurance)}${cln}${M.prMark(s.pr)}${M.wtMark(s.state === "doing" ? s.branch : null)}${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`;
-  }
-  return boxShell(s, frame ? " is-frame" : "", `role="button" tabindex="0" aria-label="${esc(label)}" style="${pos(n)}"`,
+  const marks = `<div class="gx-marks">${M.asMark(s.assurance)}${cln}${M.prMark(s.pr)}${M.wtMark(s.state === "doing" ? s.branch : null)}${M.hmMark(s)}${M.dnMark(s.downstream)}</div>`;
+  return boxShell(s, "", `role="button" tabindex="0" aria-label="${esc(label)}" style="${pos(n)}"`,
     M.chgMark(s.change) +
     `<span class="rt" title="大もとの待ち先：ここが進めば、選んだ箱へ続く待ちがほどける" role="img" aria-label="大もとの待ち先">${ic("target")}大もと</span>` +
     `<div class="gx-r1">${scopeMark(s, V.ix.byId)}<span class="gx-id">${esc(s.id)}</span><span class="gx-no">#${s.number}</span>${stg}</div>` +
-    `<div class="gx-ttl${frame ? " is-one" : ""}" title="${esc(s.title)}">${esc(s.title)}</div>` +
+    `<div class="gx-ttl" title="${esc(s.title)}">${esc(s.title)}</div>` +
     marks +
     `<div class="gx-agents">${orcaSlot(s.id, "all")}</div>`
   );
@@ -127,17 +114,6 @@ export function chipHtml(V, g) {
 }
 
 export const pos = (r) => `left:${r.x1}px;top:${r.y1}px;width:${r.x2 - r.x1}px;height:${r.y2 - r.y1}px`;
-
-// The tree's parent lines of a layout (its trunks), as the paths of one svg.
-export function treeSvgPaths(trunks) {
-  return trunks
-    .map((t) =>
-      t.lane === "v"
-        ? `<path d="M${(t.x1 + t.x2) / 2} ${t.y1}V${t.y2}"/>`
-        : `<path d="M${t.x1} ${(t.y1 + t.y2) / 2}H${t.x2}"/>`,
-    )
-    .join("");
-}
 
 export function edgeClass(V, e) {
   const base = e.done ? "is-done" : "is-wait";
@@ -180,26 +156,21 @@ export function chipsHtml(n, pressed) {
 // (`tool-view`: a phone's bar). graph.css shows one of the two by the app's width.
 export const zoomHtml = (s) =>
   `<span class="tool-group"><button type="button" class="tool is-icon" data-act="zout" aria-label="縮小">${ic("minus")}</button><button type="button" class="tool zoomval" data-act="z100" title="100% に戻す">${Math.round(s * 100)}%</button><button type="button" class="tool is-icon" data-act="zin" aria-label="拡大">${ic("plus")}</button></span>`;
-// iss-00692 D-01: the rewrap (今の幅と倍率に合わせて並べ直す) between them; rewrapDisabled for the tree, which uses no width
-export const arrangeHtml = ({ disabled = false, rewrapDisabled = disabled } = {}) =>
+// iss-00692 D-01: the rewrap (今の幅と倍率に合わせて並べ直す) between them
+export const arrangeHtml = ({ disabled = false } = {}) =>
   `<span class="tool-group">` +
   `<button type="button" class="tool is-icon" data-act="arrange" aria-label="配置を整えて画面に収める" title="配置を整えて画面に収める"${disabled ? " disabled" : ""}>${ic("sparkle")}</button>` +
-  `<button type="button" class="tool is-icon" data-act="rewrap" aria-label="今の幅と倍率に合わせて並べ直す" title="今の幅と倍率に合わせて並べ直す"${rewrapDisabled ? " disabled" : ""}>${ic("fitWidth")}</button>` +
+  `<button type="button" class="tool is-icon" data-act="rewrap" aria-label="今の幅と倍率に合わせて並べ直す" title="今の幅と倍率に合わせて並べ直す"${disabled ? " disabled" : ""}>${ic("fitWidth")}</button>` +
   `<button type="button" class="tool is-icon" data-act="fit" aria-label="配置を変えずに収める" title="配置を変えずに収める">${ic("fit")}</button>` +
   `</span>`;
 export const rangesHtml = (range) =>
   `<span class="tool-group tools-pc" role="group" aria-label="見せる範囲">` +
   RANGES.map(([v, label, icon, title]) => `<button type="button" class="tool is-icon" data-act="range" data-range="${v}" aria-pressed="${range === v}" aria-label="見せる範囲：${label}" title="見せる範囲：${label}（${title}）">${ic(icon)}</button>`).join("") +
   `</span>`;
-export const modesHtml = (mode) =>
-  `<span class="tool-group tools-pc" role="group" aria-label="表示の形">` +
-  MODES.map(([v, label, icon]) => `<button type="button" class="tool is-icon" data-act="mode" data-mode="${v}" aria-pressed="${mode === v}" aria-label="表示の形：${label}" title="表示の形：${label}">${ic(icon)}</button>`).join("") +
-  `</span>`;
 
-// mode null: a screen without shapes (the cross-repository structure). open: the menu as the screen's view_menu.js keeps it.
-export function viewMenuHtml({ mode = null, range, open = false, id }) {
-  const name = (list, v) => list.find(([value]) => value === v)?.[1] ?? v;
-  const label = `表示：${mode == null ? "" : `${name(MODES, mode)}・`}${name(RANGES, range)}`;
+// open: the menu as the screen's view_menu.js keeps it.
+export function viewMenuHtml({ range, open = false, id }) {
+  const label = `表示：${RANGES.find(([value]) => value === range)?.[1] ?? range}`;
   const item = (act, v, text, icon, on) =>
     `<button type="button" role="menuitemradio" aria-checked="${on}" tabindex="-1" data-act="${act}" data-${act}="${v}">${ic(icon)}<span class="view-menu__name">${text}</span>${on ? ic("check", "view-menu__mark") : ""}</button>`;
   const group = (head, body) => `<div class="view-menu__group" role="group" aria-label="${head}"><span class="view-menu__head" aria-hidden="true">${head}</span>${body}</div>`;
@@ -207,7 +178,6 @@ export function viewMenuHtml({ mode = null, range, open = false, id }) {
     `<span class="tool-group tool-view">` +
     `<button type="button" class="tool is-icon" data-act="view" aria-haspopup="menu" aria-expanded="${open}" aria-controls="${id}" aria-label="${label}" title="${label}">${ic("sliders")}</button>` +
     `<div class="view-menu" role="menu" id="${id}" aria-label="表示"${open ? "" : " hidden"}>` +
-    (mode == null ? "" : group("表示の形", MODES.map(([v, text, icon]) => item("mode", v, text, icon, mode === v)).join(""))) +
     group("見せる範囲", RANGES.map(([v, text, icon]) => item("range", v, text, icon, range === v)).join("")) +
     `</div></span>`
   );
@@ -224,7 +194,7 @@ export function renderLegend(el, open, { cmd = false } = {}) {
     `<div class="lg-grp"><h4>PR と CI</h4><ul>${li(`<span class="pr" data-pr="open">${ic("branch")}</span>`, "開いている")}${li(`<span class="pr" data-pr="draft">${ic("branch")}</span>`, "下書き")}${li(`<span class="pr" data-pr="merged">${ic("merge")}</span>`, "マージ済み")}${li(`<span class="pr" data-pr="closed">${ic("prClosed")}</span>`, "閉じた")}` +
     `${li('<span class="ci" data-ci="success"></span>', "CI 成功")}${li('<span class="ci" data-ci="failure"></span>', "CI 失敗")}${li('<span class="ci" data-ci="running"></span>', "CI 実行中")}${li(`<span class="mg" data-mg="ok">${ic("check")}</span>`, "マージできる")}${li(`<span class="mg" data-mg="conflict">${ic("zap")}</span>`, "衝突")}</ul></div>` +
     `<div class="lg-grp"><h4>保証</h4><ul>${M.AS_LEVELS.map((l) => li(M.asMark(l), l)).join("")}</ul></div>` +
-    `<div class="lg-grp"><h4>そのほか</h4><ul>${li('<span class="lg-chg"></span>', "前回から変化")}${li(`<span class="wt">${ic("folder")}</span>`, "worktree あり")}${li('<span class="stg">2</span>', "進める段")}${li(`<span class="dn">${ic("down")}3</span>`, "後に続く数")}${li(`<span class="hm">${ic("person")}人 2</span>`, "人のタスクが止めている数（枠は配下も）")}${li(`<span class="cln">${ic("box")}</span>`, "片付けの候補（全体では箱と枠に印、いまでは畳んで1つに、これからでは出さない）", 1)}${li('<span class="lg-line"></span>', "待っている依存", 1)}${li('<span class="lg-line is-done"></span>', "終わった依存", 1)}${li('<span class="lg-tree"></span>', "親子（木）", 1)}${cmd ? li('<span class="lg-cmd"></span>', "指揮（親 → 子）", 1) + li('<span class="lg-cr"></span>', "指揮している親（波紋）") : ""}</ul></div>` +
+    `<div class="lg-grp"><h4>そのほか</h4><ul>${li('<span class="lg-chg"></span>', "前回から変化")}${li(`<span class="wt">${ic("folder")}</span>`, "worktree あり")}${li('<span class="stg">2</span>', "進める段")}${li(`<span class="dn">${ic("down")}3</span>`, "後に続く数")}${li(`<span class="hm">${ic("person")}人 2</span>`, "人のタスクが止めている数（枠は配下も）")}${li(`<span class="cln">${ic("box")}</span>`, "片付けの候補（全体では箱と枠に印、いまでは畳んで1つに、これからでは出さない）", 1)}${li('<span class="lg-line"></span>', "待っている依存", 1)}${li('<span class="lg-line is-done"></span>', "終わった依存", 1)}${cmd ? li('<span class="lg-cmd"></span>', "指揮（親 → 子）", 1) + li('<span class="lg-cr"></span>', "指揮している親（波紋）") : ""}</ul></div>` +
     `<div class="lg-grp"><h4>箱を選んだとき</h4><ul>${li('<span class="lg-box is-sel"></span>', "選んだ箱（1つだけ）")}${li('<span class="lg-line is-p1"></span>', "直接の依存", 1)}${li('<span class="lg-line is-p2"></span>', "間接（2段目より先）", 1)}${li('<span class="lg-line is-off"></span><span class="lg-box is-off"></span>', "関係ない")}${li(`<span class="rt lg-rt">${ic("target")}大もと</span>`, "大もとの待ち先")}${li(ic("arrowRight"), "矢印：選んだ箱へ入る線＝待ち先、出る線＝後に続く", 1)}</ul></div>` +
     `</div>`;
 }

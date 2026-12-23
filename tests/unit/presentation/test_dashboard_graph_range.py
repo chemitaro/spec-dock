@@ -36,7 +36,7 @@ def documents() -> dict[str, dict[str, Any]]:
 def cases() -> dict[str, dict[str, Any]]:
     """The ways of showing compared with the start commit, without the range. Each key is the recorded one of deps all
     (iss-00607: no line choice is passed; the recorded wait digests are not used)."""
-    out: dict[str, dict[str, Any]] = {"tree|all": {"mode": "tree"}}
+    out: dict[str, dict[str, Any]] = {}
     for width in (None, 374):
         out[f"nest|all|{width}"] = {"mode": "nest", **({"width": width} if width else {})}
     return out
@@ -46,7 +46,6 @@ def recorded_cases() -> dict[str, dict[str, Any]]:
     """The ways of showing recorded at the start commit 16f0cf122, when the lines were still chosen."""
     out: dict[str, dict[str, Any]] = {}
     for deps in ("all", "wait"):
-        out[f"tree|{deps}"] = {"mode": "tree", "deps": deps}
         for width in (None, 374):
             out[f"nest|{deps}|{width}"] = {"mode": "nest", "deps": deps, **({"width": width} if width else {})}
     return out
@@ -187,7 +186,7 @@ FOCUS = {
 def nxt(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     doc = _next()
     layouts: dict[str, dict[str, Any]] = {}
-    for mode in ("nest", "tree"):
+    for mode in ("nest",):
         for rng in ("all", "now", "next"):
             layouts[f"{mode}|{rng}"] = {"mode": mode, "range": rng}
         for focus in FOCUS:
@@ -209,12 +208,12 @@ def _pairs(nxt: dict[str, Any], key: str) -> set[tuple[str, str]]:
     return {(p[0], p[1]) for e in nxt["layout"]["next"][key]["edges"] for p in e["pairs"]}
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 def test_next_leaves_out_done_scopes_and_cleanup_candidates(nxt: dict[str, Any], mode: str) -> None:
     """T-03: no done box, no candidate box; a and b holding only candidates are gone, b with a doing child a frame."""
     shown = _shown(nxt, f"{mode}|next")
     assert set(shown) == SHOWN
-    assert shown["epic-00020"]["type"] == ("frame" if mode == "nest" else "tframe")
+    assert shown["epic-00020"]["type"] == "frame"
     assert nxt["layout"]["next"][f"{mode}|next"]["groups"] == []
     states = {s["id"]: s["state"] for s in nxt["doc"]["scopes"]}
     candidates = {c["id"] for c in nxt["doc"]["cleanup"]}
@@ -229,7 +228,7 @@ def test_next_leaves_out_done_scopes_and_cleanup_candidates(nxt: dict[str, Any],
     assert "iss-00003" in _shown(nxt, f"{mode}|now")
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 def test_next_draws_no_line_from_or_to_a_done_scope(nxt: dict[str, Any], mode: str) -> None:
     """T-04: a pair with a done end is not drawn (iss-00607: every line is drawn, so next draws no finished one)."""
     done = {s["id"] for s in nxt["doc"]["scopes"] if s["state"] == "done"}
@@ -242,7 +241,7 @@ def test_next_draws_no_line_from_or_to_a_done_scope(nxt: dict[str, Any], mode: s
     assert any(e["done"] for e in nxt["layout"]["next"][f"{mode}|all"]["edges"])  # every line elsewhere
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 @pytest.mark.parametrize("focus", sorted(FOCUS))
 def test_next_shows_the_focus_but_not_what_is_done_inside(nxt: dict[str, Any], mode: str, focus: str) -> None:
     """T-05: a done or candidate focus shows (a frame, or a box without children); its done and candidate insides do not."""
@@ -312,12 +311,12 @@ def _cycle() -> dict[str, Any]:
 def parents(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     doc = _parents()
     layouts: dict[str, dict[str, Any]] = {}
-    for mode in ("nest", "tree"):
+    for mode in ("nest",):
         for rng in ("all", "now", "next"):
             layouts[f"{mode}|{rng}"] = {"mode": mode, "range": rng}
         for focus in PARENTS_FOCUS:
             layouts[f"{mode}|focus|{focus}"] = {"mode": mode, "range": "next", "focus": focus}
-    cycle = {f"{mode}|next": {"mode": mode, "range": "next"} for mode in ("nest", "tree")}
+    cycle = {f"{mode}|next": {"mode": mode, "range": "next"} for mode in ("nest",)}
     return {
         "doc": doc,
         **_run(
@@ -344,19 +343,19 @@ def test_parents_premise_the_model_marks_exactly_the_epics_holding_only_done_one
         assert states[scope_id] != "done", scope_id
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 def test_next_leaves_out_a_parent_with_nothing_shown_inside(parents: dict[str, Any], mode: str) -> None:
     """T-01, T-02, T-03 (R-01, R-02, R-03): a parent shows only as the frame of what shows inside; an open Scope
     without children shows as it did."""
     shown = _shown(parents, f"{mode}|next")
     assert set(shown) == PARENTS_SHOWN
     assert not set(shown) & PARENTS_HIDDEN
-    assert shown["init-00095"]["type"] == ("frame" if mode == "nest" else "tframe")
+    assert shown["init-00095"]["type"] == "frame"
     assert "epic-00096" not in shown
     assert parents["layout"]["next"][f"{mode}|next"]["groups"] == []
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 def test_all_and_now_still_show_the_parents(parents: dict[str, Any], mode: str) -> None:
     """T-05 (R-05): all shows every one of them; now shows the open parents and folds the candidates in nest."""
     assert set(_shown(parents, f"{mode}|all")) >= PARENTS_HIDDEN
@@ -371,7 +370,7 @@ def test_all_and_now_still_show_the_parents(parents: dict[str, Any], mode: str) 
         assert candidates <= set(_shown(parents, f"{mode}|now"))
 
 
-@pytest.mark.parametrize("mode", ["nest", "tree"])
+@pytest.mark.parametrize("mode", ["nest"])
 @pytest.mark.parametrize("focus", sorted(PARENTS_FOCUS))
 def test_next_shows_a_parent_in_focus_with_only_what_shows_inside(
     parents: dict[str, Any], mode: str, focus: str
@@ -392,7 +391,7 @@ def test_next_of_the_parents_routes_cleanly(parents: dict[str, Any]) -> None:
 
 def test_next_with_a_parent_cycle_or_a_missing_parent_returns(parents: dict[str, Any]) -> None:
     """T-09 (F-02): a cycle of parents and a parent that is not there lay out without an exception."""
-    assert set(parents["cycle"]) == {"nest|next", "tree|next"}
+    assert set(parents["cycle"]) == {"nest|next"}
     for entry in parents["cycle"].values():
         assert isinstance(entry["nodes"], list)
 

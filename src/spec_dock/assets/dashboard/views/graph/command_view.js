@@ -1,5 +1,5 @@
-// The command lines' drawing shared by the structure graph (graph.js, iss-00616 D-04) and the cross-repository
-// structure (allgraph.js, iss-00617 D-04): the three layers' HTML, the band's marks, the chosen agent's classes, the
+// The command lines' drawing shared by the structure (allgraph.js, iss-00617 D-04) and
+// the schedule (gantt/commands.js): the three layers' HTML, the band's marks, the chosen agent's classes, the
 // band agent's chat in the panel, and the check of the headings above the lines. The screens' own state stays in the
 // screens; these parts take what they draw from their arguments.
 import { esc, ic } from "./marks.js";

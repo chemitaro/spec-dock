@@ -99,8 +99,8 @@ export const orcaSlot = (id, max) => `<span class="sd-orca" data-orca-scope="${e
 
 // A card on the board and on the detail tabs: an ordinary link to the detail screen (opens in a new tab too).
 // `orca` (the board only) adds a row of its own for the agents' marks below the other marks (iss-00621 D-05); CSS
-// hides that row while it holds no mark.
-export function card(scope, ctx, { parent = null, orca = false } = {}) {
+// hides that row while it holds no mark. `repository` (the board) names the card's repository.
+export function card(scope, ctx, { parent = null, orca = false, repository = "" } = {}) {
   const meta = [];
   if (scope.pr) meta.push(prMark(scope.pr, { words: true }));
   if (scope.kind !== "issue" && scope.children?.length) meta.push(`<span>${esc(scope.children.length)}件の配下</span>`);
@@ -109,11 +109,12 @@ export function card(scope, ctx, { parent = null, orca = false } = {}) {
   if (scope.downstream) meta.push(downMark(scope.downstream));
   const parentLine = parent ? `<p class="sd-card__parent">${stateMark(parent, scopesOf(ctx.data), { label: false })}<span>${esc(parent.id)}</span><span>${esc(parent.title)}</span></p>` : "";
   return (
-    `<a class="sd-card" data-nav data-st="${esc(scope.state)}" data-id="${esc(scope.id)}" href="${esc(ctx.href(scope.path))}">` +
+    `<a class="sd-card" data-nav data-st="${esc(scope.state)}" data-id="${esc(scope.id)}"${repository ? ` data-repo="${esc(ctx.repository)}"` : ""} href="${esc(ctx.href(scope.path))}">` +
     (scope.change ? `<span class="sd-card__chg" aria-hidden="true"></span>` : "") +
     `<span class="sd-card__r1">${stateMark(scope, scopesOf(ctx.data))}<span class="ds-docid">${esc(scope.id)}</span><span class="sd-no">#${esc(scope.number)}</span>` +
     (scope.kind !== "issue" ? `<span class="sd-badge">${esc(kindLabel(scope.kind))}</span>` : "") +
     `${changeBadge(scope)}</span>` +
+    (repository ? `<span class="sd-card__repo">${icon("folder")} ${esc(repository)}</span>` : "") +
     `<span class="sd-card__ttl">${esc(scope.title)}</span>` +
     `<span class="sd-card__why">${esc(scope.reason?.text ?? "")}</span>` +
     (meta.length ? `<span class="sd-card__meta">${meta.join("")}</span>` : "") +

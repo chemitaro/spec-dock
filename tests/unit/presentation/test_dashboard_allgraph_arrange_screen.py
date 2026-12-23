@@ -17,12 +17,47 @@ import pytest
 from tests.support.dashboard import closed, node
 from tests.unit.presentation.test_dashboard_allgraph_screen import doc_of, key
 from tests.unit.presentation.test_dashboard_graph_js import ASSETS, ROOT, _node
-from tests.unit.presentation.test_dashboard_graph_toolbar import ICONS, LABELS, TITLES, _icon, _range_buttons, _words
 
 HARNESS = ROOT / "tests" / "js" / "dashboard_allgraph_arrange_screen.mjs"
+TITLES = {
+    "all": "見せる範囲：全体（終わったものも、片付けの候補も出す）",
+    "now": "見せる範囲：いま（開いている親の中の終わったものを灰色で出し、片付けの候補は畳む）",
+    "next": "見せる範囲：これから（着手できる・作業中・止められている・不明だけを出す）",
+}
+LABELS = {"all": "全体", "now": "いま", "next": "これから"}
+ICONS = {"all": "layers", "now": "clock", "next": "ahead"}
 CAMERA = ("zin", "zout", "z100", "wheel", "drag", "fit", "key0", "tap")
 KIDS = ("a", "b", "c")
 ARRANGE = {"act": "arrange"}
+
+
+def _icon(name: str) -> str:
+    source = (ASSETS / "core" / "ui.js").read_text(encoding="utf-8")
+    found = re.search(rf"^\s*{name}: '([^']+)'", source, re.M)
+    assert found, name
+    return found.group(1)
+
+
+def _range_group(tools: str) -> str:
+    found = re.search(
+        r'<span class="tool-group tools-pc" role="group" aria-label="見せる範囲">(.*?)</span>(?=<span class="tool-group|<button|$)',
+        tools,
+    )
+    assert found, tools
+    return found.group(1)
+
+
+def _range_buttons(tools: str) -> dict[str, dict[str, str]]:
+    out = {}
+    for tag, body in re.findall(r'(<button [^>]*data-act="range"[^>]*>)(.*?)</button>', _range_group(tools)):
+        attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
+        out[attrs["data-range"]] = {**attrs, "body": body}
+    return out
+
+
+def _words(html: str) -> str:
+    """The text of an HTML fragment without its tags (a button's words)."""
+    return re.sub(r"<[^>]+>", "", html).strip()
 
 
 def _repo(name: str, parent: str | None = None) -> dict[str, Any]:
@@ -599,19 +634,16 @@ def test_the_keyboard_focus_stays_on_the_same_scope(runs: dict[str, Any]) -> Non
     assert pressed["audit"]["animating"] is True
 
 
-def test_the_moving_holds_back_the_marks_measuring_and_shares_the_structure_graphs_part() -> None:
-    """D-06, R-10: checkRows and the marks' observer wait; both screens move with graph/move.js; the CSS hides lines."""
+def test_the_moving_holds_back_the_marks_measuring() -> None:
+    """D-06, R-10: checkRows and the marks' observer wait; the screen moves with graph/move.js; the CSS hides lines."""
     source = (ASSETS / "views" / "allgraph.js").read_text(encoding="utf-8")
     assert "if (!A.el || A.anim) return;" in source
     assert "if (A.rowsRaf || A.anim) return;" in source
-    for name in ("allgraph.js", "graph.js"):
-        assert 'import { moveItems, reducedMotion } from "./graph/move.js";' in (ASSETS / "views" / name).read_text(
-            encoding="utf-8"
-        )
+    assert 'import { moveItems, reducedMotion } from "./graph/move.js";' in source
     move = (ASSETS / "views" / "graph" / "move.js").read_text(encoding="utf-8")
     assert "export const MOVE_MS = 200;" in move and "1 - (1 - k) ** 3" in move
     css = (ASSETS / "views" / "allgraph.css").read_text(encoding="utf-8")
-    assert ".gx .gx-world.is-arranging .ax-body > :is(.gx-edges, .gx-tree) { opacity: 0; transition: none; }" in css
+    assert ".gx .gx-world.is-arranging .ax-body > .gx-edges { opacity: 0; transition: none; }" in css
     assert ".gx .gx-world.is-arranging :is(.ax-repo, .gx-box, .gx-frame, .gx-clean) { transition: none; }" in css
 
 

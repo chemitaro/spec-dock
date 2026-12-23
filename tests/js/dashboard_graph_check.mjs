@@ -23,19 +23,13 @@ if (request.markRows) {
   out.markRows = typeof markRows === "function" ? request.markRows.map(([m, avail]) => markRows(m, avail)) : null;
   out.markConsts = { MARK_ROW: layoutModule.MARK_ROW ?? null, MARK_INSET: layoutModule.MARK_INSET ?? null };
 }
-if (request.prefs) {
-  const { restorePrefs } = await load("views/graph/prefs.js");
-  const { DEFAULTS } = await load("views/graph/layout.js");
-  out.prefs = request.prefs.map((p) => restorePrefs(p.current, p.legacies, DEFAULTS));
-}
-
 // iss-00603: the range of what is shown (all, now, next) replaces the old showDone and fold.
 // iss-00607: the lines are always every line, so no combination chooses them.
 const RANGES = ["all", "now", "next"];
 
 function combos(doc) {
   const list = [];
-  for (const mode of ["nest", "tree"])
+  for (const mode of ["nest"])
     for (const range of RANGES) list.push({ mode, range });
   // iss-00560: the groups wrap at the width seen at 100%: a PC (1400px) and a 390px phone (374px)
   // iss-00583: a height is still accepted, while every level wraps at the visible width
@@ -46,7 +40,6 @@ function combos(doc) {
     if (s.kind === "issue") continue;
     if (s.state !== "done") list.push({ mode: "nest", range: "now", focus: s.id });
     list.push({ mode: "nest", range: "next", focus: s.id });
-    list.push({ mode: "tree", range: "next", focus: s.id });
   }
   return list;
 }
@@ -90,7 +83,7 @@ if (request.checks.includes("layout")) {
           ...("rows" in n ? { rows: n.rows } : {}),
         })),
         groups: L.groups.map((g) => ({ key: g.key, ids: g.ids, x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2 })),
-        trunks: L.trunks.length,
+        trunks: 0, // in the recorded digests: the tree that had them is gone
         edges: L.edges.map((e) => ({ a: e.a, z: e.z, done: e.done, pairs: e.pairs })),
         wraps: Object.fromEntries(L.wraps),
         focus: L.focus,
@@ -125,7 +118,7 @@ if (request.checks.includes("series")) {
       all: series.mergeWeeks(doc.timeline.weeks_by_kind, ["initiative", "epic", "issue"]),
       issue: series.mergeWeeks(doc.timeline.weeks_by_kind, ["issue"]),
       none: series.mergeWeeks(doc.timeline.weeks_by_kind, []),
-      groups: series.groupEvents(doc.timeline.events, doc.scopes, "UTC"),
+      groups: series.groupEvents([{ name: "shop", data: doc }], { timeZone: "UTC" }),
     };
   }
 }

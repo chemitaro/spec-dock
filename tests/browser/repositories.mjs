@@ -169,10 +169,24 @@ async function checkScreens() {
   assert.ok(await evaluate('!!document.querySelector("[data-unfocus$=repo-00]")'));
   await go("/r/github.com/example/repo-01/todos");
   await until('location.pathname === "/todos" && document.querySelectorAll(".td-card").length === 3');
-  for (const view of ["gantt", "board", "timeline"]) {
-    await go("/r/github.com/example/repo-00/" + view);
-    await until(`location.pathname.endsWith("/${view}") && !!document.querySelector(".one-repo select")`);
-  }
+  // two are chosen: both parts of the schedule are open, below one axis, and the range is the structure's
+  const part = (repo) => `document.querySelector('.gt-repo[data-repo$="${repo}"]')`;
+  await go("/r/github.com/example/repo-04/gantt");
+  await until(`location.pathname === "/gantt" && !!${part("repo-04")}?.querySelector(".gt-unit")`);
+  assert.equal(await evaluate(FILTER), "表示中 4 / 14 リポジトリ");
+  assert.equal(await evaluate("new URLSearchParams(location.search).get('at')"), "github.com/example/repo-04");
+  assert.equal(await evaluate('document.querySelectorAll(".gt-axis").length'), 1);
+  assert.equal(await evaluate('document.querySelectorAll(".gt-repo").length'), 4);
+  await evaluate('document.querySelector("[data-range=next]").click()');
+  await tab("/graph");
+  await until(range + ' === "next"');
+  await evaluate('document.querySelector("[data-act=range][data-range=now]").click()');
+  await go("/r/github.com/example/repo-00/board");
+  await until('location.pathname === "/board" && new Set([...document.querySelectorAll(".sd-card__repo")].map(el => el.textContent.trim())).size === 4');
+  await evaluate('document.querySelector("a.sd-card").click()');
+  await until('!!document.querySelector(".sd-pn.is-open")');
+  await go("/r/github.com/example/repo-00/timeline");
+  await until('location.pathname === "/timeline" && new Set([...document.querySelectorAll(".ev__repo")].map(el => el.textContent.trim())).size === 4');
   await go("/r/github.com/example/repo-00/scopes/iss-00002");
   await until('!!document.querySelector("#view h1") && location.pathname.endsWith("/scopes/iss-00002")');
 
@@ -185,7 +199,7 @@ async function checkScreens() {
   await until(FILTER + '.includes("14 / 14")');
   await size(390, 844);
   await send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  for (const [path, ready] of [["/", ".sd-ov__counts"], ["/graph", ".ax-repo"], ["/todos", ".td-card"]]) {
+  for (const [path, ready] of [["/", ".sd-ov__counts"], ["/graph", ".ax-repo"], ["/gantt", ".gt-nums b"], ["/board", ".sd-card"], ["/timeline", ".ev"], ["/todos", ".td-card"]]) {
     await go(path);
     await until(`location.pathname === "${path}" && !!document.querySelector("${ready}")`);
     assert.ok(await fits(), path);
