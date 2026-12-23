@@ -211,7 +211,7 @@ def classify(
             held.add(path)
         if not repo or relation == "unreadable" or basis == "unconfirmed":
             unconfirmed.add(path)
-        elif basis in {"owner-checked", "released-shared"} and (relation != "match" or assets != {"current": 98}):
+        elif basis in {"owner-checked", "released-shared"} and (relation != "match" or assets != {"current": 99}):
             action.add(path)
     return held, unconfirmed, action
 
@@ -236,18 +236,18 @@ def test_survey(isolated: Path, installed: Path, previous: Path) -> None:
         target.unlink()
         if value:
             target.write_bytes(value)
-        expected[path] = ("github.com/example/" + name, relation, reason, {"current": 97, kind: 1})
+        expected[path] = ("github.com/example/" + name, relation, reason, {"current": 98, kind: 1})
     unknown = clone(current, isolated / "unknown")
     lost = isolated / "lost"
-    expected[current] = (FROZEN, "match", None, {"current": 98})
-    expected[unknown] = (None, "match", None, {"current": 98})
+    expected[current] = (FROZEN, "match", None, {"current": 99})
+    expected[unknown] = (None, "match", None, {"current": 99})
     expected[lost] = ("github.com/example/lost", "unreadable", None, {})
     for root in (old, other, linked, reported):
         expected[root] = (
             NORMAL if root == reported else PAUSED,
             "checkout_older",
             None,
-            {"current": 89, "known-old": 9},
+            {"current": 90, "known-old": 9},
         )
     for root, (repo, *_) in expected.items():
         if root not in (linked, reported):
@@ -545,7 +545,7 @@ def resume(root: Path, venv: Path, version: str, drill: Exercise, basis: str) ->
         assert json.loads(output)["data"]["version"] == version
     data = show(venv, root)
     assert data["relation"] == "match" and data["version_file"] == data["package_version"] == version
-    assert counts(data) == {"current": 98}
+    assert counts(data) == {"current": 99}
     authorize(drill, version, root, PLAN, basis)
     plan = envelope(external(venv, root, root, PLAN, shim=True), 0)
     assert plan["status"] == "planned" and not plan["effects"]
@@ -594,7 +594,7 @@ def test_delivery_and_revert(
     changes = set(CHANGED) | set(ASSETS_767)
     shown = show(installed, update)
     assert shown["relation"] == "checkout_older" and shown["version_file"] == "0.9.16"
-    assert counts(shown) == {"known-old": 9, "current": 89}
+    assert counts(shown) == {"known-old": 9, "current": 90}
     assert {r["path"] for r in shown["assets"] if r["classification"] == "known-old"} == changes
     saved = {name: ((update / name).read_bytes(), (update / name).stat().st_mode) for name in changes}
     backup = isolated / "preserved"
@@ -654,7 +654,7 @@ def test_delivery_and_revert(
     for name, original in saved.items():
         path = main / name
         assert (path.read_bytes(), path.stat().st_mode) == original
-    assert counts(show(installed, main)) == {"known-old": 9, "current": 89}
+    assert counts(show(installed, main)) == {"known-old": 9, "current": 90}
     drill.audit()
     assert {event[1] for event in drill.events} == {main, update}
     assert Counter(event[2] for event in drill.events) == {"request": 11, "assign": 11, "execute": 11}
