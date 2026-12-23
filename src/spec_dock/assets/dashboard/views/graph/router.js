@@ -151,10 +151,35 @@ function heap() {
   let k = [], v = [];
   return {
     get size() { return k.length; },
-    push(key, val) { k.push(key); v.push(val); let i = k.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= k[i]) break; [k[p], k[i]] = [k[i], k[p]]; [v[p], v[i]] = [v[i], v[p]]; i = p; } },
+    // Move each parent/child once, then fill the hole. Keep the left child on ties
+    // and never move an equal key past the inserted one: A* ties choose visible paths.
+    push(key, val) {
+      let i = k.length;
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if (k[p] <= key) break;
+        k[i] = k[p];
+        v[i] = v[p];
+        i = p;
+      }
+      k[i] = key;
+      v[i] = val;
+    },
     pop() {
       const top = v[0], lk = k.pop(), lv = v.pop();
-      if (k.length) { k[0] = lk; v[0] = lv; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < k.length && k[l] < k[m]) m = l; if (r < k.length && k[r] < k[m]) m = r; if (m === i) break; [k[m], k[i]] = [k[i], k[m]]; [v[m], v[i]] = [v[i], v[m]]; i = m; } }
+      if (k.length) {
+        let i = 0;
+        while (2 * i + 1 < k.length) {
+          let child = 2 * i + 1;
+          if (child + 1 < k.length && k[child + 1] < k[child]) child++;
+          if (k[child] >= lk) break;
+          k[i] = k[child];
+          v[i] = v[child];
+          i = child;
+        }
+        k[i] = lk;
+        v[i] = lv;
+      }
       return top;
     }
   };

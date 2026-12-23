@@ -129,7 +129,9 @@ SCENES: dict[str, list[dict[str, Any]]] = {
 
 # iss-00696 T-11 (R-08): the routing workers, the press made ahead and a press
 WORKER: list[dict[str, Any]] = [
-    {"range": "all"},  # 1
+    {"answer": True},  # first layout of the default range
+    {"range": "all"},
+    {"answer": True},  # first layout of "all" (index 1 after dropping the two waiting snapshots)
     {"idle": True},  # 2: an idle moment: a PC prepares the press ahead
     {"act": "arrange"},  # 3: the press
     {"answer": True},  # 4: the workers answer: the new arrangement is drawn
@@ -518,10 +520,10 @@ def test_a_moving_from_the_detail_level_draws_its_end_at_its_first_step(out: dic
 
 
 def test_a_touch_device_has_one_worker_prepares_nothing_and_still_arranges_on_it(out: dict[str, Any]) -> None:
-    shots = out["worker:touch"]
+    shots = out["worker:touch"][2:]
     assert all(s["audit"]["workers"] == 1 for s in shots)
     idle = shots[2]
-    assert idle["posts"] == 0 and idle["audit"]["prepared"] is False and idle["made"] == 1
+    assert idle["posts"] == shots[1]["posts"] == 2 and idle["audit"]["prepared"] is False and idle["made"] == 1
     pressed = shots[3]
     assert pressed["audit"]["pending"] and pressed["waiting"] >= 1 and pressed["busyAttr"] == "true"
     assert pressed["audit"]["workersAlive"] == 1
@@ -535,14 +537,14 @@ def test_a_touch_device_has_one_worker_prepares_nothing_and_still_arranges_on_it
     assert again["made"] == rested["made"] + 1 and again["audit"]["pending"] and again["busyAttr"] == "true"
     assert not answered["audit"]["pending"] and answered["busyAttr"] is None
     # the placement is the PC's
-    pc = out["worker:pc"]
+    pc = out["worker:pc"][2:]
     for i in (4, 5, 7, 9):
         for name in ("frames", "wraps", "rows", "plan", "world"):
             assert shots[i]["audit"][name] == pc[i]["audit"][name], (i, name)
 
 
 def test_a_pc_keeps_its_workers_and_prepares_ahead(out: dict[str, Any]) -> None:
-    shots = out["worker:pc"]
+    shots = out["worker:pc"][2:]
     size = shots[0]["audit"]["workers"]
     assert size >= 1 and all(s["audit"]["workers"] == size for s in shots)
     assert shots[2]["posts"] > shots[1]["posts"]  # the press made ahead in the idle moment
