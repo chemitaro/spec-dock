@@ -453,7 +453,7 @@ const commands = () => [...new Set(root.querySelectorAll(".gx-cmd [data-id]").ma
 const team = structuredClone(examples.large);
 const assignments = [
   [4,[agent("p","working")]],
-  [58,[{...agent("a","idle","p"),agentType:"Codex"},{...agent("b","idle","p"),name:"山田"}]],
+  [58,[{...agent("a","idle","p"),agentType:"Codex"},{...agent("b","idle","p"),name:"山田",subtitle:"別の会話"}]],
   [218,[agent("c","idle","p")]],
   [59,[agent("d","working")]],
   [219,[agent("e","idle","d")]],
@@ -514,7 +514,7 @@ await click('[data-agents="58"] [data-more]');
 assert.equal(root.querySelectorAll(".gt-person").length,2);
 assert.match(root.querySelector(".gt-roster").textContent,/経過 不明/);
 assert.match(root.querySelector('[data-member="a"]').textContent,/名前不明.*Codex.* a/);
-assert.match(root.querySelector('[data-member="b"]').textContent,/山田/);
+assert.match(root.querySelector('[data-member="b"]').textContent,/山田\s*別の会話/);
 assert.doesNotMatch(root.querySelector('[data-member="b"]').textContent,/名前不明/);
 await click("[data-close-roster]");
 reader.marks().renderAgentMarks = originalRender;

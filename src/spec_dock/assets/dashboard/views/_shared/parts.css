@@ -140,3 +140,7 @@
 .sd-notes li[data-level="error"] .ds-icon { color: var(--ds-danger); }
 .sd-notes small { color: var(--ds-muted); }
 .sd-card__repo { font-size: 11px; font-weight: 650; color: var(--ds-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* An agent's name and its small text (parts.js agentNameHtml), on every screen: the small text is cut first. */
+.sd-name { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.sd-name > * { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.sd-name > small { flex-shrink: 99999; font-size: .86em; font-weight: 500; color: var(--ds-muted); }

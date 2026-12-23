@@ -61,3 +61,38 @@ def test_the_cross_panels_name_the_kind(tmp_path: Path, names: bool, kind: str) 
     assert all(it["count"] is None and it["countTitle"] is None for it in first["bandItems"])
     assert wtp["panel"]["wt"] == "wt-ax" and wtp["panel"]["agentTexts"] == [kind]
     assert chat["panel"]["agent"] == "a-coord" and chat["panel"]["head"].startswith(f"{kind} · ")
+
+
+def test_the_cross_panels_show_orcas_names_and_follow_a_rename(tmp_path: Path) -> None:
+    """The worktree's panel and the chat's heading show the agent's name with its small text; a rename changes both."""
+
+    def named(name: str) -> dict[str, Any]:
+        return AS.summary(
+            AS.wt(
+                "wt-a", "/w/a", "main", [_a_ag("a-coord") | {"name": name, "subtitle": "Home"}], AS.PROJ["a"], main=True
+            ),
+            AS.wt("wt-ax", "/w/a-x", "topic-x", [_a_ag("x-1", parent="a-coord") | {"name": "a task"}], AS.PROJ["a"]),
+        )
+
+    run = {
+        "name": "x",
+        "orca": {"summary": named("Alpha"), "names": True},
+        "repos": AS.REPOS,
+        "docs": A_DOCS,
+        "range": "next",
+        "steps": [
+            {"tap": '[data-cmd-wt="wt-ax"]'},
+            {"tap": '[data-cmd-agent="a-coord"]'},
+            {"summary": named("Bravo")},
+        ],
+    }
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
+    done = subprocess.run(
+        [_node(), str(AS.HARNESS), str(ASSETS), str(path)], capture_output=True, text=True, timeout=600, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    _, wtp, chat, renamed = json.loads(done.stdout)["runs"]["x"]["shots"]
+    assert wtp["panel"]["agentTexts"] == ["a task"]
+    assert chat["panel"]["head"] == "AlphaHome"
+    assert renamed["panel"]["head"] == "BravoHome"

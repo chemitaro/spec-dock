@@ -391,3 +391,20 @@ def test_agent_frame_names_the_kind_from_the_component(tmp_path: Path) -> None: 
         """,
         tmp_path,
     )
+
+
+@node
+def test_the_name_is_orca_webs_and_the_small_text_is_the_conversation_or_the_place(tmp_path: Path) -> None:
+    run_node(
+        """
+        const n = (agent, beside) => { const got = logic.agentName(agent, beside); return got && [got.main, got.sub, got.text]; };
+        assert.deepEqual(n({name: "Alpha", subtitle: "Home"}, "main"), ["Alpha", "Home", "Alpha（Home）"]); // a bot's home
+        assert.deepEqual(n({name: "Alpha", subtitle: "another chat"}), ["Alpha", "another chat", "Alpha（another chat）"]);
+        assert.deepEqual(n({name: "a task"}, "topic"), ["a task", "topic", "a task（topic）"]);
+        assert.deepEqual(n({name: "a task", subtitle: "a task"}), ["a task", null, "a task"]);
+        assert.deepEqual(n({name: "main"}, "main"), ["main", null, "main"]);
+        // An orca-web without names: each place draws what it drew before.
+        for (const agent of [{}, {name: ""}, {name: null, subtitle: "Home"}, null, undefined]) assert.equal(n(agent, "topic"), null);
+        """,
+        tmp_path,
+    )

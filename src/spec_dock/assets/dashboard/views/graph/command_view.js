@@ -4,8 +4,9 @@
 // screens; these parts take what they draw from their arguments.
 import { esc, ic } from "./marks.js";
 import { bandMarkHtml, bodyHtml, endsHtml, rippleHtml } from "./command_motion.js";
-import { AGENT_SANDBOX, agentFrame, agentTypeLabel } from "../_shared/agents_logic.js";
+import { AGENT_SANDBOX, agentFrame, agentName, agentTypeLabel } from "../_shared/agents_logic.js";
 import { currentTheme } from "../_shared/agents_tab.js";
+import { agentNameHtml } from "../_shared/parts.js";
 import { SHEET_GRAB } from "../_shared/panel.js";
 import { openWorktreeButton } from "../_shared/orca_marks.js";
 import { UNSCOPED } from "./unscoped.js";
@@ -97,7 +98,7 @@ function itemHtml(it) {
   const b = BADGES[it.badge];
   const badge = b ? `<span class="gx-band-badge" data-badge="${esc(it.badge)}" style="width:${it.badgeWidth}px" title="${esc(b.title)}" aria-label="${esc(b.title)}">${esc(b.text)}</span>` : "";
   const agents = it.agents
-    .map((a) => `<button type="button" class="gx-band-agent" style="left:${a.x - it.x - 1}px;top:${a.y - it.y}px" data-cmd-agent="${esc(a.id)}" data-cmd-item="${esc(it.key)}" aria-pressed="false" aria-label="${esc(`${it.label}：${a.id}`)}"><span class="gx-band-slot"></span></button>`)
+    .map((a) => `<button type="button" class="gx-band-agent" style="left:${a.x - it.x - 1}px;top:${a.y - it.y}px" data-cmd-agent="${esc(a.id)}" data-cmd-item="${esc(it.key)}" aria-pressed="false" aria-label="${esc(`${it.label}：${agentName(a.ref)?.text ?? a.id}`)}"><span class="gx-band-slot"></span></button>`)
     .join("");
   return `<div class="${cls}" style="${style}">${lab}${badge}${agents}</div>`;
 }
@@ -260,12 +261,14 @@ export function paintBandMarks(band, model, module, cache) {
     const doc = soloWorktree(hit.it.worktree, hit.a.id);
     try {
       const built = module.buildMarks(doc, { now, max: 1 });
-      const key = JSON.stringify(built ?? null);
+      const name = agentName(hit.a.ref)?.text;
+      const key = JSON.stringify([built ?? null, name]);
       if (cache.get(slot) === key) continue;
       module.renderAgentMarks(slot, doc, { size: "sm", max: 1, now });
       cache.set(slot, key);
       const label = built?.marks?.[0]?.label;
-      button.setAttribute("aria-label", `${hit.it.label}：${typeof label === "string" && label ? label : hit.a.id}`);
+      const words = [name, label].filter((v) => typeof v === "string" && v);
+      button.setAttribute("aria-label", `${hit.it.label}：${words.length ? words.join("、") : hit.a.id}`);
     } catch {
       slot.replaceChildren();
       cache.set(slot, "");
@@ -305,13 +308,25 @@ export function renderAgentPanel(panel, { id, summary, model, orca, hide }) {
   const found = findAgent(summary, id);
   if (!found) return false;
   const theme = currentTheme();
-  if (panel.dataset.cmdAgent === id && panel.dataset.theme === theme && panel.classList.contains("is-open")) return true;
-  hide?.();
   const { agent, worktree } = found;
   const item = model?.band?.items.find((it) => it.agents.some((a) => a.id === id));
   const label = item?.label ?? (typeof worktree.branch === "string" && worktree.branch ? worktree.branch : "ブランチ不明");
   const marks = orca?.marks?.() ?? null;
   const type = agentTypeLabel(marks, agent.agentType, "種類不明");
+  const name = agentName(agent, label);
+  const head = name ? agentNameHtml(name) : `${esc(type)} · ${esc(label)}`;
+  if (panel.dataset.cmdAgent === id && panel.dataset.theme === theme && panel.classList.contains("is-open")) {
+    // A rename changes the heading alone: the chat stays loaded.
+    const slot = panel.querySelector(".pn-cmd-name");
+    if (slot && name && slot.dataset.name !== name.text) {
+      slot.innerHTML = head;
+      slot.dataset.name = name.text;
+      const shown = panel.querySelector("iframe.sd-agent");
+      if (shown) shown.title = `エージェント：${name.text}`;
+    }
+    return true;
+  }
+  hide?.();
   const frame = typeof agent.detail === "string" ? agentFrame(orca?.origin, { detail: agent.detail, agentType: agent.agentType ?? null, branch: worktree.branch ?? null }, theme, marks) : null;
   panel.dataset.st = "unknown";
   delete panel.dataset.cmdWt; // iss-00668: a worktree's panel gives way to the chat
@@ -319,8 +334,8 @@ export function renderAgentPanel(panel, { id, summary, model, orca, hide }) {
   panel.dataset.cmdAgent = id;
   panel.dataset.theme = theme;
   panel.innerHTML =
-    `${SHEET_GRAB}<div class="pn-head"><b><span class="gx-band-slot pn-cmd-mark"></span>${esc(type)} · ${esc(label)}</b><button type="button" class="iconbtn" data-act="close" aria-label="閉じる">${ic("x")}</button></div>` +
-    `<div class="pn-body"${frame ? ' data-tab="agents"' : ""}>${frame ? `<iframe class="sd-agent" src="${esc(frame.src)}" sandbox="${AGENT_SANDBOX}" referrerpolicy="no-referrer" title="${esc(frame.title)}"></iframe>` : `<p class="pn-cmd-none">チャットを開けません。</p>`}</div>`;
+    `${SHEET_GRAB}<div class="pn-head"><b><span class="gx-band-slot pn-cmd-mark"></span>${name ? `<span class="pn-cmd-name" data-name="${esc(name.text)}">${head}</span>` : head}</b><button type="button" class="iconbtn" data-act="close" aria-label="閉じる">${ic("x")}</button></div>` +
+    `<div class="pn-body"${frame ? ' data-tab="agents"' : ""}>${frame ? `<iframe class="sd-agent" src="${esc(frame.src)}" sandbox="${AGENT_SANDBOX}" referrerpolicy="no-referrer" title="${esc(name ? `エージェント：${name.text}` : frame.title)}"></iframe>` : `<p class="pn-cmd-none">チャットを開けません。</p>`}</div>`;
   const slot = panel.querySelector(".pn-cmd-mark");
   const module = orca?.marks?.();
   try {
@@ -356,7 +371,7 @@ export function renderWorktreePanel(panel, { item, orca, embed = false, hide }) 
   const theme = currentTheme();
   const worktreeId = typeof item.worktree?.id === "string" ? item.worktree.id : null;
   const open = !!worktreeId && orca?.status?.() === "ok" && !embed;
-  const sig = JSON.stringify([item.key, item.label, item.badge, item.path, item.worktree?.branch ?? null, refs.map((a) => [a.id, a.agentType ?? null]), item.folded ?? null, open ? worktreeId : null, theme]);
+  const sig = JSON.stringify([item.key, item.label, item.badge, item.path, item.worktree?.branch ?? null, refs.map((a) => [a.id, a.agentType ?? null, agentName(a)?.text ?? null]), item.folded ?? null, open ? worktreeId : null, theme]);
   if (panel.dataset.cmdWt === item.key && panel.dataset.cmdWtSig === sig && panel.classList.contains("is-open")) return true;
   hide?.();
   delete panel.dataset.cmdAgent;
@@ -378,7 +393,8 @@ export function renderWorktreePanel(panel, { item, orca, embed = false, hide }) 
     const agents = refs
       .map((a) => {
         const type = agentTypeLabel(marks, a.agentType, "種類不明");
-        return `<li><button type="button" class="pn-wt-agent" data-wt-agent="${esc(a.id)}"><span class="gx-band-slot"></span>${esc(type)}</button></li>`;
+        const name = agentName(a);
+        return `<li><button type="button" class="pn-wt-agent" data-wt-agent="${esc(a.id)}"><span class="gx-band-slot"></span>${name ? agentNameHtml(name) : esc(type)}</button></li>`;
       })
       .join("");
     panel.innerHTML =
