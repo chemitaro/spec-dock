@@ -324,10 +324,15 @@ def collect(
         )
         warnings.extend(_with_repository(item, repository) for item in classified.warnings)
         warnings.extend(item for item in settings_warnings(reading.settings.layers) if item.details["layer"] != "user")
+        open_scopes = todo_common.open_scope_ids(repository, state_root)
         for stored in classified.valid:
             if matches(stored.record, filters, now):
                 item = list_item(
-                    stored.record, now=now, repository=repository, path=reading.store.relative(stored.path)
+                    stored.record,
+                    now=now,
+                    open_scopes=open_scopes,
+                    repository=repository,
+                    path=reading.store.relative(stored.path),
                 )
                 pool.append((stored.record, item))
     by_record = {id(record): item for record, item in pool}

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from spec_dock.runtime.domain.todo_model import derived, format_time, parse_time
+from spec_dock.runtime.domain.todo_model import LIST_GROUPS, derived, format_time, parse_time
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -40,9 +40,10 @@ def todo_view(
     repository: GithubRepository | None,
     path: str,
     revision: str,
+    open_scopes: set[str] | None = None,
     warnings: Sequence[Diagnostic] = (),
 ) -> dict[str, object]:
-    view = derived(record, now)
+    view = derived(record, now, open_scopes)
     result: dict[str, object] = {
         "revision": revision,
         "todo": dict(record),
@@ -67,13 +68,18 @@ def todo_view(
 
 
 def list_item(
-    record: Mapping[str, object], *, now: datetime, repository: GithubRepository | None, path: str
+    record: Mapping[str, object],
+    *,
+    now: datetime,
+    repository: GithubRepository | None,
+    path: str,
+    open_scopes: set[str] | None = None,
 ) -> dict[str, object]:
     return {
         "ref": todo_ref(repository, str(record.get("id"))),
         "repository": repository.key if repository is not None else None,
         "path": path,
-        "derived": derived(record, now),
+        "derived": derived(record, now, open_scopes),
         "todo": dict(record),
     }
 
@@ -118,7 +124,10 @@ def todo_list_document(
         "mode": mode,
         "filters": dict(filters),
         "repositories": [dict(row) for row in repositories],
-        "items": [dict(item) for item in items],
+        "items": sorted(
+            [dict(item) for item in items],
+            key=lambda item: LIST_GROUPS.index(str(_object(item["derived"])["list_group"])),
+        ),
     }
 
 
@@ -153,7 +162,8 @@ def _marks(view: Mapping[str, object], record: Mapping[str, object]) -> str:
 
 def _line(view: Mapping[str, object], record: Mapping[str, object], ref: object = None) -> str:
     name = ref or record.get("id")
-    return f"{name}  {_marks(view, record)}  {_local(record.get('due'))}  {record.get('title')}"
+    label = str(view.get("display_group")) + ("（旧形式）" if view.get("legacy_checklist") else "")
+    return f"{name}  {label}  {_marks(view, record)}  {_local(record.get('due'))}  {record.get('title')}"
 
 
 def _rows(value: object) -> list[dict[str, Any]]:
@@ -166,6 +176,18 @@ def _object(value: object) -> dict[str, Any]:
 
 def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
     """Short lines for people; JSON carries everything."""
+    if command.startswith("todo summary "):
+        lines: list[str] = []
+        for row in _rows(result.get("summaries")) if "summaries" in result else [dict(result)]:
+            lines.append(
+                f"{row['id']} {row['title']} 残り {row['remaining']}/{row['total']} 期限 {row['due']} {row['purpose']}"
+            )
+            for entry in _rows(row["entries"]):
+                mark = "次 " if entry in _rows(row["next"]) else ""
+                lines.append(
+                    f"  {mark}{entry['number']} {entry['repo']}#{entry['id']} {entry['status']} {entry.get('title', '')}"
+                )
+        return lines or ["(no summaries)"]
     if command == "todo list":
         lines = []
         across = result.get("mode") == "all_repositories"
@@ -191,10 +213,13 @@ def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
             "回収待ち: spec-dock todo list --status answered" + (flags or (" --all-repositories" if across else ""))
         )
         items = _rows(result.get("items"))
-        lines.extend(
-            _line(_object(item.get("derived")), _object(item.get("todo")), item.get("ref") if across else None)
-            for item in items
-        )
+        group = None
+        for item in items:
+            view = _object(item.get("derived"))
+            if group != view["list_group"]:
+                group = view["list_group"]
+                lines.append(str(group))
+            lines.append(_line(view, _object(item.get("todo")), item.get("ref") if across else None))
         if not items:
             lines.append("(no tasks)")
         return lines

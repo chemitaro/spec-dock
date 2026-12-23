@@ -21,6 +21,6 @@
 
 ## Dashboard 向けの読み取り契約
 
-まとめは保存項目と `repo`、`id`、`next`（未完の最小番号の参照配列）、`remaining`、`total`（直接の項目数）、`due`（未完の最短期限、なければ null）、`closed` を返す。各項目の `status` は open、done、cancelled、unknown。読めない参照は unknown として残す。空のまとめは閉じない。
+まとめは保存項目と `repo`、`id`、`next`（未完の最小番号の参照配列）、`remaining`、`total`（直接の項目数）、`due`（未完の最短期限、なければ null）、`closed` を返す。各項目の `status` は open、done、cancelled、unknown。読めない参照は remaining に含めて closed を妨げ、unknown 配列に分ける。next は読める未完項目だけから選び、子のまとめはそのまま示す。子の次のタスクは子で見る。canonical 保存は summaries/ もコミット・push し、復元・競合コピーの対象にする。空のまとめは閉じない。
 
-タスクの `display_group` は「決める」「確認」「作業」。旧形式は `legacy_checklist` で区別する。`list_group` は「今日まで・仕事が止まっている」「今週」「急がない」の順。日本時間で今日までの期限か開いた Scope を止めるものを先頭にし、今日から6日後までを次に置く。
+タスクの derived 内の `display_group` は「決める」「確認」「作業」。旧形式は `legacy_checklist` で区別する。`list_group` は「今日まで・仕事が止まっている」「今週」「急がない」の順。日本時間で今日までの期限か開いた Scope を止めるものを先頭にし、今日から6日後までを次に置く。

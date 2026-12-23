@@ -107,7 +107,21 @@ def is_blocking(record: Mapping[str, object]) -> bool:
     return not _closed(record) and bool(blocks)
 
 
-def derived(record: Mapping[str, object], now: datetime) -> dict[str, object]:
+LIST_GROUPS = ("今日まで・仕事が止まっている", "今週", "急がない")
+
+
+def list_group(record: Mapping[str, object], now: datetime, open_scopes: set[str] | None = None) -> str:
+    zone = timezone(timedelta(hours=9))
+    due = _due(record)
+    days = (due.astimezone(zone).date() - now.astimezone(zone).date()).days if due else 7
+    scopes = record.get("scopes")
+    blocks = scopes.get("blocks", []) if isinstance(scopes, dict) else []
+    if days <= 0 or (is_blocking(record) and bool((open_scopes or set()).intersection(blocks))):
+        return LIST_GROUPS[0]
+    return LIST_GROUPS[1 if days < 7 else 2]
+
+
+def derived(record: Mapping[str, object], now: datetime, open_scopes: set[str] | None = None) -> dict[str, object]:
     """The states readers show next to a record (epic-00547 D-08, D-13)."""
     status = effective_status(record, now)
     due = _due(record)
@@ -116,6 +130,9 @@ def derived(record: Mapping[str, object], now: datetime) -> dict[str, object]:
     remaining = open_subtasks(record)
     return {
         **answer_info(record),
+        "display_group": {"decide": "決める", "check": "確認"}.get(str(record.get("kind")), "作業"),
+        "legacy_checklist": record.get("kind") == "checklist",
+        "list_group": list_group(record, now, open_scopes),
         "effective_status": status,
         "overdue": overdue,
         "due_soon": status == "open" and not overdue and due is not None and due - now <= DUE_SOON,

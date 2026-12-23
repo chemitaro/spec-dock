@@ -117,6 +117,10 @@ LEAF_PATHS: tuple[str, ...] = (
     "todo cancel",
     "todo reopen",
     "todo collect",
+    "todo summary create",
+    "todo summary edit",
+    "todo summary list",
+    "todo summary show",
     "todo check",
     "todo settings",
     "help",
@@ -199,7 +203,7 @@ HELP_EFFECTS: dict[str, str] = {
     "dashboard service status": "Show whether the dashboard service is installed and loaded, whether a server runs, its URL and versions; no changes.",
     "dashboard service uninstall": "Stop and remove the dashboard service, its job file and its log; the periodic sync is untouched.",
     "todo add": "Write one new human task (or a subtask into its task's file) under the catalog's todos/<YYYY-MM>/; nothing goes to GitHub.",
-    "todo list": "List this repository's human tasks from the catalog's todos/, or every registered repository's with --all-repositories (specdock.todo-list/v1); no changes.",
+    "todo list": "Group by due today in JST or blocking an open Scope, the next six days, then the rest. List this repository's human tasks from the catalog's todos/, or every registered repository's with --all-repositories (specdock.todo-list/v1); no changes.",
     "todo show": "Read one human task (by ID here, or by REF owner/name/t-xxxx from the registry) with its subtasks, remaining items and derived states; no changes.",
     "todo update": "Change fields of one human task or a subtask's title in its file, recording the changed field names in history.",
     "todo collect": "Collect the latest pending answer as agent and return the parent to open. A dry run only previews the receipt.",
@@ -207,7 +211,11 @@ HELP_EFFECTS: dict[str, str] = {
     "todo snooze": "Hide one open human task from the default list until a time; its file stays in place.",
     "todo cancel": "Close one human task or subtask as cancelled with a reason; the file stays in place.",
     "todo reopen": "Reopen a closed human task or subtask; the earlier answer stays in history.",
-    "todo check": "Check every file under the catalog's todos/ with the Python rules and, when cue is on PATH, cue vet; no changes.",
+    "todo summary create": "Create task summaries (まとめ). References use NUMBER=ID or NUMBER=github.com/owner/repo#ID. Remove by reference without NUMBER=.",
+    "todo summary edit": "Edit task summaries (まとめ). References use NUMBER=ID or NUMBER=github.com/owner/repo#ID. Remove by reference without NUMBER=.",
+    "todo summary list": "List task summaries (まとめ). References use NUMBER=ID or NUMBER=github.com/owner/repo#ID. Remove by reference without NUMBER=.",
+    "todo summary show": "Show task summaries (まとめ). References use NUMBER=ID or NUMBER=github.com/owner/repo#ID. Remove by reference without NUMBER=.",
+    "todo check": "Check summaries, membership and nesting across registered catalogs. Check every file under the catalog's todos/ with the Python rules and, when cue is on PATH, cue vet; no changes.",
     "todo settings": "Show the effective human-task settings and the layer each comes from (default, user, repository); no changes.",
     "help": "Print command help; no changes.",
     "completion": "Print shell completion without changing shell configuration.",
@@ -452,6 +460,25 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("--by", choices=("agent", "human")),
         _arg("--role"),
     ),
+    "todo summary create": (
+        _required("--title"),
+        _required("--purpose"),
+        _arg("--entry", action="append"),
+        _arg("--by", choices=("agent", "human")),
+        _arg("--role"),
+    ),
+    "todo summary edit": (
+        _arg("id"),
+        _arg("--title"),
+        _arg("--purpose"),
+        _arg("--add", action="append"),
+        _arg("--remove", action="append"),
+        _arg("--move", action="append"),
+        _arg("--by", choices=("agent", "human")),
+        _arg("--role"),
+    ),
+    "todo summary list": (),
+    "todo summary show": (_arg("id"),),
     "todo check": (),
     "todo settings": (),
     "help": (_arg("help_path", nargs="*"),),
@@ -505,6 +532,8 @@ MUTATING_LEAF_PATHS = frozenset({
     "installation init",
     "installation update",
     "installation uninstall",
+    "todo summary create",
+    "todo summary edit",
     "todo add",
     "todo update",
     "todo done",
@@ -625,7 +654,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "dashboard service install": "No project is required. macOS (launchd) or Linux with a working systemd user manager; elsewhere DASHBOARD_SERVICE_UNSUPPORTED (exit 3) points to `spec-dock dashboard serve`. --port N is 1-65535 (default 47800). A launchctl/systemctl failure stops with DASHBOARD_SERVICE_FAILED (exit 3). Run it again to change --port or --tailscale. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
     "dashboard service status": "No project is required; on a PC without a service manager it reports supported=false.",
     "dashboard service uninstall": "No project is required; nothing installed is a success with removed=false. On macOS, managing a job requires the account HOME, its regular LaunchAgents plist and the default or already recorded state root (LAUNCHD_CONTEXT_MISMATCH, exit 3).",
-    "todo add": "A schema-4 checkout whose catalog is linked (CANONICAL_NOT_LINKED otherwise). A person (--by human) can create a plain todo with just --title. An agent (--by agent) also needs --role, --kind, --body or --body-file, --reply-to and --effort. For --kind decide, both humans and agents must give a non-blank body, at least two --option KEY=TEXT with distinct keys and --recommend KEY --reason TEXT with a listed key and non-blank reason (TODO_INVALID, exit 2, lists details.missing). --due takes 30m, 4h, 2d (up to 30d), YYYY-MM-DD or ISO 8601 with a zone; without it the default_due setting applies. --parent ID adds a subtask (only --title; a subtask's subtask stops with TODO_NESTING_TOO_DEEP); --item TITLE needs --kind checklist. A Scope ID not in the saved snapshot warns TODO_SCOPE_UNKNOWN; going over a limit warns TODO_LIMIT_EXCEEDED and still writes.",
+    "todo add": "A schema-4 checkout whose catalog is linked (CANONICAL_NOT_LINKED otherwise). A person (--by human) can create a plain todo with just --title. An agent (--by agent) also needs --role, --kind, --body or --body-file, --reply-to and --effort. For --kind decide, both humans and agents must give a non-blank body, at least two --option KEY=TEXT with distinct keys and --recommend KEY --reason TEXT with a listed key and non-blank reason (TODO_INVALID, exit 2, lists details.missing). --due takes 30m, 4h, 2d (up to 30d), YYYY-MM-DD or ISO 8601 with a zone; without it the default_due setting applies. --parent ID adds a subtask (only --title; a subtask's subtask stops with TODO_NESTING_TOO_DEEP); checklist is retired. Use todo summary create or :::steps. A Scope ID not in the saved snapshot warns TODO_SCOPE_UNKNOWN; going over a limit warns TODO_LIMIT_EXCEEDED and still writes.",
     "todo list": "A schema-4 checkout whose catalog is linked, except with --all-repositories or --repository REPOSITORY (repeatable; implies --all-repositories), which read every catalog of this PC's registry without a checkout: a catalog that cannot be read is a row with status unreadable (TODO_REPOSITORY_UNREADABLE), a second clone a row with status duplicate (TODO_REPOSITORY_DUPLICATE), an unregistered --repository warns TODO_REPOSITORY_UNKNOWN, an unreadable registry stops with TODO_REGISTRY_UNREADABLE (exit 3) and a malformed REPOSITORY with TODO_REPOSITORY_INVALID (exit 2). --status open (the default) hides pending answers and snoozed tasks until their time; --status answered finds answers awaiting collection; --scope ID matches related or blocking Scopes. Broken records and conflict copies are warnings (TODO_RECORD_INVALID, TODO_CONFLICT_COPY) and never stop the list.",
     "todo show": "A schema-4 checkout whose catalog is linked; ID is t-xxxx or a subtask t-xxxx.N (its task is shown). REF (owner/name/t-xxxx or github.com/owner/name/t-xxxx) needs no checkout and reads the registry's catalog of that repository: TODO_REPOSITORY_UNKNOWN, TODO_REPOSITORY_UNREADABLE and TODO_REGISTRY_UNREADABLE exit 3, TODO_REPOSITORY_INVALID exits 2. TODO_NOT_FOUND, TODO_ID_AMBIGUOUS and TODO_RECORD_INVALID exit 3.",
     "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Changing --kind alone keeps both options and recommendation. --clear-options removes both options and recommendation. --clear-recommendation removes only the recommendation and its reason. Neither can leave a decide task or invalidate a recorded choice. A pending answer blocks updates. After an answer is collected, options and recommendation cannot change. Example: spec-dock todo update ID --kind check --clear-options --by agent. Title or due changes alone do not trigger this check. For a task or subtask, --note alone adds one history entry. An update without --note or field changes returns unchanged. --dry-run previews the update without saving.",
@@ -634,6 +663,10 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "todo snooze": "A schema-4 checkout whose catalog is linked; only an open or snoozed task, never a subtask. --until takes the same forms as --due and must be in the future.",
     "todo cancel": "A schema-4 checkout whose catalog is linked; --reason is required. After collection give the latest --expect-collection UUID. Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks.",
     "todo reopen": "A schema-4 checkout whose catalog is linked; only a done or cancelled task or subtask. A subtask of a closed task stops with TODO_PARENT_CLOSED.",
+    "todo summary create": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",
+    "todo summary edit": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",
+    "todo summary list": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",
+    "todo summary show": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",
     "todo check": "A schema-4 checkout whose catalog is linked. cue v0.17.1 or later on PATH adds cue vet; without it the warning TODO_CUE_SKIPPED says so and the Python check alone decides. For each valid open or snoozed parent, TODO_CONTENT_MISSING warns of a missing body or, for decide, fewer than two options or no recommendation. Warnings alone exit 0. Any error exits 7 with TODO_CHECK_FAILED.",
     "todo settings": "No checkout is required. Inside a schema-4 checkout the link must be correct (CANONICAL_NOT_LINKED) and todos/settings.json is read; outside one the repository layer is not_applicable. The user layer is $XDG_CONFIG_HOME/spec-dock/config.json (or ~/.config/spec-dock/config.json); SpecDock never creates it.",
     "help": "No project is required.",
@@ -673,7 +706,7 @@ _READS_BY_ROOT = {
     "installation": "Installed package inventory and the selected worktree's declaration and static file snapshots.",
     "canonical": "This clone's canonical catalog and checkout links, or one commit tree, as each command states.",
     "dashboard": "The repository's structure snapshot, the dashboard hidden marks, the dashboard settings (the user settings file and each registered catalog's dashboard.json), the server location record (only whether its pid is alive) and, for summary, the catalog registry and the catalog's todos/ records.",
-    "todo": "The catalog's todos/ records and todos/settings.json, the user settings file, the origin remote, the saved structure snapshot, the dashboard hidden marks and settings (the user settings file and the catalogs' dashboard.json) and, for list --all-repositories/--repository and show REF, the catalog registry and every registered catalog's todos/.",
+    "todo": "The catalog's summaries/ and registered references for summaries and check, todos/ records and todos/settings.json, the user settings file, the origin remote, the saved structure snapshot, the dashboard hidden marks and settings (the user settings file and the catalogs' dashboard.json) and, for list --all-repositories/--repository and show REF, the catalog registry and every registered catalog's todos/.",
 }
 
 _DOES_NOT_BY_ROOT = {
@@ -706,7 +739,7 @@ _JSON_DATA_BY_ROOT = {
     "workspace": "Current observations, validity and findings.",
     "installation": "target, package_version, created_paths, changed_paths, retired_paths, backup_path and preservation checks.",
     "canonical": "The command's catalog, link, sync or check observations.",
-    "todo": "kind=todo. One task: todo (specdock.todo/v1 record), derived (effective_status, overdue, due_soon, blocking, parent_closable, open_subtasks, subtask_counts, answer_state, answer_index, collection_id), ref, repository, path, warnings_detail, revision. list: specdock.todo-list/v1 (schema, generated_at, mode, filters, repositories, items). check: valid, checked_files, errors (code, file, field, message, source), warnings, cue. settings: values {key: {value, source}}, layers.",
+    "todo": "kind=todo. summary: id, repo, title, purpose, entries, next, unknown, remaining, total, due, closed. summary list: summaries. One task: todo (specdock.todo/v1 record), derived (display_group, legacy_checklist, list_group, effective_status, overdue, due_soon, blocking, parent_closable, open_subtasks, subtask_counts, answer_state, answer_index, collection_id), ref, repository, path, warnings_detail, revision. list: specdock.todo-list/v1 (schema, generated_at, mode, filters, repositories, items). check: valid, checked_files, errors (code, file, field, message, source), warnings, cue. settings: values {key: {value, source}}, layers.",
     "dashboard": "result is the specdock.dashboard-summary/v1 document: schema, repository, fetched_at, stale, counts, completion_ratio, awaiting_merge, in_progress, ready, blocked, cleanup, anomaly_count, pull_requests, paths, hidden, server, todos {status, open, blocking, overdue, problem}.",
 }
 
@@ -848,6 +881,8 @@ def _help_spec(leaf: str) -> HelpSpec:
         target = "This checkout's catalog todos/, or with --all-repositories/--repository every catalog of the registry in the state root."
     elif leaf == "todo show":
         target = "One task by ID in this checkout's catalog todos/, or by REF in that repository's registered catalog."
+    elif leaf.startswith("todo summary "):
+        target = "This checkout’s catalog summaries/s-xxxx.json. Resolve references across registered catalogs."
     elif leaf.startswith("todo "):
         target = "This checkout's catalog todos/ (one task by ID where the usage line has ID)."
     elif "target" in arguments:

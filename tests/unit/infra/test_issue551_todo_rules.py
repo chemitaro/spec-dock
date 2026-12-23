@@ -40,9 +40,9 @@ def test_skill_section_has_the_registration_rules() -> None:
         assert word in section, word
 
 
-def test_skill_section_has_the_checklist_rules() -> None:
+def test_skill_section_has_summary_rules() -> None:
     section = _skill_section()
-    for word in ("--kind checklist", "--item", "todo show <親>", "サブタスク", "1回の会話で終わる"):
+    for word in ("todo summary create", ":::steps", "todo show <親>", "サブタスク", "まとめ"):
         assert word in section, word
 
 

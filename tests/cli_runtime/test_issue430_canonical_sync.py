@@ -1177,3 +1177,25 @@ def test_canonical_sync_keeps_catalog_error_and_displays_cycle_details(
     assert main(["--project", str(pair.a), "canonical", "sync"]) == 3
     output = pair.capsys.readouterr()
     assert "CANONICAL_STATE_UNREADABLE" in output.err and output.out.count("finding [DEPENDENCY_CYCLE]") == 2
+
+
+def test_summary_save_restore_and_conflict(pair: SyncPair) -> None:
+    path = "summaries/s-1234.json"
+    pair.write(pair.a, path, '{"title":"base","purpose":"read","entries":[]}\n')
+    pair.advance(31)
+    assert catalog_result(pair.sync(pair.a)[1])["pushed"]
+    pair.sync(pair.b)
+    assert (pair.specs(pair.b) / path).read_text().strip() == pair.remote_file(path)
+    from spec_dock.runtime.application.todo_aggregate import read_catalog
+
+    code, result = pair.run(pair.b, "todo", "list")
+    assert code == 0 and not result["warnings"] and not result["data"]["result"]["items"]
+    reading = read_catalog(pair.catalog(pair.b), str(pair.b), user_layer=None)
+    assert reading.classified and not reading.classified.warnings and not reading.classified.valid
+    for checkout, title in ((pair.a, "a"), (pair.b, "b")):
+        pair.write(checkout, path, '{"title":"' + title + '","purpose":"read","entries":[]}\n')
+    pair.advance(31)
+    pair.sync(pair.a)
+    item = catalog_result(pair.sync(pair.b)[1])
+    assert item["pushed"] and item["conflicts"][0]["path"] == path
+    assert pair.remote_file(item["conflicts"][0]["copy"]) == '{"title":"b","purpose":"read","entries":[]}'

@@ -74,6 +74,7 @@ from spec_dock.runtime.application.todo_commands import (
 )
 from spec_dock.runtime.application.todo_list import list_todos, show_todo
 from spec_dock.runtime.application.todo_settings import show_settings
+from spec_dock.runtime.application.todo_summary import summary_command
 from spec_dock.runtime.cli.catalog import MUTATING_LEAF_PATHS
 from spec_dock.runtime.commands.pr import run_pr
 from spec_dock.runtime.presentation.envelope import OperationResult
@@ -152,6 +153,9 @@ CANONICAL_HANDLERS: dict[str, CanonicalHandler] = {
     "todo snooze": snooze_todo,
     "todo cancel": cancel_todo,
     "todo reopen": reopen_todo,
+    **dict.fromkeys(
+        ("todo summary create", "todo summary edit", "todo summary list", "todo summary show"), summary_command
+    ),
     "todo check": check_todos,
 }
 
