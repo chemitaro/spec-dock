@@ -39,9 +39,21 @@ export function withEmbed(path, embed) {
   return url.pathname + url.search + url.hash;
 }
 
+// The one-repository links of earlier versions open the shared screens at that repository.
+const SHARED = { graph: "/graph", todos: "/todos" };
+export function oldLink({ repository, view, scope, todo, params, embed }) {
+  if (!repository || scope || todo || !SHARED[view]) return null;
+  const query = new URLSearchParams(params);
+  if (view !== "todos") query.set("at", repository);
+  const text = query.toString();
+  return { repository, path: withEmbed(SHARED[view] + (text ? `?${text}` : ""), embed) };
+}
+export const atPath = (repository, focus) =>
+  `/graph?at=${encodeURIComponent(repository)}${focus ? `&focus=${encodeURIComponent(focus)}` : ""}`;
+
 export const repositoryPath = (repository, view = "graph") => (view === "graph" ? `/r/${repository}/` : `/r/${repository}/${view}`);
 export const scopePath = (repository, scopeId) => `/r/${repository}/scopes/${scopeId}`;
 export const allGraphPath = "/graph";
 export const settingsPath = "/settings"; // iss-00821: never embedded
-export const todosPath = (repository) => (repository ? `/r/${repository}/todos` : "/todos");
+export const todosPath = "/todos";
 export const todoPath = (repository, todoId) => `/r/${repository}/todos/${encodeURIComponent(todoId)}`;

@@ -22,6 +22,7 @@ from spec_dock.runtime.application.todo_aggregate import (
     select_catalogs,
 )
 from spec_dock.runtime.application.todo_list import show_from_store
+from spec_dock.runtime.application.todo_summary import Summaries
 from spec_dock.runtime.domain.canonical_sync_state import SyncRegistry
 from spec_dock.runtime.domain.todo_model import Filters, derived, order, scope_marks, tally
 from spec_dock.runtime.domain.todo_record import CLOSED, STATUSES, normalize_id
@@ -64,7 +65,13 @@ def files_signature(catalog: Path) -> tuple[object, ...]:
             months = [(entry.name, _signature(entry)) for entry in sorted(root.iterdir()) if entry.is_dir()]
     except OSError:
         months = [("?", None)]
-    return (_signature(catalog), _signature(root), tuple(months), _signature(root / "settings.json"))
+    return (
+        _signature(catalog),
+        _signature(root),
+        tuple(months),
+        _signature(root / "settings.json"),
+        _signature(catalog / "summaries"),
+    )
 
 
 def parse_status(value: str | None) -> str:
@@ -256,7 +263,29 @@ class DashboardTodos:
         )
 
     def list_document(self, sites: Sequence[SiteRepository], status: str) -> dict[str, object]:
-        return self._document(sites, status, "all_repositories")
+        return {
+            **self._document(sites, status, "all_repositories"),
+            "summaries": self.summaries({site.key for site in sites}),
+        }
+
+    def summaries(self, shown: set[str]) -> list[dict[str, object]]:
+        """The shown repositories' ordered groups of tasks (docs/todo-summary.md). Their entries are resolved across
+        every registered catalog; an entry of a repository that is not shown keeps its state without its title."""
+        index = Summaries()
+        for row in select_catalogs(SyncRegistry(None, tuple(self._entries()))):
+            if row.repository is not None and row.chosen is None:
+                index.scan(
+                    row.repository.key,
+                    row.catalog,
+                    row.entry.main_checkout,
+                    read=self.read(row.catalog, row.entry.main_checkout),
+                )
+        views = [index.view(key) for key in index.rows if key[0] in shown]
+        for view in views:
+            for entry in view["entries"]:
+                if entry["repo"] not in shown:
+                    entry.pop("title", None)
+        return views
 
     def repository_document(self, site: SiteRepository, status: str) -> dict[str, object]:
         return self._document([site], status, "repository")
@@ -311,7 +340,10 @@ class DashboardTodos:
             states = tuple(
                 (
                     item.record.get("id"),
-                    *(derived(item.record, now)[key] for key in ("effective_status", "overdue", "due_soon")),
+                    *(
+                        derived(item.record, now)[key]
+                        for key in ("effective_status", "overdue", "due_soon", "list_group")
+                    ),
                 )
                 for item in (read.classified.valid if read.classified is not None else ())
             )

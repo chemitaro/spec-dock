@@ -269,6 +269,8 @@ def _runs() -> list[dict[str, Any]]:
     runs.extend([
         {"name": "large", **large, "worker": True, "steps": [{"answer": {}}, {"act": "fit"}]},
         {"name": "large-sync", **large, "steps": []},
+        {"name": "large-back", **large, "worker": True, "steps": [{"answer": {}}, {"remount": True}]},
+        {"name": "large-left", **large, "worker": True, "steps": [{"remount": True}, {"answer": {}}]},
         {"name": "large-failure", **large, "worker": True, "steps": [{"answer": {"mode": "fail"}}]},
     ])
     return runs
@@ -999,3 +1001,17 @@ def test_large_initial_layout_falls_back_once_on_worker_failure(runs: dict[str, 
     assert done["posts"] == done["audit"]["routes"] == 1
     assert done["audit"]["busy"] is False
     assert _layout(done) == _layout(runs["large-sync"][0])
+
+
+def test_coming_back_reuses_the_finished_routes(runs: dict[str, Any]) -> None:
+    _, done, back = runs["large-back"]
+    assert back["posts"] == done["posts"] == 1
+    assert back["audit"]["routes"] == 0 and back["audit"]["busy"] is False
+    assert _layout(back) == _layout(done)
+
+
+def test_leaving_cancels_the_worker_and_coming_back_routes_again(runs: dict[str, Any]) -> None:
+    initial, back, done = runs["large-left"]
+    assert initial["audit"]["busy"] is True and back["audit"]["busy"] is True
+    assert back["posts"] == 2
+    assert done["audit"]["busy"] is False and _layout(done) == _layout(runs["large-sync"][0])

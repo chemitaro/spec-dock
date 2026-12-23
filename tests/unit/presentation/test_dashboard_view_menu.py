@@ -271,7 +271,7 @@ def test_the_cross_repository_menu_holds_only_the_ranges(allgraph: dict[str, Any
 
 
 def test_the_cross_repository_menu_keys_pick_and_close(allgraph: dict[str, Any]) -> None:
-    """R-04, R-05: the keys go round; Esc gives the focus back; a pick changes the range, saves it and closes."""
+    """R-04, R-05: the keys go round; Esc gives the focus back; a pick changes the range and closes."""
     assert [s["active"] for s in allgraph["keys"][1:]] == [
         "item:range:next",
         "item:range:all",
@@ -281,7 +281,7 @@ def test_the_cross_repository_menu_keys_pick_and_close(allgraph: dict[str, Any])
     ]
     picked = allgraph["pick"][-1]
     assert picked["expanded"] == "false" and picked["active"] == "tool:view"
-    assert json.loads(picked["saved"]["specdock.allgraph.v1"]) == {"range": "all"}
+    assert picked["saved"]["specdock.range.v1"] == "now"  # "all" is never stored
     assert re.findall(r'data-act="range" data-range="(\w+)" aria-pressed="true"', picked["tools"]) == ["all"]
     assert allgraph["outside"][-1]["expanded"] == "false"
 

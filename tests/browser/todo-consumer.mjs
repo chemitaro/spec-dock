@@ -7,7 +7,8 @@ export async function exercise(data, api) {
   await viewport(width);
   if (group) {
     const card = `document.querySelector('a.td-card[href$="${path}/${id}"]')`;
-    for (const route of ["/todos", path]) {
+    {
+      const route = "/todos";
       await go(route);
       await until("document.querySelector('.td-counts')");
       if (group === "closed") {
@@ -53,12 +54,12 @@ export async function exercise(data, api) {
     assert.equal(await evaluate("document.querySelectorAll('.td-receipt').length"),data.receipts);
     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-answers p'),p=>p.textContent)"), notes);
     assert.equal(await evaluate("document.querySelector('.td-answer label')?.textContent ?? null"),
-      {blocking:"回答",pending:"訂正",collected:"追記",closed:null}[group]);
+      {today:"回答",pending:"訂正",collected:"追記",closed:null}[group]);
   }
   if (mode === "decision" || mode === "broken") {
     await until("document.querySelectorAll('figure[data-status]').length===2",true);
     assert(await inside(`(()=>{
-      const diagrams=[...document.querySelectorAll('figure svg')];
+      const diagrams=[...document.querySelectorAll('.ds-diagram svg')];
       return diagrams.length===${mode==="broken"?1:2} && diagrams.every(svg=>
         svg.getBoundingClientRect().width>0 && svg.getBoundingClientRect().height>0 &&
         [...svg.querySelectorAll("text")].some(t=>t.getBBox().height>0 && getComputedStyle(t).fill!=="none") &&

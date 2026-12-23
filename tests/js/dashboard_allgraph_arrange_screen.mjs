@@ -106,7 +106,9 @@ Element.prototype.focus = function focus() {
   globalThis.document.activeElement = this;
 };
 
+const { sharedState } = await import("./shared_state.mjs");
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const reset = await sharedState(assets);
 const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
 
 // iss-00693: the fake module Worker (route_pool.js makes it with new Worker(url, {type: "module"}))
@@ -313,6 +315,7 @@ for (const r of request.runs || []) {
     delete globalThis.cancelIdleCallback;
   }
   page.store.clear();
+  reset(run.repos);
   globalThis.innerWidth = room.width;
   globalThis.document.activeElement = null;
   const root = new Element("main");

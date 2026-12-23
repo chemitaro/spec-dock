@@ -660,7 +660,8 @@ try {
     await until("document.querySelector('[data-code=todos-unreadable]') && document.querySelector('[data-code=todos-invalid]')");
     assert.equal(await evaluate("document.querySelector('.td-counts b').innerText"), "2");
     assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-card'), a=>a.dataset.id)"), ["t-0001", "t-0002"]);
-    await go("/todos?repo=github.com%2Fexample%2Fsecond");
+    await evaluate("document.querySelector('#repo-filter').click(); document.querySelector('#repo-choices [data-only$=second]').click()");
+    await until("document.querySelector('#repo-filter').innerText.includes('1 / 2')");
     await until("document.querySelector('[data-code=todos-unreadable]')");
     assert(!await evaluate("!!document.querySelector('.td-counts,.td-turn,.td-card')"));
   }
@@ -683,14 +684,14 @@ try {
     await until("document.querySelectorAll('a.td-card').length===2");
     await click(".td-card");
     await arrived("最初");
-    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), "/todos?tag=nav&kind=todo");
+    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), "/todos?tag=nav&kind=work");
     await destination(".td-next", second+"/t-0001");
     await capture("next-390");
     await click(".td-next");
     await arrived("次の同じID");
     await evaluate("history.back()");
     await arrived("最初");
-    await destination(".sd-back", "/todos?tag=nav&kind=todo");
+    await destination(".sd-back", "/todos?tag=nav&kind=work");
     await destination(".td-next", second+"/t-0001");
     await click(".td-next");
     await arrived("次の同じID");
@@ -699,17 +700,19 @@ try {
     await arrived("最初");
     await click(".sd-back");
     await until("location.pathname==='/todos' && document.querySelectorAll('.td-card').length===2");
-    await go("/todos?repo=github.com%2Fexample%2Frepo&tag=nav&kind=todo&closed=1");
+    await click("#repo-filter");
+    await click("#repo-choices [data-only$='/repo']");
+    await go("/todos?tag=nav&kind=work&closed=1");
     await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
     await click(".td-card");
     await arrived("最初");
-    await destination(".sd-back", "/todos?repo=github.com%2Fexample%2Frepo&tag=nav&kind=todo&closed=1");
+    await destination(".sd-back", "/todos?tag=nav&kind=work&closed=1");
     assert.equal(await evaluate("history.state"), null);
-    await go(path+"?tag=single");
+    await go("/todos?tag=single");
     await until("document.querySelector('.td-card')");
     await click(".td-card");
     await arrived("別タグ");
-    await destination(".sd-back", path+"?tag=single");
+    await destination(".sd-back", "/todos?tag=single");
     await until("performance.getEntriesByType('resource').filter(e=>e.name.endsWith('/todos?status=all')).length>=2");
     assert(!await evaluate("!!document.querySelector('.td-next')"));
     await evaluate("document.querySelector('.sd-back').click()");
@@ -718,29 +721,29 @@ try {
     await until("document.querySelectorAll('.td-card').length===2");
     await evaluate("history.go(-2)");
     await arrived("別タグ");
-    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), path+"?tag=single");
-    await go(path+"?tag=nav");
+    assert.equal(await evaluate("document.querySelector('.sd-back').getAttribute('href')"), "/todos?tag=single");
+    await go("/todos?tag=nav");
     await until("document.querySelector('.td-card')");
     await click(".td-card");
     await arrived("最初");
-    await destination(".sd-back", path+"?tag=nav");
+    await destination(".sd-back", "/todos?tag=nav");
     await click(".sd-back");
     await until("document.querySelector('.td-tags [aria-pressed=true]')");
     await click(".td-tags [aria-pressed=true]");
     await until("document.querySelectorAll('.td-card').length===2");
     await click("[data-id=t-0001]");
     await arrived("最初");
-    await destination(".sd-back", path);
+    await destination(".sd-back", "/todos");
     await destination(".td-next", path+"/t-0002");
     await evaluate("history.go(-3)");
-    await destination(".sd-back", path+"?tag=nav");
+    await destination(".sd-back", "/todos?tag=nav");
     await until("!document.querySelector('.td-next')");
     await go(path+"/T-0001");
     await arrived("最初");
     await until("document.querySelector('.td-next')");
     assert.equal(await evaluate("document.querySelector('.td-next').getAttribute('href')"), path+"/t-0002");
     await go(path+"/t-0001?embed=1");
-    await destination(".sd-back", path+"?embed=1");
+    await destination(".sd-back", "/todos?embed=1");
     assert(await evaluate("!document.querySelector('textarea,.td-dock') && document.querySelector('.td-answer a').search===''"));
     await destination(".td-next", path+"/t-0002?embed=1");
     await send("Page.addScriptToEvaluateOnNewDocument", {source: `
@@ -750,7 +753,7 @@ try {
     `});
     await go(path+"/t-0001");
     await arrived("最初");
-    await destination(".sd-back", path);
+    await destination(".sd-back", "/todos");
     await destination(".td-next", path+"/t-0002");
     assert(await evaluate(`(async()=>{
       const jobs=[], native=fetch;
@@ -776,7 +779,7 @@ try {
       if (!link()?.href.endsWith("/t-0006")) throw Error("slow response discarded: "+link()?.href);
       refresh(); await finish(6,["t-0005"]);
       for (const row of [{status:"unreadable"}, {invalid_files:["bad"]}, {conflict_copies:["copy"]}]) {
-        refresh(); await finish(jobs.length-1,["t-0005"],[row]);
+        refresh(); await finish(jobs.length-1,["t-0005"],[{repository:"github.com/example/repo",...row}]);
         if (link()) throw Error("partial response left a next link");
         refresh(); await finish(jobs.length-1,["t-0005"]);
         if (!link()) throw Error("next link did not recover");
@@ -788,6 +791,7 @@ try {
       for (const revision of [101, 102, 103]) {
         view.render(document.querySelector("#view"), {
           repository: "github.com/example/repo", data: {revision},
+          projection: {keys: new Set(["github.com/example/repo"]), all: []},
           route: {todo: "t-0001", path: location.pathname, params: new URLSearchParams()},
           href: path => path,
         });
@@ -802,7 +806,7 @@ try {
   if (scenario === "turns") {
     for (const width of [1440, 390]) {
       await viewport(width);
-      await go(width === 390 ? path : "/todos");
+      await go("/todos");
       await until("document.querySelector('.td-card')");
       assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.td-counts b'),e=>e.innerText)"), ["6","2","4","3"]);
       assert(await evaluate(`(()=>{
@@ -821,7 +825,7 @@ try {
       await evaluate("document.querySelector('.td-tags a').click()");
       await until("document.querySelectorAll('.td-card').length===1 && document.querySelector('.td-counts b').innerText==='1'");
     }
-    await go(path+"?closed=1");
+    await go("/todos?closed=1");
     await until("document.querySelector('[data-id=t-0011]')");
     for (const id of ["t-0010","t-0011"]) {
       const text = await evaluate(`document.querySelector('[data-id=${id}]').innerText`);
@@ -831,13 +835,11 @@ try {
     }
     assert(!requests.some(([,url])=>url.includes("/todos/t-")));
     assert(requests.some(([,url])=>url.endsWith("/api/v1/todos?status=all")));
-    assert(requests.some(([,url])=>url.endsWith(path+"?status=all")));
   }
   if (scenario === "old") {
-    for (const url of ["/todos", path]) {
-      const width = url === path ? 390 : 1440;
+    for (const width of [1440, 390]) {
       await viewport(width);
-      await go(url);
+      await go("/todos");
       await until(`document.querySelector('.td-card')?.innerText.includes('未回答')`);
       await evaluate("document.querySelector('.td-card').click()");
       await until("document.querySelector('h1')?.textContent==='<b>題だけ'");
@@ -849,13 +851,13 @@ try {
       assert(await evaluate("document.querySelector('.td-reading').innerText==='この問いには本文・選択肢・推奨がありません。'"));
       await capture("detail-old-" + width);
     }
-    await go(path + "?closed=1");
+    await go("/todos?closed=1");
     await until("document.querySelector('[data-id=t-0002]')?.innerText.includes('完了')");
   }
   if (scenario === "old") {
     await go("/todo-body");
     assert.equal(await evaluate("document.querySelector('main').textContent"), "");
-    await go(path);
+    await go("/todos");
     await until("document.querySelector('.td-card')");
     assert(
       await evaluate(`(async()=>{
@@ -864,7 +866,7 @@ try {
       const jobs=[];
       const native=fetch;
       window.fetch=url=>url.includes("/todos/t-")?new Promise(resolve=>jobs.push(resolve)):native(url);
-      const show=(repository,revision)=>view.render(root,{repository,data:{revision},route:{params:new URLSearchParams(),todo:"t-0001",path:"/todos"},href:x=>x});
+      const show=(repository,revision)=>view.render(root,{repository,projection:{keys:new Set([repository]),all:[]},data:{revision},route:{params:new URLSearchParams(),todo:"t-0001",path:"/todos"},href:x=>x});
       const finish=async(i,body)=>{
         jobs[i]({ok:true,json:async()=>({todo:{title:body,id:"t-0001",status:"open",body}})});
         // Drain the mocked fetch/json promise chain before the next revision.
@@ -949,7 +951,7 @@ try {
     await until("document.querySelector('main')?.textContent.includes('末尾')", true);
     assert.equal(await evaluate("document.querySelector('main>ol:nth-of-type(2)').start", frame), 2);
     assert.equal(
-      await evaluate("document.querySelector('main>pre').textContent.trim()", frame),
+      await evaluate("document.querySelector('.ds-code pre').textContent.trim()", frame),
       "---\ntitle: 前付け\n---"
     );
     const expected = {
@@ -990,6 +992,41 @@ try {
       )
     );
     assert(await evaluate(`document.querySelector("summary").click(),!document.querySelector("details").open`, frame));
+  }
+  // Each code block of a task has its own frame, language name and button; the button copies that block alone.
+  if (scenario === "code") {
+    await go(path + "/t-0001");
+    await until("document.querySelectorAll('.ds-code').length===" + data.length, true);
+    const blocks = await evaluate(
+      `(()=>{
+        window.copied=[];
+        Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{window.copied.push(text)}}});
+        return [...document.querySelectorAll(".ds-code")].map(box=>{
+          const pre=box.querySelector("pre"),style=getComputedStyle(pre),frame=getComputedStyle(box);
+          box.querySelector(".ds-code__copy").click();
+          return {language:box.querySelector(".ds-code__lang").textContent,shown:pre.textContent.trimEnd(),
+            framed:frame.borderTopStyle==="solid"&&parseFloat(frame.borderTopWidth)>0,
+            filled:[style,frame].some(s=>s.backgroundColor!=="rgba(0, 0, 0, 0)")};
+        });
+      })()`,
+      frame
+    );
+    await until(`document.querySelectorAll(".ds-code__copy[data-copied=true]").length===${data.length}`, true);
+    assert.deepEqual(await evaluate("window.copied", frame), data.map(([, text]) => text));
+    assert.deepEqual(blocks.map((block) => block.language), data.map(([language]) => language));
+    assert.ok(blocks.every((block) => block.framed && block.filled), JSON.stringify(blocks));
+    // Without the clipboard API (plain http on another machine) the button still copies through the selection.
+    assert.ok(await evaluate(
+      `(async()=>{
+        Object.defineProperty(navigator,"clipboard",{configurable:true,value:undefined});
+        let picked=null;
+        document.execCommand=()=>{picked=document.activeElement.value;return true};
+        document.querySelector(".ds-code__copy").click();
+        await new Promise(done=>setTimeout(done));
+        return picked===${JSON.stringify(data[0][1])}&&!document.querySelector("body>textarea");
+      })()`,
+      frame
+    ));
   }
   if (scenario === "decision") {
     for (const numbered of [false, true]) {
@@ -1148,7 +1185,7 @@ try {
     await go(path + "/t-0001");
     await until("document.querySelectorAll('figure[data-status=failed] details[open]').length===" + data.length, true);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll("figure details pre")].map(p=>p.textContent.trimEnd())`, frame), data);
-    assert(await evaluate(`!document.querySelector("figure svg") && [...document.querySelectorAll("figure")].every(
+    assert(await evaluate(`!document.querySelector(".ds-diagram svg") && [...document.querySelectorAll("figure")].every(
       f=>f.innerText.includes("禁止された参照または命令"))`, frame));
   }
   if (scenario === "filter") {
@@ -1183,7 +1220,7 @@ try {
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     const [repository, long] = data;
     await go("/r/" + repository + "/todos/t-0001");
-    await until("document.querySelector('figure svg')", true);
+    await until("document.querySelector('.ds-diagram svg')", true);
     assert((await evaluate("document.querySelector('.td-cover__kicker').innerText")).includes(repository.split("/").at(-1)));
     for (const [ctx, selectors] of [
       [null, [".td-options .ds-docid", ".sd-kv dd .ds-docid"]],
@@ -1213,8 +1250,8 @@ try {
     }
     const measured = await evaluate(
       `(()=>{
-      document.querySelector('figure button').click();
-      const regions=['main>pre','.ds-table__scroll','.ds-diagram__canvas'].map(s=>document.querySelector(s));
+      document.querySelector('figure:not(.ds-code) button').click();
+      const regions=['.ds-code pre','.ds-table__scroll','.ds-diagram__canvas'].map(s=>document.querySelector(s));
       return regions.map(e=>{
         e.scrollLeft=e.scrollWidth;
         return [e.scrollLeft,e.clientWidth,e.scrollWidth];
@@ -1237,7 +1274,7 @@ try {
   if (scenario === "shipped") {
     // iss-00842 T-03: the minimal examples copied from the shipped todo.md.
     await go(path + "/t-0001");
-    await until("document.querySelector('main')?.innerText.includes('末尾') && document.querySelector('figure svg')", true);
+    await until("document.querySelector('main')?.innerText.includes('末尾') && document.querySelector('.ds-diagram svg')", true);
     const expected = {
       ".ds-details .ds-details__body": "長い経緯",
       ".ds-summary li": "推奨は a",
@@ -1257,8 +1294,8 @@ try {
       expected[".ds-callout[data-tone=" + tone + "]"] = text;
     for (const [selector, text] of Object.entries(expected))
       assert(await evaluate(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(text)})`, frame), selector);
-    assert.equal(await evaluate("document.querySelectorAll('main>pre').length", frame), 1);
-    assert.equal(await evaluate("document.querySelectorAll('figure svg').length", frame), 1);
+    assert.equal(await evaluate("document.querySelectorAll('.ds-code pre').length", frame), 1);
+    assert.equal(await evaluate("document.querySelectorAll('.ds-diagram svg').length", frame), 1);
   }
   if (scenario === "layout") {
     // iss-00842 T-01 and T-02. TODO_SHOTS keeps the boxes for the before/after record.
@@ -1268,7 +1305,7 @@ try {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width === 390 });
       await go(path + "/t-0001");
-      await until("document.querySelector('figure svg') && document.querySelector('main')?.innerText.includes('末尾')", true);
+      await until("document.querySelector('.ds-diagram svg') && document.querySelector('main')?.innerText.includes('末尾')", true);
       await sleep(300);
       const outer = await evaluate(`(()=>{
         const box=s=>document.querySelector(s).getBoundingClientRect().toJSON();
@@ -1282,7 +1319,7 @@ try {
           measure:getComputedStyle(document.querySelector("main>p")).maxInlineSize,
           paragraphs:[...document.querySelectorAll("main>p")].map(box),
           list:box(document.querySelector("main>ul")),
-          parts:[".ds-cards",".ds-compare","main>.ds-table:not(.ds-compare)","main>pre","figure"].map(s=>box(document.querySelector(s))),
+          parts:[".ds-cards",".ds-compare","main>.ds-table:not(.ds-compare)",".ds-code","figure:not(.ds-code)"].map(s=>box(document.querySelector(s))),
           scroll:[document.documentElement.scrollWidth, document.documentElement.clientWidth]};
       })()`, frame);
       record[width] = { outer, inner };
@@ -1309,8 +1346,8 @@ try {
         for (const part of inner.parts) assert(part.width > 760, facts);
       }
       const regions = await evaluate(`(()=>{
-        document.querySelector('figure button').click();
-        return ['main>pre','main>.ds-table:not(.ds-compare) .ds-table__scroll','.ds-diagram__canvas'].map(s=>{
+        document.querySelector('figure:not(.ds-code) button').click();
+        return ['.ds-code pre','main>.ds-table:not(.ds-compare) .ds-table__scroll','.ds-diagram__canvas'].map(s=>{
           const e=document.querySelector(s);
           e.scrollLeft=e.scrollWidth;
           return [e.scrollLeft,e.clientWidth,e.scrollWidth];
@@ -1437,7 +1474,7 @@ try {
     assert.equal(popups.size, 0);
     const resources = await evaluate('performance.getEntriesByType("resource").map(r=>r.name)', frame);
     const expected = [
-      "/ds/ds.css", "/assets/views/todos/body.css", "/ds/vendor/marked.umd.js", "/assets/views/todos/body.js",
+      "/ds/ds.css", "/assets/views/todos/body.css", "/ds/vendor/marked.umd.js", "/ds/code-block.js", "/assets/views/todos/body.js",
       "/vendor/plantuml/1.2026.6/viz-global.js", "/vendor/plantuml/1.2026.6/plantuml.js",
     ].map(url => base + url);
     assert.deepEqual(resources.filter(url => !expected.includes(url)), []);

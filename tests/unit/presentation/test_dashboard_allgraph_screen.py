@@ -164,8 +164,7 @@ def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
                 ],
             ),
             base("saved-all", saved={KEY: json.dumps({"range": "all"})}),
-            base("broken", saved={KEY: "{not json"}),
-            base("outside", saved={KEY: json.dumps({"range": "everything"})}),
+            base("folded", folded=True, steps=[{"click": f'[data-fold="{sd}"]'}, {"click": f'[data-fold="{sd}"]'}]),
             {"name": "none", "repos": repos(), "docs": {key(n): doc_of(n, *DONE) for n in SHAPE}, "saved": None},
             {"name": "nothing", "repos": [], "docs": {}, "saved": None},
             base(
@@ -212,20 +211,25 @@ def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 # --- T-05 ---------------------------------------------------------------------------------------------------------
 
 
-def test_next_is_the_default_and_the_range_is_kept_in_its_own_key(out: dict[str, Any]) -> None:
+def test_folded_repositories_are_read_only_when_unfolded(out: dict[str, Any]) -> None:
+    folded, opened, again = out["folded"]["shots"]
+    sd = key("spec-dock")
+    assert {r["kind"] for r in folded["repos"]} == {"folded"} and len(folded["repos"]) == len(SHAPE)
+    assert not [call for call in folded["calls"] if "/structure" in call]
+    assert len([call for call in folded["calls"] if call.endswith("/summary?view=card")]) == len(SHAPE)
+    assert [call for call in opened["calls"] if "/structure" in call] == [f"GET /api/v1/r/{sd}/structure"]
+    assert frames(opened)[sd]["kind"] == "graph"
+    assert {r["kind"] for r in opened["repos"] if r["key"] != sd} == {"folded"}
+    assert frames(again)[sd]["kind"] == "folded" and not [call for call in again["calls"] if "/structure" in call]
+
+
+def test_the_range_is_shared_and_all_is_never_stored(out: dict[str, Any]) -> None:
     plain = out["plain"]["shots"]
-    assert pressed_range(plain[0]) == "next"
     assert plain[0]["screen"] == "allgraph"
-    assert plain[0]["saved"] == {V3: json.dumps({"mode": "tree", "range": "all"})}
-    assert pressed_range(plain[1]) == "all"
-    assert json.loads(plain[1]["saved"][KEY]) == {"range": "all"}
-    assert pressed_range(plain[2]) == "now" and json.loads(plain[2]["saved"][KEY]) == {"range": "now"}
-    assert pressed_range(plain[3]) == "now"  # drawn again from the kept choice
+    assert [pressed_range(shot) for shot in plain] == ["next", "all", "now", "now", "next"]
+    assert [shot["saved"]["specdock.range.v1"] for shot in plain] == ["next", "now", "now", "now", "next"]
     for shot in plain:
         assert shot["saved"][V3] == json.dumps({"mode": "tree", "range": "all"})  # the graph's key is untouched
-    assert pressed_range(out["saved-all"]["shots"][0]) == "all"
-    assert pressed_range(out["broken"]["shots"][0]) == "next"
-    assert pressed_range(out["outside"]["shots"][0]) == "next"
 
 
 def test_the_frames_are_flat_in_the_world_nested_by_depth_with_names_only(out: dict[str, Any]) -> None:
@@ -247,17 +251,14 @@ def test_the_frames_are_flat_in_the_world_nested_by_depth_with_names_only(out: d
     f = frames(shot)
     assert f[key("company-os")]["depth"] == "0" and f[key("input-devices")]["depth"] == "1"
     assert f[key("yubisaki")]["depth"] == "2"
-    assert "o/housing-lifecycle" in f[key("housing-lifecycle")]["head"]
-    assert "o/company-os" in f[key("company-os")]["head"]
-    # The heading is the name and the link only, though the list still carries a tier (iss-00635 R-02, F-01).
+    # The heading is the fold, the name, the counts and "only this one", though the list still carries a tier (iss-00635 R-02, F-01).
     for name in SHAPE:
         frame = f[key(name)]
         assert "sd-badge" not in frame["headHtml"] and "ax-tier" not in frame["headHtml"], name
         for word in ("事業", "プロダクト", "groups", " › "):
             assert word not in frame["head"], (name, word)
-        assert f"o/{name}" in frame["head"], name
-        assert f'href="/r/github.com/o/{name}/"' in frame["headHtml"], name
-    assert 'href="/r/github.com/o/yubisaki/"' in f[key("yubisaki")]["headHtml"]
+        assert frame["head"].startswith(name) and frame["head"].endswith("これだけ表示"), name
+        assert f'data-fold="{key(name)}" aria-expanded="true"' in frame["headHtml"], name
     # every frame is placed by its own style
     assert all(re.fullmatch(r"left:\d+px;top:\d+px;width:\d+px;height:\d+px", r["style"]) for r in shot["repos"])
 
@@ -378,7 +379,7 @@ def test_a_box_selects_in_its_own_repository_and_the_panel_keeps_that_context(ou
     frame = shots[5]
     assert "is-sel" in frames(frame)[sd]["classes"].get("epic-00001", "")
     assert any(a["act"] == "focus" and a["focus"] == "epic-00001" for a in frame["panel"]["foot"])
-    assert shots[6]["navigated"] == [f"/r/{sd}/?focus=epic-00001"]
+    assert shots[6]["navigated"] == ["/graph?at=github.com%2Fo%2Fspec-dock&focus=epic-00001"]
     assert not shots[7]["panel"]["open"] and shots[8]["panel"]["open"]
     assert not shots[9]["navigated"] and shots[9]["panel"]["open"]
     # the lines: only the selected repository's lines take the path's classes

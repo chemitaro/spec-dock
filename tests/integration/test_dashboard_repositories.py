@@ -1,6 +1,5 @@
 """Repository choices in a disposable Dashboard (iss-00818)."""
 
-from dataclasses import replace
 import http.client
 import json
 from pathlib import Path
@@ -17,34 +16,14 @@ from spec_dock.runtime.infra.dashboard_store import hide_repository
 from spec_dock.runtime.infra.github_structure import GithubRepository
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
-from tests.support.dashboard import NOW, node as scope_node, snapshot
+from tests.support.dashboard import NOW
 from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import LATER, PAST, put
 
 
-def test_issue821_settings_screen(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_dashboard(tmp_path, monkeypatch, 14, "issue821")
-
-
-def test_issue820_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_dashboard(tmp_path, monkeypatch, 9, "orderTasks")
-
-
-def test_issue820_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_dashboard(tmp_path, monkeypatch, 14, "order")
-
-
-def test_issue819_selection(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_dashboard(tmp_path, monkeypatch, 14, "issue819")
-
-
-def test_issue819_tasks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    run_dashboard(tmp_path, monkeypatch, 14, "tasks")
-
-
-@pytest.mark.parametrize("count", [14, 9])
-def test_issue818_switcher(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int) -> None:
-    run_dashboard(tmp_path, monkeypatch, count, "issue818")
+@pytest.mark.parametrize("case", ["settings", "screens", "order", "storage", "tasks"])
+def test_the_screens_in_a_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
+    run_dashboard(tmp_path, monkeypatch, 14, case)
 
 
 def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, case: str) -> None:
@@ -62,21 +41,20 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
         name = f"repo-{index:02}" + ("x" * 90 if index in (2, 5, 8) else "")
         key = f"github.com/example/{name}"
         checkout = tmp_path / ("00/child" if index == 7 else str(index).zfill(2))
-        if case == "issue819" and index in (3, 4):
-            checkout = tmp_path / "00/child/third" / ("fourth" if index == 4 else "")
         if case == "order" and index < 6:
             name = ["a", "billing", "devices", "keyboard", "notify", "z"][index]
             key = f"github.com/example/{name}"
             checkout = tmp_path / ["a", "a/b", "a/d", "a/d/k", "a/n", "z"][index]
         register(state, key, checkout / "catalog")
-        due = PAST if case == "orderTasks" and index in (0, 1) else LATER
+        due = PAST if case == "tasks" and index in (10, 11) else LATER
         put(checkout / "catalog", "t-0001", due=due, tags=["nav"])
-        structure = sample(key)
-        if case == "issue819" and index == 4:
-            siblings = snapshot(*(scope_node(i, "issue", in_progress=True) for i in range(1, 11)))
-            structure = replace(siblings, repository=key)
-        write_snapshot(state, structure)
-    if case == "issue821":  # one hidden by the user's settings, two by marks (iss-00821 T-03)
+        write_snapshot(state, sample(key))
+        if case == "tasks" and index == 0:
+            entries = [{"number": n, "repo": f"github.com/example/repo-0{n}", "id": "t-0001"} for n in (1, 3)]
+            summary = {"title": "公開の準備", "purpose": "順に進める。", "entries": entries}
+            (checkout / "catalog" / "summaries").mkdir()
+            (checkout / "catalog" / "summaries" / "s-aaaa.json").write_text(json.dumps(summary))
+    if case == "settings":  # one hidden by the user's settings, two by marks (iss-00821 T-03)
         config = tmp_path / "home" / ".config" / "spec-dock" / "config.json"
         config.parent.mkdir(parents=True, exist_ok=True)
         hidden = {"github.com/example/repo-09": {"visible": False}}
@@ -89,7 +67,7 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
     shutil.copytree(state, copy)
     server.start()
     other = DashboardServer(copy, port=0, probe=Probe(None))
-    if case == "issue821":
+    if case == "settings":
         other.site.user_config = tmp_path / "other-config.json"  # the other server has no settings file
     other.start()
     try:
@@ -105,7 +83,7 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
                 f"http://127.0.0.1:{other.port}",
             ],
             check=True,
-            timeout=180 if case == "issue821" else 90,
+            timeout=180 if case == "settings" else 90,
         )
     finally:
         other.stop()

@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from spec_dock.runtime.application.project_context import ProjectContext
+    from spec_dock.runtime.application.todo_aggregate import CatalogRead
 
 Key = tuple[str, str]
 Row = dict[str, Any]
@@ -68,8 +69,8 @@ class Summaries:
     errors: list[tuple[str, str]] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
 
-    def scan(self, name: str, catalog: Path, checkout: str) -> None:
-        reading = read_catalog(catalog, checkout, user_layer=None)
+    def scan(self, name: str, catalog: Path, checkout: str, *, read: CatalogRead | None = None) -> None:
+        reading = read or read_catalog(catalog, checkout, user_layer=None)
         if reading.classified:
             for item in reading.classified.valid:
                 self.tasks[name, str(item.record["id"])] = item.record

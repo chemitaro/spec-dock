@@ -92,7 +92,9 @@ hooks.rect = (el) => {
   return { left, top, right: tx + s * r.x2, bottom: ty + s * r.y2, width: s * (r.x2 - r.x1), height: s * (r.y2 - r.y1) };
 };
 
+const { sharedState } = await import("./shared_state.mjs");
 const allgraph = (await import(pathToFileURL(`${assets}/views/allgraph.js`).href)).default;
+const reset = await sharedState(assets);
 const { routeLayout } = await import(pathToFileURL(`${assets}/views/graph/layout.js`).href);
 
 let posted = [];
@@ -253,6 +255,7 @@ for (const r of request.runs || []) {
   intervals.length = 0;
   skew = 0;
   page.store.clear();
+  reset(run.repos);
   globalThis.document.activeElement = null;
   const touch = run.touch;
   if (touch === "none") delete globalThis.matchMedia;

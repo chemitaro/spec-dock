@@ -1,7 +1,7 @@
 import { answer } from "../../core/api.js";
 import { esc } from "../../core/ui.js";
 import { todoPath } from "../../core/route.js";
-import { groupOf, localTime, notificationWords } from "./logic.js";
+import { groupOf, humanGroups, localTime, notificationWords } from "./logic.js";
 
 function validRevision(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -22,7 +22,7 @@ function mode(doc, ctx) {
   if (group === "pending" && ["answered", "answer_edited"].includes(event?.action) &&
       typeof event.note === "string") return "訂正";
   if (group === "collected" && event && doc.derived.collection_id) return "追記";
-  if (["later", "blocking", "soon", "overdue"].includes(group)) return "回答";
+  if (humanGroups.has(group)) return "回答";
   return null;
 }
 

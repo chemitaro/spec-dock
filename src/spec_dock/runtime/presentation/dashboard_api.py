@@ -429,6 +429,45 @@ def structure_document(
     return document
 
 
+def card_document(
+    view: RepositoryView, *, now: datetime, latest: SeenRecord | None, todos: Annotations
+) -> dict[str, object]:
+    """What one card of the first page draws: the structure's own fields without its Scopes, only their counts."""
+    model = view.model
+    scopes = list(model.scopes.values()) if model is not None else []
+    issues = [scope for scope in scopes if scope.kind == "issue"]
+    unfinished = [scope for scope in issues if scope.state != "done"]
+    doing = [model.scopes[scope_id] for scope_id in model.lane("doing")] if model is not None else []
+    return {
+        "schema": API_SCHEMA,
+        "repository": view.repository.key,
+        "revision": view.revision,
+        "snapshot": _snapshot_block(view, now=now),
+        "notices": notices(view, now=now),
+        "changes_count": len(compare_seen(model, latest.scopes)) if model is not None and latest is not None else 0,
+        "todos": dict(todos.summary),
+        "pull_requests": {"status": model.pull_request_status} if model is not None else None,
+        "anomalies": [item.number for item in model.anomalies] if model is not None else [],
+        "lanes": {
+            lane: sum(1 for scope in issues if scope.lane == lane)
+            for lane in ("awaiting_merge", "doing", "ready", "blocked", "unknown")
+        },
+        # the numbers of the structure screen's state chips: a pull request to merge counts once, before its lane
+        "marks": {
+            "ok": sum(1 for scope in unfinished if scope.merge == "mergeable"),
+            "fix": sum(1 for scope in unfinished if scope.merge == "needs_fix"),
+            **{
+                lane: sum(1 for scope in unfinished if scope.merge is None and scope.lane == lane)
+                for lane in ("doing", "ready", "blocked", "unknown")
+            },
+        },
+        "done": sum(1 for scope in scopes if scope.state == "done"),
+        "total": len(scopes),
+        "doing": [{"id": scope.id, "title": scope.title} for scope in doing if scope.kind == "issue"][:3],
+        "cleanup": len(model.cleanup) if model is not None else 0,
+    }
+
+
 def _stages(stages: ChildStages) -> dict[str, object]:
     return {
         "stages": [list(stage) for stage in stages.stages],

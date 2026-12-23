@@ -450,7 +450,7 @@ def _join(base: str, name: str) -> str:
 
 @dataclass(frozen=True)
 class EmbeddedDesignSystem:
-    """The design system carried inside a page (iss-00489): ds.css, then marked and ds.js in loading order."""
+    """The design system carried inside a page (iss-00489): ds.css, then marked, the code block and ds.js in loading order."""
 
     css: str
     scripts: tuple[bytes, ...]

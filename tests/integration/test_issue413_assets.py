@@ -631,7 +631,7 @@ def test_uninstall_preserves_workspace_specs_ignored_state_and_unknown_files(
         assert data["can_apply"] is True and tree_digest(target) == before and not backup.exists()
     else:
         assert (
-            result["status"] == "succeeded" and len(data["retired_paths"]) == 96
+            result["status"] == "succeeded" and len(data["retired_paths"]) == 97
         )  # iss-00551 added docs/todo.md; iss-00436 added docs/canonical.md; iss-00475 added design-system (5); iss-00474 added templates/cue (18);
         # iss-00477 added docs/authoring/{cue,explanation}.md (2); iss-00440 retired templates/{initiative,epic,issue}
         # and docs/rules (17)
@@ -977,7 +977,7 @@ def test_static_changes_stop_if_the_observed_asset_is_replaced_with_same_bytes_d
         ]
     else:
         assert (
-            len(result["effects"]) == 97
+            len(result["effects"]) == 98
         )  # iss-00551 docs/todo.md; iss-00436 docs/canonical.md; iss-00475 design-system (5); iss-00474 templates/cue (18);
         # iss-00477 docs/authoring/{cue,explanation}.md (2); iss-00440 retired templates/{initiative,epic,issue}
         # and docs/rules (17)

@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER_ROOT = ROOT / "src/spec_dock/assets/spec_dock/design-system"
 DESIGN_SYSTEM_FILES = (
+    "code-block.js",
     "ds.css",
     "ds.js",
     "explanation-skeleton.html",

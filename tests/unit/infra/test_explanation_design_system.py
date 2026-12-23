@@ -18,6 +18,7 @@ DOGFOOD_ROOT = REPO_ROOT / "spec-dock/design-system"
 VENDOR_MANIFEST = REPO_ROOT / "src/spec_dock/assets/vendor/manifest.json"
 
 DESIGN_SYSTEM_FILES = (
+    "code-block.js",
     "ds.css",
     "ds.js",
     "explanation-skeleton.html",
@@ -73,12 +74,22 @@ def test_ds_js_part_versions_match_the_bundled_manifest() -> None:
 def test_ds_js_reads_the_vendor_meta_and_its_own_marked() -> None:
     source = (PROVIDER_ROOT / "ds.js").read_text(encoding="utf-8")
     assert 'meta[name="ds-vendor-base"]' in source
-    assert '"vendor/marked.umd.js"' in source
+    assert '"vendor/marked.umd.js"' in source and '"code-block.js"' in source
     assert "document.currentScript" in source
     assert "plantuml/${PLANTUML_VERSION}/" in source and "highlightjs/${HLJS_VERSION}/" in source
     assert "https://unpkg.com/@plantuml/core@${PLANTUML_VERSION}/" in source
     assert "https://unpkg.com/@highlightjs/cdn-assets@${HLJS_VERSION}/" in source
     assert _js_constant(source, "VERSION").startswith("1.0.0+specdock.")
+
+
+def test_one_code_block_draws_the_pages_and_the_human_tasks() -> None:
+    part = (PROVIDER_ROOT / "code-block.js").read_text(encoding="utf-8")
+    assert "ds-code__copy" in part and "ds-code__raw" in part and 'execCommand("copy")' in part
+    body = (REPO_ROOT / "src/spec_dock/assets/dashboard/views/todos/body.js").read_text(encoding="utf-8")
+    page = (PROVIDER_ROOT / "ds.js").read_text(encoding="utf-8")
+    assert "DSCode.element(" in body and "window.DSCode.html(" in page
+    for user in (body, page):
+        assert "ds-code__raw" not in user.replace('querySelector(".ds-code__raw")', "") and "execCommand" not in user
 
 
 class _Shape(HTMLParser):

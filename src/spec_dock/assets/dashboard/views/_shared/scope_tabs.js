@@ -312,7 +312,7 @@ function todosTab({ ctx, scope, doc }) {
     (parent ? section(2, "配下の Scope を止めている人のタスク", `${todos.descendants.length}件`) + table(todos.descendants, true) : "") +
     section(parent ? 3 : 2, "関係する人のタスク", `${todos.related.length}件`) +
     table(todos.related, true) +
-    `<p class="sd-note">${icon("info")}人のタスクは Scope の状態を変えない（印だけ）。登録と完了は CLI（<code>spec-dock todo</code>）で行う。<a data-nav href="${esc(ctx.href(todosPath(ctx.repository)))}">このリポジトリの人のタスク</a></p>`
+    `<p class="sd-note">${icon("info")}人のタスクは Scope の状態を変えない（印だけ）。登録と完了は CLI（<code>spec-dock todo</code>）で行う。<a data-nav href="${esc(ctx.href(todosPath))}">人のタスクの一覧</a></p>`
   );
 }
 

@@ -4,10 +4,9 @@
 import { esc } from "../../core/ui.js";
 
 export const GROUPS = [
-  ["overdue", "期限切れ", "期限を過ぎた。先に片付ける"],
-  ["soon", "期限が近い", "24時間以内に期限が来る"],
-  ["blocking", "仕事を止めている", "これが終わるまで進められない Scope がある"],
-  ["later", "あとで", "期限に余裕がある"],
+  ["today", "今日まで・仕事が止まっている", "今日が期限か、開いた Scope を止めている"],
+  ["week", "今週", "6日後までに期限が来る"],
+  ["later", "急がない", ""],
   ["pending", "回答済み・回収待ち", ""],
   ["collected", "回収済み・対応中", ""],
   ["snoozed", "延期中", "延期の終わりまで隠している"],
@@ -15,14 +14,10 @@ export const GROUPS = [
   ["unknown", "状態を確認できません", "回答順の対象外"],
 ];
 
-export const KIND_WORDS = {
-  decide: "決める",
-  check: "確かめる",
-  operate: "操作する",
-  act: "行う",
-  todo: "やること",
-  checklist: "束",
-};
+export const KIND_WORDS = { decide: "決める", check: "確認", work: "作業" };
+const KIND_OF = new Map(Object.entries(KIND_WORDS).map(([key, word]) => [word, key]));
+const OLD_KINDS = ["operate", "act", "todo", "checklist"]; // record kinds in links of earlier versions: work
+export const displayKind = (item) => KIND_OF.get(item?.derived?.display_group) ?? "work";
 
 export const STATUS_WORDS = { snoozed: "延期中", done: "完了", cancelled: "取り消し" };
 export const ACTION_WORDS = {
@@ -57,10 +52,7 @@ export function groupOf(item) {
   if (!["open", "snoozed"].includes(status) || view.effective_status !== "open") return "unknown";
   if (answer === "collected") return "collected";
   if (answer !== "none") return "unknown";
-  if (view.overdue) return "overdue";
-  if (view.due_soon) return "soon";
-  if (view.blocking) return "blocking";
-  return "later";
+  return { "今日まで・仕事が止まっている": "today", 今週: "week" }[view.list_group] ?? "later";
 }
 
 // Items in their groups, keeping the server's order inside each group; empty groups are left out.
@@ -70,7 +62,7 @@ export function groupItems(items) {
   return GROUPS.filter(([key]) => found.get(key).length).map(([key, label, note]) => ({ key, label, note, items: found.get(key) }));
 }
 
-const humanGroups = new Set(["overdue", "soon", "blocking", "later"]);
+export const humanGroups = new Set(["today", "week", "later"]);
 
 // Keep repository diagnostics and tasks in the same cross-repository selection.
 export function selectedTasks(doc, keys) {
@@ -79,12 +71,18 @@ export function selectedTasks(doc, keys) {
   return { ...doc, items: (doc.items || []).filter(included), repositories: (doc.repositories || []).filter(included) };
 }
 
-export function turns(doc, options) {
+// `keys` (the shared repository order) groups the person's tasks by repository, most urgent first inside each.
+export function turns(doc, options, keys = null) {
   const groups = groupItems(applyFilters(doc.items, options))
     .filter(({ key }) => options.closed || !["closed", "snoozed"].includes(key));
-  const human = groups.filter(({ key }) => humanGroups.has(key));
+  let human = groups.filter(({ key }) => humanGroups.has(key));
   const agent = groups.filter(({ key }) => key === "pending" || key === "collected");
   const other = groups.filter((group) => !human.includes(group) && !agent.includes(group));
+  if (keys) {
+    const items = human.flatMap((group) => group.items);
+    human = keys.map((repository) => ({ key: "repository", repository, label: repoName(repository), note: "",
+      items: items.filter((item) => item.repository === repository) })).filter((group) => group.items.length);
+  }
   const unanswered = human.flatMap((group) => group.items);
   const scopes = new Set();
   const counts = { overdue: 0, soon: 0, blocking: 0, scopes: 0, longest: "" };
@@ -105,13 +103,12 @@ export function turns(doc, options) {
   return { groups, human, agent, other, unanswered, counts };
 }
 
-// Filters in the query string (Epic R-17): repo, tag, kind and closed=1 (snoozed and closed tasks too).
+// Filters in the query string (Epic R-17): tag, kind and closed=1 (snoozed and closed tasks too).
 export function todoOptions(params) {
   const kind = params.get("kind") || "";
   return {
-    repo: params.get("repo") || "",
     tag: params.get("tag") || "",
-    kind: KIND_WORDS[kind] ? kind : "",
+    kind: KIND_WORDS[kind] ? kind : OLD_KINDS.includes(kind) ? "work" : "",
     closed: params.get("closed") === "1",
   };
 }
@@ -119,15 +116,14 @@ export function todoOptions(params) {
 export function applyFilters(items, options) {
   return (items || []).filter((item) => {
     const todo = item.todo || {};
-    if (options.repo && item.repository !== options.repo) return false;
-    if (options.kind && todo.kind !== options.kind) return false;
+    if (options.kind && displayKind(item) !== options.kind) return false;
     if (options.tag && !(todo.tags || []).includes(options.tag)) return false;
     return true;
   });
 }
 
 export const tagsOf = (items) => [...new Set((items || []).flatMap((item) => item.todo?.tags || []))].sort();
-export const kindsOf = (items) => Object.keys(KIND_WORDS).filter((kind) => (items || []).some((item) => item.todo?.kind === kind));
+export const kindsOf = (items) => Object.keys(KIND_WORDS).filter((kind) => (items || []).some((item) => displayKind(item) === kind));
 
 // "owner/name" of "github.com/owner/name" (and the host when it is not github.com).
 export function repoName(key) {
@@ -163,67 +159,22 @@ export function dueWords(due, { overdue = false, closed = false } = {}, now = Da
   return { text: `${localTime(due)} まで`, tone: "" };
 }
 
-// --- Safe Markdown (iss-00554 decision): everything is escaped first; then only paragraphs, bullet and numbered
-// lists, fenced code, inline code, bold and http(s) links are drawn. Raw HTML never passes.
-function inline(text) {
-  const codes = [];
-  let html = esc(text).replace(/`([^`]+)`/g, (_match, code) => {
-    codes.push(`<code>${code}</code>`);
-    return `\u0000${codes.length - 1}\u0000`;
-  });
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)"'<>]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  html = html.replace(/(^|[^\w"'=/>;&])(https?:\/\/[^\s<>"')]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
-  return html.replace(/\u0000(\d+)\u0000/g, (_match, index) => codes[Number(index)]);
+// --- Summaries (docs/todo-summary.md) ---------------------------------------------------------------------------
+export const summaryKey = ({ repo, id }) => `${repo}#${id}`;
+
+// The summaries that touch a shown repository. A summary inside another is drawn in its parent's row.
+export function blocks(summaries, keys, closed) {
+  const all = new Map((summaries || []).map((summary) => [summaryKey(summary), summary]));
+  const touches = (summary) => keys.has(summary.repo) || summary.entries.some((entry) => keys.has(entry.repo));
+  const shown = [...all.values()].filter((summary) => (closed || !summary.closed) && touches(summary));
+  const inner = new Set(shown.flatMap((summary) => summary.entries.map(summaryKey)));
+  return { top: shown.filter((summary) => !inner.has(summaryKey(summary))), all };
 }
 
-export function safeMarkdown(source) {
-  const lines = String(source ?? "").replace(/\r\n?/g, "\n").split("\n");
-  const out = [];
-  let paragraph = [];
-  let list = null; // {tag, items}
-  const flushParagraph = () => {
-    if (paragraph.length) out.push(`<p>${paragraph.map(inline).join("<br>")}</p>`);
-    paragraph = [];
-  };
-  const flushList = () => {
-    if (list) out.push(`<${list.tag}>${list.items.map((item) => `<li>${inline(item)}</li>`).join("")}</${list.tag}>`);
-    list = null;
-  };
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (/^\s*```/.test(line)) {
-      flushParagraph();
-      flushList();
-      const code = [];
-      index += 1;
-      while (index < lines.length && !/^\s*```/.test(lines[index])) code.push(lines[index++]);
-      out.push(`<pre><code>${esc(code.join("\n"))}</code></pre>`);
-      continue;
-    }
-    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
-    if (bullet || numbered) {
-      flushParagraph();
-      const tag = bullet ? "ul" : "ol";
-      if (!list || list.tag !== tag) {
-        flushList();
-        list = { tag, items: [] };
-      }
-      list.items.push((bullet || numbered)[1]);
-      continue;
-    }
-    if (!line.trim()) {
-      flushParagraph();
-      flushList();
-      continue;
-    }
-    flushList();
-    paragraph.push(line.replace(/^#{1,6}\s+/, ""));
-  }
-  flushParagraph();
-  flushList();
-  return out.join("");
+export function membership(summaries, repository, id) {
+  return (summaries || []).flatMap((summary) => summary.entries
+    .filter((entry) => entry.repo === repository && entry.id === id)
+    .map(({ number }) => ({ summary, number })));
 }
 
 // A query parameter set on a path (value "" or null removes it); embed=1 is kept as is.

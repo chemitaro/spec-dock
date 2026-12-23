@@ -173,6 +173,14 @@ def test_components(server: tuple[WriteWorld, DashboardServer]) -> None:
     browser(dashboard, "components", None)
 
 
+def test_code_blocks(server: tuple[WriteWorld, DashboardServer]) -> None:
+    world, dashboard = server
+    commands = [("Shell", 'cd app\necho "<b>&amp;</b>"'), ("Python", "print(1)"), ("テキスト", "そのまま")]
+    fences = [f"```{info}\n{text}\n```" for info, (_, text) in zip(("sh", "python", ""), commands, strict=True)]
+    decision(world, "t-0001", "\n\n次を実行します。\n\n".join(fences))
+    browser(dashboard, "code", commands)
+
+
 def test_materials(server: tuple[WriteWorld, DashboardServer]) -> None:
     world, dashboard = server
     visits: list[tuple[str, str | None]] = []

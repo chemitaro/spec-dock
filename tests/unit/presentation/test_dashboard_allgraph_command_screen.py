@@ -86,7 +86,6 @@ def test_the_repository_headings_are_over_the_lines_with_their_frames_colour() -
     assert "background-color: var(--ds-surface-2)" in _rule(
         ALL_CSS, '.gx .ax-repo:is([data-depth="1"], [data-depth="3"]) .ax-head > *'
     )
-    assert "background: var(--ds-surface)" in _rule(ALL_CSS, ".gx .ax-repo:is([data-depth]) .ax-head > .ax-link:hover")
     # no colour value and no variable of its own (iss-00614)
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(", ALL_CSS)
     assert not re.search(r"--[\w-]+\s*:", ALL_CSS)
@@ -661,7 +660,7 @@ def test_the_motion_stills_and_watches_on_the_cross_repository_structure(drawn: 
 
 # --- iss-00655 T-03 -----------------------------------------------------------------------------------------------------
 
-LABEL = "横断の構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"
+LABEL = "構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"
 
 
 def _under(t: dict[str, float], x: float, y: float) -> tuple[float, float]:

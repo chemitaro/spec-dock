@@ -120,6 +120,33 @@ def test_all_repositories_in_the_d08_order_without_hidden_ones(env: Env) -> None
     ]
 
 
+def test_the_list_carries_the_summaries_of_the_shown_repositories(env: Env) -> None:
+    put(env.r, "t-0001", action="done")
+    put(env.r, "t-0002", due=SOON)
+    put(env.s, "t-0003")
+    before = env.json("/api/v1/todos/revision")[1]["revision"]
+    for catalog, sid, title, entries in (
+        (env.r, "s-aaaa", "公開の準備", [(1, "o/r", "t-0001"), (2, "o/r", "t-0002"), (2, "o/s", "t-0003")]),
+        (env.s, "s-bbbb", "別の準備", [(1, "o/s", "t-0003")]),
+    ):
+        (catalog / "summaries").mkdir()
+        (catalog / "summaries" / f"{sid}.json").write_text(
+            json.dumps({
+                "title": title,
+                "purpose": "順に進める。",
+                "entries": [{"number": n, "repo": f"github.com/{repo}", "id": tid} for n, repo, tid in entries],
+            })
+        )
+    assert env.json("/api/v1/todos/revision")[1]["revision"] != before
+    first, second = env.json("/api/v1/todos")[1]["summaries"]
+    assert (first["id"], first["remaining"], first["total"], first["closed"]) == ("s-aaaa", 2, 3, False)
+    assert [entry["id"] for entry in first["next"]] == ["t-0002", "t-0003"] and first["due"] == SOON
+    assert second["title"] == "別の準備"
+    hide_repository(env.state, GithubRepository("o", "s"), now=NOW)
+    (only,) = env.json("/api/v1/todos")[1]["summaries"]
+    assert only["id"] == "s-aaaa" and "title" not in only["entries"][2] and only["entries"][2]["status"] == "open"
+
+
 # --- T-04: one repository and one task -------------------------------------------------------------------------
 
 

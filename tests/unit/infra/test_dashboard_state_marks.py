@@ -128,7 +128,7 @@ def test_blocking_marks_are_yellow_not_danger() -> None:
     todos = (ASSETS / "views" / "todos.js").read_text()
     assert 'data-tone="blocked">${ic("person")}Scope を止めている' in todos
     overview = (ASSETS / "views" / "overview.js").read_text()
-    assert 'data-tone="${board.blocked ? "blocked" : ""}"' in overview
+    assert 'count("blocked", stateIcon("blocked", false), "止まっている"' in overview
     graph_css = (ASSETS / "views" / "graph.css").read_text()
     unknown = re.search(r'\.gx \.gx-box\[data-st="unknown"\] \{[^}]*\}', graph_css)
     assert unknown and "--ds-warn" not in unknown.group(0)
@@ -157,7 +157,6 @@ def test_list_screens_never_ask_for_motion_and_every_screen_draws_with_state_mar
         "views/graph/draw.js",
         "views/_shared/scope_tabs.js",
         "views/board.js",
-        "views/overview.js",
         "views/_shared/search.js",
     ):
         assert "stateMark(" in (ASSETS / rel).read_text(), rel

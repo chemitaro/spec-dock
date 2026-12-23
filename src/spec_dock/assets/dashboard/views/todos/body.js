@@ -19,6 +19,7 @@ function start(event) {
         typeof data !== "string" ||
         !["light", "dark"].includes(message.theme) ||
         !window.marked ||
+        !window.DSCode ||
         !getComputedStyle(document.documentElement).getPropertyValue("--ds-font-sans") ||
         !getComputedStyle(document.documentElement).getPropertyValue("--todo-body-ready") ||
         [...document.querySelectorAll("link")].some((link) => !link.sheet)
@@ -154,7 +155,12 @@ function render(root, tokens) {
       case "code": {
         const isDiagram = /^(?:plantuml|puml)(?:\s+id=\S+)?$/i.test(t.lang || "");
         if (isDiagram && closedFence(t.raw)) diagram(root, t);
-        else add(add(root, "pre"), "code", "", isDiagram ? t.raw : t.text);
+        else if (isDiagram) add(add(root, "pre"), "code", "", t.raw);
+        else {
+          const [language = "", ...rest] = (t.lang || "").trim().split(/\s+/);
+          const { values, words } = attrs(rest.join(" "));
+          root.append(DSCode.element(t.text, { language: language.toLowerCase(), attrs: values, flags: new Set(words) }));
+        }
         break;
       }
       default:
