@@ -1,4 +1,4 @@
-"""SpecDock 0.9.25 release and upgrade coverage."""
+"""SpecDock 0.9.26 release and upgrade coverage."""
 
 from __future__ import annotations
 
@@ -6,13 +6,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from spec_dock.cli import main
 from tests.integration.test_issue413_assets import uninitialized_worktree
-
-if TYPE_CHECKING:
-    import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "src/spec_dock/assets"
@@ -20,9 +19,11 @@ SCAFFOLD = ASSETS / "spec_dock"
 FIXTURES = ROOT / "tests/fixtures/release0925"
 MIGRATION = SCAFFOLD / "docs/migration.md"
 # Reconstruct the previous document without duplicating the migration history.
-PREFIX, _, REST = MIGRATION.read_bytes().partition("\n## 0.9.25 への更新\n".encode())
+CURRENT = MIGRATION.read_bytes()
+PREFIX, _, REST = CURRENT.partition("\n## 0.9.25 への更新\n".encode())
 INTRO = "\n## 新規導入\n".encode()
 PREVIOUS_MIGRATION = PREFIX + INTRO + REST.partition(INTRO)[2]
+LAST = CURRENT.partition("\n## 0.9.26 への更新\n".encode())[0] + INTRO + REST.partition(INTRO)[2]
 CHANGED = {
     "spec-dock/docs/migration.md": (MIGRATION, PREVIOUS_MIGRATION),
     "spec-dock/system/spec-dock-version": (
@@ -32,15 +33,22 @@ CHANGED = {
 }
 
 
-def test_the_version_is_0_9_25_in_every_place() -> None:
+def test_the_version_is_0_9_26_in_every_place() -> None:
     project = re.search(r'^version = "([^"]+)"', (ROOT / "pyproject.toml").read_text("utf-8"), re.M)
-    assert project is not None and project.group(1) == "0.9.25"
+    assert project is not None and project.group(1) == "0.9.26"
     locked = re.search(
         r'\[\[package\]\]\nname = "spec-dock"\nversion = "([^"]+)"', (ROOT / "uv.lock").read_text("utf-8")
     )
-    assert locked is not None and locked.group(1) == "0.9.25"
-    assert (SCAFFOLD / "system/spec-dock-version").read_bytes() == b"0.9.25\n"
-    assert (ROOT / "spec-dock/system/spec-dock-version").read_bytes() == b"0.9.25\n"
+    assert locked is not None and locked.group(1) == "0.9.26"
+    assert (SCAFFOLD / "system/spec-dock-version").read_bytes() == b"0.9.26\n"
+    assert (ROOT / "spec-dock/system/spec-dock-version").read_bytes() == b"0.9.26\n"
+
+
+def test_release_0_9_26() -> None:
+    assert hashlib.sha256(LAST).hexdigest() == "ea748e82fd574aea40f10c55a884777bc968d85c543034075533e7d6ca15929f"
+    section = MIGRATION.read_text().split("## 0.9.26 への更新\n")[1].split("\n## ")[0]
+    for token in ("#874", "#875", "#876", "#877", "work start", "Orca", "タブ"):
+        assert token in section
 
 
 def test_release_notes() -> None:
@@ -75,11 +83,17 @@ def _run(capsys: pytest.CaptureFixture[str], *arguments: str) -> tuple[int, dict
     return code, json.loads(capsys.readouterr().out)
 
 
-def test_installation_update_upgrades_a_0_9_24_consumer(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("version", ["0.9.24", "0.9.25"])
+def test_installation_update(tmp_path: Path, capsys: pytest.CaptureFixture[str], version: str) -> None:
+    changed = CHANGED.copy()
+    if version == "0.9.25":
+        changed["spec-dock/docs/migration.md"] = (MIGRATION, LAST)
+        marker = "spec-dock/system/spec-dock-version"
+        changed[marker] = (CHANGED[marker][0], b"0.9.25\n")
     target = uninitialized_worktree(tmp_path / "consumer")
     code, initialized = _run(capsys, "installation", "init", str(target), "--yes")
     assert (code, initialized["status"]) == (0, "succeeded"), initialized["error"]
-    for relative, (_, previous) in CHANGED.items():
+    for relative, (_, previous) in changed.items():
         (target / relative).write_bytes(previous)
 
     backup = tmp_path / "backup"
@@ -89,9 +103,9 @@ def test_installation_update_upgrades_a_0_9_24_consumer(tmp_path: Path, capsys: 
 
     assert (code, applied["status"]) == (0, "succeeded"), applied["error"]
     result = applied["data"]["result"]
-    assert sorted(result["changed_paths"]) == sorted(CHANGED)
+    assert sorted(result["changed_paths"]) == sorted(changed)
     assert result["created_paths"] == []
     assert result["retired_paths"] == []
-    for relative, (source, previous) in CHANGED.items():
+    for relative, (source, previous) in changed.items():
         assert (target / relative).read_bytes() == source.read_bytes(), relative
         assert (backup / "static" / relative).read_bytes() == previous, relative
