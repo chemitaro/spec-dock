@@ -3,9 +3,9 @@
   "id": "t-d7dh",
   "title": "PRの自動検査に使うファイルを、公開リポジトリのSpecDockに載せてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "answered",
   "created_at": "2026-12-19T02:10:03Z",
-  "updated_at": "2026-12-23T00:40:26Z",
+  "updated_at": "2026-12-26T06:53:30Z",
   "origin": {
     "by": "human",
     "role": null
@@ -73,6 +73,24 @@
         "title",
         "due"
       ]
+    },
+    {
+      "at": "2026-12-26T06:53:29Z",
+      "by": "human",
+      "role": null,
+      "action": "answered",
+      "target": null,
+      "note": "a（今回の1件と、今後の同じ形（pr-gate-<SHA>）の Release を統括の判断で作る）",
+      "fields": []
+    },
+    {
+      "at": "2026-12-26T06:53:30Z",
+      "by": "human",
+      "role": null,
+      "action": "answer_edited",
+      "target": null,
+      "note": "a（今回の1件と、今後の同じ形（pr-gate-<SHA>）の Release を統括の判断で作る）",
+      "fields": []
     }
   ]
 }
