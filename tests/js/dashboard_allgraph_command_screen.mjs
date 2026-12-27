@@ -259,7 +259,7 @@ for (const r of request.runs) {
   motion.useObserver(!!run.io);
   motion.useLongTasks(!!run.longTasks); // iss-00724
   globalThis.getComputedStyle = run.styled ? styledStyle : plainStyle;
-  reset(run.repos, { value: run.range ?? "next" });
+  reset(run.range ?? "next");
   const root = new Element("main");
   root.setAttribute("data-view", "allgraph");
   let orca = null;

@@ -145,7 +145,7 @@ for (const r of request.runs || []) {
   viewHidden = false;
   intervals.length = 0;
   page.store.clear();
-  if (screen === "allgraph") reset(request.repos);
+  if (screen === "allgraph") reset();
   globalThis.document.activeElement = null;
   const root = new Element("main");
   current = root;

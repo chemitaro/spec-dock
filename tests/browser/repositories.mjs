@@ -83,7 +83,7 @@ const fits = () => evaluate("document.documentElement.scrollWidth <= innerWidth 
 try {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   ({ sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }));
-  const checks = { settings: checkSettings, screens: checkScreens, order: checkOrder, storage: checkStorage, tasks: checkTasks, pages: checkPages };
+  const checks = { settings: checkSettings, screens: checkScreens, order: checkOrder, storage: checkStorage, tasks: checkTasks, pages: checkPages, whole: checkWhole };
   await checks[process.argv[5]]();
 } finally {
   sessionId = undefined;
@@ -110,7 +110,7 @@ async function openTab(url, browserContextId) {
   return sessionId;
 }
 
-// The first page, the shared selection, the folded structure, the range and the links of earlier versions.
+// The first page, the shared selection, the structure of every chosen repository, the range and the links of earlier versions.
 async function checkScreens() {
   await size(1500, 1000);
   await send("Network.enable");
@@ -123,13 +123,12 @@ async function checkScreens() {
   assert.equal(await evaluate('document.querySelectorAll(".sd-ov").length'), 14, "the cards show every repository");
   assert.equal(await evaluate('document.querySelectorAll(".sd-ov[data-chosen=\'true\']").length'), 13);
 
-  // four or more: every frame starts folded and only the unfolded one is read
+  // every chosen repository is read once and drawn, with nothing to unfold
   await tab("/graph");
-  await until('document.querySelectorAll(".ax-repo[data-kind=folded]").length === 13');
-  assert.equal(structures(), 0);
-  await evaluate('document.querySelector("[data-fold$=repo-04]").click()');
-  await until('!!document.querySelector(".ax-repo[data-repo$=repo-04][data-kind=graph] .gx-box")');
-  assert.equal(structures(), 1);
+  const drawn = 'document.querySelectorAll(".ax-repo[data-kind=graph] .ax-body").length';
+  await until(drawn + " === 13");
+  assert.equal(structures(), 13);
+  assert.ok(await evaluate('!document.querySelector(".ax-repo [aria-expanded]")'));
   await until('!!document.querySelector(".sd-search")'); // the search covers what was read
 
   // "all" ends with the screen; the read structure is used again
@@ -140,13 +139,14 @@ async function checkScreens() {
   await tab("/todos");
   await until('!!document.querySelector(".td-card")');
   await tab("/graph");
-  await until('!!document.querySelector(".ax-repo[data-repo$=repo-04][data-kind=graph] .gx-box")');
+  await until(drawn + " === 13");
   assert.equal(await evaluate(range), "now");
-  assert.equal(structures(), 1, "a structure already read is not read again");
+  assert.equal(structures(), 13, "a structure already read is not read again");
   await evaluate('document.querySelector("[data-act=range][data-range=next]").click()');
   await send("Page.reload");
   await until(range + ' === "next"');
   await evaluate('document.querySelector("[data-act=range][data-range=now]").click()');
+  await until(drawn + " === 13");
 
   // a card's name selects only that repository and opens its structure; one press goes back
   await go("/");
@@ -171,7 +171,7 @@ async function checkScreens() {
   assert.ok(await evaluate('!!document.querySelector("[data-unfocus$=repo-00]")'));
   await go("/r/github.com/example/repo-01/todos");
   await until('location.pathname === "/todos" && document.querySelectorAll(".td-card").length === 3');
-  // two are chosen: both parts of the schedule are open, below one axis, and the range is the structure's
+  // the parts of the schedule are open, below one axis, and the range is the structure's
   const part = (repo) => `document.querySelector('.gt-repo[data-repo$="${repo}"]')`;
   await go("/r/github.com/example/repo-04/gantt");
   await until(`location.pathname === "/gantt" && !!${part("repo-04")}?.querySelector(".gt-unit")`);
@@ -211,6 +211,163 @@ async function checkScreens() {
   }
   await go("/?embed=1");
   await until('location.search === "?embed=1&repos=all" && document.querySelectorAll(".sd-ov").length === 14');
+}
+
+// Every chosen repository in the structure and the schedule at once: eight of different sizes, one unreadable. What the
+// reader looks at keeps its place while others arrive; a folded part of the schedule shows one bar over its Issues.
+async function checkWhole() {
+  const all = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel"];
+  const query = (names) => "?repos=all" + all.filter((n) => !names.includes(n)).map((n, i) => (i ? "," : "-") + "example/" + n).join("");
+  await size(1500, 1000);
+  await send("Network.enable");
+  await send("Page.enable");
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `
+    const real = window.fetch, held = JSON.parse(sessionStorage.held || "[]");
+    window.release = {};
+    window.reads = { now: 0, most: 0, ended: 0 };
+    window.fetch = async (url, init) => {
+      const [, name] = /example\\/([a-z]+)\\/(?:structure|gantt)/.exec(url) || [];
+      if (!name) return real(url, init);
+      reads.most = Math.max(reads.most, ++reads.now);
+      try {
+        if (held.includes(name)) await new Promise((resolve, reject) => {
+          release[name] = () => { held.splice(held.indexOf(name), 1); resolve(); };
+          init?.signal?.addEventListener("abort", () => { reads.ended++; reject(init.signal.reason); }, { once: true });
+        });
+        return await real(url, init);
+      } finally { reads.now--; }
+    };
+    window.spot = (selector) => {
+      const r = document.querySelector(selector).getBoundingClientRect();
+      const world = document.querySelector(".gx-world")?.style.transform.split("scale")[1] ?? "";
+      return [Math.round(r.left), Math.round(r.top), world].join(" ");
+    };
+    // every place an element had, frame by frame, until the returned function is called
+    window.follow = (selector) => {
+      const seen = new Set();
+      let on = true;
+      const look = () => { seen.add(document.querySelector(selector) ? spot(selector) : "missing"); if (on) requestAnimationFrame(look); };
+      look();
+      window.followed = () => { on = false; return [...seen]; };
+    };` });
+  const hold = (...names) => evaluate(`sessionStorage.held = JSON.stringify(${JSON.stringify(names)})`);
+  const kinds = 'Object.fromEntries([...document.querySelectorAll(".ax-repo")].map(el => [el.dataset.repo.split("/").pop(), el.dataset.kind]))';
+  const settled = 'reads.now === 0 && !document.querySelector("#view [aria-busy=true]")';
+  const whole = async (names) => {
+    await until(`document.querySelectorAll(".ax-repo").length === ${names.length} && ${settled}`);
+    assert.deepEqual(await evaluate(kinds), Object.fromEntries(names.map((n) => [n, n === "foxtrot" ? "failed" : "graph"])));
+  };
+
+  // one, three, all, and all again after a reload and another tab
+  await go("/");
+  await until('!!document.querySelector(".sd-ov")');
+  for (const names of [["delta"], ["alpha", "bravo", "charlie"], all]) {
+    await go("/graph" + query(names));
+    await until(`document.querySelector("#repo-filter")?.textContent.includes("${names.length} / 8")`);
+    await whole(names);
+  }
+  assert.ok(await evaluate("reads.most") <= 3);
+  assert.ok(await evaluate('document.querySelectorAll("[data-repo$=delta] .gx-box").length') > 200);
+  await send("Page.reload");
+  await sleep(300);
+  await whole(all);
+
+  // a zoom of the reader's own; another choice, the range's tab and back keep the place
+  const box = "[data-repo$=bravo] .gx-box";
+  await evaluate('document.querySelector("[data-act=zout]").click()');
+  const place = await evaluate(`spot("${box}")`);
+  await evaluate(`follow("${box}"); document.querySelector('#repo-choices [data-repo$="/alpha"] input').click()`);
+  await whole(all.slice(1));
+  await evaluate(`document.querySelector('#repo-choices [data-repo$="/alpha"] input').click()`);
+  await whole(all);
+  assert.deepEqual(await evaluate("followed()"), [place]);
+  await tab("/board");
+  await until('!!document.querySelector(".sd-card")');
+  await tab("/graph");
+  await until("!!document.querySelector('.ax-repo')");
+  await whole(all);
+  assert.equal(await evaluate(`spot("${box}")`), place);
+
+  // the first one is slow: what came before it stays where it is
+  await hold("alpha", "charlie");
+  await go("/graph" + query(["alpha", "bravo", "charlie"]));
+  await until(`!!document.querySelector("${box}")`);
+  assert.equal((await evaluate(kinds)).alpha, "loading");
+  await evaluate(`follow("${box}"); release.charlie(); release.alpha()`);
+  await whole(["alpha", "bravo", "charlie"]);
+  await sleep(300);
+  assert.equal((await evaluate("followed()")).length, 1);
+
+  // leaving ends the reads that are left
+  await hold("alpha", "bravo", "charlie");
+  await go("/graph?repos=all");
+  await until("reads.now === 3");
+  await tab("/todos");
+  await until("reads.now === 0 && reads.ended === 3");
+
+  // the schedule: every part is open; a slow part above does not push away the row that is read
+  await hold("alpha");
+  await go("/gantt?repos=all");
+  const part = (name) => `document.querySelector('.gt-repo[data-repo$="/${name}"]')`;
+  await until(`["bravo", "delta", "hotel"].every(n => document.querySelector('.gt-repo[data-repo$="/' + n + '"] .gt-unit'))`);
+  assert.ok(await evaluate(`!${part("alpha")}.querySelector(".gt-unit")`));
+  assert.ok(await evaluate('reads.most <= 3 && !document.querySelector(".gt-row[data-kind=issue], .gt-row[data-kind=epic]")'));
+  await evaluate(`${part("alpha")}.querySelector("[data-fold]").click()`);
+  assert.ok(await evaluate(`!!${part("alpha")}.querySelector(".gt-total-note[aria-busy=true]")`));
+  await evaluate(`${part("alpha")}.querySelector("[data-fold]").click()`);
+  await evaluate('document.querySelector("[data-expand]").click()');
+  await until('document.querySelectorAll(".gt-unit").length > 300');
+  const row = await evaluate(`(() => {
+    ${part("delta")}.querySelectorAll('.gt-row[data-kind="issue"]')[20].scrollIntoView({ block: "center" });
+    return '[data-repo$=delta] [data-row="' + ${part("delta")}.querySelectorAll('.gt-row[data-kind="issue"]')[20].dataset.row + '"]';
+  })()`);
+  await sleep(100);
+  const before = await evaluate(`spot('${row}')`);
+  await evaluate("release.alpha()");
+  await until(`!!${part("alpha")}.querySelector(".gt-unit") && ${settled}`);
+  await sleep(100);
+  assert.equal(await evaluate(`spot('${row}')`), before);
+
+  // folded: one bar from the first to the last Issue, as the open rows show them
+  const extent = `(() => {
+    const cells = [...${part("delta")}.querySelectorAll('.gt-row[data-kind="issue"] .gt-cell')].map(el => el.getBoundingClientRect());
+    return [cells.length, Math.min(...cells.map(r => r.left)), Math.max(...cells.map(r => r.right))];
+  })()`;
+  const [count, left, right] = await evaluate(extent);
+  assert.ok(count > 200);
+  await evaluate(`${part("delta")}.querySelector("[data-fold]").click()`);
+  const bar = await evaluate(`(() => {
+    const el = ${part("delta")}.querySelector(".gt-total"), r = el.getBoundingClientRect();
+    return { left: r.left - 3, right: r.right + 3, label: el.getAttribute("aria-label"), top: r.top, rows: ${part("delta")}.querySelectorAll(".gt-unit").length };
+  })()`);
+  assert.deepEqual([bar.left, bar.right, bar.rows], [left, right, 0]);
+  assert.ok(bar.label.startsWith(`Issue ${count}件`), bar.label);
+  assert.ok(bar.top > 0 && bar.top < 1000, "the folded heading stays in view");
+  await evaluate(`${part("foxtrot")}.querySelector("[data-fold]").click()`);
+  assert.ok(await evaluate(`!!${part("foxtrot")}.querySelector('.gt-total-note[role="alert"]')`));
+  await evaluate(`${part("delta")}.querySelector("[data-fold]").click()`);
+  await until(`${part("delta")}.querySelectorAll(".gt-unit").length > 200`);
+  await evaluate(`${part("delta")}.querySelector("[data-fold]").click()`);
+  await hold();
+  await send("Page.reload");
+  await until(`!!${part("delta")}?.querySelector(".gt-unit")`);
+  await size(390, 844);
+  for (const path of ["/graph?repos=all", "/gantt?repos=all"]) {
+    await hold();
+    await go(path);
+    await until(`location.pathname === "${path.split("?")[0]}" && !!document.querySelector(".ax-repo, .gt-repo") && ${settled}`);
+    assert.ok(await fits(), path);
+  }
+  // The count and the bar are both readable at the initial horizontal position.
+  await until(`!!${part("delta")}?.querySelector(".gt-unit")`);
+  await evaluate(`${part("delta")}.querySelector("[data-fold]").click()`);
+  assert.ok(await evaluate(`(() => {
+    const head = ${part("delta")}.querySelector(".gt-repo-head");
+    const bar = head.querySelector(".gt-total").getBoundingClientRect();
+    const number = [...head.querySelectorAll("span")].find(el => el.textContent === "${count}件");
+    const r = number.getBoundingClientRect();
+    return r.width > 0 && r.left >= 0 && r.right <= innerWidth && (r.right <= bar.left || r.left >= bar.right);
+  })()`), "the count fits beside the bar");
 }
 
 async function checkOrder() {

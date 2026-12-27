@@ -164,7 +164,6 @@ def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
                 ],
             ),
             base("saved-all", saved={KEY: json.dumps({"range": "all"})}),
-            base("folded", folded=True, steps=[{"click": f'[data-fold="{sd}"]'}, {"click": f'[data-fold="{sd}"]'}]),
             {"name": "none", "repos": repos(), "docs": {key(n): doc_of(n, *DONE) for n in SHAPE}, "saved": None},
             {"name": "nothing", "repos": [], "docs": {}, "saved": None},
             base(
@@ -211,16 +210,14 @@ def out(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
 # --- T-05 ---------------------------------------------------------------------------------------------------------
 
 
-def test_folded_repositories_are_read_only_when_unfolded(out: dict[str, Any]) -> None:
-    folded, opened, again = out["folded"]["shots"]
-    sd = key("spec-dock")
-    assert {r["kind"] for r in folded["repos"]} == {"folded"} and len(folded["repos"]) == len(SHAPE)
-    assert not [call for call in folded["calls"] if "/structure" in call]
-    assert len([call for call in folded["calls"] if call.endswith("/summary?view=card")]) == len(SHAPE)
-    assert [call for call in opened["calls"] if "/structure" in call] == [f"GET /api/v1/r/{sd}/structure"]
-    assert frames(opened)[sd]["kind"] == "graph"
-    assert {r["kind"] for r in opened["repos"] if r["key"] != sd} == {"folded"}
-    assert frames(again)[sd]["kind"] == "folded" and not [call for call in again["calls"] if "/structure" in call]
+def test_every_chosen_repository_is_read_and_drawn_at_once(out: dict[str, Any]) -> None:
+    """Nine are chosen: nothing is folded, each is read once, and no summary stands in for a graph."""
+    shot = out["plain"]["shots"][0]
+    assert sorted(call for call in shot["calls"] if "/structure" in call) == sorted(
+        f"GET /api/v1/r/{key(name)}/structure" for name in SHAPE
+    )
+    assert not [call for call in shot["calls"] if "/summary" in call]
+    assert "folded" not in {r["kind"] for shot in out["plain"]["shots"] for r in shot["repos"]}
 
 
 def test_the_range_is_shared_and_all_is_never_stored(out: dict[str, Any]) -> None:
@@ -251,14 +248,14 @@ def test_the_frames_are_flat_in_the_world_nested_by_depth_with_names_only(out: d
     f = frames(shot)
     assert f[key("company-os")]["depth"] == "0" and f[key("input-devices")]["depth"] == "1"
     assert f[key("yubisaki")]["depth"] == "2"
-    # The heading is the fold, the name, the counts and "only this one", though the list still carries a tier (iss-00635 R-02, F-01).
+    # The heading is the name, the counts and "only this one", though the list still carries a tier (iss-00635 R-02, F-01).
     for name in SHAPE:
         frame = f[key(name)]
         assert "sd-badge" not in frame["headHtml"] and "ax-tier" not in frame["headHtml"], name
         for word in ("事業", "プロダクト", "groups", " › "):
             assert word not in frame["head"], (name, word)
         assert frame["head"].startswith(name) and frame["head"].endswith("これだけ表示"), name
-        assert f'data-fold="{key(name)}" aria-expanded="true"' in frame["headHtml"], name
+        assert "data-fold" not in frame["headHtml"] and "aria-expanded" not in frame["headHtml"], name
     # every frame is placed by its own style
     assert all(re.fullmatch(r"left:\d+px;top:\d+px;width:\d+px;height:\d+px", r["style"]) for r in shot["repos"])
 
@@ -429,6 +426,7 @@ def test_refreshing_reads_the_revisions_and_lays_out_only_what_changed(out: dict
     loaded = [c for c in shots[0]["calls"] if "/structure" in c]
     assert len(loaded) == 9 and first["loads"] == 9
     ticked = shots[1]
+    assert 0 < ticked["peak"] <= 3
     assert ticked["stats"]["layouts"] == first["layouts"]
     assert not [c for c in ticked["calls"] if "/structure" in c]
     assert len([c for c in ticked["calls"] if c.endswith("/revision")]) >= 3 * 8
@@ -596,7 +594,136 @@ def test_a_new_range_fits_again_until_the_reader_moves_and_then_keeps_the_view(f
     _fits(arrived)
     assert _t(zoomed)[2] == pytest.approx(_t(arrived)[2] * 1.25)
     assert _world(ranged) != _world(zoomed)
-    assert _t(ranged) == _t(zoomed) == _t(ticked)
+    # the zoom stays, and so does the Scope the reader looks at, wherever the other range puts it in the world
+    assert _t(ranged) == _t(ticked) and _t(ranged)[2] == _t(zoomed)[2]
+    boxes = [(r["key"].split("/")[-1], i) for r in zoomed["repos"] for i in r["spots"]]
+    kept = [_spot(zoomed, *b) for b in boxes if b[1] in frames(ranged)[key(b[0])]["spots"]]
+    assert set(kept) & {_spot(ranged, *b) for b in boxes if b[1] in frames(ranged)[key(b[0])]["spots"]}
+
+
+# --- What the reader looks at stays where it is ------------------------------------------------------------------
+
+FLAT = ("a", "b", "c", "d", "e")
+
+
+def test_a_wider_graph_arrives_after_the_first_view(tmp_path: Path) -> None:
+    chosen = [r | {"repository": key(n), "name": n, "parent": None} for r, n in zip(repos(), FLAT, strict=False)]
+    run = {
+        "repos": chosen,
+        "docs": {key(n): doc_of(n, *_chain(16 if n == "b" else 2)) for n in FLAT},
+        "styled": True,
+        "hold": True,
+        "range": "now",
+        "view": PC_VIEW,
+        "width": PC_VIEW["width"],
+    }
+    first = {"release": key("a")}
+    rest = {"release": True}
+    out = _run(
+        tmp_path,
+        [
+            {**run, "name": "auto", "steps": [first, rest]},
+            {**run, "name": "manual", "steps": [first, {"act": "zin"}, rest]},
+            {**run, "name": "picked", "steps": [first, {"tap": '[data-id="iss-00002"]'}, rest]},
+        ],
+    )
+    _, small, wide = out["auto"]["shots"]
+    assert _world(small) <= PC_VIEW["width"] < _world(wide)
+    _fits(small)
+    _fits(wide)
+    _, _, zoomed, arrived = out["manual"]["shots"]
+    assert _t(zoomed)[2] > 1
+    assert _spot(zoomed, "a", "iss-00002") == _spot(arrived, "a", "iss-00002")
+    _, _, picked, arrived = out["picked"]["shots"]
+    assert _spot(picked, "a", "iss-00002") == _spot(arrived, "a", "iss-00002")
+
+
+@pytest.fixture(scope="module")
+def steady(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    chosen = [r | {"repository": key(n), "name": n, "parent": None} for r, n in zip(repos(), FLAT, strict=False)]
+    issues = [node(n, "issue", parent=1, blocked_by=(n - 1,) if n % 3 else ()) for n in range(3, 24)]
+    nodes = (node(1, "epic"), node(2, "issue", parent=1), *issues)
+    few = (node(1, "epic"), node(2, "issue", parent=1))
+    texts = {key(n): doc_of(n, *(nodes if n in "ad" else few)) for n in FLAT}
+    texts[key("e")] = {"status": 500, "message": "boom"}
+    styled = {"styled": True, "hold": True, "view": PC_VIEW, "width": 1440, "range": "now", "scopes": {}}
+    run = {"repos": chosen, "docs": texts, "saved": None, **styled}
+    slow = [{"release": key("b")}, {"sleep": 1050}]
+    rest = [{"release": key("c")}, {"release": key("a")}, {"release": True}]
+    grown = texts[key("a")] | {"revision": "r2"}
+    return _run(
+        tmp_path_factory.mktemp("steady"),
+        [
+            {"name": "in-order", **run, "steps": [{"release": key("b")}, {"release": key("a")}, {"release": True}]},
+            {"name": "slow", **run, "steps": [*slow, *rest]},
+            {"name": "moved", **run, "steps": [*slow, {"act": "zout"}, *rest]},
+            {
+                "name": "chosen",
+                **run,
+                "steps": [
+                    {"release": True},
+                    {"act": "zout"},
+                    {"list": [key(n) for n in "bcde"]},
+                    {"release": True},
+                    {"list": [key(n) for n in FLAT]},
+                    {"release": True},
+                    {"set": {"revisions": {key("a"): "r2"}, "docs": {key("a"): grown}}},
+                    {"tick": 1},
+                    {"release": True},
+                    {"remount": True},
+                    {"release": True},
+                    {"list": [key("c")]},
+                ],
+            },
+        ],
+    )
+
+
+def _spot(shot: dict[str, Any], name: str, scope: str) -> tuple[float, float, float]:
+    """Where a box is on the screen, and the zoom."""
+    frame = frames(shot)[key(name)]
+    tx, ty, s = _t(shot)
+    corners = [
+        [float(v) for v in re.findall(r"(?:left|top):(-?[\d.]+)px", style)]
+        for style in (frame["style"], frame["body"]["style"], frame["spots"][scope])
+    ]
+    x, y = (sum(c[i] for c in corners) for i in (0, 1))
+    return round(tx + s * x, 6), round(ty + s * y, 6), s
+
+
+def _kinds(shot: dict[str, Any]) -> str:
+    return " ".join(r["kind"] for r in shot["repos"])
+
+
+def test_the_first_graphs_appear_from_the_top_whatever_order_they_arrive_in(steady: dict[str, Any]) -> None:
+    _, second, first, done = steady["in-order"]["shots"]
+    assert _kinds(second) == "loading loading loading loading loading"  # b waits for a
+    assert _kinds(first) == "graph graph loading loading loading"
+    assert _kinds(done) == "graph graph graph graph failed"
+    assert _t(first) == _t(done) and _t(done)[:2] == (8, PC_VIEW["bar"] + 8)
+
+
+@pytest.mark.parametrize("name", ["slow", "moved"])
+def test_a_repository_read_late_does_not_move_what_is_seen(steady: dict[str, Any], name: str) -> None:
+    """a, above, is slow: b is not held back for it, and stays on its spot at its zoom when a and the others arrive."""
+    shots = steady[name]["shots"][2 if name == "slow" else 3 :]
+    assert _kinds(shots[0]) == "loading graph loading loading loading"
+    assert _kinds(shots[-1]) == "graph graph graph graph failed"
+    assert len({_spot(shot, "b", "iss-00002") for shot in shots}) == 1
+
+
+def test_another_choice_a_new_revision_and_a_return_keep_the_place_and_every_graph(steady: dict[str, Any]) -> None:
+    shots = steady["chosen"]["shots"]
+    zoomed, less, more, ticked, back = (shots[i] for i in (2, 4, 6, 9, 11))
+    assert _kinds(less) == "graph graph graph failed"
+    for shot in (more, ticked, back):
+        assert _kinds(shot) == "graph graph graph graph failed"
+    seen = [_spot(shot, "b", "iss-00002") for shot in (zoomed, less, more, ticked, back)]
+    assert len(set(seen)) == 1, seen
+    # nothing disappears while a new revision is read
+    assert _kinds(shots[8]) == "graph graph graph graph failed"
+    # "only this one" starts at its own first view
+    assert _kinds(shots[12]) == "graph" and _t(shots[12]) == (8, PC_VIEW["bar"] + 8, 1)
 
 
 # --- iss-00632 T-03, T-04: the notices' summary ------------------------------------------------------------------
