@@ -3,9 +3,9 @@
   "id": "t-4zwz",
   "title": "SpecDockの配布物と一緒に、未公開の2件のソースと変更履歴を公開してよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "answered",
   "created_at": "2026-12-27T04:55:00Z",
-  "updated_at": "2026-12-27T04:55:00Z",
+  "updated_at": "2026-12-27T08:28:37Z",
   "origin": {
     "by": "agent",
     "role": "coordinator"
@@ -51,6 +51,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-27T08:28:37Z",
+      "by": "human",
+      "role": null,
+      "action": "answered",
+      "target": null,
+      "note": "publish（確認を通過した場合に限り、今回の2コミット、固定タグ、Release、gate.zip を公開する）",
       "fields": []
     }
   ]
