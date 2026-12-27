@@ -1,0 +1,57 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-4zwz",
+  "title": "SpecDockの配布物と一緒に、未公開の2件のソースと変更履歴を公開してよいか",
+  "kind": "decide",
+  "status": "open",
+  "created_at": "2026-12-27T04:55:00Z",
+  "updated_at": "2026-12-27T04:55:00Z",
+  "origin": {
+    "by": "agent",
+    "role": "coordinator"
+  },
+  "body": "## 1. 今回決めること\n\n:::summary\n- **配布方針 a は回答済みです。** 今回は、指定した版を配布する際、これまで未公開だった2件のソースと変更履歴も公開してよいかだけです。\n- 推奨は **今回に限定して公開**。実物の確認を通った場合に限ります。返信の目安は12月27日21時（日本時間）です。\n:::\n\n:::warning 前回の前提を訂正します\n[前回の判断 t-d7dh](/r/github.com/chemitaro/spec-dock/todos/t-d7dh) で「公開済みのコード」と説明しました。指定した版と直前の変更はまだ公開されていません。公開すると、第三者が取得した写しは回収できません。\n:::\n\n:::note 公開する場合の返信例\n秘書かCTOのチャットに一度だけ「SpecDock の 5f8203546 と 396a0d96e のソースと履歴を、今回の pr-gate タグ、Release、gate.zip と一緒に、事前確認に通ったら公開してください」とお伝えください。選択欄への重複入力は不要です。\n:::\n\n## 2. 公開されるもの\n\n[SpecDock #736](https://github.com/chemitaro/spec-dock/issues/736) のPR検査に使う版です。12月27日にGitHubで確認したところ、親の版は取得でき、次の2件は取得できませんでした。予定のタグとReleaseもありません。手元での差分は計7ファイルです。\n\n| 対象 | 内容 |\n|---|---|\n| 5f8203546 | PRの検査を追跡し、関連するIssueを整理する処理 |\n| 396a0d96e | PRの最新の変更に検査結果を表示する処理 |\n| 固定タグとRelease | 上の2件のソース、変更履歴、コミットの記録 |\n| gate.zip | 検査の実行部、Linux用の gh と cue、ライセンス文 |\n\n:::details 公開範囲の識別子\n- すでに公開された親の版は `221949d5b00b168365162569442c263085491ec9` です。\n- 1件目は `5f8203546dbbca53cb96c06cbcb9571c7d17467a` です。\n- 2件目は `396a0d96edd7680b35244b0d4108f83175eb6a32` です。\n- タグは `pr-gate-396a0d96edd7680b35244b0d4108f83175eb6a32` です。\n:::\n\n:::details 固定した版と配布物の関係\n```plantuml\n@startuml\ntop to bottom direction\nrectangle \"公開済みの親\" as base\nrectangle \"5f8203546\" as first\nrectangle \"396a0d96e\" as second\nrectangle \"今回の固定タグ\" as tag\nrectangle \"Release と gate.zip\" as zip\nbase --> first\nfirst --> second\nsecond --> tag\ntag --> zip\n@enduml\n```\n:::\n\n## 3. 選択肢と影響\n\n:::compare recommend=\"今回に限定して公開\"\n| 観点 | 今回に限定して公開 | 保留 |\n|---|---|---|\n| 見える範囲 | 誰でも2件と配布物を取得できる | 今と同じ |\n| 取り消し | 取得済みの写しは戻せない | 後で判断できる |\n| 仕事 | 共通のPR検査の準備を再開 | この配布を使う工程は停止 |\n| 費用 | 新たな購入なし | 同左 |\n:::\n\n## 4. 推奨の理由\n\n今回の2件に限れば、検査用の配布物がどのコードから作られたかを追跡できます。今後の未公開コード全般や、SpecDock本体の新しい版の公開は含みません。\n\n## 5. 返事があるまで\n\nタグ、Release、配布物の公開と、それを使う共通の検査設定は保留します。既存の検査は続けられます。回答欄だけの選択や期限経過では公開しません。\n\n## 6. 返事の後\n\n:::steps\n- **返信の目安** — 12月27日21時。前回の回答後に公開範囲の違いが判明したため、改めて確認します。\n- **公開** — CTOが本人のチャット原文で範囲を照合します。SpecDockの統括が差分、配布物の出所と中身、ライセンス、検査結果を確かめ、問題があれば止めます。\n- **保留** — 公開せず、前回の a を維持します。\n:::",
+  "options": [
+    {
+      "key": "publish",
+      "text": "確認を通過した場合に限り、今回の2コミット、固定タグ、Release、gate.zip を公開する"
+    },
+    {
+      "key": "hold",
+      "text": "今回の公開を止めたままにする。従来の配布方針は変えない"
+    }
+  ],
+  "recommendation": {
+    "key": "publish",
+    "reason": "この2件に公開範囲を限定し、配布物と同じ版のソースを追跡できるようにします。事前確認で問題があれば公開しません。"
+  },
+  "reply_to": "秘書またはCTOのチャットで、今回の2コミットを含む公開範囲を明示。元の回答の再送は不要です。",
+  "effort": "2m",
+  "due": "2026-12-27T12:00:00Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [
+      "iss-00736"
+    ],
+    "blocks": [
+      "iss-00736"
+    ]
+  },
+  "links": [
+    "https://github.com/chemitaro/spec-dock/issues/736"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-27T04:55:00Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
