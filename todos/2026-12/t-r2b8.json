@@ -1,0 +1,41 @@
+{
+  "schema": "specdock.todo/v1",
+  "id": "t-r2b8",
+  "title": "構造図を常に開き工程表に集約バーを残す修正をGitHubで取り込む",
+  "kind": "operate",
+  "status": "open",
+  "created_at": "2026-12-27T17:26:52Z",
+  "updated_at": "2026-12-27T17:26:52Z",
+  "origin": {
+    "by": "agent",
+    "role": "coordinator"
+  },
+  "body": ":::summary 構造図と工程表の修正を取り込む\n- [GitHubで修正内容と検査結果を開く](https://github.com/chemitaro/spec-dock/pull/881)\n- 選択したリポジトリの構造図がすべて最初から見えます。工程表でリポジトリを閉じても、対象の全Issueの範囲が一本のバーに残ります。\n- 設計の判断と検証は済んでいます。お願いするのは GitHub での通常のマージだけです。\n:::\n\n## 操作が必要な理由\nSpecDock統括には取り込みの委任があります。実行環境の規則がマージに個別確認を求め、現在のセッションではその確認画面を出せません。読み取りの事前確認で停止しました。実際のマージは未実行です。\n\n## 確認した結果\n- 12月28日 2:26 時点で検査は7件すべて成功し、競合や未解決の指摘はありません。全件試験は6,895件合格、27件スキップ。[配布物の検査](https://github.com/chemitaro/spec-dock/actions/runs/52139004820)はLinux・macOSで各96件合格です。\n- 手元では関連1,258件が合格。構造図と工程表の画像はCTOの作業記録「SpecDockの構造図を常に全展開し、ガントチャートを閉じてもリポジトリごとの集約バーを残す」に添付しています。\n\n:::steps\n- **対象の確認** — [PR 881](https://github.com/chemitaro/spec-dock/pull/881) の先端が `c9ad5f7c013826e99bcd968835b8cb4fae5ae9d7`、取り込み先が main で、検査に失敗や競合がなければ進めてください。条件が変わっていた場合はそのままにしてください。\n- **取り込み** — GitHubの「Merge pull request」で通常のマージをお願いします。ブランチ削除、タグ作成、配布、環境設定の変更は不要です。CTOが取り込み結果と利用中の版を確認します。\n:::\n",
+  "options": [],
+  "recommendation": null,
+  "reply_to": "マージ後、このタスクを完了にしてください。GitHubの結果と配布の有無はCTOが確認します。",
+  "effort": "2m",
+  "due": "2026-12-27T21:26:52Z",
+  "snooze_until": null,
+  "scopes": {
+    "related": [],
+    "blocks": []
+  },
+  "links": [
+    "https://github.com/chemitaro/spec-dock/pull/881"
+  ],
+  "tags": [],
+  "subtasks": [],
+  "resolution": null,
+  "history": [
+    {
+      "at": "2026-12-27T17:26:52Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "added",
+      "target": null,
+      "note": null,
+      "fields": []
+    }
+  ]
+}
