@@ -3,9 +3,9 @@
   "id": "t-r2b8",
   "title": "構造図を常に開き工程表に集約バーを残す修正をGitHubで取り込む",
   "kind": "operate",
-  "status": "open",
+  "status": "cancelled",
   "created_at": "2026-12-27T17:26:52Z",
-  "updated_at": "2026-12-27T17:26:52Z",
+  "updated_at": "2026-12-28T03:01:29Z",
   "origin": {
     "by": "agent",
     "role": "coordinator"
@@ -26,7 +26,14 @@
   ],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-28T03:01:29Z",
+    "by": "agent",
+    "role": "coordinator",
+    "choice": null,
+    "note": "12月28日11時47分の本人指示により、担当が検証・取込み・反映を行うため、本人に手作業を求める依頼を取り下げます。対象のPRは未統合で、項目473で継続します。",
+    "record": null
+  },
   "history": [
     {
       "at": "2026-12-27T17:26:52Z",
@@ -35,6 +42,15 @@
       "action": "added",
       "target": null,
       "note": null,
+      "fields": []
+    },
+    {
+      "at": "2026-12-28T03:01:29Z",
+      "by": "agent",
+      "role": "coordinator",
+      "action": "cancelled",
+      "target": null,
+      "note": "12月28日11時47分の本人指示により、担当が検証・取込み・反映を行うため、本人に手作業を求める依頼を取り下げます。対象のPRは未統合で、項目473で継続します。",
       "fields": []
     }
   ]
