@@ -325,7 +325,7 @@
     {
       "path": "spec-dock/docs/canonical.md",
       "source": "spec_dock/docs/canonical.md",
-      "sha256": "878d36fbc5dcb9d8c01fa304a406faaa0f6022204fff76bf4cae3e15f4c9a54a",
+      "sha256": "fb7b44ce90a532aff3fa8c61e9d44f0723ea71e1762a0dfc602798c261b3cb6e",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -352,7 +352,8 @@
         "362db6f2b63d8251d1d5218bbfe21db2ed35312a82e94323155266a9dadacfd4",
         "3cb5b139e10a80e3308c854b935f2f88b0ed7bea7576bb025af25d25a0f844b1",
         "a646714105f0c109b73cead5367a78ea6ac2b10945da23ec6c5b5f42c697d266",
-        "cce494ddd3faa853e8bb3af0f9ee1ca4c6853f900909261ecd1d6953ab5685bd"
+        "cce494ddd3faa853e8bb3af0f9ee1ca4c6853f900909261ecd1d6953ab5685bd",
+        "878d36fbc5dcb9d8c01fa304a406faaa0f6022204fff76bf4cae3e15f4c9a54a"
       ]
     },
     {

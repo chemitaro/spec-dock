@@ -15,7 +15,7 @@ TreeEntryKind = Literal["regular", "symlink", "gitlink", "other"]
 
 @dataclass(frozen=True)
 class TreeEntry:
-    """One blob or gitlink of a commit tree; undecodable path bytes are backslash-escaped."""
+    """One blob, gitlink or requested directory of a commit tree; undecodable path bytes are backslash-escaped."""
 
     path: str
     kind: TreeEntryKind
@@ -46,9 +46,12 @@ def resolve_commit(root: Path, revision: str, *, timeout: float) -> str | None:
     return resolved.decode("ascii").strip() or None
 
 
-def list_commit_tree(root: Path, commit: str, *, timeout: float) -> tuple[TreeEntry, ...]:
-    """List every blob and gitlink of the commit tree in Git's path order."""
-    listed = run_git(root, "ls-tree", "-r", "--full-tree", "-z", commit, timeout=timeout)
+def list_commit_tree(
+    root: Path, commit: str, *, timeout: float, include_trees: tuple[str, ...] = ()
+) -> tuple[TreeEntry, ...]:
+    """List blobs and gitlinks, plus any requested paths occupied by directories (even empty ones)."""
+    recursion = "-rt" if include_trees else "-r"
+    listed = run_git(root, "ls-tree", recursion, "--full-tree", "-z", commit, timeout=timeout)
     entries: list[TreeEntry] = []
     for record in listed.split(b"\0"):
         if not record:
@@ -58,9 +61,9 @@ def list_commit_tree(root: Path, commit: str, *, timeout: float) -> tuple[TreeEn
         if not separator or len(fields) != 3:
             raise ValueError("commit tree entry is invalid")
         mode, object_type, object_id = (field.decode("ascii") for field in fields)
-        entries.append(
-            TreeEntry(raw_path.decode("utf-8", errors="backslashreplace"), _kind(mode, object_type), object_id)
-        )
+        path = raw_path.decode("utf-8", errors="backslashreplace")
+        if object_type != "tree" or path in include_trees:
+            entries.append(TreeEntry(path, _kind(mode, object_type), object_id))
     return tuple(entries)
 
 

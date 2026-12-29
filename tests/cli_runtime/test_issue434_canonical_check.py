@@ -328,3 +328,75 @@ def test_the_shipped_assets_pass_without_overlaying_the_ignore_rules(
     result = json.loads(capsys.readouterr().out)
     assert "IGNORE_RULES_MISSING" not in [item["code"] for item in result["data"]["result"]["failures"]]
     assert code == 0, result
+
+
+def test_a_current_commit_requires_both_notices_even_when_restored_locally(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = code_repository(tmp_path / "repo", use_assets_with_ignore_rules(monkeypatch))
+    design = root / "spec-dock/design-system"
+    notices = (design / "LICENSE", design / "THIRD_PARTY_NOTICES.md")
+    saved = {path: path.read_bytes() for path in notices}
+    for path in notices:
+        path.unlink()
+    commit(root, "missing both notices")
+    command = ("--project", str(root), "canonical", "check", "--commit")
+    assert _run(capsys, *command, "HEAD^")[0] == 0
+    for path, contents in saved.items():
+        path.write_bytes(contents)
+    code, result = _run(capsys, *command, "HEAD")
+    assert code == 7 and result["warnings"] == []
+    failures = result["data"]["result"]["failures"]
+    assert [(item["code"], item["details"]["path"]) for item in failures] == [
+        ("STATIC_ASSET_INVALID", path.relative_to(root).as_posix()) for path in notices
+    ]
+
+
+def test_check_accepts_the_pre_notice_commit_with_an_update_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hashlib
+    from types import SimpleNamespace
+
+    from spec_dock.runtime.application import canonical_check
+
+    assets = use_assets_with_ignore_rules(monkeypatch)
+    root = code_repository(tmp_path / "repo", assets)
+    design = root / "spec-dock/design-system"
+    for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        (design / notice).unlink()
+
+    # Stand in for four retired blobs at the digest boundary. Use the shipped inventory, even in a shallow clone.
+    fingerprints: dict[bytes, str] = {}
+    by_path = {asset.path: asset for asset in assets}
+    for name, index in (("ds.css", 0), ("vendor/marked.umd.js", 0), ("ds.js", 1), ("code-block.js", 0)):
+        path = design / name
+        placeholder = f"old {name}".encode()
+        path.write_bytes(placeholder)
+        fingerprints[placeholder] = by_path[path.relative_to(root).as_posix()].known_old_sha256[index]
+
+    def fingerprint(payload: bytes) -> object:
+        if payload in fingerprints:
+            return SimpleNamespace(hexdigest=lambda: fingerprints[payload])
+        return hashlib.sha256(payload)
+
+    monkeypatch.setattr(canonical_check, "hashlib", SimpleNamespace(sha256=fingerprint))
+    previous = commit(root, "before notices")
+    (design / "LICENSE").mkdir()
+    (design / "LICENSE/child").write_bytes(b"unexpected")
+    commit(root, "occupied notice path")
+    command = ("--project", str(root), "canonical", "check", "--commit")
+    code, result = _run(capsys, *command, previous)
+    assert code == 0 and result["effects"] == [] and result["error"] is None
+    checked = result["data"]["result"]
+    assert checked["valid"] and checked["commit"] == previous and checked["failures"] == []
+    assert checked["version_file"] == checked["package_version"]
+    assert [item["code"] for item in result["warnings"]] == ["STATIC_ASSET_UPDATE_AVAILABLE"]
+    assert "installation show" in result["warnings"][0]["details"]["next_step"]
+    assert main([*command, previous]) == 0
+    output = capsys.readouterr()
+    assert 'warning [STATIC_ASSET_UPDATE_AVAILABLE] path="spec-dock/design-system"' in output.out
+    assert "installation show" in output.out
+    code, result = _run(capsys, *command, "HEAD")
+    assert code == 7 and result["warnings"] == []
+    assert result["data"]["result"]["failures"][0]["details"]["classification"] == "unsafe"

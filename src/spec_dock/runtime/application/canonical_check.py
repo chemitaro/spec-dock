@@ -53,6 +53,19 @@ SCOPE_METADATA_TRACKED: Final = "SCOPE_METADATA_TRACKED"
 WORKSPACE_NOT_MIGRATED: Final = "WORKSPACE_NOT_MIGRATED"
 WORKSPACE_DECLARATION_INVALID: Final = "WORKSPACE_DECLARATION_INVALID"
 STATIC_ASSET_INVALID: Final = "STATIC_ASSET_INVALID"
+STATIC_ASSET_UPDATE_AVAILABLE: Final = "STATIC_ASSET_UPDATE_AVAILABLE"
+
+# The last design system shipped before the two notices. The version stamp
+# did not change, and later known-old bundles still require both notices.
+_DESIGN_NOTICES: Final = ("spec-dock/design-system/LICENSE", "spec-dock/design-system/THIRD_PARTY_NOTICES.md")
+_PRE_NOTICE_DIGESTS: Final = {
+    "spec-dock/design-system/code-block.js": "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",
+    "spec-dock/design-system/ds.css": "b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",
+    "spec-dock/design-system/ds.js": "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b",
+    "spec-dock/design-system/explanation-skeleton.html": "1091d2283b271f85178452ef2d64840076c8d9298a4af250c691fbb2e433aa2d",
+    "spec-dock/design-system/vendor/marked.LICENSE.md": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c",
+    "spec-dock/design-system/vendor/marked.umd.js": "21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62",
+}
 IGNORE_RULES_MISSING: Final = "IGNORE_RULES_MISSING"
 SPEC_DOCK_VERSION_MISMATCH: Final = "SPEC_DOCK_VERSION_MISMATCH"
 _SPEC_PATH_NEXT_STEP: Final = (
@@ -113,7 +126,7 @@ def check_canonical_commit(namespace: argparse.Namespace, cwd: Path) -> Operatio
                 "Pass an existing commit with --commit REV, or commit first; canonical check reads a commit tree.",
             ),
         )
-    entries = list_commit_tree(git.root, commit, timeout=namespace.timeout)
+    entries = list_commit_tree(git.root, commit, timeout=namespace.timeout, include_trees=_DESIGN_NOTICES)
     outcome = evaluate_commit_tree(
         entries,
         lambda entry: read_blob(git.root, entry.object_id, timeout=namespace.timeout),
@@ -163,7 +176,10 @@ def evaluate_commit_tree(
     declaration = _declaration_failure(by_path.get(WORKSPACE_DECLARATION), read)
     if declaration is not None:
         failures.append(declaration)
-    failures.extend(_asset_failures(assets, by_path, read))
+    asset_failures, warnings = evaluate_static_assets(
+        assets, by_path, lambda entry: hashlib.sha256(read(entry)).hexdigest()
+    )
+    failures.extend(asset_failures)
     ignore = _ignore_rules_failure(by_path.get(SPEC_DOCK_GITIGNORE), read, assets)
     if ignore is not None:
         failures.append(ignore)
@@ -174,9 +190,8 @@ def evaluate_commit_tree(
         version_file: str | None = read(version_entry).decode("utf-8").strip()
     except UnicodeDecodeError:
         version_file = None
-    warnings: tuple[Diagnostic, ...] = ()
     if version_file != running_version:
-        warnings = (
+        warnings += (
             Diagnostic(
                 SPEC_DOCK_VERSION_MISMATCH,
                 "the committed SpecDock version differs from the running SpecDock",
@@ -268,11 +283,12 @@ def _invalid_declaration(reason: str, message: str, next_step: str = _DECLARATIO
     return _failure(WORKSPACE_DECLARATION_INVALID, WORKSPACE_DECLARATION, message, next_step, reason=reason)
 
 
-def _asset_failures(
-    assets: Sequence[StaticAsset], by_path: Mapping[str, TreeEntry], read: Callable[[TreeEntry], bytes]
-) -> tuple[Diagnostic, ...]:
-    """Rule 5: package-owned static files match this package or a known older one (installation show's rule)."""
+def evaluate_static_assets(
+    assets: Sequence[StaticAsset], by_path: Mapping[str, TreeEntry], digest: Callable[[TreeEntry], str]
+) -> tuple[tuple[Diagnostic, ...], tuple[Diagnostic, ...]]:
+    """Return failures and update warnings for the package-owned files in one commit."""
     failures: list[Diagnostic] = []
+    observed: dict[str, str] = {}
     for asset in assets:
         if asset.init_only:
             continue  # the declaration is user-owned after init; rule 4 judges it
@@ -282,7 +298,8 @@ def _asset_failures(
         elif entry.kind != "regular":
             classification = "unsafe"
         else:
-            classification = classify_static_digest(asset, hashlib.sha256(read(entry)).hexdigest())
+            observed[asset.path] = digest(entry)
+            classification = classify_static_digest(asset, observed[asset.path])
         if classification not in ("current", "known-old"):
             failures.append(
                 _failure(
@@ -293,7 +310,22 @@ def _asset_failures(
                     classification=classification,
                 )
             )
-    return tuple(failures)
+    if (
+        {f.details["path"] for f in failures} == set(_DESIGN_NOTICES)
+        and all(observed.get(path) == expected for path, expected in _PRE_NOTICE_DIGESTS.items())
+        and not any(_within(path, notice) for path in by_path for notice in _DESIGN_NOTICES)
+    ):
+        warning = Diagnostic(
+            STATIC_ASSET_UPDATE_AVAILABLE,
+            "This commit uses the design system shipped before LICENSE and THIRD_PARTY_NOTICES.md.",
+            {
+                "path": "spec-dock/design-system",
+                "paths": list(_DESIGN_NOTICES),
+                "next_step": "Review spec-dock installation show --target <checkout> --json before planning an update.",
+            },
+        )
+        return (), (warning,)
+    return tuple(failures), ()
 
 
 def _ignore_rules_failure(

@@ -104,3 +104,11 @@ def test_a_path_that_is_not_utf8_is_listed_with_escaped_bytes(tmp_path: Path) ->
     paths = [entry.path for entry in list_commit_tree(root, head, timeout=30)]
 
     assert paths == ["caf\\xe9.md", "keep.txt"]
+
+
+def test_an_empty_tree_at_a_requested_file_path_is_not_absent(tmp_path: Path) -> None:
+    root = _repository(tmp_path / "repo")
+    empty = _git(root, "mktree", stdin=b"").strip()
+    tree = _git(root, "mktree", stdin=f"040000 tree {empty}\tfile\n040000 tree {empty}\tother\n".encode()).strip()
+    assert list_commit_tree(root, tree, timeout=30) == ()
+    assert list_commit_tree(root, tree, timeout=30, include_trees=("file",)) == (TreeEntry("file", "other", empty),)
