@@ -1,35 +1,16 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { startChrome } from "./chrome.mjs";
 
 const [chrome, base, scenario] = process.argv.slice(2);
 const data = JSON.parse(readFileSync(0, "utf8"));
 const embedded = scenario === "framed" || (scenario === "plain" && data[2]) || (scenario === "untrusted" && data);
 let host, outer;
 let dashboard;
-const profile = mkdtempSync(process.env.HOME + "/chrome-");
-const child = spawn(
-  chrome,
-  [
-    "--headless=new",
-    "--disable-features=MacAppCodeSignClone",
-    "--no-first-run",
-    "--disable-gpu",
-    "--use-mock-keychain",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    "--disable-sync",
-    "--disable-extensions",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-    "--user-data-dir=" + profile,
-    "--remote-debugging-pipe",
-    "about:blank",
-  ],
-  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }
-);
+const { child, profile } = startChrome(chrome, { pipe: true });
 // CDP pipes are available from spawn, including while the first command is stalled.
 const [, , , commands, replies] = child.stdio;
 let closed = false;

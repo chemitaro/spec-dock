@@ -6,6 +6,7 @@ import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 import platform
 import statistics
@@ -18,6 +19,7 @@ import pytest
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.integration.test_dashboard_gantt import crossing
 from tests.support.canonical_repo import isolate_user_state
+from tests.support.chrome import playwright_chrome
 from tests.support.dashboard import NOW, closed, node, snapshot
 from tests.support.dashboard_gantt import large_observation, progress_observation
 from tests.support.dashboard_site import register, write_snapshot
@@ -1006,6 +1008,7 @@ def main():
     (output / "run.json").write_text(json.dumps(meta))
     with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
         root = Path(folder)
+        home = os.environ["HOME"]
         isolate_user_state(patch, root)
         patch.chdir(root)
         patch.setattr(dashboard_http, "read_structure_facts", facts)
@@ -1038,26 +1041,16 @@ def main():
             try:
                 assert server.app
                 server.app.now = lambda: NOW
-                with import_module("playwright.sync_api").sync_playwright() as pw:
-                    browser = pw.chromium.launch(
-                        executable_path=CHROME,
-                        headless=True,
-                        args=[
-                            "--disable-features=MacAppCodeSignClone",
-                            "--disable-background-networking",
-                            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                        ],
-                    )
-                    cdp = browser.new_browser_cdp_session()
-                    try:
+                with (
+                    import_module("playwright.sync_api").sync_playwright() as pw,
+                    playwright_chrome(pw, home, executable_path=CHROME, headless=True) as browser,
+                ):
+                    for width in (1440, 390):
+                        check_commands(browser, f"http://127.0.0.1:{server.port}", output, width)
+                    for view in ("allgraph", "gantt"):
                         for width in (1440, 390):
-                            check_commands(browser, f"http://127.0.0.1:{server.port}", output, width)
-                        for view in ("allgraph", "gantt"):
-                            for width in (1440, 390):
-                                check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width, view, state)
-                        exercise(browser, f"http://127.0.0.1:{server.port}", output, state)
-                    finally:
-                        cdp.send("Browser.close")
+                            check_inputs(browser, f"http://127.0.0.1:{server.port}", output, width, view, state)
+                    exercise(browser, f"http://127.0.0.1:{server.port}", output, state)
             finally:
                 server.stop()
                 marks.shutdown()

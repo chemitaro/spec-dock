@@ -63,12 +63,20 @@
       return ok;
     }
   }
+  const flashes = new WeakMap();
   function flashCopied(button) {
     const label = button.querySelector("span");
-    const before = label?.textContent;
+    const previous = flashes.get(button);
+    const before = previous ? previous.before : label?.textContent;
+    if (previous) clearTimeout(previous.timer);
     button.dataset.copied = "true";
     if (label) label.textContent = "コピーしました";
-    setTimeout(() => { button.dataset.copied = "false"; if (label) label.textContent = before; }, 1600);
+    const timer = setTimeout(() => {
+      button.dataset.copied = "false";
+      if (label) label.textContent = before;
+      flashes.delete(button);
+    }, 1600);
+    flashes.set(button, { before, timer });
   }
 
   /* 枠のコピーのボタン。写すのは、その枠の原文だけ */

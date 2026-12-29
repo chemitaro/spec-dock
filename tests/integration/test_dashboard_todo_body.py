@@ -5,6 +5,7 @@ from __future__ import annotations
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +21,7 @@ from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from spec_dock.runtime.infra.todo_store import encode
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.cli_runtime.test_issue549_todo import Clock, added, todo
+from tests.support import chrome
 from tests.support.canonical_writes import WriteWorld
 from tests.support.dashboard import NOW
 from tests.support.dashboard_site import register, sample, write_snapshot
@@ -31,6 +33,14 @@ if TYPE_CHECKING:
     from spec_dock.runtime.application.dashboard_http import Request, Response
 
 BROWSER = Path(__file__).resolve().parents[1] / "browser" / "todo-body.mjs"
+_browser_homes: dict[DashboardServer, str] = {}
+
+
+def browser_dashboard(state: Path, home: str, monkeypatch: pytest.MonkeyPatch) -> DashboardServer:
+    dashboard = DashboardServer(state, port=0, probe=Probe(None))
+    # Keep the original HOME out of the environment used by WriteWorld and its CLI subprocesses.
+    monkeypatch.setitem(_browser_homes, dashboard, home)
+    return dashboard
 
 
 def files(catalog: Path) -> dict[Path, bytes | None]:
@@ -41,13 +51,14 @@ def files(catalog: Path) -> dict[Path, bytes | None]:
 def server(
     request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> Iterator[tuple[WriteWorld, DashboardServer]]:
+    home = os.environ["HOME"]
     world = WriteWorld.create(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(todo_common, "utc_now", Clock())
     state = tmp_path / "dashboard"
     repository = getattr(request, "param", "github.com/example/repo")
     register(state, repository, world.catalog)
     write_snapshot(state, sample(repository))
-    dashboard = DashboardServer(state, port=0, probe=Probe(None))
+    dashboard = browser_dashboard(state, home, monkeypatch)
     dashboard.site.now = lambda: NOW
     monkeypatch.setattr(dashboard.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
     dashboard.start()
@@ -72,16 +83,13 @@ def server(
 
 def browser(dashboard: DashboardServer, scenario: str, data: object) -> None:
     node = shutil.which("node")
-    chrome = (
-        shutil.which("google-chrome")
-        or shutil.which("chromium")
-        or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    )
-    if not node or not Path(chrome).is_file() or int(subprocess.check_output([node, "-v"])[1:].split(b".")[0]) < 22:
+    executable = chrome.executable()
+    if not node or not Path(executable).is_file() or chrome.node_version(node) < 22:
         pytest.skip("iss-00783 requires Node >=22 and Chrome. Verify on the same SHA before release.")
     subprocess.run(
-        [node, str(BROWSER), chrome, f"http://127.0.0.1:{dashboard.port}", scenario],
+        [node, str(BROWSER), executable, f"http://127.0.0.1:{dashboard.port}", scenario],
         input=json.dumps(data),
+        env=chrome.node_env(_browser_homes[dashboard], os.environ),
         text=True,
         check=True,
         timeout=150,

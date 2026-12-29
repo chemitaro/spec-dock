@@ -115,8 +115,8 @@ def example_problems(block: str) -> list[str]:
         key, _, text = value.partition("=")
         if not re.search(rf"^\| {re.escape(key)} ", body, re.M) or text not in block:
             problems.append(f"option {key} is not in the table")
-    if "Dashboard" not in given.get("--reply-to", [""])[0] or "data.result.todo.id" not in block:
-        problems.append("reply-to must point to the Dashboard detail and the returned ID")
+    if given.get("--reply-to") != ["bot:Example Team"] or "Dashboard" not in body or "data.result.todo.id" not in block:
+        problems.append("give one machine target and put Dashboard instructions in the body")
     return problems
 
 
@@ -134,7 +134,8 @@ def test_example_checker_catches_broken_examples() -> None:
         "keys": good.replace("--option b=", "--option a="),
         "variable": good.replace('--blocks "$SCOPE"', "--blocks iss-00042"),
         "kind": good.replace("--kind decide", "--kind check"),
-        "reply": good.replace('"Dashboard の、', '"この会話の、'),
+        "reply": good.replace('"bot:Example Team"', '"この画面で回答"'),
+        "instructions": good.replace("Dashboard", "会話"),
     }
     for name, text in broken.items():
         assert example_problems(text), name
@@ -145,6 +146,31 @@ def test_both_shipped_documents_carry_the_same_valid_example(path: Path) -> None
     block = example(path.read_text(encoding="utf-8"))
     assert example_problems(block) == []
     assert block == example(TODO.read_text(encoding="utf-8"))
+
+
+def test_post_save_command_guidance(installed_static_consumer: Path) -> None:
+    import json
+
+    docs = installed_static_consumer / "spec-dock/docs"
+    guide = (docs / "todo.md").read_text()
+    reference = (docs / "reference_cli.md").read_text()
+    config = next(
+        line for line in guide.splitlines() if line.startswith('{"schema":"specdock.config/v1","todo_notification"')
+    )
+    assert json.loads(config)["todo_notification"] == {"command": "/absolute/path/to/notify"}
+    for text in (guide, reference):
+        for term in ("bot:Example Team", "TODO_REPLY_TARGET_INVALID", "todo_notification", "command_timeout"):
+            assert term in text
+    for term in (
+        "specdock.todo-event/v1",
+        "answer_appended",
+        "history_index",
+        "occurred_at",
+        "reply_target_problem",
+        "command_accepted",
+        "command_failed",
+    ):
+        assert term in reference
 
 
 COMMON_NOTES = (

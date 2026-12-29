@@ -1,4 +1,4 @@
-/* 説明資料デザインシステム — PROTOTYPE（見た目の比較用。正式版ではない） */
+/* document-design | MIT. See LICENSE and THIRD_PARTY_NOTICES.md. */
 
 /* ============================================================
    1. トークン
@@ -741,10 +741,27 @@ a.ds-card:hover { border-color: var(--ds-accent-line); box-shadow: var(--ds-shad
 .ds-columns > section { font-size: .95em; color: var(--ds-text-2); }
 
 /* 未知の部品・エラー */
-.ds-unknown--icon { display: inline-block; padding: 0 .4em; font-size: 12px; line-height: 1.6; vertical-align: middle; }
+.ds-unknown--icon, .ds-unknown--inline { display: inline-block; padding: 0 .4em; font-size: 12px; line-height: 1.6; vertical-align: middle; }
 .ds-ref--missing { color: var(--ds-danger-ink) !important; text-decoration-style: wavy !important; }
 .ds-columns__title + * { margin-top: .35em !important; }
 .ds-unknown { padding: 12px 14px; border: 1px dashed var(--ds-danger); border-radius: 8px; color: var(--ds-danger-ink); background: var(--ds-danger-bg); font-size: 14px; }
+
+/* 資料のエラーの一覧（ページの先頭。エラーがないときは要素ごと存在しない） */
+.ds-issues { max-width: min(var(--ds-wide-max), 100%); margin: 24px auto 0; border: 1px solid var(--ds-danger-line); border-left: 4px solid var(--ds-danger); border-radius: var(--ds-radius); background: var(--ds-danger-bg); color: var(--ds-text); font-size: 14.5px; line-height: 1.7; overflow-wrap: anywhere; }
+.ds-issues__title { display: flex; align-items: center; gap: .5em; margin: 0; padding: 12px 18px; color: var(--ds-danger-ink); font-size: 1.1em; font-weight: 700; line-height: 1.5; }
+.ds-issues__title .ds-icon { font-size: 1.25em; }
+.ds-issues__list { position: relative; list-style: none; margin: 0; padding: 0; max-height: min(60vh, 32rem); overflow-y: auto; }
+.ds-issues__item { display: grid; grid-template-columns: 8.5em minmax(0, 1fr) auto; gap: 4px 16px; padding: 11px 18px; border-top: 1px solid var(--ds-danger-line); }
+.ds-issues__line { font-weight: 700; color: var(--ds-danger-ink); font-variant-numeric: tabular-nums; }
+.ds-issues__message, .ds-issues__fix { margin: 0; }
+.ds-issues__message { font-weight: 600; }
+.ds-issues__fix { color: var(--ds-text-2); }
+.ds-issues__link { color: var(--ds-link); white-space: nowrap; text-underline-offset: .22em; }
+@container ds-main (max-width: 640px) {
+  .ds-issues__item { grid-template-columns: minmax(0, 1fr); padding: 12px 14px; }
+  .ds-issues__title { padding: 12px 14px; }
+  .ds-issues__link { justify-self: start; padding-block: 6px; }
+}
 
 /* グラフ */
 .ds-chart { position: relative; padding: 16px 18px 12px; border: 1px solid var(--ds-border); border-radius: var(--ds-radius-l); background: var(--ds-surface); }
@@ -1385,6 +1402,6 @@ a.ds-card:hover { box-shadow: var(--ds-shadow); }
 
 /* 印刷時は操作部品を隠す */
 @media print {
-  .ds-topbar, .ds-sidebar, .ds-figure__tools, .ds-figure__srcbtn { display: none !important; }
+  .ds-topbar, .ds-sidebar, .ds-figure__tools, .ds-figure__srcbtn, .ds-issues { display: none !important; }
   .ds-layout { display: block; }
 }

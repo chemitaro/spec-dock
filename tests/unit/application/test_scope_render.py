@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import re
+import shutil
 import socket
 from typing import TYPE_CHECKING
 
@@ -173,7 +175,17 @@ class TestEmbeddedDesignSystem:
             vendor_base=None,
             embed_design_system=ds,
         )
-        assert "file:" not in page and "ds.css" not in page and "ds.js" not in page
+        notices = re.findall(r'<template id="ds-licenses">([^<]+)</template>', page)
+        assert len(notices) == 1
+        text = html.unescape(notices[0])
+        assert "document-design v1.2.0" in text and "Marked 18.0.14" in text
+        assert '<meta name="ds-source-format" content="v1">' in page
+        assert "https://github.com/chemitaro/document-design/tree/b6f65956243699567544c2afa69fa801d23f62e9" in text
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "vendor/marked.LICENSE.md"):
+            assert text.count((ds / name).read_text(encoding="utf-8")) == 1
+        # The notices cite the source of ds.js as plain text. The page must never fetch it.
+        assert "file:" not in page and "ds.css" not in page and "ds.js" not in page.replace(notices[0], "")
+        assert "<link " not in page and page.count("<script ") == 4 and page.count('id="ds-source"') == 1
         assert f"<style>\n{(ds / 'ds.css').read_text(encoding='utf-8')}" in page
         scripts = re.findall(r'<script src="data:text/javascript;base64,([A-Za-z0-9+/=]+)"></script>', page)
         decoded = [base64.b64decode(item) for item in scripts]
@@ -181,6 +193,38 @@ class TestEmbeddedDesignSystem:
         assert decoded == [(ds / name).read_bytes() for name in ("vendor/marked.umd.js", "code-block.js", "ds.js")]
         assert page.index('id="ds-source"') < page.index("data:text/javascript")
         assert '<h3 id="R-01">' in page and "<title>iss-00003 書き出し &lt;b&gt;</title>" in page
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "ds.css",
+            "vendor/marked.umd.js",
+            "code-block.js",
+            "ds.js",
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+            "vendor/marked.LICENSE.md",
+        ],
+    )
+    @pytest.mark.parametrize("change", ["remove", "append"])
+    def test_inline_stops_if_a_part_or_its_notice_cannot_be_verified(
+        self, tmp_path: Path, name: str, change: str
+    ) -> None:
+        ds = shutil.copytree(self.design_system(), tmp_path / "design-system")
+        path = ds / name
+        if change == "remove":
+            path.unlink()
+        else:
+            path.write_bytes(path.read_bytes() + b" ")
+        with pytest.raises(CanonicalCommandError) as raised:
+            render_scope_html(
+                source(tmp_path, "issue-light-minimal"),
+                design_system_base="/ds/",
+                vendor_base=None,
+                embed_design_system=ds,
+            )
+        assert (raised.value.code, raised.value.exit_code) == ("DESIGN_SYSTEM_MISSING", 3)
+        assert "installation update" in " ".join(raised.value.recovery)
 
     def test_a_missing_design_system_stops_without_a_page(self, tmp_path: Path) -> None:
         with pytest.raises(CanonicalCommandError) as raised:

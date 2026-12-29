@@ -2,12 +2,14 @@
 
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support.canonical_repo import isolate_user_state
+from tests.support.chrome import playwright_chrome
 from tests.support.dashboard import NOW
 from tests.support.dashboard_site import register, sample, write_snapshot
 
@@ -151,6 +153,7 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as directory, pytest.MonkeyPatch.context() as patch:
         root = Path(directory)
+        home = os.environ["HOME"]
         isolate_user_state(patch, root)
         patch.chdir(root)
         state = root / "state"
@@ -164,20 +167,8 @@ def main():
             server.app.now = lambda: NOW
             base = f"http://127.0.0.1:{server.port}"
             with import_module("playwright.sync_api").sync_playwright() as pw:
-                chrome = pw.chromium.launch(
-                    channel="chrome",
-                    ignore_default_args=["--hide-scrollbars"],
-                    args=[
-                        "--disable-features=MacAppCodeSignClone",
-                        "--disable-background-networking",
-                        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                    ],
-                )
-                cdp = chrome.new_browser_cdp_session()
-                try:
+                with playwright_chrome(pw, home, channel="chrome", ignore_default_args=["--hide-scrollbars"]) as chrome:
                     rows = exercise(chrome, base, "chrome")
-                finally:
-                    cdp.send("Browser.close")
                 webkit = pw.webkit.launch()
                 try:
                     rows.extend(exercise(webkit, base, "webkit"))

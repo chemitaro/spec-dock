@@ -26,6 +26,7 @@ from spec_dock.runtime.domain.canonical_sync_state import RegistryEntry, SyncReg
 from spec_dock.runtime.infra.canonical_registry import read_registry, write_registry_locked
 from tests.integration.test_cue_schema_wheel import ROOT, _clean_source
 from tests.integration.test_todo_answer_http import post
+from tests.support import chrome
 from tests.support.dashboard_site import register, sample, scope_dir, write_snapshot
 from tests.unit.application.test_dashboard_todos import put
 
@@ -100,6 +101,7 @@ class Consumer:
         self.root = root
         self.cli, self.old = wheels
         self.state = root / "state/spec-dock"
+        self.chrome_home = os.environ["HOME"]
         self.env = {
             "HOME": str(root),
             "TMPDIR": str(root),
@@ -111,9 +113,10 @@ class Consumer:
             "PYTHONNOUSERSITE": "1",
             "GIT_TERMINAL_PROMPT": "0",
         }
+        # Chrome also inherits the guarded PATH. Keep any calls next to the stubs, regardless of HOME.
         for tool in ("launchctl", "systemctl", "loginctl", "gh", "tailscale", "orca"):
             stub = root / tool
-            stub.write_text('#!/bin/sh\necho "$0" >> "$HOME/requests"\nexit 1\n')
+            stub.write_text('#!/bin/sh\necho "$0" >> "${0%/*}/requests"\nexit 1\n')
             stub.chmod(0o755)
 
     def call(self, repo: Path, *args: str, old: bool = False, code: int = 0) -> dict[str, Any]:
@@ -202,20 +205,15 @@ def servers(c: Consumer, *, expect_material: bool = True) -> Iterator[tuple[str,
 
 
 def browser(c: Consumer, base: str, key: str, width: int, **data: Any) -> None:
-    chrome = (
-        shutil.which("google-chrome")
-        or shutil.which("chromium")
-        or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    )
     print(width, key, data.get("group"), data.get("mode"), flush=True)
     scenario = "notify" if "notifications" in data else "consumer"
     payload = [key, "pending", data["notifications"]] if scenario == "notify" else dict(id=key, width=width, **data)
     subprocess.run(
-        ["node", ROOT / "tests/browser/todo-body.mjs", chrome, base, scenario],
+        ["node", ROOT / "tests/browser/todo-body.mjs", chrome.executable(), base, scenario],
         input=json.dumps(payload),
         text=True,
         cwd=c.root,
-        env=c.env,
+        env=chrome.node_env(c.chrome_home, c.env),
         check=True,
         # Node enforces separate scenario and browser shutdown deadlines.
     )
@@ -536,11 +534,13 @@ def distribution(c: Consumer, repo: Path, base: str) -> None:
 @pytest.mark.parametrize("stall", [False, True])
 def test_browser_cleanup_on_startup_failure(tmp_path: Path, stall: bool) -> None:
     # The fake browser either exits before answering or waits for CDP Browser.close.
+    account = tmp_path / "account"
+    account.mkdir()
     fake = tmp_path / "browser"
     fake.write_text(
         f"#!{sys.executable}\n"
         "import os, pathlib, sys\n"
-        "if not int(os.environ['STALL']): sys.exit(1)\n"
+        f"if not {stall}: sys.exit(1)\n"
         "stream = b''\n"
         "while b'Browser.close' not in stream:\n"
         "    part = os.read(3, 4096)\n"
@@ -549,13 +549,14 @@ def test_browser_cleanup_on_startup_failure(tmp_path: Path, stall: bool) -> None
         "pathlib.Path('closed').touch()\n"
     )
     fake.chmod(0o755)
+    isolated = {"HOME": str(tmp_path), "PATH": os.environ["PATH"], "TODO_TIMEOUT_MS": "500"}
     result = subprocess.run(
         ["node", ROOT / "tests/browser/todo-body.mjs", fake, "http://127.0.0.1", "consumer"],
         input="{}",
         text=True,
         capture_output=True,
         cwd=tmp_path,
-        env={"HOME": str(tmp_path), "PATH": os.environ["PATH"], "STALL": str(int(stall)), "TODO_TIMEOUT_MS": "500"},
+        env=chrome.node_env(str(account), isolated),
         timeout=20,
     )
     assert result.returncode != 0
@@ -566,9 +567,12 @@ def test_browser_cleanup_on_startup_failure(tmp_path: Path, stall: bool) -> None
 def test_unresponsive_browser_reports_profile_and_releases_servers(
     tmp_path: Path, wheels: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
+    account = tmp_path / "account"
+    account.mkdir()
+    monkeypatch.setenv("HOME", str(account))
     c = Consumer(tmp_path, wheels)
     c.install("repo")
-    fake = tmp_path / "google-chrome"
+    fake = tmp_path / "fake-chrome"
     fake.write_text(
         f"#!{sys.executable}\n"
         "import os, pathlib, time\n"
@@ -585,7 +589,7 @@ def test_unresponsive_browser_reports_profile_and_releases_servers(
     )
     fake.chmod(0o755)
     c.env.update(TODO_TIMEOUT_MS="500", TODO_CLOSE_MS="500")
-    monkeypatch.setenv("PATH", c.env["PATH"])
+    monkeypatch.setattr(chrome, "executable", lambda: str(fake))
     try:
         with pytest.raises(subprocess.CalledProcessError) as failure, servers(c) as (base, material):
             browser(c, base, "t-aaaa", 390)
@@ -614,7 +618,7 @@ def test_answer_notification_wheel(tmp_path: Path, wheels: tuple[Path, Path]) ->
     repo = c.install("repo")
     stub = tmp_path / "orca"
     assert shutil.which("orca", path=c.env["PATH"]) == str(stub)
-    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$HOME/handoffs"\n')
+    stub.write_text('#!/bin/sh\n[ "$HOME" = "${0%/*}" ] || exit 1\nprintf "%s\\n" "$@" >> "${0%/*}/handoffs"\n')
     parent = c.call(repo, "todo", "add", "--by", "human", "--title", "private", "--reply-to", "bot:fixture")
     key = parent["todo"]["id"]
     with servers(c, expect_material=False) as (base, _):

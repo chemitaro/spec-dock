@@ -273,7 +273,8 @@ def test_notification_words_cover_every_result_and_default_to_unknown(tmp_path: 
     out = _run(
         """
         const statuses = ["sender_not_configured", "sender_invalid", "accepted", "no_target", "unsupported",
-          "missing", "launch_error", "rejected", "timeout", "unknown", "constructor", "toString", "", 1];
+          "missing", "launch_error", "rejected", "timeout", "command_accepted", "command_failed", "command_timeout",
+          "unknown", "constructor", "toString", "", 1];
         out.words = statuses.map((status) => logic.notificationWords({status, recorded: true}));
         out.missing = [undefined, null, {}, [], "accepted", {status: null}].map((n) => logic.notificationWords(n));
         """,
@@ -290,6 +291,9 @@ def test_notification_words_cover_every_result_and_default_to_unknown(tmp_path: 
         {"text": "起動失敗", "accepted": False},
         {"text": "送信失敗", "accepted": False},
         {"text": "時間切れ・送達不明", "accepted": False},
+        {"text": "通知コマンドが受け付けました（担当への到達は未確認）", "accepted": False},
+        {"text": "通知コマンドが失敗しました", "accepted": False},
+        {"text": "通知コマンドが時間切れ（結果不明）", "accepted": False},
         *[unknown] * 5,
     ]
     assert out["missing"] == [unknown] * 6

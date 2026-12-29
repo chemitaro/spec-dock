@@ -3,6 +3,7 @@
 from dataclasses import replace
 import http.client
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -16,6 +17,7 @@ from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from spec_dock.runtime.infra.dashboard_store import hide_repository
 from spec_dock.runtime.infra.github_structure import GithubRepository
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
+from tests.support import chrome
 from tests.support.canonical_repo import isolate_user_state
 from tests.support.dashboard import NOW, closed, node, snapshot
 from tests.support.dashboard_site import register, sample, write_snapshot
@@ -56,14 +58,11 @@ def world(epics: int, issues: int, done: int) -> list[Any]:
 
 
 def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, case: str) -> None:
+    home = os.environ["HOME"]
     isolate_user_state(monkeypatch, tmp_path)
     node = shutil.which("node")
-    chrome = (
-        shutil.which("google-chrome")
-        or shutil.which("chromium")
-        or "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-    )
-    if not node or not Path(chrome).is_file() or int(subprocess.check_output([node, "-v"])[1:].split(b".")[0]) < 22:
+    executable = chrome.executable()
+    if not node or not Path(executable).is_file() or chrome.node_version(node) < 22:
         pytest.skip("Requires Node >=22 and Chrome. Verify on the same SHA before release.")
     state = tmp_path / "state"
     for name, size in SIZES.items() if case == "whole" else ():
@@ -110,12 +109,13 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
             [
                 node,
                 str(script),
-                chrome,
+                executable,
                 f"http://127.0.0.1:{server.port}",
                 str(count),
                 case,
                 f"http://127.0.0.1:{other.port}",
             ],
+            env=chrome.node_env(home, os.environ),
             check=True,
             timeout=180 if case == "settings" else 90,
         )

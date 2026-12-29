@@ -25,7 +25,7 @@ SESSION = "orca_session_id:01234567-89aB-cDeF-0123-456789abcdef"
 
 def test_handles() -> None:
     value: object
-    for value in (SESSION, "bot:1", "bot:X._-" + "a" * 60):
+    for value in (SESSION, "bot:1", "bot:X._-" + "a" * 60, "bot:Example Team", "bot:A " + "b" * 62):
         assert target_problem(value) is None
     for value in (None, ""):
         assert target_problem(value) == "no_target"
@@ -33,6 +33,14 @@ def test_handles() -> None:
         "bot:",
         "bot:_x",
         "bot:" + "x" * 65,
+        "bot:A " + "b" * 63,
+        "bot: Example",
+        "bot:Example ",
+        "bot:Example\nTeam",
+        "bot:Example\r",
+        "bot:Example\tTeam",
+        "bot:Example\x1bTeam",
+        "bot:Example --to bot:other",
         SESSION + "\n",
         " bot:a",
         "bot:ß",

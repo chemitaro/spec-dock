@@ -1,44 +1,905 @@
-/* 説明資料デザインシステム（japanese-explanatory-html 1.0.0 から SpecDock が派生）
-   資料の本文は <script type="text/markdown" id="ds-source"> に書き、このファイルは編集しない。
-   SpecDock の配布資産（spec-dock/design-system/ds.js）。説明資料は <head> でこのファイルを同期に読む。
-   元からの直し（iss-00475）：
-   1. VERSION に派生を示す "+specdock.N" を付ける。
-   2. 元の ds-preflight（テーマと文字の大きさ）と UD フォントの <link> を、このファイルの読み込みの直後に行う。
-   3. marked を、このファイルと同じ場所の vendor/marked.umd.js から読む。
-   4. PlantUML と highlight.js を、<meta name="ds-vendor-base"> が示す手元の場所、CDN の順に試して読む。
-   5. コードの枠とコピーを、このファイルと同じ場所の code-block.js から読む（人のタスクの本文と共通）。 */
+/* document-design | MIT. See LICENSE and THIRD_PARTY_NOTICES.md. */
 (() => {
   "use strict";
-
-  const VERSION = "1.0.0+specdock.2";
-  const PLANTUML_VERSION = "1.2026.6";
-  const HLJS_VERSION = "11.11.1";
-  const VENDOR = {
-    plantuml: { local: `plantuml/${PLANTUML_VERSION}/`, cdn: `https://unpkg.com/@plantuml/core@${PLANTUML_VERSION}/` },
-    hljs: { local: `highlightjs/${HLJS_VERSION}/`, cdn: `https://unpkg.com/@highlightjs/cdn-assets@${HLJS_VERSION}/` },
+  const assembly = {};
+  assembly.manual = true;
+  assembly.fontUrl = "https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap";
+  assembly.createVendors = function createVendors({ plantuml, network, vendorBase }, vendor, { loadScript, loadModule, cdn }) {
+  const integrity = {
+    "highlight.min.js": "sha256-xKOZ3W9Ii8l6NUbjR2dHs+cUyZxXuUcxVMb7jSWbk4E=",
+    "viz-global.js": "sha256-/Gyi3oPdTj/Kln1SFBInd4kKXNGrEBEVofcW/ITm3F4=",
+    "plantuml.js": "sha256-h7jHTBuVIO5ln00sjeFq4ZyfITZYVqU9B2ao+mArJNg=",
+    "emoji.js": "sha256-47l6EDtIuwCm13zwZn86D9oKN5nPvF4iSU/N4CShjkk=",
+    "openiconic.js": "sha256-s0ptfAMVrUwdeAvP6S57+omrvU+iCuQZ40CfHMT1bFI="
   };
-  const SELF_URL = document.currentScript?.src || document.baseURI;
-  const root = document.documentElement;
 
-  /* 元の ds-preflight：描く前にテーマと文字の大きさを決める */
-  try {
-    const t = new URLSearchParams(location.search).get("theme") || localStorage.getItem("ds:theme") || "auto";
-    const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-    root.setAttribute("data-theme", dark ? "dark" : "light");
-    const f = localStorage.getItem("ds:fontsize");
-    if (f === "large") root.style.setProperty("--ds-body-size", "18px");
-    else if (f === "xlarge") root.style.setProperty("--ds-body-size", "20px");
-  } catch {
-    root.setAttribute("data-theme", "light");
+  function localDirectory(path) {
+    if (typeof path !== "string" || !path.endsWith("/") || /[\s\\?#\x00-\x1f\x7f]|%(?![\da-f]{2})/i.test(path) ||
+        path.startsWith("//") || (/^[a-z][\w+.-]*:/i.test(path) && !/^https?:\/\/[^/]/i.test(path))) return;
+    try {
+      const page = new URL(location.href);
+      const url = new URL(path, page);
+      if (/^https?:$/.test(page.protocol) && url.origin === page.origin && !url.username && !url.password) return url.href;
+    } catch { /* 利用できないパスからは読み込まない */ }
   }
-  /* UDフォント。読めない環境では端末の標準ゴシック体で表示する */
-  if (document.head && !document.querySelector("link[data-ds-font]")) {
-    const font = document.createElement("link");
-    font.rel = "stylesheet";
-    font.href = "https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap";
-    font.dataset.dsFont = "";
-    document.head.append(font);
+  const allowCDN = network === "cdn";
+  const local = network === "local" || allowCDN ? localDirectory(vendorBase) : null;
+  const directories = { hljs: "highlightjs/11.11.1/", plantuml: "plantuml/1.2026.6/" };
+
+  // HTTP で Web Crypto がない時も、取得したバイトを Fetch の integrity で照合する。
+  // 同じ URL を script でもう一度取りに行くと内容が変わり得るため、そのバイトだけを実行する。
+  async function checked({ base, mode }, file) {
+    const url = new URL(file, base).href;
+    const request = new Request(url, {
+      mode, credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+      integrity: integrity[file], signal: AbortSignal.timeout(10000)
+    });
+    if (!request.integrity || request.integrity !== integrity[file] || request.redirect !== "error") {
+      throw new Error("読み込みの条件を確認できません。");
+    }
+    const response = await fetch(request);
+    if (!response.ok || response.redirected || response.url !== url) throw new Error("部品を取得できませんでした。");
+    return new Blob([await response.arrayBuffer()], { type: "text/javascript" });
   }
+  async function execute(blob, run) {
+    const url = URL.createObjectURL(blob);
+    try { return await run(url); }
+    finally { URL.revokeObjectURL(url); }
+  }
+  async function load(kind, run, record = kind) {
+    if (local) {
+      try {
+        // sandbox の不透明な実行元では、ページと同じ配信元の URL にも CORS が必要。
+        const mode = window.origin === "null" ? "cors" : "same-origin";
+        const result = await run({ base: local + directories[kind], mode });
+        if (record) vendor[record] = "local";
+        return result;
+      } catch (error) {
+        if (!allowCDN) throw error;
+      }
+    }
+    if (!allowCDN) throw new Error("部品の取得先がありません。");
+    const result = await run({ base: cdn[kind], mode: "cors" });
+    if (record) vendor[record] = "cdn";
+    return result;
+  }
+  const canHighlight = () => typeof window.hljs?.getLanguage === "function" && typeof window.hljs?.highlight === "function";
+  const optional = new Map();
+  async function install(file) {
+    const ready = () => file === "emoji.js"
+      ? window.PLANTUML_EMOJI && window.PLANTUML_EMOJI_SHORTCUT
+      : window.PLANTUML_OPENICONIC;
+    if (!ready()) {
+      await load("plantuml", async base => {
+        await execute(await checked(base, file), loadScript);
+        if (!ready()) throw new Error("図の追加部品がありません。");
+      }, null);
+    }
+    // 描画部品が文書の base URL を基準に未検証の script を追加しないようにする。
+    const state = window.__pl_script_state ??= Object.create(null);
+    state[file] = { state: "loaded" };
+  }
+  return {
+    fonts: allowCDN,
+    async icons(files) {
+      for (const file of files) {
+        if (!optional.has(file)) optional.set(file, install(file));
+        await optional.get(file);
+      }
+    },
+    async highlight() {
+      if (canHighlight()) { vendor.hljs = "embedded"; return; }
+      await load("hljs", async base => {
+        await execute(await checked(base, "highlight.min.js"), loadScript);
+        if (!canHighlight()) throw new Error("色分けの部品がありません。");
+      });
+    },
+    async diagram() {
+      if (typeof plantuml?.renderToString === "function") { vendor.plantuml = "embedded"; return plantuml; }
+      return load("plantuml", async base => {
+        const viz = await checked(base, "viz-global.js");
+        const engine = await checked(base, "plantuml.js");
+        await execute(viz, loadScript);
+        if (typeof window.Viz?.instance !== "function") throw new Error("図の配置用の部品がありません。");
+        const mod = await execute(engine, loadModule);
+        if (typeof mod?.renderToString !== "function") throw new Error("図の描画部品がありません。");
+        return mod;
+      });
+    }
+  };
+};
+  assembly.diagram = (function createDiagramTools() {
+  function syntax(line, message, fix) {
+    return { code: "plantuml-syntax", line, message, fix };
+  }
+
+  // プリプロセッサは命令や参照先を組み立てられる。レイアウト指定を除き実行しない。
+  const references = [
+    /^\s*!(?!pragma\s+(?:teoz\s+(?:true|false)|layout\s+(?:smetana|elk))\s*$)/i,
+    /!\s*(?:include|import\b|theme\b)|%\s*[a-z_]\w*\s*\(/i,
+    /<\s*(?:img|image|svg|script|iframe)\b|<\s*style\b[^>]*\bsrc\s*=/i,
+    /\b(?:backgroundImage\b|(?:image|shapefile|href|src)\s*=|url\s*\()|@import\b/i,
+    /\[\[(?:\.{0,2}[/\\]|[a-z]:|[\w-]+\.)|\b(?:file|https?|ftp|jar|javascript):\S|data:[\w.-]+\/[\w.+-]+[;,]/i,
+  ];
+
+  function unsafeLine(lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const start = i;
+      let text = lines[i];
+      while (i + 1 < lines.length && /\\\s*$/.test(text)) {
+        text = text.replace(/\\\s*$/, "") + lines[++i].trimStart();
+      }
+      if (references.some(pattern => pattern.test(text))) return start;
+    }
+    return -1;
+  }
+
+  function prepare({ source, line, stripTitle }) {
+    const lines = source.split(/\r\n?|\n/);
+    const unsafe = unsafeLine(lines);
+    if (unsafe !== -1) {
+      return { code: "plantuml-unsafe", line: line + unsafe,
+        message: "PlantUML に外部参照または動的な命令があります。",
+        fix: "include、関数、画像やファイルの参照を外し、図に必要な内容を直接書いてください。" };
+    }
+    const first = lines.findIndex(text => text.trim());
+    const last = lines.findLastIndex(text => text.trim());
+    const kind = /^\s*@start(\w+)\b/.exec(lines[first])?.[1];
+    if (!kind) {
+      return syntax(line + Math.max(first, 0), "PlantUML の開始行がありません。",
+        "図の先頭に @startuml など、図の種類に合う開始行を置いてください。");
+    }
+
+    let end = -1;
+    for (let i = first + 1; i <= last; i++) {
+      if ((end !== -1 && lines[i].trim()) || /^\s*@start\w+/i.test(lines[i])) {
+        return syntax(line + i, "一つの囲みに複数の図や余分な行があります。",
+          "図ごとに囲みを分け、説明は囲みの外に置いてください。");
+      }
+      if (/^\s*@end\w+/i.test(lines[i])) end = i;
+    }
+    if (end === -1 || lines[end].trim() !== "@end" + kind) {
+      return syntax(line + last, "PlantUML の開始行に対応する終了行がありません。",
+        "図の最後に @end" + kind + " を一行で書いてください。");
+    }
+    const body = [], numbers = [];
+    for (let i = first; i <= last; i++) {
+      if (stripTitle && /^\s*title\s+/i.test(lines[i])) continue;
+      body.push(lines[i]);
+      numbers.push(line + i);
+    }
+    body[0] = body[0].trimStart();
+    body[body.length - 1] = body.at(-1).trimEnd();
+    return { body, numbers, kind, line: line + first };
+  }
+
+  // 1.2026.6 の絵文字とアイコンの表記。コメント、~ で保護した記号、未完のラベルは含めない。
+  function assets(lines) {
+    const text = lines.join("\n").replace(/^[ \t]*'.*$|\/'[\s\S]*?'\//gm, "")
+      .replace(/~~/g, "").replace(/~</g, "");
+    const tag = /<(?:#\w+)?(:[0-9a-z][0-9_a-z]*:|&[-\w]+)[{,]?(?:(?:scale=|\*)[0-9.]+)?(?:,?color[= :](?:#[0-9a-f]{1,8}|\w+))?\}?>/gi;
+    const names = [];
+    for (const [, symbol] of text.matchAll(tag)) {
+      const name = symbol[0] === ":" ? "emoji.js" : "openiconic.js";
+      if (!names.includes(name)) names.push(name);
+      if (names.length === 2) break;
+    }
+    return names;
+  }
+
+  return { prepare, syntax, assets };
+})();
+  assembly.createManuscript = function createManuscript(marked) {
+  const label = { label: true };
+  const sections = { body: "sections" };
+  const pair = { ...sections, count: 2 };
+  const list = { body: "list" };
+  const table = { body: "table" };
+  const namedColumns = { ...table, columnNames: true };
+  const tone = ["accent", "info", "note", "success", "ok", "warning", "danger", "solid"];
+  const diagram = { attrs: { id: "id", caption: "text" } };
+  const rules = {
+    frontmatter: ["title", "lead", "lang", "category", "audience", "updated", "status", "version", "docid", "tags", "autoterms"],
+    blocks: {
+      note: label, tip: label, warning: label, danger: label, success: label, summary: label,
+      tabs: sections, details: { ...label, flags: ["open"] }, columns: sections, wide: {},
+      cards: { ...sections, flags: ["wide"], attrs: { cols: ["2", "4"] },
+        heading: { attrs: { icon: "icon", badge: "text", tone, href: "link", link: "link", more: "text" } } },
+      compare: { ...namedColumns, flags: ["wide"], attrs: { 推奨: "text", recommend: "text" } },
+      proscons: pair, beforeafter: pair,
+      decision: { ...label, ...sections, attrs: { status: "text", 状態: "text", date: "text", 日付: "text" } },
+      steps: { ...list, flags: ["horizontal"], ordered: true, item: {} },
+      flow: { ...list, flags: ["wide"], item: { attrs: { icon: "icon" } } },
+      timeline: { ...list, item: { flags: ["now", "現在"] } },
+      layers: { ...list, item: { attrs: { icon: "icon" } } },
+      tree: { body: "literal" }, walkthrough: { ...label, ...sections }, guide: { ...label, ...list },
+      metrics: { ...list, item: { flags: ["good", "bad"], attrs: { spark: "spark" } } },
+      chart: { ...namedColumns, flags: ["line", "bar"],
+        attrs: { title: "text", sub: "text", unit: "text", target: "number", targetLabel: "text", id: "id" } },
+      datatable: { ...label, ...table }, keyvalue: { ...list, attrs: { cols: ["1"] } }, raci: namedColumns, risks: table,
+      roadmap: { ...list, item: { flags: ["done", "doing", "todo", "hold", "完了", "進行中", "予定", "保留"] } },
+      progress: { ...label, ...list, item: { flags: ["warn", "遅れ"] } },
+      annotate: { ...label, ...list, ordered: true }, terminal: { ...label, body: "literal", attrs: { title: "text" } },
+      api: { label: true, attrs: { auth: "text" } },
+      frame: { flags: ["browser", "phone"], attrs: { url: "text", caption: "text", title: "text" } },
+      example: { ...label, flags: ["stack"], attrs: { tag: "text", desc: "text" } },
+      glossary: list, checklist: { ...label, ...list, attrs: { id: "key" } }, quiz: { ...label, ...list },
+      faq: { ...label, ...sections }, sources: list
+    },
+    inlines: {
+      badge: { attrs: { tone, icon: "icon" }, flags: tone }, status: {}, fact: { empty: true }, guess: { empty: true },
+      mark: {}, term: {}, abbr: { attrs: { title: "text", full: "text" } }, ref: { value: "id" },
+      copy: {}, kbd: {}, btn: { flags: ["primary", "danger"] }, progress: { value: "percent" }, icon: { value: "icon" }
+    },
+    fences: { plantuml: diagram, puml: diagram },
+    code: { freeWords: true, attrs: { title: "text", file: "text", ln: ["true", "false"], hl: "range" }, flags: ["ln"] },
+    icons: ("dot info bulb alert octagon checkCircle check x minus plus triangle plusCircle minusCircle fit fillScreen " +
+      "fullscreen fullscreenExit expand copy code sun moon monitor menu hash arrowRight arrowDown arrowUp chevronRight " +
+      "chevronLeft chevronDown external server database cpu user shield clock zap layers file folder box plug queue bell " +
+      "search book question trendUp trendDown download target branch terminal globe mail card cart pencil calendar table " +
+      "history sparkle move gauge list pause circle type flag sortAsc sortDesc").split(" ")
+  };
+  // 描画と検査で同じ行を読み、検査時だけ形式の誤りを報告する。
+  function parseFrontmatter(src, fragment = false, report) {
+    const lines = src.split("\n");
+    const fail = (line, message, fix) => report?.("frontmatter", line, message, fix);
+    if (!/^---[ \t]*$/.test(lines[0])) {
+      if (!fragment) fail(1, "原稿に前置きがありません。", "先頭に ---、title: 題名、--- を1行ずつ書いてください。");
+      return { meta: {}, body: src };
+    }
+    // 従来の描画は前置きが1行以上ある場合だけ外す。検査は空の前置きも診断する。
+    const end = lines.findIndex((line, i) => i >= (report ? 1 : 2) && /^---[ \t]*$/.test(line));
+    if (end < 0) {
+      fail(1, "前置きに終端がありません。", "本文の直前に --- だけの行を入れてください。");
+      return { meta: {}, body: report ? lines.slice(1).join("\n") : src };
+    }
+    const meta = Object.create(null);
+    const unquote = s => s.replace(/^["']|["']$/g, "");
+    let current;
+    const seen = new Set();
+    const scalar = value => /^["']/.test(value)
+      ? value.length > 1 && value.at(-1) === value[0] && value.slice(1, -1).trim()
+      : value && !/^\[.*\]$/.test(value);
+    let tags = false;
+    for (let i = 1; i < end; i++) {
+      const row = lines[i];
+      if (!row.trim() || /^\s*#/.test(row)) continue;
+      const item = /^\s+-\s+(.*)$/.exec(row);
+      if (item && current) {
+        if (!Array.isArray(meta[current])) meta[current] = [];
+        meta[current].push(unquote(item[1].trim()));
+        if (tags && scalar(item[1].trim())) continue;
+      }
+      const field = /^([\w-]+)\s*:\s*(.*)$/.exec(row);
+      if (field) {
+        current = field[1];
+        const value = field[2].trim();
+        meta[current] = value.startsWith("[") && value.endsWith("]")
+          ? value.slice(1, -1).split(",").map(s => unquote(s.trim())).filter(Boolean)
+          : value === "" ? [] : unquote(value);
+      }
+      if (!report) continue;
+      if (!field || !rules.frontmatter.includes(field[1])) {
+        fail(i + 1, "前置きの項目を読み取れません。", "「項目: 値」の形で " + rules.frontmatter.join("、") + " を使ってください。");
+        continue;
+      }
+      const key = field[1], value = field[2].trim();
+      if (seen.has(key)) fail(i + 1, key + " が重複しています。", "同じ項目を1つにまとめてください。");
+      seen.add(key);
+      tags = key === "tags" && !value;
+      if (key === "tags") {
+        if (tags ? !/^\s+-\s+\S/.test(lines[i + 1]) : !/^\[.*\]$/.test(value) ||
+            (value !== "[]" && !value.slice(1, -1).split(",").every(s => scalar(s.trim())))) {
+          fail(i + 1, "tags の配列が不正です。", "tags: [観察, 記録] のように書いてください。");
+        }
+      } else if (!scalar(value)) {
+        fail(i + 1, key + " の値が不正です。", "空でない文字列を1行で書き、引用符は対にしてください。");
+      } else if (key === "autoterms" && !/^(true|false)$/.test(value.replace(/^["']|["']$/g, ""))) {
+        fail(i + 1, "autoterms の値が不正です。", "true または false を指定してください。");
+      }
+    }
+    if (!seen.has("title")) fail(1, "題名がありません。", "前置きに title: 題名 を追加してください。");
+    return { meta: { ...meta }, body: lines.slice(end + 1).join("\n") };
+  }
+
+  const engine = new marked.Marked({ gfm: true, breaks: false });
+  const fenceOpen = line => {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    return m && !(m[1][0] === "`" && m[2].includes("`")) ? m[1] : null;
+  };
+  const isFenceClose = (line, fence) => {
+    const end = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line)?.[1];
+    return Boolean(end && end[0] === fence[0] && end.length >= fence.length);
+  };
+  // 検査では不正な名前や個数の違う終端もトークンに残し、その行を診断する。
+  function directiveToken(src, checking) {
+    if (!src.startsWith(":::")) return;
+    const open = checking ? /^(:{3,})([^:\s]+)(?:[ \t]+([^\n]*))?/ : /^(:{3,})([a-z][\w-]*)[^\S\n]*([^\n]*)/;
+    const close = checking ? /^(:{3,})[ \t]*$/ : /^(:{3,})[^\S\n]*$/;
+    const head = open.exec(src);
+    if (!head) {
+      if (!checking) return;
+      return { type: "closing", raw: /^:{3,}[^\n]*(?:\n|$)/.exec(src)[0] };
+    }
+    const stack = [head[1]];
+    let fence, end;
+    const body = [];
+    let length = 0;
+    for (const row of src.matchAll(/[^\n]+(?:\n|$)|\n/g)) {
+      length += row[0].length;
+      if (!row.index) continue;
+      const line = row[0].replace(/\n$/, "");
+      if (fence) {
+        if (isFenceClose(line, fence)) fence = null;
+      } else if (!(fence = fenceOpen(line))) {
+        const child = open.exec(line);
+        if (child) stack.push(child[1]);
+        const tail = close.exec(line);
+        if (tail && (tail[1] === stack.at(-1) || (checking && stack.length === 1))) {
+          stack.pop();
+          if (!stack.length) { end = tail[1]; break; }
+        }
+      }
+      body.push(line);
+    }
+    if (!checking && !end && src.endsWith("\n")) body.push("");
+    return { type: "directive", raw: src.slice(0, length), fence: head[1], name: head[2],
+      args: head[3]?.trim() || "", body: body.join("\n"), end, count: body.length };
+  }
+  const readDirective = src => directiveToken(src, false);
+  const block = {
+    name: "directive", level: "block",
+    start(src) {
+      const i = src.indexOf("\n:::");
+      if (i >= 0) return i + 1;
+    },
+    tokenizer(src) { return directiveToken(src, true); }
+  };
+  const inline = {
+    name: "inlineDirective", level: "inline",
+    start(src) {
+      const i = src.search(/:[a-zA-Z][\w-]*\[/);
+      if (i >= 0) return i;
+    },
+    tokenizer(src, tokens) {
+      if (src[0] !== ":" || this.lexer.state.inRawBlock || /[\w:/]$/.test(tokens.at(-1)?.raw ?? "")) return;
+      const m = /^:([a-zA-Z][\w-]*)\[([^\]\n]*)(\])?(?:\{([^}\n]*)(\})?)?/.exec(src);
+      if (!m) return;
+      return { type: "inlineDirective", name: m[1], text: m[2], raw: m[0], args: m[4] ?? "",
+        missing: !m[3] ? "]" : m[4] !== undefined && !m[5] ? "}" : "" };
+    }
+  };
+  engine.use({ extensions: [block, inline] });
+
+  function parameters(text, rule, problem) {
+    const attrs = problem ? Object.create(null) : {}, words = [];
+    // 描画時に題名へ入る語だけを対象にする。api の語はメソッドとパス。
+    const isLabelWord = word => rule.label && rule !== rules.blocks.api && word?.trim() &&
+      !word.includes("=") && !rule.flags?.includes(word);
+    let quotedLabel = false;
+    const pattern = /([^\s="'{}]+)=(?:"([^"]*)"|'([^']*)'|([^\s"']+))|"([^"]*)"|'([^']*)'|(\S+)/g;
+    for (const m of text.matchAll(pattern)) {
+      const adjacent = m.index > 0 && !/\s/.test(text[m.index - 1]);
+      const continuesLabel = quotedLabel && isLabelWord(m[7]) && !/["'{}]/.test(m[7]);
+      if (problem && ((adjacent && !continuesLabel) || (m[7] && (/^['"]/.test(m[7]) || m[7].includes("="))))) {
+        problem("arguments", "指定「" + m[0] + "」を読み取れません。", "項目=値 と書き、空白や = を含む題名は引用符で囲んでください。");
+      } else if (m[1] !== undefined) {
+        if (Object.hasOwn(attrs, m[1])) problem?.("duplicate-attribute", m[1] + " が重複しています。", "同じ項目を1つにまとめてください。");
+        attrs[m[1]] = m[2] ?? m[3] ?? m[4];
+      } else words.push(m[5] ?? m[6] ?? m[7]);
+      quotedLabel = problem && !adjacent && isLabelWord(m[5] ?? m[6]);
+    }
+    return { attrs, words };
+  }
+
+  function parseAttrs(text = "") {
+    const { attrs, words } = parameters(String(text));
+    return { attrs, words, label: words.join(" "), flags: new Set(words) };
+  }
+
+  const number = s => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s) && Number.isFinite(Number(s));
+  function invalid(type, value, count) {
+    if (Array.isArray(type)) return !type.includes(value) && type.join("、") + " から選んでください。";
+    if (type === "icon") return !rules.icons.includes(value) && "一覧のアイコン名を大文字・小文字も合わせて指定してください。";
+    if (type === "id") return !/^[a-z0-9-]{1,48}$/.test(value) && "半角の英小文字・数字・ハイフンを48文字以内で使ってください。";
+    if (type === "number") return !number(value) && "有限の数を指定してください。";
+    if (type === "percent") return !(number(value) && +value >= 0 && +value <= 100) && "0〜100 の数を指定してください。";
+    if (type === "spark") return !(value.includes(",") && value.split(",").every(number)) && "例のように数を2つ以上並べてください（spark=1,2,3）。";
+    if (type === "range") {
+      const valid = value.split(",").every(part => {
+        const match = /^(\d+)(?:-(\d+))?$/.exec(part);
+        return match && +match[1] >= 1 && +(match[2] ?? match[1]) <= count && (!match[2] || +match[1] <= +match[2]);
+      });
+      return !valid && "コード内の行番号を 1,3-5 のように指定してください。";
+    }
+    return !value.trim() && "空でない値を指定してください。";
+  }
+
+  // raw は引用や箇条書きの内側でも改行を保持している。同じ内容が繰り返されても検索しない。
+  const newlines = text => text.match(/\n/g)?.length ?? 0;
+  function locate(tokens, line) {
+    for (const t of tokens) {
+      t.line = line;
+      if (t.items) locate(t.items, line);
+      if (t.tokens) locate(t.tokens, line);
+      line += newlines(t.raw);
+    }
+    return tokens;
+  }
+
+  // DS.component / DS.inline のリテラル名だけを採用する。計算で決まる名前は登録済みのキーから渡す。
+  function registrations({ extensions = "", blocks, inlines }) {
+    const names = { component: new Set(blocks), inline: new Set(inlines) };
+    const recent = [];
+    const token = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(["'\x60])(?:\\[\s\S]|(?!\1)[^\\])*(?:\1|$)|\/(?:\\.|[^/\n\\])+\/[a-z]*|[\w$]+|\S/g;
+    for (const [word] of extensions.matchAll(token)) {
+      if (word.startsWith("//") || word.startsWith("/*")) continue;
+      if (word === "," && recent.length === 5) {
+        const [object, dot, fn, open, literal] = recent;
+        if (object === "DS" && dot === "." && Object.hasOwn(names, fn) && open === "(" &&
+            /^(["'\x60])[a-z][\w-]*\1$/.test(literal)) names[fn].add(literal.slice(1, -1));
+      }
+      recent.push(word);
+      if (recent.length > 5) recent.shift();
+    }
+    return names;
+  }
+
+  function plain(tokens) {
+    return tokens.map(t => {
+      if (t.type === "html" || t.type === "image" || t.type === "br") return "";
+      if (t.type === "inlineDirective") {
+        if (t.name === "icon") return "";
+        if (t.name === "ref") return "図";
+      }
+      return t.tokens ? plain(t.tokens) : t.text ?? "";
+    }).join("");
+  }
+  function entities(text) {
+    return text.replace(/&(#(?:\d+|x[\da-f]+)|amp|quot|apos|nbsp|lt|gt);/gi, (raw, code) => {
+      if (code[0] !== "#") return { amp: "&", quot: '"', apos: "'", nbsp: " ", lt: "<", gt: ">" }[code.toLowerCase()];
+      const n = Number(code.slice(1).replace(/^x/i, "0x"));
+      return n <= 0x10ffff ? String.fromCodePoint(n) : raw;
+    });
+  }
+
+  // 開始タグ直後の改行だけを枠に含める。前置きまでの空行は原稿の行数に残す。
+  function readSource(text, sourceFormat = "v1") {
+    const written = text.replace(/\r\n?/g, "\n").replace(/^\n/, "");
+    const encoded = written.replace(/^\s*\n/, "");
+    const start = written.length - encoded.length;
+    // 旧形式は閉じタグの直前の1本だけを戻す。コメントや既存の逆斜線は推測で変えない。
+    const decoded = sourceFormat === "specdock"
+      ? written.replace(/<\\\/script/gi, "<\/script")
+      : written.replace(/<\\(\\*)(?=\/script|!--)/gi, "<$1");
+    return { written, encoded, markdown: decoded.slice(start), rows: decoded.split("\n"),
+      offset: newlines(written.slice(0, start)) };
+  }
+
+  function validateManuscript(markdown, options = {}) {
+    const custom = registrations(options);
+    const errors = [], diagrams = [], components = [], links = [];
+    const report = (code, line, message, fix) => errors.push({ code, line, message, fix });
+    const source = markdown.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    const { body } = parseFrontmatter(source, options.fragment, report);
+    options.rawSource?.split(/\r\n?|\n/).forEach((row, i) => {
+      if (/<\/script/i.test(row)) report("raw-script", i + 1, "原稿の途中で script 要素が閉じるおそれがあります。", "HTML 内では <\\/script と書いてください。");
+      if (/<\!--/.test(row)) report("raw-comment", i + 1, "原稿に保護されていないコメント開始記号があります。", "HTML 内では <\\!-- と書いてください。");
+    });
+    const targets = new Set(["top", "ds-main", "ds-source", "ds-root"]);
+    const generated = new Set(), declared = new Map(), figures = new Set(), terms = new Set();
+    const refs = new Set(), mentions = [], headings = [], images = [];
+    let uid = 0;
+    function register(id, line) {
+      if (targets.has(id)) report("duplicate-id", line, "id「" + id + "」が重複しています。", "別の id に変え、対応するリンクを直してください。");
+      targets.add(id);
+    }
+    // 図と用語、直下の見出し、画像の順に、描画側と同じ規則で自動採番する。
+    function slug(text, line, prefix = "") {
+      const base = prefix + (text.trim().toLowerCase().replace(/[\s　]+/g, "-").replace(/[^\p{L}\p{N}\-_]/gu, "").slice(0, 48) || "section");
+      let id = base;
+      for (let n = 2; generated.has(id); n++) id = base + "-" + n;
+      generated.add(id);
+      register(id, line);
+      if (prefix === "fig-") figures.add(id);
+      return id;
+    }
+    function declare(id, line) {
+      if (declared.has(id)) {
+        // 呼び出し側が補正する位置情報と異なり、文中の行番号はここで原稿に合わせる。
+        const first = declared.get(id) + (options.lineOffset ?? 0);
+        report("duplicate-id", line, "id「" + id + "」は" + first + "行目で使われています。", "別の id を指定し、対応する参照も直してください。");
+      } else declared.set(id, line);
+    }
+    function link(href, line) {
+      if (!href?.startsWith("#") || href === "#") return;
+      let target = href.slice(1);
+      try { target = decodeURIComponent(target); } catch { /* % を含む id はそのまま照合する */ }
+      links.push({ target, line });
+    }
+    // Marked が HTML と分類した範囲だけを読む。属性値やコメント中の文字列はタグと見なさない。
+    function html(t, root) {
+      const tag = /<\!--[\s\S]*?(?:-->|$)|<([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'><])*)>/gi;
+      let match, line = t.line, cursor = 0;
+      while ((match = tag.exec(t.raw))) {
+        if (!match[1]) continue;
+        const name = match[1].toLowerCase();
+        line += newlines(t.raw.slice(cursor, match.index));
+        cursor = match.index;
+        let id;
+        for (const m of match[2].matchAll(/([^\s"'=<>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>]+))/g)) {
+          const key = m[1].toLowerCase(), value = entities(m[2] ?? m[3] ?? m[4]);
+          const at = line + newlines(match[2].slice(0, m.index));
+          if (key === "id" || (name === "a" && key === "name")) {
+            id = value;
+            if (id) register(id, at);
+          } else if (name === "a" && key === "href") link(value, at);
+        }
+        if (!id && root && /^h[234]$/.test(name)) {
+          const text = t.raw.slice(tag.lastIndex).split(/<\/h[234]>/i, 1)[0].replace(/<[^>]*>/g, "");
+          headings.push({ text: entities(text), line });
+        }
+        if (/^(script|style|textarea|title)$/.test(name)) {
+          const end = t.raw.toLowerCase().indexOf("</" + name, tag.lastIndex);
+          if (end < 0) return;
+          tag.lastIndex = end;
+        }
+      }
+    }
+
+    function valueAt(line, key, type, value, count) {
+      const fix = invalid(type, value, count);
+      if (fix) report(type === "icon" ? "unknown-icon" : "value", line, key + " の値「" + value + "」が不正です。", fix);
+    }
+    function argumentsAt(line, name, rule, text, count) {
+      const problem = (code, message, fix) => report(code, line, name + " の" + message, fix);
+      const { attrs, words } = parameters(text, rule, problem);
+      const allowed = rule.attrs ?? {};
+      for (const [key, value] of Object.entries(attrs)) {
+        if (!Object.hasOwn(allowed, key)) {
+          const keys = Object.keys(allowed);
+          problem("unknown-attribute", "項目「" + key + "」は使えません。", keys.length
+            ? keys.join("、") + " のいずれかに直すか削除してください。" : key + " の指定を削除してください。");
+        } else valueAt(line, key, allowed[key], value, count);
+      }
+      const flags = rule.flags ?? [];
+      const used = [];
+      for (const word of words) {
+        if (flags.includes(word)) used.push(word);
+        else if (rule === rules.code && /^\{.*\}$/.test(word)) valueAt(line, "強調行", "range", word.slice(1, -1), count);
+        else if (rule.freeWords && !/[{}]/.test(word)) continue;
+        else if (!rule.label) problem("unknown-flag", "指定「" + word + "」は使えません。",
+          flags.length ? flags.join("、") + " から選ぶか削除してください。" : "余分な指定を削除してください。");
+      }
+      if (used.length > 1 || (used.length && (attrs.tone || attrs.ln))) {
+        problem("conflict", "指定が重複しています。", "同じ種類の指定を1つだけ残してください。");
+      }
+      return { attrs, words };
+    }
+
+    function checkTable({ name, line }, body, attrs) {
+      const table = body.find(t => t.type === "table");
+      if (!table) {
+        report("required-table", line, name + " に表がありません。", "見出し、--- | --- の区切り、データを順に書いてください。");
+        return;
+      }
+      const headers = table.header.map(c => c.text.trim()), first = table.line;
+      if (!table.rows.length) report("empty-table", first, "表にデータがありません。", "区切りの下に1行以上追加してください。");
+      if (rules.blocks[name].columnNames && headers.slice(1).some(h => !h)) {
+        report("header", first, name + " の見出しが空です。", "2列目以降の各列に名前を付けてください。");
+      }
+      if (name === "chart" && (headers.length < 2 || headers.length > 5)) {
+        report("series", first, "系列の数が不正です。", "先頭の項目列に続けて1〜4列の系列を書いてください。");
+      }
+      if ((name === "compare" || name === "raci") && headers.length < 2) {
+        report("table-width", first, name + " の列が足りません。", "項目の次に比較対象や担当の列を追加してください。");
+      }
+      const rec = attrs.推奨 || attrs.recommend;
+      if (rec && headers.indexOf(rec) < 1) {
+        report("recommend", line, "推奨する列「" + rec + "」が見つかりません。", "2列目以降の見出しをそのまま指定してください。");
+      }
+      const impact = headers.findIndex(h => /影響/.test(h));
+      const chance = headers.findIndex(h => /起きやすさ|発生|頻度|可能性/.test(h));
+      if (name === "risks" && (impact < 0 || chance < 0 || impact === chance)) {
+        report("risk-columns", first, "リスクの判定に必要な列がありません。", "「影響」と「起きやすさ」の列を分けて用意してください。");
+      }
+      const raw = table.raw.split("\n");
+      table.rows.forEach((row, i) => {
+        const at = first + 2 + i, values = row.map(c => c.text.trim());
+        // Marked が空セルを補い、余ったセルを捨てる前の列数を数える。
+        const source = raw[i + 2].trim().replace(/\\./g, "x").replace(/^\||\|$/g, "");
+        if (source.split("|").length !== headers.length) {
+          report("table-width", at, "表の列数が見出しと一致しません。", "縦棒の位置を見直し、" + headers.length + "列にそろえてください。");
+          return;
+        }
+        if (!values[0] && name !== "datatable") report("row-label", at, "先頭の項目が空です。", "1列目に項目名を書いてください。");
+        if (name === "chart") {
+          const bad = values.findIndex((v, j) => j && (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?$/.test(v) ||
+            !Number.isFinite(Number(v.replace(/[,%]/g, "")))));
+          if (bad > 0) report("chart-number", at, "「" + headers[bad] + "」が数値ではありません。", "空欄を埋め、数を指定してください。単位は unit= で付けられます。");
+        } else if (name === "risks") {
+          for (const j of [impact, chance]) {
+            if (j >= 0 && !/^(高|大|中|低|小|high|medium|mid|low)$/i.test(values[j])) {
+              report("risk-level", at, "「" + headers[j] + "」の値が不正です。", "高・中・低のいずれかに直してください。");
+            }
+          }
+        } else if (name === "raci") {
+          const cells = values.slice(1);
+          if (cells.some(v => v && !/^(?:[-—–]|[RACI]+(?:[\s/、,・]+[RACI]+)*)$/i.test(v))) {
+            report("role", at, "RACI の役割が不正です。", "R・A・C・I を使い、兼任は A/R のように書いてください。");
+          } else if (cells.filter(v => /A/i.test(v)).length !== 1) {
+            report("accountable", at, "責任者の数が不正です。", "各行で A を1人だけに付けてください。");
+          }
+        }
+      });
+    }
+
+    function trailing(text, line, name, rule) {
+      const tail = /(?<![\\\]])\{([^{}]*)\}\s*$/.exec(text);
+      if (tail) {
+        const params = argumentsAt(line, name, rule, tail[1]);
+        return { text: text.slice(0, tail.index).trim(), ...params };
+      }
+      if (/(?:^|\s)\{[^{}]*=[^{}]*$/.test(text)) {
+        report("arguments", line, name + " の設定が閉じていません。", "行末の設定を { } で囲んでください。");
+      }
+      return { text: text.trim(), attrs: {}, words: [] };
+    }
+
+    function checkSections(t, body, rule) {
+      const heads = body.filter(h => h.type === "heading" && /^#{1,6}\s+/.test(h.raw));
+      const depth = heads.reduce((min, h) => Math.min(min, h.depth), 7);
+      const marks = heads.filter(h => h.depth === depth);
+      if (!marks.length && rule.body === "sections") {
+        report("required-heading", t.line, t.name + " に見出しがありません。", "### 題名 の下に本文を書いてください。");
+      } else if (rule.count && marks.length !== rule.count) {
+        report("heading-count", marks[rule.count]?.line ?? t.line, t.name + " の見出し数が不正です。", "同じ深さの見出しを2つ用意してください。");
+      }
+      const rows = t.body.split("\n");
+      marks.forEach((head, i) => {
+        const { text, attrs } = trailing(head.text, head.line, t.name, rule.heading ?? {});
+        if (t.name === "cards") link(attrs.href || attrs.link, head.line);
+        const next = marks[i + 1]?.line ?? t.line + rows.length + 1;
+        if (!text || !rows.slice(head.line - t.line, next - t.line - 1).join("").trim()) {
+          report("empty-section", head.line, t.name + " の項目が空です。", "見出しに題名を付け、その下に本文を書いてください。");
+        }
+      });
+    }
+
+    function checkAnnotations(t, body, list) {
+      const code = body.find(x => x.type === "code");
+      if (!code || code.line > list.line) {
+        report("required-code", t.line, "解説するコードがありません。", "番号付きの解説リストより前にコードブロックを置いてください。");
+        return;
+      }
+      const pins = new Set();
+      code.text.split("\n").forEach((row, i) => {
+        const m = /(?:\/\/|#|--|;|\/\*|<\!--)\s*\((\d+)\)\s*(?:\*\/|-->)?\s*$/.exec(row);
+        if (!m) return;
+        const n = Number(m[1]);
+        if (n < 1 || n > list.items.length) {
+          report("annotation", code.line + i + (code.codeBlockStyle === "indented" ? 0 : 1),
+            "番号 " + n + " に対応する解説がありません。", "番号をリストの順に合わせるか、解説を追加してください。");
+        }
+        pins.add(n);
+      });
+      list.items.forEach((item, i) => {
+        if (!pins.has(i + 1)) report("annotation", item.line, "対応する印がコードにありません。", "該当行の末尾に // (" + (i + 1) + ") を追加してください。");
+      });
+    }
+    function checkGuide(list) {
+      const children = item => item.tokens.filter(x => x.type === "list").flatMap(x => x.items);
+      const visit = options => {
+        for (const option of options) {
+          const next = children(option);
+          if (next.length !== 1) {
+            report("guide", next[1]?.line ?? option.line, "選択肢と答えの対応が不正です。", "選択肢の下に1段下げて次の質問か答えを1つ書いてください。");
+          } else visit(children(next[0]));
+        }
+      };
+      const options = list.items.length === 1 ? children(list.items[0]) : list.items;
+      if (!options.length) report("guide", list.line, "分岐がありません。", "質問の下に選択肢と答えを字下げして書いてください。");
+      visit(options);
+    }
+
+    // sources は項目の先頭行だけを行内 Markdown として描画する。画像の代替文はリンクにならない。
+    function hasLink(tokens) {
+      return tokens.some(token => {
+        if (token.type === "link") return Boolean(token.text.trim() && token.href.trim());
+        return token.type !== "image" && token.tokens && hasLink(token.tokens);
+      });
+    }
+
+    function checkList(t, body, rule, words) {
+      const { name, line } = t;
+      const list = body.find(x => x.type === "list");
+      if (!list) {
+        report("required-list", line, name + " に項目がありません。", (rule.ordered ? "1. " : "- ") + "で始まるリストを追加してください。");
+        return;
+      }
+      if (rule.ordered && !list.ordered) report("ordered-list", list.line, name + " のリストに番号がありません。", "1. から始まる番号付きリストに直してください。");
+      if (name === "annotate") checkAnnotations(t, body, list);
+      if (name === "guide") checkGuide(list);
+      if (name === "quiz") {
+        if (!words.join("").trim() && !body.some(x => x.type === "paragraph")) {
+          report("question", line, "問題文がありません。", ":::quiz の後に問題文を添えてください。");
+        }
+        if (list.items.length < 2 || list.items.length > 8) {
+          report("choice-count", list.items[8]?.line ?? list.line, "選択肢の数が不正です。", "選択肢を2〜8個にしてください。");
+        }
+        if (!list.items.some(item => item.checked)) report("correct", list.line, "正解がありません。", "正解の先頭を - [x] にしてください。");
+      }
+      for (const item of list.items) {
+        const at = item.line;
+        const [first, ...rest] = item.text.split("\n");
+        const text = rule.item ? trailing(first, at, name, rule.item).text : first;
+        if (!text.trim()) {
+          report("empty-item", at, name + " の項目が空です。", "記号の後に内容を書いてください。");
+        } else if (name === "quiz" && !item.task) {
+          report("choice", at, "選択肢の印がありません。", "正解は - [x]、誤りは - [ ] で始めてください。");
+        } else if (["metrics", "progress", "keyvalue"].includes(name)) {
+          const fields = text.split("|").map(s => s.trim());
+          if (!fields[0] || !fields[1] || (fields.length > 3 && name !== "keyvalue")) {
+            const format = name === "metrics" ? "値 | 名前 | 補足" : name === "progress" ? "名前 | 割合 | 補足" : "項目 | 値";
+            report("item-fields", at, name + " の項目が不正です。", "「" + format + "」の順で書いてください。補足は省略できます。");
+          } else if (name === "progress") valueAt(at, "割合", "percent", fields[1]);
+        } else if (["timeline", "layers", "roadmap"].includes(name)) {
+          const title = /^\*\*(.+?)\*\*\s*(?:[—–:：]\s*|-\s+)?(.*)$/.exec(text);
+          if (!title?.[1].trim() || ![title[2], ...rest].join("").trim()) {
+            report("item-title", at, name + " の題名または説明がありません。", "「- **題名** — 説明」の形で両方を書いてください。");
+          }
+        } else if (name === "glossary") {
+          const entry = /^\*\*(.+?)\*\*(?:\s*[（(][^）)]+[）)])?\s*[:：—–]?\s*([\s\S]*)$/.exec(item.text);
+          if (!entry?.[1].trim() || !entry[2].trim()) {
+            report("glossary", at, "用語または説明がありません。", "「- **用語**: 説明」の形で書いてください。");
+          } else {
+            terms.add(entry[1].trim());
+            slug(entry[1], at, "term-");
+          }
+        } else if (name === "sources" && !hasLink(engine.Lexer.lexInline(first, engine.defaults))) {
+          report("source-link", at, "資料のリンクがありません。", "「- [題名](URL)」の形で書いてください。");
+        }
+      }
+    }
+
+    function directive(t, parent) {
+      const { name, line, fence, end } = t;
+      const endLine = line + t.count + (end ? 1 : 0);
+      const component = { kind: "block", name, line, endLine };
+      components.push(component);
+      if (parent && parent.fence.length <= fence.length) {
+        report("nesting", line, "内側の " + name + " のコロンが多すぎます。", "外側の開始と終端のコロンを内側より多くしてください。");
+      }
+      if (!end) report("unclosed-block", line, name + " が閉じていません。", "末尾に " + fence + " だけの行を追加してください。");
+      else if (end !== fence) report("closing-block", endLine, name + " の終端が合いません。", "終端を " + fence + " に直してください。");
+      const rule = Object.hasOwn(rules.blocks, name) ? rules.blocks[name] : null;
+      if (!rule) {
+        if (custom.component.has(name)) return;
+        report("unknown-block", line, "不明なブロック「" + name + "」です。", "一覧のブロック名を使うか DS.component で登録してください。");
+        return;
+      }
+      const { attrs, words } = argumentsAt(line, name, rule, t.args);
+      if (attrs.id && rule.attrs?.id) declare(attrs.id, line);
+      if (name === "chart") component.id = slug(attrs.id || "chart-" + (uid + 1), line, "fig-");
+      if (name === "checklist") component.id = attrs.id || "check-" + (++uid);
+      if (name === "api" && (words.length !== 2 || !/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|CONNECT|TRACE)$/i.test(words[0]) ||
+          !/^(?:\/|https?:\/\/|\*$)/i.test(words[1]))) {
+        report("api", line, "API のメソッドかパスが不正です。", ":::api GET /v1/plants のようにメソッドとパスを順に書いてください。");
+      }
+      if (!t.body.trim() && end && (!rule.body || rule.body === "literal")) {
+        report("empty-block", line, name + " の本文がありません。", "開始と終端の間に内容を書いてください。");
+      }
+      if (rule.body === "literal") return;
+      const body = locate(engine.lexer(t.body), line + 1);
+      if (rule.body === "table") checkTable(t, body, attrs);
+      if (rule.body === "list") checkList(t, body, rule, words);
+      if (rule.body === "sections" || name === "api") checkSections(t, body, rule);
+      walk(body, t);
+      if (name === "tabs" || (name === "api" && body.some(h => h.type === "heading" && /^(例|リクエスト|応答|レスポンス)/.test(h.text)))) uid++;
+    }
+
+    function code(t, parent) {
+      if (t.codeBlockStyle === "indented") return;
+      const rows = t.raw.trimEnd().split("\n"), fence = fenceOpen(rows[0]);
+      if (!fence) return;
+      const [, lang, args] = /^(\S*)\s*(.*)$/.exec(t.lang?.trim() || "");
+      const name = lang.toLowerCase(), line = t.line, endLine = line + rows.length - 1;
+      const component = { kind: "code", name, line, endLine };
+      components.push(component);
+      if (rows.length < 2 || !isFenceClose(rows.at(-1), fence)) {
+        report("unclosed-fence", line, "コードの囲みが閉じていません。", "末尾に " + fence + " だけの行を追加してください。");
+        return;
+      }
+      const diagram = Object.hasOwn(rules.fences, name) && parent?.name !== "annotate";
+      const { attrs } = argumentsAt(line, name || "コード", diagram ? rules.fences[name] : rules.code, args, newlines(t.text) + 1);
+      if (!diagram) return;
+      if (!t.text.trim()) {
+        report("empty-diagram", line, "図のソースがありません。", "囲みの中に @startuml から @enduml までの図を書いてください。");
+        return;
+      }
+      const title = /^\s*title\s+(.+)$/im.exec(t.text);
+      if (attrs.id) declare(attrs.id, line);
+      const id = component.id = slug(attrs.id || "diagram-" + (diagrams.length + 1), line, "fig-");
+      diagrams.push({ source: t.text, line: line + 1, fenceLine: line, endLine, id,
+        caption: attrs.caption || title?.[1].trim() || "", stripTitle: !attrs.caption && Boolean(title) });
+    }
+
+    function inlineTag(t) {
+      const { name, line } = t;
+      components.push({ kind: "inline", name, line, endLine: line });
+      if (t.missing) {
+        report("unclosed-inline", line, name + " が閉じていません。", "同じ行で " + t.missing + " を補ってください。");
+      } else if (!Object.hasOwn(rules.inlines, name) && !custom.inline.has(name)) {
+        report("unknown-inline", line, "不明な行内タグ「" + name + "」です。", "一覧の行内タグ名を使うか DS.inline で登録してください。");
+      } else if (Object.hasOwn(rules.inlines, name)) {
+        const rule = rules.inlines[name];
+        const { attrs } = argumentsAt(line, name, rule, t.args);
+        if (!t.text.trim() && !rule.empty) report("empty-inline", line, name + " の中身が空です。", "[ ] の中に値を書いてください。");
+        else if (rule.value) valueAt(line, name, rule.value, t.text);
+        if (name === "ref" && t.text) {
+          const ref = { target: "fig-" + t.text, line };
+          refs.add(ref);
+          links.push(ref);
+        }
+        if (name === "term" && t.text) mentions.push(t);
+        if (name === "abbr" && !attrs.title && !attrs.full) {
+          report("required-attribute", line, "略語の説明がありません。", '後ろに {title="説明"} を付けてください。');
+        }
+      }
+    }
+    function walk(tokens, parent, root = false) {
+      for (const t of tokens) {
+        if (root && t.type === "heading" && t.depth >= 2 && t.depth <= 4) {
+          headings.push({ text: entities(plain(t.tokens)), line: t.line });
+        }
+        if (root && t.type === "paragraph" && t.tokens.length === 1 && t.tokens[0].type === "image") {
+          const image = t.tokens[0];
+          images.push({ text: image.title || image.text || "image", line: t.line });
+        }
+        if (t.type === "link") link(entities(t.href), t.line);
+        if (t.type === "html") html(t, root);
+        if (t.type === "directive") directive(t, parent);
+        else if (t.type === "code") code(t, parent);
+        else if (t.type === "inlineDirective") inlineTag(t);
+        else if (t.type === "table") {
+          const cells = (row, line) => row.forEach(c => walk(locate(c.tokens, line), parent));
+          cells(t.header, t.line);
+          t.rows.forEach((row, i) => cells(row, t.line + 2 + i));
+        }
+        else if (t.type === "closing") report("closing-block", t.line, "対応する開始タグがありません。", "余分な終端を削除するか、:::名前 で始めてください。");
+        else if (t.type !== "image" && (t.items || t.tokens)) walk(t.items || t.tokens, parent);
+      }
+    }
+    walk(locate(engine.lexer(body), newlines(source.slice(0, source.length - body.length)) + 1), null, true);
+    for (const h of headings) slug(h.text, h.line);
+    for (const image of images) slug(image.text, image.line, "fig-");
+    if (!options.fragment) {
+      for (const ref of links) {
+        const { target, line } = ref;
+        if (refs.has(ref)) {
+          if (!figures.has(target)) report("missing-ref", line, "参照先の図「" + target + "」がありません。", "図か chart の id と :ref の中身を一致させてください。");
+        } else if (!targets.has(target)) {
+          report("missing-link", line, "リンク先「#" + target + "」がありません。", "見出しや要素の id に合わせてページ内リンクを直してください。");
+        }
+      }
+      for (const { text, line } of mentions) {
+        if (!terms.has(text)) report("missing-term", line, "用語「" + text + "」が見つかりません。", "glossary に説明を追加するか用語名をそろえてください。");
+      }
+    }
+    errors.sort((a, b) => a.line - b.line);
+    return { errors, diagrams, components, links };
+  }
+  return { rules, readSource, parseFrontmatter, fenceOpen, isFenceClose, readDirective, parseAttrs, validateManuscript };
+};
+  if (window.__dsState || (assembly.manual && window.__dsBrowserLoaded)) return;
+  let syntax;
+  let vendors;
+  let fontReady;
+
+  const VERSION = "1.2.0";
+  const PLANTUML_URL = "https://unpkg.com/@plantuml/core@1.2026.6";
+  const HLJS_URL = "https://unpkg.com/@highlightjs/cdn-assets@11.11.1/highlight.min.js";
+  const root = document.documentElement;
   const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
   /* ------------------------------------------------------------
@@ -117,7 +978,7 @@
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
     sortAsc: '<path d="M8 17V5M4 9l4-4 4 4M14 8h6M14 13h4M14 18h2"/>',
-    sortDesc: '<path d="M8 5v12M4 13l4 4 4-4M14 8h2M14 13h4M14 18h6"/>' 
+    sortDesc: '<path d="M8 5v12M4 13l4 4 4-4M14 8h2M14 13h4M14 18h6"/>'
   };
   // 存在しないアイコン名は黙って置き換えず、「不明な部品」として表示する（検証で見つけられるように）
   const icon = (name, extra = "") => (ICONS[name]
@@ -152,7 +1013,9 @@
   let uid = 0;
   const nextId = prefix => `${prefix}-${++uid}`;
 
+  // 組み立てた本体は原稿検査と同じ関数を使う。未組立の ds.js だけ従来の読み方を残す。
   function parseAttrs(text = "") {
+    if (syntax?.parseAttrs) return syntax.parseAttrs(text);
     const attrs = {};
     const words = [];
     const pattern = /([^\s="'{}]+)=(?:"([^"]*)"|'([^']*)'|([^\s"']+))|"([^"]*)"|'([^']*)'|(\S+)/g;
@@ -169,6 +1032,7 @@
     return { text: text.slice(0, m.index).trim(), attrs: parsed.attrs, flags: parsed.flags };
   }
   function parseFrontmatter(src) {
+    if (syntax?.parseFrontmatter) return syntax.parseFrontmatter(src);
     const m = /^---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(src);
     if (!m) return { meta: {}, body: src };
     const meta = {};
@@ -195,11 +1059,13 @@
   }
 
   const isFenceClose = (line, fence) => {
+    if (syntax?.isFenceClose) return syntax.isFenceClose(line, fence);
     const m = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
     return Boolean(m && m[1][0] === fence[0] && m[1].length >= fence.length);
   };
   // CommonMark と同じく、バッククォートの囲みは情報文字列にバッククォートを含まない場合だけ開始とみなす
   const fenceOpen = line => {
+    if (syntax?.fenceOpen) return syntax.fenceOpen(line);
     const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (!m || (m[1][0] === "`" && m[2].includes("`"))) return null;
     return m[1];
@@ -285,7 +1151,47 @@
   let engine = null;
   let diagrams = [];
   let footnotes = { notes: new Map(), order: [] };
-  const md = text => (text && text.trim() ? engine.parse(text) : "");
+  // 描画中のブロックの行の範囲（here）と、開いている部品の本文（within）。原稿の行番号を付けるために使う
+  let here = null;
+  let within = null;
+  const newlines = text => text.split("\n").length - 1;
+  const md = text => {
+    if (!text || !text.trim()) return "";
+    if (!within) return renderBlocks(text, here);
+    let at = within.body.indexOf(text, within.cursor);
+    if (at < 0) at = within.body.indexOf(text);
+    // 字下げを外した文などは本文と一致しない。そのときは部品全体の範囲を使う
+    if (at < 0) return renderBlocks(text, here);
+    within.cursor = at + text.length;
+    return renderBlocks(text, null, within.line + newlines(within.body.slice(0, at)));
+  };
+  // ブロックを1つずつ描画し、1つの失敗で残りを止めない。目印のコメントは collectPlaces が取り除く
+  function renderBlocks(text, fixed, start = null) {
+    const tokens = engine.lexer(text);
+    let line = start;
+    let html = "";
+    for (let i = 0; i < tokens.length; i += 1) {
+      const group = [tokens[i]];
+      while (tokens[i].type === "text" && tokens[i + 1]?.type === "text") group.push(tokens[++i]);
+      const raw = group.map(t => t.raw).join("");
+      const range = line === null ? fixed && { ...fixed, token: null } : { line, end: line + newlines(raw.trimEnd()), token: tokens[i] };
+      if (line !== null) line += newlines(raw);
+      const outer = [here, within];
+      here = range;
+      within = null;
+      let part;
+      try {
+        part = engine.parser(group);
+      } catch (error) {
+        console.error(error);
+        part = `<div class="ds-unknown">この部分を表示できませんでした: ${esc(error.message)}</div>`;
+      } finally {
+        [here, within] = outer;
+      }
+      html += part && range ? `<!--ds:${range.line}-${range.end}-->${part}` : part;
+    }
+    return html;
+  }
   const mdInline = text => (text ? engine.parseInline(String(text)) : "");
   const mdAuto = text => (/\n\s*\n|\n\s*[-*+] |\n\s*\d+\. |\n```/.test(text.trim()) ? md(text) : mdInline(text.trim()));
 
@@ -297,6 +1203,7 @@
       return m ? m.index + m[1].length : undefined;
     },
     tokenizer(src) {
+      if (syntax?.readDirective) return syntax.readDirective(src);
       const head = /^(:{3,})([a-z][\w-]*)[^\S\n]*([^\n]*)/.exec(src);
       if (!head) return undefined;
       const lines = src.split("\n");
@@ -345,7 +1252,12 @@
     },
     renderer(token) {
       const render = inlineComponents.get(token.name);
-      return render({ text: token.text, ...parseAttrs(token.args) });
+      try {
+        return render({ text: token.text, ...parseAttrs(token.args) });
+      } catch (error) {
+        console.error(error);
+        return `<span class="ds-unknown ds-unknown--inline" data-source="${esc(token.raw)}">行内の部品「${esc(token.name)}」を表示できませんでした: ${esc(error.message)}</span>`;
+      }
     }
   };
 
@@ -411,6 +1323,13 @@
     return `<div class="ds-table__scroll" tabindex="0"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
   }
 
+  const LANG_LABELS = {
+    ts: "TypeScript", typescript: "TypeScript", tsx: "TSX", js: "JavaScript", javascript: "JavaScript", jsx: "JSX",
+    py: "Python", python: "Python", sh: "Shell", bash: "Bash", zsh: "Zsh", shell: "Shell", console: "Console",
+    json: "JSON", yaml: "YAML", yml: "YAML", sql: "SQL", diff: "Diff", html: "HTML", css: "CSS", go: "Go",
+    rust: "Rust", java: "Java", kotlin: "Kotlin", swift: "Swift", md: "Markdown", markdown: "Markdown", toml: "TOML",
+    plantuml: "PlantUML", text: "テキスト", txt: "テキスト"
+  };
   function parseRanges(text) {
     const set = new Set();
     for (const part of String(text || "").split(",")) {
@@ -432,22 +1351,49 @@
     return { language, attrs: parsed.attrs, flags: parsed.flags, hl: parseRanges(hl) };
   }
   const parsePins = text => new Map(String(text || "").split(",").filter(Boolean).map(p => p.split(":").map(Number)));
-  /* コードの枠とコピーは code-block.js（人のタスクの本文と共通）。起動の前に読み終える */
-  const codeBlockHTML = (text, info, pins) => window.DSCode.html(text, info, pins);
-  const lineSpans = (...args) => window.DSCode.lineSpans(...args);
-  const copyText = text => window.DSCode.copyText(text);
-  const flashCopied = button => window.DSCode.flashCopied(button);
+  let codeTools;
+  function lineSpans(lineHtmls, rawLines, language, hl, pins = null) {
+    if (codeTools) return codeTools.lineSpans(lineHtmls, rawLines, language, hl, pins);
+    return lineHtmls.map((h, i) => {
+      const cls = ["ds-line"];
+      if (hl.has(i + 1)) cls.push("is-hl");
+      if (language === "diff") {
+        const c = rawLines[i]?.[0];
+        if (c === "+") cls.push("is-add");
+        else if (c === "-") cls.push("is-del");
+      }
+      const pin = pins?.get(i + 1);
+      if (pin) cls.push("has-pin");
+      return `<span class="${cls.join(" ")}"${pin ? ` data-line-pin="${pin}"` : ""}>${h}${pin ? `<button type="button" class="ds-pin" data-pin="${pin}" aria-label="解説${pin}を見る">${pin}</button>` : ""}</span>`;
+    }).join("");
+  }
   function renderCodeBlock({ text, lang }) {
     const info = parseInfo(lang);
     if (info.language === "plantuml" || info.language === "puml") return renderDiagram(text, info.attrs);
     return codeBlockHTML(text, info);
   }
+  function codeBlockHTML(text, info, pins = null) {
+    if (codeTools) return codeTools.html(text, info, pins);
+    const rawLines = text.split("\n");
+    const title = info.attrs.title || info.attrs.file || "";
+    const ln = info.flags.has("ln") || info.attrs.ln === "true";
+    const label = LANG_LABELS[info.language] || info.language || "テキスト";
+    const pinAttr = pins?.size ? ` data-pins="${[...pins].map(([line, n]) => `${line}:${n}`).join(",")}"` : "";
+    return `<div class="ds-bleed"><figure class="ds-code ds-bleed__inner" data-lang="${esc(info.language)}" data-ln="${ln}" data-hl="${[...info.hl].join(",")}"${pinAttr} data-ds-hydrate="code">` +
+      `<figcaption class="ds-code__bar">${title ? `<span class="ds-code__title">${icon("file")}${esc(title)}</span>` : ""}<span class="ds-code__lang">${esc(label)}</span>` +
+      `<button class="ds-code__copy" type="button" aria-label="コードをコピーする">${icon("copy")}<span>コピー</span></button></figcaption>` +
+      `<pre tabindex="0"><code>${lineSpans(rawLines.map(esc), rawLines, info.language, info.hl, pins)}</code></pre>` +
+      `<template class="ds-code__raw">${esc(text)}</template></figure></div>`;
+  }
+
   function renderDiagram(source, attrs) {
     const key = attrs.id ? attrs.id : `diagram-${diagrams.length + 1}`;
     const id = slugify(key, "fig-");
     const titleLine = /^\s*title\s+(.+)$/im.exec(source);
     const caption = attrs.caption || (titleLine ? titleLine[1].trim() : "");
-    diagrams.push({ id, source, caption, stripTitle: !attrs.caption && Boolean(titleLine) });
+    // 図の本文の先頭行。原稿の検査が動かないときは、囲みの範囲から探す
+    const first = source.split("\n").find(row => row.trim());
+    diagrams.push({ id, source, caption, stripTitle: !attrs.caption && Boolean(titleLine), range: here, line: here && locateRow(here, first) });
     return `<div class="ds-bleed"><figure class="ds-figure ds-diagram ds-bleed__inner" id="${id}" data-kind="diagram" data-status="pending" data-caption="${esc(caption)}">` +
       `<div class="ds-figure__frame"><div class="ds-diagram__canvas"><div class="ds-diagram__placeholder"><span class="ds-spinner"></span>図を描画しています…</div></div>` +
       `<div class="ds-figure__tools"><button type="button" class="ds-figure__tool" data-action="zoom" disabled>${icon("expand")}<span>拡大</span></button></div></div>` +
@@ -475,11 +1421,15 @@
       list: () => engine.lexer(body).find(t => t.type === "list")?.items ?? [],
       table: () => engine.lexer(body).find(t => t.type === "table") ?? null
     };
+    const outer = within;
+    within = here?.token === token ? { body, line: here.line + 1, cursor: 0 } : null;
     try {
       return render(ctx);
     } catch (error) {
       console.error(error);
       return `<div class="ds-unknown">部品「${esc(token.name)}」を表示できませんでした: ${esc(error.message)}</div>`;
+    } finally {
+      within = outer;
     }
   }
 
@@ -1025,6 +1975,7 @@
       const caption = img.getAttribute("title") || img.getAttribute("alt") || "";
       const fig = fromHTML(`<div class="ds-bleed"><figure class="ds-figure ds-bleed__inner" id="${slugify(caption || "image", "fig-")}" data-kind="image" data-caption="${esc(caption)}"><div class="ds-figure__frame"></div><figcaption><span class="ds-figure__num"></span><span>${esc(caption)}</span></figcaption></figure></div>`);
       fig.querySelector(".ds-figure__frame").append(img);
+      if (placed.has(p)) placed.set(fig, placed.get(p));
       p.replaceWith(fig);
     }
     const figures = [...article.querySelectorAll(".ds-figure")].map((fig, i) => {
@@ -1094,7 +2045,39 @@
     });
   });
 
-  DS.hydrate("code", fig => window.DSCode.hydrate(fig));
+  async function copyText(text) {
+    if (codeTools) return codeTools.copyText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    }
+  }
+  function flashCopied(button) {
+    if (codeTools) return codeTools.flashCopied(button);
+    const label = button.querySelector("span");
+    const before = label?.textContent;
+    button.dataset.copied = "true";
+    if (label) label.textContent = "コピーしました";
+    setTimeout(() => { button.dataset.copied = "false"; if (label) label.textContent = before; }, 1600);
+  }
+  DS.hydrate("code", fig => {
+    if (codeTools) return codeTools.hydrate(fig);
+    fig.querySelector(".ds-code__copy")?.addEventListener("click", async e => {
+      const button = e.currentTarget;
+      const raw = fig.querySelector(".ds-code__raw").content.textContent;
+      if (await copyText(raw) && button.dataset.copied !== "true") flashCopied(button);
+    });
+  });
 
   DS.hydrate("checklist", box => {
     const inputs = [...box.querySelectorAll("input[type=checkbox]")];
@@ -1150,7 +2133,7 @@
       const width = Math.round(plot.clientWidth);
       if (width < 60 || Number(plot.dataset.width) === width) return;
       plot.dataset.width = String(width);
-      (data.type === "line" ? drawLineChart : drawBarChart)(plot, data, width);
+      try { (data.type === "line" ? drawLineChart : drawBarChart)(plot, data, width); } catch (error) { reportHydration(box, error); }
     };
     new ResizeObserver(draw).observe(plot);
     draw();
@@ -1726,6 +2709,7 @@
     const [, label, size] = FONT_SIZES.find(f => f[0] === pref);
     if (size) root.style.setProperty("--ds-body-size", size); else root.style.removeProperty("--ds-body-size");
     root.dataset.fontsize = pref;
+    scheduleMeasure();
     for (const b of document.querySelectorAll(".ds-fontsize")) {
       b.innerHTML = `${icon("type")}<span class="ds-fontsize__label">${label}</span>`;
       b.setAttribute("aria-label", `文字の大きさを切り替える（現在：${label}）`);
@@ -1786,42 +2770,15 @@
     lines.push(current);
     return lines;
   }
-  /* 図の部品の候補：meta が示す手元の場所、CDN の順（meta は読み込む時に読む） */
-  function vendorCandidates(kind) {
-    const candidates = [];
-    const meta = document.querySelector('meta[name="ds-vendor-base"]');
-    const content = meta?.getAttribute("content")?.trim();
-    if (content) {
-      try {
-        const base = new URL(content.endsWith("/") ? content : `${content}/`, document.baseURI);
-        candidates.push({ source: "local", base: new URL(VENDOR[kind].local, base).href });
-      } catch (error) {
-        console.warn(`ds-vendor-base を解釈できませんでした。${error.message}`);
-      }
-    }
-    candidates.push({ source: "cdn", base: VENDOR[kind].cdn });
-    return candidates;
-  }
-  async function loadFromCandidates(kind, load) {
-    const failures = [];
-    for (const candidate of vendorCandidates(kind)) {
-      try {
-        const result = await load(candidate.base);
-        state.vendor[kind] = candidate.source;
-        return result;
-      } catch (error) {
-        failures.push(`${candidate.base}: ${error.message}`);
-      }
-    }
-    throw new Error(failures.join(" / "));
-  }
   async function highlightCode(article) {
     const blocks = [...article.querySelectorAll(".ds-code[data-lang]")].filter(b => b.dataset.lang && !["text", "txt", "diff"].includes(b.dataset.lang));
     if (!blocks.length) return;
     try {
-      if (!window.hljs) await loadFromCandidates("hljs", base => loadScript(`${base}highlight.min.js`));
+      if (vendors) await vendors.highlight();
+      else if (!window.hljs) await loadScript(HLJS_URL);
     } catch (error) {
       console.warn(`コードの色分けを読み込めませんでした。色なしで表示します。${error.message}`);
+      reportUnavailable("highlight", { code: "highlight", resource: vendors ? null : HLJS_URL, message: "コードの色分けを取得できませんでした。" });
       return;
     }
     for (const block of blocks) {
@@ -1879,26 +2836,48 @@
     const s = PLANTUML_SKIN;
     return STYLE_BLOCKS[kind] ? ["<style>", ...STYLE_BLOCKS[kind](s), "</style>"] : [];
   }
-  function themedSource(d) {
+  // 自動起動の資料は、従来どおり図の種類や命令を描画部品に渡す。
+  function ordinarySource(d) {
+    const skipped = newlines(/^\s*/.exec(d.source)[0]);
     let lines = d.source.trim().split(/\r?\n/);
-    if (d.stripTitle) lines = lines.filter(l => !/^\s*title\s+/i.test(l));
+    // 描画に渡す行 → 図の本文の行（0始まり）。足した配色の行は対応がない
+    let rows = lines.map((_, i) => i + skipped);
+    if (d.stripTitle) {
+      rows = rows.filter((_, i) => !/^\s*title\s+/i.test(lines[i]));
+      lines = lines.filter(l => !/^\s*title\s+/i.test(l));
+    }
+    return { body: lines, numbers: rows };
+  }
+  function themedSource(d) {
+    const { body: lines, numbers: rows } = d.prepared ?? ordinarySource(d);
+    d.rows = rows;
     // @startuml には skinparam、それ以外の図には図の種類に合わせた <style> を入れる
     const start = lines.findIndex(l => /^\s*@start\w+/i.test(l));
     if (start < 0) return lines;
     const kind = /^\s*@start(\w+)/i.exec(lines[start])[1].toLowerCase();
     const theme = kind === "uml" ? skinLines() : styleLines(kind);
+    d.rows = [...rows.slice(0, start + 1), ...theme.map(() => null), ...rows.slice(start + 1)];
     return [...lines.slice(0, start + 1), ...theme, ...lines.slice(start + 1)];
   }
   function rejectRemoteIncludes(source) {
-    if (/^\s*!(includeurl|include|import)\b.*https?:/im.test(source)) throw new Error("外部URLを読み込むPlantUML命令は使えません。");
+    const row = source.split("\n").findIndex(l => /^\s*!(includeurl|include|import)\b.*https?:/i.test(l));
+    if (row >= 0) throw Object.assign(new Error("外部URLを読み込むPlantUML命令は使えません。"), { row });
+  }
+  function reportDiagram(d, error) {
+    const row = error.row ?? d.rows?.[error.themedRow - 1];
+    reportIssue(`diagram:${d.id}`, {
+      code: "diagram-error", el: document.getElementById(d.id), range: d.range ?? undefined,
+      line: d.line ? d.line + (row ?? 0) : null,
+      message: `図${d.caption ? quote(d.caption) : ""}を描画できませんでした。${error.message}`,
+      fix: error.fix ?? "この行の付近の PlantUML を、図の種類に合う書き方に直してください。"
+    });
   }
   let plantumlModule = null;
   async function loadPlantUML() {
     if (plantumlModule) return plantumlModule;
-    plantumlModule = await loadFromCandidates("plantuml", async base => {
-      await loadScript(`${base}viz-global.js`);
-      return import(`${base}plantuml.js`);
-    });
+    if (vendors) return plantumlModule = await vendors.diagram();
+    await loadScript(`${PLANTUML_URL}/viz-global.js`);
+    plantumlModule = await import(`${PLANTUML_URL}/plantuml.js`);
     return plantumlModule;
   }
   const normalize = v => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -1916,15 +2895,17 @@
         const p = [t.getAttribute("fill"), t.getAttribute("style"), t.getAttribute("text-decoration")].filter(Boolean).join(" ").toLowerCase().replace(/\s+/g, "");
         return /(?:fill:)?(?:#ff0000|#f00|red|rgb\(255,0,0\))/.test(p) || p.includes("wavy");
       }).map(t => normalize(t.textContent)).filter(Boolean);
-      throw new Error(`PlantUMLの記述に誤りがあります: ${[...new Set(reasons)].join(" / ").slice(0, 400) || "診断画面が返されました。"}`);
+      const themedRow = Number(/\[From [^\]]*\(line (\d+)\)\s*\]/i.exec(fullText)?.[1]);
+      throw Object.assign(new Error(`PlantUMLの記述に誤りがあります: ${[...new Set(reasons)].join(" / ").slice(0, 400) || "診断画面が返されました。"}`), { themedRow });
     }
     return svgRoot;
   }
+  let plantumlUnavailable = false;
   function updateStatus() {
     const st = window.__plantumlDocumentState;
     const state = !st.expected ? "success" : !st.completed ? "running" : st.errors.length ? "error" : "success";
     root.dataset.plantumlStatus = state;
-    const text = !st.expected ? "図なし" : !st.completed ? `図を描画中 ${st.rendered}/${st.expected}` : st.errors.length ? `図のエラー ${st.errors.length}件` : `図 ${st.rendered}/${st.expected} 描画済み`;
+    const text = !st.expected ? "図なし" : !st.completed ? `図を描画中 ${st.rendered}/${st.expected}` : plantumlUnavailable ? "図を取得できません" : st.errors.length ? `図のエラー ${st.errors.length}件` : `図 ${st.rendered}/${st.expected} 描画済み`;
     for (const el of document.querySelectorAll(".ds-status")) {
       el.hidden = !st.expected;
       el.dataset.state = state;
@@ -1938,25 +2919,57 @@
     const st = window.__plantumlDocumentState;
     Object.assign(st, { expected: diagrams.length, rendered: 0, errors: [], completed: false });
     updateStatus();
-    if (!diagrams.length) { st.completed = true; state.completed = true; updateStatus(); return; }
+    // 配色を足す前に検査する。図の本文を0行目とし、原稿の位置は reportDiagram で1回だけ足す。
+    const drawable = assembly.manual ? diagrams.filter(d => {
+      const result = assembly.diagram.prepare({ source: d.source, stripTitle: d.stripTitle, line: 0 });
+      if (!result.code) {
+        d.prepared = result;
+        return true;
+      }
+      st.errors.push(`${d.id}: ${result.message}`);
+      reportDiagram(d, { ...result, row: result.line });
+      showDiagramError(document.getElementById(d.id), result.message);
+      return false;
+    }) : diagrams;
+    if (!drawable.length) { st.completed = true; if (!assembly.manual) state.completed = true; updateStatus(); return; }
     // 図の文字幅を正しく測るため、UDフォントの読み込みを待ってから描画する
-    if (document.fonts?.load) {
-      await Promise.race([document.fonts.load(`14px "${PLANTUML_SKIN.font}"`), new Promise(r => setTimeout(r, 3000))]).catch(() => {});
+    if ((!vendors || vendors.fonts) && document.fonts?.load) {
+      let timer;
+      await Promise.race([
+        document.fonts.load(`14px "${PLANTUML_SKIN.font}"`),
+        new Promise(resolve => { timer = setTimeout(resolve, 3000); })
+      ]).catch(() => {}).finally(() => clearTimeout(timer));
     }
     let mod;
     try {
       mod = await loadPlantUML();
     } catch (error) {
-      for (const d of diagrams) showDiagramError(document.getElementById(d.id), "PlantUMLの描画部品を読み込めませんでした。インターネット接続を確認してください。");
+      const reason = vendors ? "PlantUMLの描画部品がありません。部品の配置と読み込みの設定を確認してください。"
+        : "PlantUMLの描画部品を読み込めませんでした。インターネット接続を確認してください。";
+      for (const d of drawable) showDiagramError(document.getElementById(d.id), reason);
+      plantumlUnavailable = true;
+      reportUnavailable("diagram-library", { code: "diagram-library", resource: vendors ? null : PLANTUML_URL, message: "図の描画部品を取得できませんでした。" });
       st.errors.push(error.message);
       st.completed = true;
       updateStatus();
       return;
     }
-    for (const d of diagrams) {
+    for (const d of drawable) {
       if (generation !== renderGeneration) return;
       const fig = document.getElementById(d.id);
       if (!fig) continue;
+      if (vendors) {
+        try {
+          await vendors.icons(assembly.diagram.assets(d.prepared.body));
+        } catch {
+          const message = "図の絵文字またはアイコンの部品を読み込めませんでした。部品の配置と読み込みの設定を確認してください。";
+          plantumlUnavailable = true;
+          reportUnavailable("diagram-icons:" + d.id, { code: "diagram-library", resource: null, line: d.line, message });
+          st.errors.push(message);
+          showDiagramError(fig, message);
+          continue;
+        }
+      }
       try {
         rejectRemoteIncludes(d.source);
         const markup = await new Promise((resolve, reject) => {
@@ -1967,13 +2980,14 @@
         st.rendered += 1;
       } catch (error) {
         st.errors.push(`${d.id}: ${error.message}`);
+        reportDiagram(d, error);
         showDiagramError(fig, error.message);
       }
       updateStatus();
     }
     st.completed = true;
     updateStatus();
-    state.completed = true;
+    if (!assembly.manual) state.completed = true;
   }
   function showDiagramError(fig, message) {
     if (!fig) return;
@@ -2491,16 +3505,393 @@
   }
 
   /* ------------------------------------------------------------
+     資料のエラー（原稿の検査と描画の結果を、ページの先頭と DS.issues にまとめる）
+     ------------------------------------------------------------ */
+  const found = new Map(); // 鍵 → 資料のエラー
+  const unavailable = new Map(); // 鍵 → 通信などで取得できなかったもの（資料のエラーには数えない）
+  const pending = new Set(["render", "diagrams", "resources", "layout"]);
+  const blockedUris = new Set();
+  let manuscriptCheck = "unavailable";
+  let manuscriptRows = [];
+  let placed = new Map(); // 要素 → 原稿の行の範囲
+  let issuesPanel = null;
+  let issuesTimer = 0;
+  let measureTimer = 0;
+  let mounted = false;
+  let snapshot = Object.freeze({ schema: 1, status: "running", completed: false, manuscript: manuscriptCheck, errors: [], external: [] });
+  Object.defineProperty(DS, "issues", { enumerable: true, get: () => snapshot });
+  document.addEventListener("securitypolicyviolation", e => {
+    if (e.disposition !== "report") blockedUris.add(e.blockedURI);
+  });
+
+  const quote = value => {
+    const text = String(value).replace(/\s+/g, " ").trim();
+    return `「${text.length > 80 ? `${text.slice(0, 80)}…` : text}」`;
+  };
+  const repaint = () => {
+    if (mounted && !issuesTimer) issuesTimer = setTimeout(paintIssues, 50);
+  };
+  const reportIssue = (key, issue) => { found.set(key, issue); repaint(); };
+  function reportUnavailable(key, issue) {
+    unavailable.set(key, { line: null, offline: navigator.onLine === false, ...issue });
+    repaint();
+  }
+  function finishCheck(name) {
+    pending.delete(name);
+    // 横幅は、図と外部の資源がそろってから最後に測る
+    if (pending.size === 1 && pending.has("layout")) scheduleMeasure();
+    repaint();
+  }
+
+  // 範囲の中で文字列を探し、行番号を絞り込む。同じ文字列が続くときは次の行へ進む
+  const locatedRows = new Map();
+  function locateRow(range, ...needles) {
+    if (!range) return null;
+    for (const needle of needles) {
+      if (!needle) continue;
+      const last = locatedRows.get(needle) ?? 0;
+      let hit = last >= range.line && last <= range.end ? last : 0;
+      for (let n = Math.max(range.line, last + 1); n <= range.end; n += 1) {
+        if (manuscriptRows[n - 1]?.includes(needle)) { hit = n; break; }
+      }
+      if (hit) { locatedRows.set(needle, hit); return hit; }
+    }
+    return range.line;
+  }
+  function rangeOf(el) {
+    for (let n = el; n; n = n.parentElement) if (placed.has(n)) return placed.get(n);
+    return null;
+  }
+
+  // renderBlocks が残した目印を、直後の要素と原稿の行の対応に変えて取り除く
+  function collectPlaces(article) {
+    const walker = document.createTreeWalker(article, NodeFilter.SHOW_COMMENT);
+    const marks = [];
+    while (walker.nextNode()) if (/^ds:\d+-\d+$/.test(walker.currentNode.data)) marks.push(walker.currentNode);
+    for (const mark of marks) {
+      const [line, end] = mark.data.slice(3).split("-").map(Number);
+      const next = mark.nextSibling;
+      const el = next?.nodeType === 1 ? next : mark.parentElement;
+      if (el && el !== article && !placed.has(el)) placed.set(el, { line, end });
+    }
+    for (const mark of marks) mark.remove();
+  }
+
+  function checkManuscript(text, raw, offset) {
+    if (!syntax) return [];
+    try {
+      const result = syntax.validateManuscript(text, {
+        fragment: false, blocks: blockComponents.keys(), inlines: inlineComponents.keys(), rawSource: raw, lineOffset: offset
+      });
+      result.errors.forEach(({ code, line, message, fix }, i) => {
+        found.set(`manuscript:${i}`, { code, line: line + offset, message, fix, manuscript: true });
+      });
+      manuscriptCheck = "checked";
+      return result.diagrams.map(d => ({ ...d, line: d.line + offset, fenceLine: d.fenceLine + offset, endLine: d.endLine + offset }));
+    } catch (error) {
+      // 検査の側の失敗は、資料のエラーとして扱わない
+      console.error(error);
+      manuscriptCheck = "failed";
+      return [];
+    }
+  }
+
+  // その場に出ている「不明な部品」や参照切れを拾う。原稿の検査と同じ誤りは currentIssues で省く
+  function checkRendered(article) {
+    for (const [i, el] of [...article.querySelectorAll(".ds-unknown")].entries()) {
+      const iconName = el.classList.contains("ds-unknown--icon") ? /「(.*)」/.exec(el.textContent)?.[1] : null;
+      const inline = el.dataset.source;
+      found.set(`part:${i}`, {
+        code: iconName === null ? "component-error" : "unknown-icon", el, name: iconName, covered: true,
+        line: locateRow(rangeOf(el), iconName, inline),
+        message: el.textContent.trim(),
+        fix: iconName === null ? "この部品の書き方と中身を見直してください。" : "一覧にあるアイコン名に直してください。"
+      });
+    }
+    for (const [i, el] of [...article.querySelectorAll(".ds-ref--missing")].entries()) {
+      const name = el.dataset.ref.replace(/^fig-/, "");
+      found.set(`ref:${i}`, {
+        code: "missing-ref", el, name: `fig-${name}`, covered: true, line: locateRow(rangeOf(el), `:ref[${name}]`),
+        message: `参照先の図${quote(name)}がありません。`, fix: "図に付けた id と同じ名前を :ref[ ] に書いてください。"
+      });
+    }
+    for (const [i, el] of [...article.querySelectorAll('a[href^="#"]')].entries()) {
+      const href = el.getAttribute("href");
+      let id = href.slice(1);
+      try { id = decodeURIComponent(id); } catch { /* 復号できない名前は、そのまま照合する */ }
+      if (!id || id === "top" || el.matches(".ds-anchor, .ds-ref") || document.getElementById(id) || document.getElementsByName(id).length) continue;
+      found.set(`link:${i}`, {
+        code: "missing-link", el, name: `#${id}`, covered: true, line: locateRow(rangeOf(el), `#${id}`, href),
+        message: `リンク先${quote(`#${id}`)}がこの資料にありません。`, fix: "リンク先の見出しか id に合わせて直してください。"
+      });
+    }
+  }
+  function reportHydration(el, error) {
+    console.error(error);
+    reportIssue(`hydrate:${rangeOf(el)?.line}:${el.dataset.dsHydrate}`, {
+      code: "component-error", el, covered: true, line: rangeOf(el)?.line ?? null,
+      message: `部品${quote(el.dataset.dsHydrate)}を動かせませんでした: ${error.message}`, fix: "この部品の書き方と中身を見直してください。"
+    });
+  }
+
+  /* 画像などの読み込み。資料の誤りと確かめられたものだけをエラーにする */
+  const mediaKeys = new WeakMap();
+  const mediaKey = el => {
+    if (!mediaKeys.has(el)) mediaKeys.set(el, nextId("media"));
+    return mediaKeys.get(el);
+  };
+  function clearMedia(el) {
+    const key = mediaKeys.get(el);
+    if (!key) return;
+    mediaKeys.delete(el);
+    found.delete(key);
+    unavailable.delete(key);
+    finishCheck(key);
+  }
+  const isBlocked = url => [...blockedUris].some(b => b && (b === url || url === `${b}/` || (/^[a-z]+$/.test(b) && url.startsWith(`${b}:`)) ||
+    (/^https?:\/\/[^/]+\/?$/.test(b) && url.startsWith(`${b.replace(/\/$/, "")}/`))));
+  // 返り値は誤りの種類。断定できないときは null
+  async function mediaProblem(url, isImage) {
+    if (isBlocked(url.href)) return null;
+    if (url.protocol === "data:") return "invalid";
+    if (url.protocol === "file:") return location.protocol === "file:" ? "unreadable" : null;
+    if (assembly.manual) return null; // ホストのページから診断のための再送信をしない
+    if (url.origin !== location.origin || !/^https?:$/.test(url.protocol) || navigator.onLine === false) return null;
+    try {
+      const response = await fetch(url.href, { method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(8000) });
+      if (response.status === 404 || response.status === 410) return "missing";
+      const type = response.headers.get("content-type") ?? "";
+      return isImage && response.ok && /^text\/html\b/i.test(type) ? "invalid" : null;
+    } catch {
+      return null;
+    }
+  }
+  async function mediaFailed(target) {
+    // 複数の候補がある動画と音声は、すべて失敗したときだけ扱う
+    const el = target.localName === "source" ? target.parentElement : target;
+    if (!el || el.localName === "picture") return;
+    clearMedia(el);
+    const key = mediaKey(el);
+    pending.add(key);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (target !== el && el.networkState !== 3) { if (mediaKeys.get(el) === key) clearMedia(el); return; }
+    const raw = el.getAttribute("src") ?? target.getAttribute("src") ?? el.getAttribute("data") ?? el.getAttribute("href") ?? el.getAttribute("xlink:href") ?? "";
+    let url = null;
+    try { url = new URL(el.currentSrc || raw, document.baseURI); } catch { /* 下で不正な参照先として扱う */ }
+    const isImage = ["img", "image"].includes(el.localName);
+    const problem = !raw.trim() && !el.currentSrc ? "empty" : url ? await mediaProblem(url, isImage) : "invalid";
+    if (mediaKeys.get(el) !== key) return; // 待つ間に読み込めた、または参照先が変わった
+    let readable = raw;
+    try { readable = decodeURI(raw); } catch { /* 復号できない参照先は、そのまま示す */ }
+    const line = locateRow(rangeOf(el), raw, readable);
+    const label = isImage ? "画像" : "埋め込み";
+    if (problem) {
+      reportIssue(key, {
+        code: `media-${problem}`, el, line,
+        message: problem === "empty" ? `${label}の参照先が空です。` : `${label}${quote(readable)}${{ missing: "が見つかりません。", unreadable: "が見つからないか、読み取れません。", invalid: "を読み取れません。" }[problem]}`,
+        fix: problem === "invalid" ? "参照先が正しい形式のファイルかどうかを見直してください。" : "ファイル名と置き場所に合わせて参照先を直してください。"
+      });
+    } else {
+      reportUnavailable(key, { code: "media", line, resource: url.href, message: `${label}を取得できませんでした。` });
+    }
+    finishCheck(key);
+  }
+  function watchResources(article) {
+    article.addEventListener("error", e => { mediaFailed(e.target); }, true);
+    for (const type of ["load", "loadedmetadata"]) article.addEventListener(type, e => clearMedia(e.target), true);
+    document.fonts?.addEventListener?.("loadingerror", e => {
+      for (const face of e.fontfaces ?? []) reportUnavailable(`font:${face.family}`, { code: "font", resource: face.family, message: "書体を取得できませんでした。" });
+    });
+    const settle = async () => {
+      if (fontReady) await fontReady;
+      for (const link of document.head.querySelectorAll('link[rel~="stylesheet"]')) {
+        if (!link.sheet && !link.disabled) reportUnavailable(`style:${link.href}`, { code: "stylesheet", resource: link.href, message: "書体または書式を取得できませんでした。" });
+      }
+      await document.fonts?.ready;
+      finishCheck("resources");
+    };
+    if (document.readyState === "complete") settle();
+    else addEventListener("load", settle, { once: true });
+  }
+
+  /* 横幅のはみ出し。ページ全体がはみ出したときだけ、原因の要素を探す */
+  function overflowingElements(limit) {
+    const out = [];
+    const visit = el => {
+      if (el === issuesPanel) return false;
+      const style = getComputedStyle(el);
+      if (style.display === "none" || style.position === "fixed") return false;
+      const rect = el.getBoundingClientRect();
+      let inner = false;
+      // 横スクロールや切り抜きの枠と SVG の中身は、ページの幅を広げない
+      const open = style.overflowX === "visible" && el.localName !== "svg";
+      if (open) for (const child of el.children) inner = visit(child) || inner;
+      const right = scrollX + Math.max(rect.right, open && el.clientWidth ? rect.left + el.scrollWidth : 0);
+      const own = rect.width > 0 && right > limit;
+      if (own && !inner) out.push(el);
+      return own || inner;
+    };
+    visit(shellRoot);
+    return out;
+  }
+  function measureOverflow() {
+    measureTimer = 0;
+    if (matchMedia("print").matches) return;
+    const limit = root.clientWidth + 1;
+    const wide = new Map();
+    let unknown = false;
+    if (root.scrollWidth > limit) {
+      const elements = overflowingElements(limit);
+      unknown = !elements.length;
+      for (const el of elements) {
+        const range = rangeOf(el);
+        if (range) { if (!wide.has(range.line)) wide.set(range.line, el); }
+        else if (el.closest(".ds-hero")) wide.set(Math.max(1, manuscriptRows.findIndex(row => /^title\s*:/.test(row)) + 1), el);
+        else unknown = true;
+      }
+    }
+    for (const key of [...found.keys()]) if (key.startsWith("overflow:") && !wide.has(Number(key.slice(9)))) { found.delete(key); repaint(); }
+    for (const [line, el] of wide) {
+      reportIssue(`overflow:${line}`, {
+        code: "overflow", el, line, message: "この位置の内容が画面の横幅からはみ出しています。",
+        fix: "長い語や URL を区切り、固定した幅を外してください。列の多い表は列を減らしてください。"
+      });
+    }
+    if (unknown && !wide.size) reportUnavailable("layout", { code: "layout", resource: null, message: "ページの横幅を超えた要素を特定できませんでした。" });
+    else unavailable.delete("layout");
+    if (pending.size === 1 && pending.has("layout")) pending.delete("layout");
+    repaint();
+  }
+  // 連続する変化は、落ち着いてから1回だけ測る。一覧は本文の外にあるので、表示しても測り直しは起きない
+  function scheduleMeasure() {
+    if (!mounted) return;
+    clearTimeout(measureTimer);
+    measureTimer = setTimeout(measureOverflow, 150);
+  }
+
+  // 同じ誤りを原稿の検査と描画の両方で見つけたときは、原稿の検査の結果だけを残す
+  function currentIssues() {
+    const all = [...found.values()];
+    const written = all.filter(e => e.manuscript);
+    const covers = (w, e) => (e.range
+      ? /diagram|fence|plantuml/.test(w.code) && w.line >= e.range.line && w.line <= e.range.end
+      : e.covered && (w.line === e.line || (w.code === e.code && Boolean(e.name) && w.message.includes(`「${e.name}」`))));
+    const out = new Map();
+    for (const e of all) {
+      const key = JSON.stringify([e.code, e.line, e.message]);
+      if (!out.has(key) && (e.manuscript || !written.some(w => covers(w, e)))) out.set(key, { key, ...e });
+    }
+    return [...out.values()].sort((a, b) => (a.line ?? Infinity) - (b.line ?? Infinity) || 0);
+  }
+  function issueTarget(issue) {
+    let el = issue.el?.isConnected ? issue.el : null;
+    if (!el && issue.line) {
+      let best = 0;
+      for (const [node, { line }] of placed) if (line > best && line <= issue.line && node.isConnected) { best = line; el = node; }
+    }
+    el ??= document.getElementById("top");
+    if (!el.id) {
+      let id;
+      do id = nextId("ds-issue"); while (document.getElementById(id));
+      el.id = id;
+    }
+    return el;
+  }
+  function issueRow(issue, target) {
+    const add = (parent, tag, name, text) => {
+      const el = document.createElement(tag);
+      el.className = `ds-issues__${name}`;
+      el.textContent = text;
+      parent.append(el);
+      return el;
+    };
+    const place = issue.line ? `原稿の${issue.line}行目` : "行番号なし";
+    const row = document.createElement("li");
+    row.className = "ds-issues__item";
+    row.dataset.code = issue.code;
+    row.dataset.line = issue.line ?? "";
+    add(row, "span", "line", place);
+    const text = add(row, "div", "text", "");
+    add(text, "p", "message", issue.message);
+    add(text, "p", "fix", `直し方：${issue.fix}`);
+    const link = add(row, "a", "link", "該当位置へ移動");
+    link.href = `#${encodeURIComponent(target.id)}`;
+    link.setAttribute("aria-label", `該当位置へ移動（${place}）`);
+    // 閉じた部品の中なら先に開く。移動そのものはブラウザに任せる
+    link.addEventListener("click", () => { reveal(target); flash(target, []); });
+    return row;
+  }
+  let issueRows = new Map();
+  function paintIssues() {
+    clearTimeout(issuesTimer);
+    issuesTimer = 0;
+    const issues = currentIssues().map(issue => ({ ...issue, target: issueTarget(issue) }));
+    const completed = pending.size === 0;
+    const external = [...unavailable.values()].map(({ code, line, resource, message, offline }) => Object.freeze({
+      code, reason: offline ? "offline" : resource && [...blockedUris].some(b => b === resource || b.startsWith(`${resource}/`)) || (resource && isBlocked(resource)) ? "csp" : "unknown", line, resource, message
+    }));
+    snapshot = Object.freeze({
+      schema: 1, status: issues.length ? "error" : completed ? "ok" : "running", completed, manuscript: manuscriptCheck,
+      errors: Object.freeze(issues.map(({ code, line, message, fix, target }) => Object.freeze({ code, line: line ?? null, message, fix, target: target.id }))),
+      external: Object.freeze(external)
+    });
+    root.dataset.dsCheck = snapshot.status;
+    root.dataset.dsErrors = String(issues.length);
+    root.dataset.dsExternal = String(external.length);
+    if (completed && done) {
+      state.phase = "complete";
+      state.completed = true;
+      done(snapshot);
+      done = null;
+    }
+    if (!issues.length) {
+      issuesPanel?.remove();
+      issuesPanel = null;
+      issueRows = new Map();
+      return;
+    }
+    if (!issuesPanel) {
+      issuesPanel = fromHTML(`<section class="ds-issues" aria-labelledby="ds-issues-title"><h2 class="ds-issues__title" id="ds-issues-title">${icon("octagon")}<span role="alert"></span></h2><ol class="ds-issues__list"></ol></section>`);
+      shellRoot.querySelector(".ds-main").prepend(issuesPanel);
+    }
+    const count = issuesPanel.querySelector("[role=alert]");
+    const title = `資料のエラー ${issues.length}件`;
+    if (count.textContent !== title) count.textContent = title;
+    // 変わらない行は残し、読んでいる位置とフォーカスを保つ
+    const list = issuesPanel.querySelector(".ds-issues__list");
+    const next = new Map(issues.map(issue => {
+      const key = `${issue.key}#${issue.target.id}`;
+      return [key, issueRows.get(key) ?? issueRow(issue, issue.target)];
+    }));
+    for (const [key, row] of issueRows) if (!next.has(key)) row.remove();
+    [...next.values()].forEach((row, i) => { if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null); });
+    issueRows = next;
+  }
+
+  /* ------------------------------------------------------------
      起動
      ------------------------------------------------------------ */
-  const state = window.__dsState = { version: VERSION, ready: false, completed: false, error: null, vendor: { plantuml: null, hljs: null } };
+  const state = window.__dsState = { version: VERSION, plantumlUrl: PLANTUML_URL, ready: false, completed: false };
   window.__plantumlDocumentState = { expected: 0, rendered: 0, errors: [], completed: false };
+  let done;
+  let sourceFormat = "v1";
+
+  function readUnassembled(text) {
+    const decode = value => value.replace(/<\\(\\*)(?=\/script|!--)/gi, "<$1");
+    const written = text.replace(/^\n/, "");
+    const encoded = written.replace(/^\s*\n/, "");
+    return { encoded, markdown: decode(encoded), rows: decode(written).split("\n"), offset: newlines(written) - newlines(encoded) };
+  }
 
   function boot() {
+    syntax ??= assembly.createManuscript?.(window.marked);
     applyTheme();
     const sourceEl = document.getElementById("ds-source");
-    const raw = (sourceEl?.textContent ?? "").replace(/<\\\/script/gi, "</script").replace(/^\s*\n/, "");
+    const read = syntax?.readSource ?? readUnassembled;
+    const { markdown: raw, encoded, rows, offset } = read(sourceEl?.textContent ?? "", sourceFormat);
     const { meta, body } = parseFrontmatter(raw);
+    manuscriptRows = rows;
+    const checked = sourceEl ? checkManuscript(raw, encoded, offset) : [];
     doc.meta = meta;
     if (meta.title) document.title = meta.title;
     engine = createEngine();
@@ -2508,7 +3899,13 @@
     diagrams = [];
     const article = document.createElement("article");
     article.className = "ds-content";
-    article.innerHTML = engine.parse(body);
+    article.innerHTML = renderBlocks(body, null, offset + newlines(raw.slice(0, raw.length - body.length)) + 1);
+    watchResources(article);
+    diagrams.forEach((d, i) => {
+      const at = checked[i]?.source === d.source ? checked[i] : checked.find(c => c.id === d.id && c.source === d.source);
+      if (at) Object.assign(d, { line: at.line, range: { line: at.fenceLine, end: at.endLine } });
+    });
+    collectPlaces(article);
     doc.figures = postProcess(article);
     doc.article = article;
     doc.toc = collectToc(article);
@@ -2517,7 +3914,7 @@
     for (const el of article.querySelectorAll("[data-ds-hydrate]")) {
       const fn = hydrators.get(el.dataset.dsHydrate);
       if (fn) {
-        try { fn(el); } catch (error) { console.error(error); }
+        try { fn(el); } catch (error) { reportHydration(el, error); }
       }
     }
     bindFigures(article);
@@ -2528,56 +3925,159 @@
     mountShell();
     headings = [...article.querySelectorAll(":scope > h2, :scope > h3")];
     addEventListener("scroll", () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
-    addEventListener("resize", () => requestAnimationFrame(onScroll));
+    addEventListener("resize", () => { requestAnimationFrame(onScroll); scheduleMeasure(); });
     document.addEventListener("click", e => {
       const anchor = e.target.closest(".ds-anchor");
       if (!anchor) return;
       copyText(new URL(anchor.getAttribute("href"), location.href).href).then(ok => ok && toast("見出しへのリンクをコピーしました"));
     });
+    checkRendered(article);
+    mounted = true;
+    paintIssues();
+    new ResizeObserver(scheduleMeasure).observe(article);
     if (location.hash) {
       const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
       if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
     }
     state.ready = true;
-    highlightCode(article);
-    renderDiagrams();
+    finishCheck("render");
+    if (vendors) {
+      pending.add("highlight");
+      highlightCode(article).finally(() => finishCheck("highlight"));
+    } else highlightCode(article);
+    renderDiagrams().finally(() => finishCheck("diagrams"));
   }
 
-  /* marked はこのファイルと同じ場所の vendor/ から読む */
-  function loadMarked() {
-    if (window.marked) return Promise.resolve();
-    return loadScript(new URL("vendor/marked.umd.js", SELF_URL).href);
+  // 待つのは描画に入る前だけ。期限切れの Promise が後で完了しても起動しない。
+  async function prepare(options) {
+    const { waitFor, timeoutMs = 10000, code, sourceFormat: format = "v1" } = options;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300000) {
+      throw new RangeError("timeoutMs は 1〜300000 の整数で指定してください。");
+    }
+    let timer, ready;
+    const dom = document.readyState === "loading" ? new Promise(resolve => {
+      ready = resolve;
+      document.addEventListener("DOMContentLoaded", ready, { once: true });
+    }) : null;
+    try {
+      await Promise.race([
+        Promise.all([dom, waitFor]),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout: 描画の準備が完了しませんでした。")), timeoutMs);
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (ready) document.removeEventListener?.("DOMContentLoaded", ready);
+    }
+    if (typeof window.marked?.Marked !== "function") throw new Error("window.marked がありません。");
+    if (code === true && !["html", "lineSpans", "copyText", "flashCopied", "hydrate"].every(
+      name => typeof window.DSCode?.[name] === "function"
+    )) throw new Error("window.DSCode のコード表示・コピー機能がありません。");
+    if (!document.getElementById("ds-source")) throw new Error("ds-source がありません。");
+    syntax = assembly.createManuscript(window.marked);
+    vendors = assembly.createVendors(options, state.vendor, {
+      loadScript, loadModule: url => import(url), cdn: { hljs: HLJS_URL, plantuml: PLANTUML_URL + "/" }
+    });
+    if (vendors.fonts) {
+      const link = document.createElement("link");
+      link.setAttribute("rel", "stylesheet");
+      link.setAttribute("href", assembly.fontUrl);
+      // ページの load 後に起動しても、追加直後の書体を取得失敗としない。
+      fontReady = new Promise(resolve => {
+        const timer = setTimeout(resolve, 10000);
+        link.onload = link.onerror = () => { clearTimeout(timer); resolve(); };
+      });
+      document.head.append(link);
+    }
+    sourceFormat = format;
+    codeTools = code === true ? window.DSCode : null;
   }
-  const loadCodeBlock = () => (window.DSCode ? Promise.resolve() : loadScript(new URL("code-block.js", SELF_URL).href));
-  function showFatal(message) {
-    state.error = message;
+
+  if (assembly.manual) {
+    applyTheme();
+    applyFontSize();
+    Object.assign(state, { phase: "idle", error: null, vendor: { plantuml: null, hljs: null } });
+    let start;
+    DS.start = (options = {}) => {
+      if (start) return start;
+      state.phase = "waiting";
+      state.error = null;
+      start = prepare(options).then(() => new Promise(resolve => {
+        state.phase = "rendering";
+        done = resolve;
+        boot();
+      })).catch(error => {
+        if (state.phase === "waiting") start = null;
+        state.phase = "failed";
+        state.error = error?.message || String(error);
+        done = null;
+        throw error;
+      });
+      return start;
+    };
+  } else if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();
+})();
+// SpecDock host. The preceding document-design runtime is generated by build-design-system.mjs.
+(() => {
+  "use strict";
+  if (window.__dsState?.phase !== "idle") return;
+  const src = document.currentScript?.src;
+  const meta = name => document.querySelector('meta[name="' + name + '"]')?.getAttribute("content");
+  const http = /^https?:$/.test(location.protocol);
+
+  function vendors() {
+    if (location.protocol === "file:") return { network: "cdn" };
+    if (!http) return { network: "none" };
+    // The Dashboard serves generated pages and raw materials. A sandbox can have an opaque origin.
+    if (window.origin === "null" || /^\/r\/[^/]+\/[^/]+\/[^/]+\/(scopes|files)\//.test(location.pathname)
+        || src === location.origin + "/ds/ds.js") {
+      return { network: "local", vendorBase: "/vendor/" };
+    }
+    // The runtime resolves this against location.href and accepts same-origin directories only.
+    const base = meta("ds-vendor-base")?.trim();
+    return { network: "cdn", vendorBase: base && !base.endsWith("/") ? base + "/" : base };
+  }
+
+  function adjacent(name) {
+    return new Promise((resolve, reject) => {
+      const fail = () => reject(new Error(name + " を読み込めませんでした。"));
+      if (!src || (!http && location.protocol !== "file:")) return fail();
+      const url = new URL(src);
+      if (url.protocol !== location.protocol || url.host !== location.host || url.username || url.password) return fail();
+      const script = document.createElement("script");
+      script.src = new URL(name, url).href;
+      script.onload = resolve;
+      script.onerror = fail;
+      document.head.append(script);
+    });
+  }
+
+  function showFailure(error) {
     const box = document.createElement("main");
     box.className = "ds-fatal";
     box.setAttribute("role", "alert");
     box.style.cssText = "max-width:40rem;margin:3rem auto;padding:1rem 1.25rem;border:2px solid #b42318;border-radius:8px;font:16px/1.7 sans-serif";
-    box.innerHTML = `<b>説明資料を表示できませんでした。</b><br>${esc(message)}<br>リポジトリで <code>spec-dock installation update</code> を実行し、デザインシステム（spec-dock/design-system/）を入れてください。`;
+    box.textContent = "説明資料を表示できませんでした。" + error.message
+      + " リポジトリで spec-dock installation update を実行し、デザインシステム（spec-dock/design-system/）を入れてください。";
+    const raw = document.createElement("pre");
+    raw.textContent = document.getElementById("ds-source")?.textContent ?? "";
+    box.append(raw);
     document.body.append(box);
   }
-  const markedReady = loadMarked();
-  const codeBlockReady = loadCodeBlock();
-  codeBlockReady.catch(() => {}); // start() が知らせる
-  async function start() {
-    try {
-      await markedReady;
-      if (!window.marked) throw new Error("vendor/marked.umd.js に marked がありません。");
-    } catch (error) {
-      showFatal(`デザインシステムの部品（vendor/marked.umd.js）を読み込めませんでした。${error.message}`);
-      return;
-    }
-    try {
-      await codeBlockReady;
-    } catch (error) {
-      showFatal(`デザインシステムの部品（code-block.js）を読み込めませんでした。${error.message}`);
-      return;
-    }
-    boot();
-  }
 
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-  else start();
+  window.DS.start({
+    ...vendors(),
+    sourceFormat: meta("ds-source-format") === "v1" ? "v1" : "specdock",
+    code: true,
+    waitFor: Promise.all([
+      window.marked ? null : adjacent("vendor/marked.umd.js"),
+      window.DSCode ? null : adjacent("code-block.js"),
+    ]),
+  }).catch(error => {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => showFailure(error), { once: true });
+    } else showFailure(error);
+  });
 })();

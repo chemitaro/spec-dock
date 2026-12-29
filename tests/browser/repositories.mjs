@@ -1,36 +1,22 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { startChrome } from "./chrome.mjs";
 
 const [chrome, base, input] = process.argv.slice(2);
 const count = Number(input);
-const profile = mkdtempSync(process.env.HOME + "/chrome-");
-const child = spawn(
-  chrome,
-  [
-    "--headless=new",
-    "--disable-features=MacAppCodeSignClone",
-    "--no-first-run",
-    "--disable-gpu",
-    "--use-mock-keychain",
-    "--no-default-browser-check",
-    "--disable-background-networking",
-    "--disable-sync",
-    "--disable-extensions",
-    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-    "--user-data-dir=" + profile,
-    "--remote-debugging-port=0",
-    "about:blank",
-  ],
-  { stdio: "ignore" }
-);
+const { child, profile } = startChrome(chrome);
 let endpoint;
 for (let i = 0; i < 600 && !endpoint; i++) { // a loaded CI runner can take over 10 seconds to start Chrome
   await sleep(50);
+  if (child.exitCode !== null || child.signalCode !== null) {
+    rmSync(profile, { recursive: true, force: true });
+    assert.fail("Chrome exited before reporting its DevTools port");
+  }
   try {
-    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split("\n");
+    const [port, path] = readFileSync(profile + "/DevToolsActivePort", "utf8").split(/\r?\n/);
+    if (!/^\d+$/.test(port) || !/^\/devtools\/browser\/[\w-]+$/.test(path)) continue;
     endpoint = new WebSocket("ws://127.0.0.1:" + port + path);
   } catch {}
 }
