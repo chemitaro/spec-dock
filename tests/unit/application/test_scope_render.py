@@ -178,8 +178,8 @@ class TestEmbeddedDesignSystem:
         notices = re.findall(r'<template id="ds-licenses">([^<]+)</template>', page)
         assert len(notices) == 1
         text = html.unescape(notices[0])
-        assert "document-design v1.1.1" in text and "Marked 18.0.14" in text
-        assert "https://github.com/chemitaro/document-design/tree/53bd2e406f7ef425d24885220c82b28685818c2c" in text
+        assert "document-design v1.2.0" in text and "Marked 18.0.14" in text
+        assert "https://github.com/chemitaro/document-design/tree/b6f65956243699567544c2afa69fa801d23f62e9" in text
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "vendor/marked.LICENSE.md"):
             assert text.count((ds / name).read_text(encoding="utf-8")) == 1
         # The notices cite the source of ds.js as plain text. The page must never fetch it.

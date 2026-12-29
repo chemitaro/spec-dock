@@ -121,11 +121,12 @@
     {
       "path": "spec-dock/design-system/ds.js",
       "source": "spec_dock/design-system/ds.js",
-      "sha256": "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b",
+      "sha256": "f1cb059340c56867546fd6935c932dd14f98ee39ba3205f89c5d0006482321d9",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
-        "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f"
+        "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f",
+        "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b"
       ]
     },
     {

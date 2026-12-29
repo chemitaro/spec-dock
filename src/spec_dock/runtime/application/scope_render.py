@@ -50,9 +50,16 @@ EMBEDDED_FILES: Final = ("ds.css", "vendor/marked.umd.js", "code-block.js", "ds.
 _MARKED_NOTICE: Final = "vendor/marked.LICENSE.md"
 _PREFIX: Final = "spec-dock/design-system/"
 _DESIGN_SOURCE: Final = (
+    "Runtime, CSS and Marked 18.0.14 from document-design v1.2.0\n"
+    "https://github.com/chemitaro/document-design/tree/b6f65956243699567544c2afa69fa801d23f62e9"
+)
+_PREVIOUS_SOURCE: Final = (
     "CSS and Marked 18.0.14 from document-design v1.1.1\n"
     "https://github.com/chemitaro/document-design/tree/53bd2e406f7ef425d24885220c82b28685818c2c"
 )
+# The last renderer before the shared runtime was shipped with both CSS/Marked pairs.
+# Its predecessor predates code-block.js, so it is not a valid four-file set.
+_PREVIOUS_RENDERER: Final = "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b"
 _INSTALL_STEP: Final = "Run spec-dock installation update in this checkout."
 _NOT_CUE_STEP: Final = (
     "Read requirement.md, design.md and plan.md directly; scope render draws only CUE Scopes (requirement.cue)."
@@ -145,18 +152,22 @@ def read_design_system(directory: Path) -> EmbeddedDesignSystem:
         root = directory.absolute()
         shipped = {a.path.removeprefix(_PREFIX): a for a in package_static_assets() if a.path.startswith(_PREFIX)}
         parts = {name: read_regular_file(root / name).payload for name in EMBEDDED_FILES}
-        versions = {
-            name: classify_static_digest(shipped[name], hashlib.sha256(payload).hexdigest())
-            for name, payload in parts.items()
-        }
+        digests = {name: hashlib.sha256(payload).hexdigest() for name, payload in parts.items()}
+        versions = {name: classify_static_digest(shipped[name], digest) for name, digest in digests.items()}
         for name, version in versions.items():
             if version == "unknown":
                 raise ValueError(f"unverified design-system file: {name}")
         if versions["ds.css"] != versions["vendor/marked.umd.js"]:
             raise ValueError("mixed versions of ds.css and vendor/marked.umd.js")
+        previous = digests["ds.js"] == _PREVIOUS_RENDERER
+        if previous:
+            if versions["code-block.js"] != "known-old":
+                raise ValueError("mixed versions of ds.js and code-block.js")
+        elif any(version != "current" for version in versions.values()):
+            raise ValueError("incompatible design-system files")
         required: tuple[str, ...]
         if versions["ds.css"] == "current":
-            notices = [_DESIGN_SOURCE]
+            notices = [_PREVIOUS_SOURCE if previous else _DESIGN_SOURCE]
             required = ("LICENSE", "THIRD_PARTY_NOTICES.md", _MARKED_NOTICE)
         else:
             # The original CSS and Marked are the only previous pair in the inventory.

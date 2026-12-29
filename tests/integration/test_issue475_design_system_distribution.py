@@ -29,6 +29,7 @@ DESIGN_SYSTEM_FILES = (
     "vendor/marked.umd.js",
 )
 PREVIOUS = "b167bf94845084897604b789e8a710600e01a7ba"
+PREVIOUS_WITH_NOTICES = "0bdd6681d818abf21d05a48832c9e25d6b9f77eb"
 
 
 def test_installation_init_places_the_design_system(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -63,18 +64,19 @@ def test_fresh_wheel_contains_the_diagram_parts_and_manifest(tmp_path: Path) -> 
         )
 
 
+@pytest.mark.parametrize("revision", [PREVIOUS, PREVIOUS_WITH_NOTICES])
 def test_inline_keeps_the_previous_checkout_but_refuses_a_partial_upgrade(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, revision: str
 ) -> None:
     # Use the actual published files, including the old Marked source map comment.
     for name in DESIGN_SYSTEM_FILES:
-        if name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        if revision == PREVIOUS and name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             continue
         path = tmp_path / name
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(
             subprocess.check_output(
-                ["git", "--no-replace-objects", "cat-file", "blob", f"{PREVIOUS}:spec-dock/design-system/{name}"],
+                ["git", "--no-replace-objects", "cat-file", "blob", f"{revision}:spec-dock/design-system/{name}"],
                 cwd=ROOT,
                 env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
             )
@@ -84,8 +86,24 @@ def test_inline_keeps_the_previous_checkout_but_refuses_a_partial_upgrade(
     page = wrap_page("本文", title="文書", design_system_base="", vendor_base=None, embedded=old)
     assert (tmp_path / "ds.css").read_text(encoding="utf-8") in page
     assert old.scripts[0] == (tmp_path / "vendor/marked.umd.js").read_bytes()
-    assert "document-design v1.1.1" not in page and "Marked 18.0.14" in page
+    assert ("document-design v1.1.1" in page) == (revision == PREVIOUS_WITH_NOTICES)
+    assert "document-design v1.2.0" not in page and "Marked 18.0.14" in page
     assert "Copyright (c) 2018+, MarkedJS" in page
+    for name in ("code-block.js", "ds.js"):
+        path = tmp_path / name
+        previous = path.read_bytes()
+        path.write_bytes((PROVIDER_ROOT / name).read_bytes())
+        with pytest.raises(CanonicalCommandError) as raised:
+            read_design_system(tmp_path)
+        assert (raised.value.code, raised.value.exit_code) == ("DESIGN_SYSTEM_MISSING", 3)
+        path.write_bytes(previous)
+    if revision == PREVIOUS_WITH_NOTICES:
+        return
+    for name in ("code-block.js", "ds.js"):
+        (tmp_path / name).write_bytes((PROVIDER_ROOT / name).read_bytes())
+    with pytest.raises(CanonicalCommandError) as raised:
+        read_design_system(tmp_path)
+    assert (raised.value.code, raised.value.exit_code) == ("DESIGN_SYSTEM_MISSING", 3)
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "ds.css"):
         (tmp_path / name).write_bytes((PROVIDER_ROOT / name).read_bytes())
     with pytest.raises(CanonicalCommandError) as raised:
