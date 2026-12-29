@@ -47,7 +47,9 @@ def test_the_shipped_todo_example_registers_the_same_decision(world: WriteWorld)
     assert [option["key"] for option in todo["options"]] == ["a", "b"]
     assert todo["recommendation"]["key"] == "a"
     assert todo["scopes"]["blocks"] == ["iss-00042"]
-    assert todo["reply_to"].startswith("Dashboard の")
+    assert todo["reply_to"] == "bot:Example Team"
+    assert "Dashboard" in body
+    assert "TODO_REPLY_TARGET_INVALID" not in {item["code"] for item in payload["warnings"]}
     assert result["derived"]["answer_state"] == "none" and todo["status"] == "open"
     # iss-00842 T-04: the stored body keeps every line of the example, components included.
     code, shown = world.run("todo", "show", todo["id"])

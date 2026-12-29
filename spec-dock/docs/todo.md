@@ -44,11 +44,11 @@
 # 人が種類を省いて登録する（題名だけでよい。期限を付けなければ、登録の4時間後）
 spec-dock todo add --title "請求先の確認"
 
-# エージェントが登録する（役割、種類、背景と問い、答える場所、所要時間が要る）
+# エージェントが登録する（役割、種類、背景と問い、通知の宛先、所要時間が要る）
 spec-dock todo add --by agent --role worker --kind decide \
   --title "保存形式はどちらにするか" --body "既存記録はJSON。YAMLは変換が必要なためJSONを推奨。今日中に決定後、担当が保存処理を実装。調査は続行。" \
   --option a=JSON --option b=YAML --recommend a --reason "既存の記録と同じ" \
-  --reply-to "この会話か iss-00551 の PR" --effort 10m --blocks iss-00551
+  --reply-to "bot:Example Team" --effort 10m --blocks iss-00551
 
 # 本人が別々に動く場合はタスクを分け、まとめに並べる
 spec-dock todo summary create --by agent --role coordinator --title "公開準備" --purpose "公開前に確認する。" --entry 1=t-2345
@@ -239,10 +239,11 @@ a を勧める。費用は同じで、気づくまでの時間を縮められ、
 ## 6. 期限と回答後の担当・行動
 
 - 期限：登録から2日。
+- Dashboard の親の詳細画面から回答してください。
 - 回答後：統括が回収し、iss-00042 の担当に通知先の実装を割り当てる。
 ~~~
 
-登録は、本文のファイル、期限、止める Scope の3つだけを自分の値に置き換えて実行します。`SCOPE` はこのリポジトリに実在する Scope にします。期限に過去の時刻を書くと `TODO_INVALID` です。
+本文のファイル、期限、止める Scope、通知を受ける担当を自分の値に置き換えて登録します。`SCOPE` はこのリポジトリに実在する Scope にします。期限に過去の時刻を書くと `TODO_INVALID` です。
 
 ```sh
 BODY_FILE=/absolute/path/notify-decision.md   # 上の本文を保存したファイル
@@ -253,8 +254,10 @@ spec-dock todo add --by agent --role coordinator --kind decide \
   --option a=チャットの専用チャンネル --option b=今のメールのまま \
   --recommend a --reason "費用は同じで見落としが減り、設定1行で戻せる" \
   --due "$DUE" --effort 10m --blocks "$SCOPE" \
-  --reply-to "Dashboard の、このリポジトリの人のタスクの、この親の詳細画面" --json
+  --reply-to "bot:Example Team" --json
 ```
+
+`--reply-to` には機械が読める宛先を1つだけ書きます。空白を含む名前は例のように引用符で囲み、本人への案内は本文に書きます。
 
 登録後は、返された `data.result.todo.id`（親 ID）を使います。本人には、このリポジトリの Dashboard の親の詳細 `/r/<host>/<owner>/<name>/todos/<親 ID>` を伝え、親 ID で回収と完了をします。
 
@@ -283,6 +286,22 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
 5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。
 6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
+
+## 保存後の通知
+
+人が作成した親の宛先が空の場合や、`--reply-to` に説明文などを指定した場合は、親の作成・更新で `TODO_REPLY_TARGET_INVALID` が出ます。警告だけなら保存できます。エージェントが作成する親では従来どおり宛先が必須で、空欄は `TODO_INVALID` です。宛先を直す例は `spec-dock todo update ID --by agent --reply-to "bot:Example Team"` です。担当が受け取れる名前を確認してください。
+
+保存後に自分のプログラムを呼ぶには、利用者設定 `$XDG_CONFIG_HOME/spec-dock/config.json`（既定は `~/.config/spec-dock/config.json`）に `todo_notification` を追加します。ほかの設定は残します。実行ファイルには信頼できる絶対パスを1つ指定します。
+
+```json
+{"schema":"specdock.config/v1","todo_notification":{"command":"/absolute/path/to/notify"}}
+```
+
+親の新規作成と Dashboard の初回答・訂正・回収後の追記を保存した後、ロックを解いてから1回だけ起動します。引数はありません。標準入力で識別子を受け取ります。題名・本文・回答は含みません。子、まとめ、更新、予行、再表示、保存失敗では起動しません。
+
+`command_accepted` はプログラムが受け付けたことだけを示します。担当への到達と回収は別に確かめてください。`command_failed` は失敗、`command_timeout` は時間切れで結果不明です。どちらも保存済みです。再登録せず、担当は回収待ちを確認します。
+
+設定中は失敗時も `dashboard sender` による通知を重ねません。`todo_notification` を削除すると新しいコマンドを呼ばず、回答通知は従来の送信元設定に従います。通知をすべて止める場合は送信元も `spec-dock dashboard sender --clear` で解除します。詳細は[CLI参照](reference_cli.md)の「人のタスクの契約」にあります。
 
 ## 記録の形
 

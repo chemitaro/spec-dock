@@ -7,6 +7,7 @@ import json
 import os
 import socket
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 from urllib.request import urlopen
 
 import pytest
@@ -33,6 +34,9 @@ BODY = json.dumps({"text": "甲", "revision": "a" * 64}).encode()
 
 @pytest.fixture
 def listener(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
+    from tests.support.canonical_repo import isolate_user_state
+
+    isolate_user_state(monkeypatch, tmp_path)
     server = DashboardServer(tmp_path, port=0, probe=Probe(None))
     monkeypatch.setattr(server.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
     server.start()
@@ -240,6 +244,7 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
 
     configure_sender(server.state_root, "term_sender")
     first = added(world, "--title", "問い", "--reply-to", "bot:agent")
+    log = capture_events(world)
     path = world.catalog / first["path"]
     before = path.read_bytes(), len(world.changesets())
     original = TodoStore.write_replace
@@ -258,6 +263,7 @@ def test_incomplete(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pyt
     body = json.dumps({"text": "private-answer", "revision": first["revision"]}).encode()
     status, raw = post(server.port, ROUTE.replace("t-0001", first["todo"]["id"]), body)
     assert status == 503 and b"private-answer" not in raw
+    assert not log.exists()
     assert not (server.state_root / "answer-notifications").exists()
     assert (path.read_bytes() != before[0]) == (point != "before")
     assert len(world.changesets()) == before[1] + int(point == "after")
@@ -397,6 +403,282 @@ def answer(port: int, route: str, revision: str) -> dict[str, Any]:
     return dict(json.loads(raw))
 
 
+def install_command(world: WriteWorld, program: str) -> Path:
+    import sys
+
+    command = world.tmp_path / "notify (test)"
+    command.write_text(f"#!{sys.executable}\n" + program)
+    command.chmod(0o700)
+    config = world.tmp_path / "home/.config/spec-dock/config.json"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(
+        json.dumps({
+            "schema": "specdock.config/v1",
+            "todo": {"default_due": "1h"},
+            "todo_notification": {"command": str(command)},
+        })
+    )
+    return command
+
+
+def capture_events(world: WriteWorld) -> Path:
+    log = world.tmp_path / "events"
+    install_command(
+        world,
+        f"""import fcntl, json, os, sys
+from pathlib import Path
+catalog = Path({str(world.catalog)!r})
+event = json.load(sys.stdin)
+assert len(sys.argv) == 1 and os.getcwd() == "/"
+assert not ({{"EXAMPLE_SECRET", "PYTHONPATH", "PATH", "ORCA_TERM_HANDLE"}} & os.environ.keys())
+assert os.environ["HOME"] == {str(world.tmp_path / "home")!r}
+assert os.environ["XDG_CONFIG_HOME"] == {str(world.tmp_path / "home/.config")!r}
+assert os.environ["XDG_STATE_HOME"] == {str(world.tmp_path / "state")!r}
+fd = os.open(catalog, os.O_RDONLY)
+fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+record = json.loads(next(catalog.glob("todos/*/" + event["id"] + ".json")).read_bytes())
+assert len(record["history"]) == event["history_index"] + 1
+with open({str(log)!r}, "a") as out:
+    print(json.dumps(event), file=out)
+print("private-output")
+print("private-error", file=sys.stderr)
+""",
+    )
+    return log
+
+
+def test_created_event_after_unlock(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world, _ = linked
+    log = capture_events(world)
+    monkeypatch.setenv("EXAMPLE_SECRET", "hidden")
+    monkeypatch.setenv("ORCA_TERM_HANDLE", "term_example")
+    marker = world.tmp_path / "unexpected"
+    title = f"$(touch {marker})"
+    args = ("--title", title, "--tag", title, "--body", "private-body", "--reply-to", "bot:Example Team")
+    code, payload = todo(world, "add", *args)
+    assert code == 0 and payload["status"] == "succeeded"
+    saved = payload["data"]["result"]
+    assert saved["notification"] == {"status": "command_accepted"}
+    assert "private-output" not in str(payload) and "private-error" not in str(payload)
+    key = saved["todo"]["id"]
+    assert saved["todo"]["due"] == "2026-11-04T02:00:00Z"
+    assert not marker.exists()
+    assert todo(world, "add", *args, "--dry-run")[0] == 0
+    assert todo(world, "update", key, "--title", title)[1]["status"] == "unchanged"
+    assert todo(world, "update", key, "--title", "別の題")[0] == 0
+    assert todo(world, "add", "--parent", key, "--title", "子")[0] == 0
+    summary = ("summary", "create", "--title", "例", "--purpose", "確認", "--by", "human", "--entry", f"1={key}")
+    assert todo(world, *summary)[0] == 0
+    assert todo(world, "show", key)[0] == 0
+    assert [json.loads(line) for line in log.read_text().splitlines()] == [
+        {
+            "schema": "specdock.todo-event/v1",
+            "event": "created",
+            "repository": "github.com/example/repo",
+            "id": key,
+            "created_at": "2026-11-04T01:00:00Z",
+            "occurred_at": "2026-11-04T01:00:00Z",
+            "history_index": 0,
+            "revision": saved["revision"],
+        }
+    ]
+
+
+def test_only_user_config_can_select_the_command(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.support.canonical_repo import git
+
+    world, server = linked
+    log = world.tmp_path / "events"
+    command = install_command(
+        world,
+        f"""import sys
+with open({str(log)!r}, "a") as out:
+    print(sys.stdin.read(), file=out)
+""",
+    )
+    config = server.site.user_config
+    user = config.read_bytes()
+    config.unlink()
+    settings = world.catalog / "todos/settings.json"
+    settings.parent.mkdir(exist_ok=True)
+    settings.write_text(
+        json.dumps({
+            "schema": "specdock.todo-settings/v1",
+            "todo_notification": {"command": str(command)},
+        })
+    )
+    first = added(world, "--title", "確認")
+    assert "notification" not in first
+    route = ROUTE.replace("t-0001", first["todo"]["id"])
+    assert answer(server.port, route, first["revision"])["notification"]["status"] == "sender_not_configured"
+    assert not log.exists()
+    config.write_bytes(user)
+    monkeypatch.delenv("XDG_CONFIG_HOME")
+    git(world.main, "remote", "rename", "origin", "upstream")
+    second = added(world, "--title", "確認")
+    assert second["notification"]["status"] == "command_accepted"
+    assert json.loads(log.read_text())["repository"] is None
+
+
+@pytest.mark.parametrize("point", ["before", "after", "changeset"])
+def test_no_created_event_on_write_failure(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, point: str
+) -> None:
+    from spec_dock.runtime.application import canonical_catalog
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+    from spec_dock.runtime.infra.todo_store import TodoStore
+
+    world, _ = linked
+    log = capture_events(world)
+    original = TodoStore.write_new
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        if point == "after":
+            original(*args, **kwargs)
+            raise FilePublicationIncomplete("test", confirmed=True)
+        raise OSError("write failed")
+
+    if point == "changeset":
+        monkeypatch.setattr(canonical_catalog, "write_changeset", fail)
+    else:
+        monkeypatch.setattr(TodoStore, "write_new", fail)
+    code, payload = todo(world, "add", "--title", "保存失敗")
+    assert (code, payload["status"]) == ((3, "failed") if point == "before" else (6, "partial"))
+    assert bool(list((world.catalog / "todos").glob("*/t-*.json"))) == (point != "before")
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("fault", ["missing", "permission", "exit", "exception", "timeout", "relative"])
+def test_command_failure_keeps_both_saves_without_handoff(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from spec_dock.runtime.infra import answer_state, orca_handoff, todo_notification
+
+    world, server = linked
+    answer_state.configure_sender(server.state_root, "term_example")
+    handoff = Mock(return_value="accepted")
+    monkeypatch.setattr(orca_handoff, "send", handoff)
+    log = world.tmp_path / "attempts"
+    command = install_command(
+        world,
+        f"""import sys, time
+with open({str(log)!r}, "a") as out:
+    print("try", file=out)
+print("private-output", flush=True)
+print("private-error", file=sys.stderr)
+if {fault!r} == "timeout":
+    time.sleep(15)
+sys.exit(2)
+""",
+    )
+    if fault == "missing":
+        command.unlink()
+    elif fault == "permission":
+        command.chmod(0o600)
+    elif fault == "relative":
+        config = server.site.user_config
+        config.write_text(config.read_text().replace(str(command), command.name))
+        monkeypatch.chdir(command.parent)
+    elif fault == "exception":
+
+        def unexpected(*args: object) -> str:
+            raise RuntimeError("private-error")
+
+        monkeypatch.setattr(todo_notification, "send", unexpected)
+    expected = "command_timeout" if fault == "timeout" else "command_failed"
+    code, payload = todo(world, "add", "--title", "確認", "--reply-to", "bot:Example")
+    assert code == 0 and payload["status"] == "succeeded"
+    assert payload["warnings"][0]["code"] == "TODO_NOTIFICATION_FAILED"
+    created = payload["data"]["result"]
+    assert created["notification"] == {"status": expected}
+    key = created["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    saved = answer(server.port, route, created["revision"])
+    assert saved["notification"] == {"status": expected, "recorded": True}
+    assert detail(server, route)["notification"] == saved["notification"]
+    assert todo(world, "collect", key, "--expect-revision", saved["revision"])[0] == 0
+    handoff.assert_not_called()
+    assert (log.read_text().splitlines() if log.exists() else []) == (
+        ["try", "try"] if fault in ("exit", "timeout") else []
+    )
+    for value in ("private-error", "private-output", str(command)):
+        assert value not in str(payload) and value not in str(saved)
+
+
+def test_saved_answer_events_and_competing_posts(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from spec_dock.runtime.infra import answer_state, orca_handoff
+
+    world, server = linked
+    clock = Clock()
+    monkeypatch.setattr(todo_common, "utc_now", clock)
+    answer_state.configure_sender(server.state_root, "term_example")
+    handoff = Mock(return_value="accepted")
+    monkeypatch.setattr(orca_handoff, "send", handoff)
+    first = added(world, "--title", "private-title", "--reply-to", "bot:Example Team")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    log = capture_events(world)
+    clock.advance(minutes=1)
+    body = json.dumps({"text": "private-answer", "revision": first["revision"]}).encode()
+    with ThreadPoolExecutor(2) as pool:
+        responses = sorted(pool.map(lambda _: post(server.port, route, body), range(2)))
+    assert [code for code, _ in responses] == [200, 409]
+    saved = json.loads(responses[0][1])
+    assert saved["notification"] == {"status": "command_accepted", "recorded": True}
+    assert post(server.port, route, body)[0] == 409
+    expected = []
+    for event, index in [
+        ("answered", 1),
+        ("answer_edited", 2),
+        ("answer_edited", 3),
+        ("answer_appended", 5),
+        ("answer_edited", 6),
+    ]:
+        if event == "answer_appended":
+            code, result = todo(world, "collect", key, "--expect-revision", saved["revision"])
+            assert code == 0
+            saved = result["data"]["result"]
+            assert detail(server, route)["notification"] == {"status": "unknown", "recorded": False}
+        if index > 1:
+            saved = answer(server.port, route, saved["revision"])
+        assert saved["notification"] == {"status": "command_accepted", "recorded": True}
+        assert detail(server, route)["notification"] == saved["notification"]
+        assert todo(world, "show", key)[1]["data"]["result"]["revision"] == saved["revision"]
+        expected.append({
+            "schema": "specdock.todo-event/v1",
+            "event": event,
+            "repository": "github.com/example/repo",
+            "id": key,
+            "created_at": "2026-11-04T01:00:00Z",
+            "occurred_at": "2026-11-04T01:01:00Z",
+            "history_index": index,
+            "revision": saved["revision"],
+        })
+    assert [json.loads(line) for line in log.read_text().splitlines()] == expected
+    handoff.assert_not_called()
+
+
+def test_reply_target_problem_is_independent_of_notification(linked: tuple[WriteWorld, DashboardServer]) -> None:
+    world, server = linked
+    for target, problem in [(None, "no_target"), ("dispatch:example", "unsupported"), ("bot:Example Team", None)]:
+        first = added(world, "--title", "確認", *(["--reply-to", target] if target else []))
+        route = ROUTE.replace("t-0001", first["todo"]["id"])
+        assert detail(server, route).get("reply_target_problem") == problem
+        saved = answer(server.port, route, first["revision"])
+        assert saved.get("reply_target_problem") == problem
+        assert saved["notification"]["status"] == "sender_not_configured"
+        assert detail(server, route).get("reply_target_problem") == problem
+        assert "reply_target_problem" not in saved["todo"]
+
+
 def test_notification_versions(
     linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -408,7 +690,7 @@ def test_notification_versions(
     from spec_dock.runtime.infra.answer_state import configure_sender
 
     world, server = linked
-    first = added(world, "--title", "secret-title", "--reply-to", "bot:Agent.1")
+    first = added(world, "--title", "secret-title", "--reply-to", "bot:Example Team")
     key = first["todo"]["id"]
     route = ROUTE.replace("t-0001", key)
     log = tmp_path / "calls"
@@ -450,7 +732,7 @@ with open({str(log)!r}, "a") as stream:
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert [size for size, _ in calls] == [len(saved["todo"]["history"]), len(latest["todo"]["history"])]
     for _, argv in calls:
-        assert argv[4:8] == ["--from", "term_explicit", "--to", "bot:Agent.1"]
+        assert argv[4:8] == ["--from", "term_explicit", "--to", "bot:Example Team"]
         assert "secret" not in str(argv)
         assert (
             argv[-1]

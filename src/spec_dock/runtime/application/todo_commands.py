@@ -7,6 +7,7 @@ nothing written. Nothing contacts GitHub.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import re
 import sys
@@ -18,6 +19,8 @@ from spec_dock.runtime.application.canonical_writes import CATALOG_LOCK_TIMEOUT
 from spec_dock.runtime.application.todo_check import conflict_warning
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
 from spec_dock.runtime.application.todo_list import LoadedRecord, classify, load_record, normalize_scope, todo_revision
+from spec_dock.runtime.application.todo_notification import notify_if_configured
+from spec_dock.runtime.domain.answer_notification import target_problem
 from spec_dock.runtime.domain.todo_model import count_limits, format_time, parse_when, relative
 from spec_dock.runtime.domain.todo_record import (
     COLLECTION_ID,
@@ -39,7 +42,7 @@ from spec_dock.runtime.presentation.envelope import (
     OperationResult,
     RecoveryInstructions,
 )
-from spec_dock.runtime.presentation.todo_document import todo_view
+from spec_dock.runtime.presentation.todo_document import todo_view, warning_details
 
 if TYPE_CHECKING:
     import argparse
@@ -366,6 +369,39 @@ _RECORD_ARGUMENTS: Final = (
 )
 
 
+def _parent_result(result: OperationResult[object], *, created: bool = False) -> OperationResult[object]:
+    if result.status == "partial" or not isinstance(result.data, FamilyData):
+        return result
+    view = result.data.result.copy()
+    warnings = list(result.warnings)
+    if created and result.status == "succeeded":
+        status = notify_if_configured(view)
+        if status is not None:
+            view["notification"] = {"status": status}
+            if status != "command_accepted":
+                warnings.append(
+                    Diagnostic(
+                        "TODO_NOTIFICATION_FAILED",
+                        f"保存済みです。通知コマンドの受付を確認できませんでした（{status}）。",
+                        {"status": status},
+                    )
+                )
+    task = view["todo"]
+    assert isinstance(task, dict)
+    problem = target_problem(task.get("reply_to"))
+    if problem:
+        reason = "未指定です" if problem == "no_target" else "通知に使えない形式です"
+        warnings.append(
+            Diagnostic(
+                "TODO_REPLY_TARGET_INVALID",
+                f"--reply-to が{reason} 回答の通知が担当に届きません。宛先には 'bot:Example Team' などを指定し、説明は本文に書いてください。",
+                {"reason": problem},
+            )
+        )
+    view["warnings_detail"] = warning_details(warnings)
+    return replace(result, warnings=tuple(warnings), data=FamilyData("todo", view))
+
+
 @todo_handler
 def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
     if namespace.kind == "checklist":
@@ -437,7 +473,7 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
         )
         return repository.store.record_path(todo_id, stamp), record, None, True
 
-    return _write(
+    result = _write(
         namespace,
         repository,
         build,
@@ -446,6 +482,7 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
             *_limit_warnings(repository, todo_id),
         ],
     )
+    return _parent_result(result, created=True)
 
 
 def _target(todo_id: str) -> str | None:
@@ -666,6 +703,7 @@ def update_todo(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         return loaded.path, record, loaded.snapshot, record != current
 
     added_scopes = [*scope_changes["add_scope"], *scope_changes["add_blocks"]]
-    return _write(
+    result = _write(
         namespace, repository, build, extra_warnings=lambda _todo_id: _scope_warnings(repository, added_scopes)
     )
+    return result if target is not None else _parent_result(result)
