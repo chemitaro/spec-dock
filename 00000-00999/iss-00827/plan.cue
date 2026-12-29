@@ -14,7 +14,7 @@ package spec
 // すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	"S-01": {title: "合成試験を先に追加し、終了処理と文書を更新する", realizes: ["R-01"], status: "todo"}
+	"S-01": {title: "合成試験を先に追加し、終了処理と文書を更新する", realizes: ["R-01"], status: "done"}
 	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
 }
 
