@@ -241,9 +241,8 @@ class Filters:
 
 def matches(record: Mapping[str, object], filters: Filters, now: datetime) -> bool:
     view = derived(record, now)
-    if filters.status != "all":
-        if view["effective_status"] != filters.status:
-            return False
+    if filters.status != "all" and view["effective_status"] != filters.status:
+        return False
     scopes = record.get("scopes")
     if filters.scope is not None:
         linked = [*scopes.get("related", []), *scopes.get("blocks", [])] if isinstance(scopes, dict) else []

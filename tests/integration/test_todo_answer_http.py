@@ -964,7 +964,9 @@ def test_reask_and_respond_again(linked: tuple[WriteWorld, DashboardServer], mon
     clock = Clock()
     monkeypatch.setattr(todo_common, "utc_now", clock)
     log = capture_events(world)
-    first = added(world, "--title", "方法", "--reply-to", "bot:Example Team", "--option", "a=初案", "--option", "b=別案")
+    first = added(
+        world, "--title", "方法", "--reply-to", "bot:Example Team", "--option", "a=初案", "--option", "b=別案"
+    )
     key = first["todo"]["id"]
     route = ROUTE.replace("t-0001", key)
     path = world.catalog / first["path"]
@@ -1045,7 +1047,9 @@ def test_reask_failure_never_retries_or_loses_the_old_history(
     path = world.catalog / first["path"]
     before = path.read_bytes()
     log = world.tmp_path / "attempts"
-    install_command(world, f'import sys\nwith open({str(log)!r}, "a") as out: print(sys.stdin.read(), file=out)\nsys.exit(1)\n')
+    install_command(
+        world, f'import sys\nwith open({str(log)!r}, "a") as out: print(sys.stdin.read(), file=out)\nsys.exit(1)\n'
+    )
     original = TodoStore.write_replace
 
     def interrupt(store: TodoStore, target: Path, record: dict[str, object], expected: Any) -> None:
@@ -1099,15 +1103,29 @@ def test_legacy_done_while_waiting_is_visible_but_read_only(
     answer(server.port, route, task["revision"])
     collected = todo(world, "collect", key)[1]["data"]["result"]
     asked = todo(
-        world, "reask", key, "--expect-collection", collected["derived"]["collection_id"], "--question", "何時にしますか？"
+        world,
+        "reask",
+        key,
+        "--expect-collection",
+        collected["derived"]["collection_id"],
+        "--question",
+        "何時にしますか？",
     )[1]["data"]["result"]
 
     # An older writer read the update as a note and used the preceding receipt to close the task.
     raw = json.loads(path.read_bytes())
     at = raw["updated_at"]
     raw["status"] = "done"
-    raw["resolution"] = dict(at=at, by="agent", role=None, choice=None, note=None, record="answer.md")
-    raw["history"].append(dict(at=at, by="agent", role=None, target=None, action="done", fields=[], note=None))
+    raw["resolution"] = {"at": at, "by": "agent", "role": None, "choice": None, "note": None, "record": "answer.md"}
+    raw["history"].append({
+        "at": at,
+        "by": "agent",
+        "role": None,
+        "target": None,
+        "action": "done",
+        "fields": [],
+        "note": None,
+    })
     path.write_text(json.dumps(raw))
     before = path.read_bytes(), log.read_bytes()
 

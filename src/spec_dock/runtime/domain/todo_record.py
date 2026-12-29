@@ -375,7 +375,9 @@ def valid_answer(value: object) -> bool:
 
 
 def valid_question(value: object) -> bool:
-    return isinstance(value, str) and valid_answer(value) and len(value) <= QUESTION_MAX and value.splitlines() == [value]
+    return (
+        isinstance(value, str) and valid_answer(value) and len(value) <= QUESTION_MAX and value.splitlines() == [value]
+    )
 
 
 _NEXT_ANSWER_EVENTS: Final = {
@@ -402,9 +404,8 @@ def _legacy_close(record: Mapping[str, object]) -> bool:
         resolution["by"] == "agent"
         and resolution["at"] == record.get("updated_at")
         and not open_subtasks(record)
-        and history[-1] == _history_entry(
-            "done", now=resolution["at"], by="agent", role=resolution["role"], note=resolution["note"]
-        )
+        and history[-1]
+        == _history_entry("done", now=resolution["at"], by="agent", role=resolution["role"], note=resolution["note"])
     )
 
 
@@ -720,7 +721,9 @@ def transition(
         if by != "agent" or role is not None or child or expect_collection is None:
             raise TodoError("TODO_INVALID", "reask requires an agent, a parent ID and --expect-collection", exit_code=2)
         if not valid_question(note):
-            raise TodoError("TODO_INVALID", f"--question requires one nonblank line up to {QUESTION_MAX} characters", exit_code=2)
+            raise TodoError(
+                "TODO_INVALID", f"--question requires one nonblank line up to {QUESTION_MAX} characters", exit_code=2
+            )
     if expect_collection is not None and (
         not COLLECTION_ID.fullmatch(expect_collection)
         or child

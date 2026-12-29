@@ -524,7 +524,12 @@ def _transition_command(
 
 
 def _answer_command(
-    namespace: argparse.Namespace, context: ProjectContext, action: str, *, receipt: str | None = None, question: str | None = None
+    namespace: argparse.Namespace,
+    context: ProjectContext,
+    action: str,
+    *,
+    receipt: str | None = None,
+    question: str | None = None,
 ) -> OperationResult[object]:
     todo_id = normalize_id(namespace.id)
     if _target(todo_id):

@@ -298,10 +298,23 @@ def test_reask_preserves_each_round_and_retires_the_receipt() -> None:
         record = change("reask", expect_collection=receipt, note=question)
         assert record["history"] == [
             *previous["history"],
-            dict(at=NOW, action="updated", reasked=True, by="agent", role=None, target=None, fields=[], note=question),
+            {
+                "at": NOW,
+                "action": "updated",
+                "reasked": True,
+                "by": "agent",
+                "role": None,
+                "target": None,
+                "fields": [],
+                "note": question,
+            },
         ]
         assert dict(record, history=previous["history"]) == previous
-        assert todo_record.answer_info(record) == {"answer_state": "reasked", "answer_index": None, "collection_id": None}
+        assert todo_record.answer_info(record) == {
+            "answer_state": "reasked",
+            "answer_index": None,
+            "collection_id": None,
+        }
         view = derived(record, parse_time(NOW))
         assert view["effective_status"] == "open" and view["parent_closable"] is False
         record = change("answer", note="A")
@@ -333,13 +346,14 @@ def test_only_an_agent_can_reask_an_open_collected_parent_once() -> None:
     collected = change(answer, "collect")
     receipt = collected["history"][-1]["collection_id"]
     args = {"expect_collection": receipt, "note": "確認できますか？"}
-    for values in [
+    invalid: list[dict[str, Any]] = [
         {"by": "human"},
         {"target": "t-7k3m.1"},
         {"expect_collection": None},
         {"expect_collection": receipt.upper().replace("-", "_")},
         *({"note": note} for note in (None, "", "　", "x\0", "x\n", "x\r", "a\u2028b", "\ud800", "🙂" * 201)),
-    ]:
+    ]
+    for values in invalid:
         with pytest.raises(TodoError) as error:
             change(collected, "reask", **(args | values))
         assert error.value.code == "TODO_INVALID"
