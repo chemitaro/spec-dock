@@ -3,9 +3,9 @@
   "id": "t-d7dh",
   "title": "PRの自動検査に使うファイルを、公開リポジトリのSpecDockに載せてよいか",
   "kind": "decide",
-  "status": "open",
+  "status": "done",
   "created_at": "2026-12-19T02:10:03Z",
-  "updated_at": "2026-12-27T04:56:46Z",
+  "updated_at": "2026-12-29T09:00:07Z",
   "origin": {
     "by": "human",
     "role": null
@@ -42,7 +42,14 @@
   "links": [],
   "tags": [],
   "subtasks": [],
-  "resolution": null,
+  "resolution": {
+    "at": "2026-12-29T09:00:07Z",
+    "by": "agent",
+    "role": null,
+    "choice": "a",
+    "note": "方針 a は決定済み（CTOの項目432に記録）。未公開の2件を含む今回の公開は t-4zwz で扱う。",
+    "record": "http://100.85.74.8:47800/r/github.com/chemitaro/spec-dock/todos/t-4zwz"
+  },
   "history": [
     {
       "at": "2026-12-19T02:10:03Z",
@@ -109,6 +116,15 @@
       "action": "updated",
       "target": null,
       "note": "a は回答済みです。再回答は不要です。資料の「公開済みのコード」という前提を訂正します。未公開の2コミットを含む範囲の確認は t-4zwz で扱います。",
+      "fields": []
+    },
+    {
+      "at": "2026-12-29T09:00:07Z",
+      "by": "agent",
+      "role": null,
+      "action": "done",
+      "target": null,
+      "note": "方針 a は決定済み（CTOの項目432に記録）。未公開の2件を含む今回の公開は t-4zwz で扱う。",
       "fields": []
     }
   ]
