@@ -68,6 +68,7 @@ def test_the_html_alone_goes_to_standard_output_without_writing(world: Canonical
     base = design_system(world).resolve().as_uri() + "/"
     assert f'<link rel="stylesheet" href="{base}ds.css">' in out and f'<script src="{base}ds.js">' in out
     assert "ds-vendor-base" not in out
+    assert '<meta name="ds-source-format" content="v1">' in out
     assert "<title>iss-00003 Leaf &lt;export&gt;</title>" in out
     assert '<h3 id="R-01">' in out and "誤りと指摘はありません。" in out
     assert inspect_explanation(out.replace(base, "../../../design-system/")).problems == ()

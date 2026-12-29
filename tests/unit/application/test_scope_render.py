@@ -179,6 +179,7 @@ class TestEmbeddedDesignSystem:
         assert len(notices) == 1
         text = html.unescape(notices[0])
         assert "document-design v1.2.0" in text and "Marked 18.0.14" in text
+        assert '<meta name="ds-source-format" content="v1">' in page
         assert "https://github.com/chemitaro/document-design/tree/b6f65956243699567544c2afa69fa801d23f62e9" in text
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "vendor/marked.LICENSE.md"):
             assert text.count((ds / name).read_text(encoding="utf-8")) == 1

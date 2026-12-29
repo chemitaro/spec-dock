@@ -123,7 +123,12 @@ def render_scope(
         scope_id=source.scope_id, title=source.title, evaluation=evaluation, assurance=assurance, errors=errors
     )
     page = wrap_page(
-        markdown, title=title, design_system_base=design_system_base, vendor_base=vendor_base, embedded=embedded
+        markdown,
+        title=title,
+        design_system_base=design_system_base,
+        vendor_base=vendor_base,
+        embedded=embedded,
+        legacy_source=embedded is None and design_system_base.startswith("file:") and _old_checkout(source),
     )
     return RenderedScope(page, report, evaluation is not None, errors)
 
@@ -144,6 +149,18 @@ def render_scope_html(
         timeout=timeout,
         embed_design_system=embed_design_system,
     ).html
+
+
+def _old_checkout(source: ScopeRenderSource) -> bool:
+    """Only file links use the checkout's renderer. The Dashboard serves its own."""
+    name = _PREFIX + "ds.js"
+    try:
+        script = read_regular_file(source.repository_root / name).payload
+    except (OSError, ValueError):
+        # Linking a missing file is still allowed. The command reports the missing installation.
+        return False
+    asset = next(a for a in package_static_assets() if a.path == name)
+    return classify_static_digest(asset, hashlib.sha256(script).hexdigest()) == "known-old"
 
 
 def read_design_system(directory: Path) -> EmbeddedDesignSystem:
@@ -188,7 +205,7 @@ def read_design_system(directory: Path) -> EmbeddedDesignSystem:
             recovery=(_INSTALL_STEP,),
             details={"path": os.fspath(directory), "next_step": _INSTALL_STEP},
         ) from error
-    return EmbeddedDesignSystem(text, tuple(scripts), "\n".join(notices))
+    return EmbeddedDesignSystem(text, tuple(scripts), "\n".join(notices), legacy_source=previous)
 
 
 def _shown(source: ScopeRenderSource) -> str:

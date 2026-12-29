@@ -12,9 +12,11 @@ import pytest
 
 from spec_dock.cli import main
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
-from spec_dock.runtime.application.scope_render import read_design_system
+from spec_dock.runtime.application.scope_render import ScopeRenderSource, read_design_system, render_scope_html
 from spec_dock.runtime.infra.git_process import run_git
 from spec_dock.runtime.presentation.spec_page import wrap_page
+from tests.support.cue import cue_executable
+from tests.support.cue_scopes import place_sample
 
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER_ROOT = ROOT / "src/spec_dock/assets/spec_dock/design-system"
@@ -88,6 +90,7 @@ def test_inline_keeps_the_previous_checkout_but_refuses_a_partial_upgrade(
     assert old.scripts[0] == (tmp_path / "vendor/marked.umd.js").read_bytes()
     assert ("document-design v1.1.1" in page) == (revision == PREVIOUS_WITH_NOTICES)
     assert "document-design v1.2.0" not in page and "Marked 18.0.14" in page
+    assert "ds-source-format" not in page
     assert "Copyright (c) 2018+, MarkedJS" in page
     for name in ("code-block.js", "ds.js"):
         path = tmp_path / name
@@ -109,3 +112,22 @@ def test_inline_keeps_the_previous_checkout_but_refuses_a_partial_upgrade(
     with pytest.raises(CanonicalCommandError) as raised:
         read_design_system(tmp_path)
     assert (raised.value.code, raised.value.exit_code) == ("DESIGN_SYSTEM_MISSING", 3)
+
+
+def test_file_link_to_an_old_checkout_preserves_its_source_format(tmp_path: Path) -> None:
+    cue_executable()
+    folder = place_sample(tmp_path / "scope", "issue-light-minimal")
+    src = ScopeRenderSource("iss-00001", "issue", "本文", folder, tmp_path)
+    ds = tmp_path / "spec-dock/design-system"
+    ds.mkdir(parents=True)
+    (ds / "ds.js").write_bytes(
+        subprocess.check_output(
+            ["git", "--no-replace-objects", "cat-file", "blob", f"{PREVIOUS}:spec-dock/design-system/ds.js"],
+            cwd=ROOT,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        )
+    )
+    linked = render_scope_html(src, design_system_base=ds.as_uri() + "/", vendor_base=None)
+    assert "ds-source-format" not in linked
+    dashboard = render_scope_html(src, design_system_base="/ds/", vendor_base="/vendor/")
+    assert '<meta name="ds-source-format" content="v1">' in dashboard

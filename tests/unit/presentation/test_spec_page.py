@@ -178,12 +178,25 @@ def test_the_front_matter_title_uses_full_width_marks_and_the_body_shows_the_exa
     assert '題名：iss\\-00003 \\"\\<img src\\=x onerror\\=alert\\(1\\)\\>' in text
 
 
-def test_a_comment_alone_is_kept_and_broken_only_beside_a_script_tag() -> None:
+def test_generated_markdown_is_protected_once_when_embedded() -> None:
+    value = evaluation("issue-light-minimal")
+    raw = r"</ScRiPt> <\/script> <\\/script> <!-- <\!-- <\\!-- <!\--"
+    value["purpose"] = "~~~text\n" + raw + "\n~~~"
+    text = markdown(value)
+    assert raw in text
+    page = wrap_page(text, title="t", design_system_base="/ds/", vendor_base="/vendor/")
+    assert '<meta name="ds-source-format" content="v1">' in page
+    assert r"<\/ScRiPt> <\\/script> <\\\/script> <\!-- <\\!-- <\\\!-- <!\--" in source_of(page)
+
+
+def test_the_legacy_thin_pair_keeps_a_comment_except_beside_a_script_tag() -> None:
     value = evaluation("issue-light-minimal")
     value["purpose"] = "`<!-- 印 -->` を消す"
-    assert "`<!-- 印 -->` を消す" in markdown(value)
+    base = "../../../design-system/"
+    page = wrap_page(markdown(value), title="t", design_system_base=base, vendor_base=None)
+    assert "ds-source-format" not in page and "`<!-- 印 -->` を消す" in source_of(page)
     value["background"] = "<script>x</script>"
-    text = markdown(value)
+    text = source_of(wrap_page(markdown(value), title="t", design_system_base=base, vendor_base=None))
     assert "<!--" not in text and "`<!\\-- 印 -->`" in text
 
 
