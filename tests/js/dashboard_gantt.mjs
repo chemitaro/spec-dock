@@ -35,8 +35,8 @@ const render = async () => {
   for (const refresh of intervals) refresh?.();
   await settle(8);
 };
-const leave = () => { gantt.dispose(); reset([], { value:"now" }); };
-reset([], { value:"now" });
+const leave = () => { gantt.dispose(); reset("now"); };
+reset("now");
 const tick = async () => { await settle(8); page.flushFrames(); };
 const click = async selector => { root.querySelector(selector).dispatch("click"); await tick(); };
 const range = value => click(`[data-range="${value}"]`);
@@ -935,25 +935,17 @@ globalThis.fetch = async url => {
   const [,key,what] = /\/r\/([^/]+\/[^/]+\/[^/?]+)\/(\w+)/.exec(url);
   reads.push(`${key.split("/").at(-1)} ${what}`);
   if (!docs[key]) return json({},404);
-  if (what==="summary") return json({repository:key,marks:{doing:2,ready:5}});
   return json(own(what==="gantt" ? docs[key][new URL(url,"http://x").searchParams.get("range")] : docs[key].structure,key));
 };
 const draw = async () => { gantt.render(root,several); await settle(12); page.flushFrames(); await settle(2); };
 const section = i => root.querySelector(`[data-repo="${names[i]}"]`);
 const fold = async i => { section(i).querySelector("[data-fold]").dispatch("click"); await settle(12); page.flushFrames(); await settle(2); };
 await draw();
-// Four are chosen: every part starts folded, and only the light counts are read.
-assert.deepEqual(reads.sort(),["a summary","b summary","c summary","d summary"]);
-assert.match(section(0).querySelector(".gt-nums").textContent,/作業中 2着手できる 5/);
-assert.equal(root.querySelectorAll(".gt-unit").length,0);
+// Four are chosen: every part starts open and is read.
+assert.deepEqual(reads.sort(),["a gantt","a structure","b gantt","b structure","c gantt","c structure","d structure"]);
+assert.ok([0,1,2].every(i=>section(i).querySelector(".gt-unit")));
 assert.equal(root.querySelectorAll(".gt-axis").length,1);
-reads.length=0;
-await fold(0);
-await fold(1);
-await fold(3);
-assert.deepEqual(reads.sort(),["a gantt","a structure","b gantt","b structure","d structure"]);
-assert.ok(section(0).querySelector(".gt-unit") && section(1).querySelector(".gt-unit"));
-assert.equal(section(2).querySelector(".gt-unit"),null);
+assert.equal(root.querySelectorAll(".gt-total").length,0);
 assert.match(section(3).querySelector(".gt-part").textContent,/読めませんでした/);
 assert.equal(root.querySelectorAll("[role=\"alert\"]").length,1);
 // The shared axis is as long as the longest part; each part keeps its own undetermined column.
@@ -973,8 +965,8 @@ assert.ok(section(1).querySelector(".gt-row-shade"));
 root.querySelector(".gt-axis [data-column=\"1\"]").dispatch("click");
 await settle(2); page.flushFrames();
 assert.equal(root.querySelectorAll(".gt-row-shade").length,0);
-assert.equal(root.querySelectorAll(".gt-col-shade").length,2);
-// The range is one for every part, and an unfolded part already read in it is not read again.
+assert.equal(root.querySelectorAll(".gt-col-shade").length,3);
+// The range is one for every part, and a part already read in it is not read again.
 root.querySelector("[data-range=\"next\"]").dispatch("click");
 await settle(12);
 reads.length=0;
@@ -983,20 +975,71 @@ await settle(12);
 assert.deepEqual(reads.filter(r=>r.endsWith("gantt")),[]);
 section(1).querySelector("[data-only]").dispatch("click");
 assert.deepEqual(only,[names[1]]);
-// Folding ends a part; coming back to the tab reads only the revisions.
-await fold(1);
-assert.equal(section(1).querySelector(".gt-unit"),null);
+// A folded part shows one bar over all its Issues, the rows unfolded or not, on the axis its rows use.
+const bar = i => section(i).querySelector(".gt-repo-head .gt-total");
+const issues = i => docs[names[i]].now.gantt.nodes.filter(n=>n.kind==="issue");
+const extent = i => { // from the drawn boxes of the unfolded rows
+  const spans = section(i).querySelectorAll('.gt-row[data-kind="issue"] .gt-cell').map(el=>{
+    const [,left,width] = /left:([\d.]+)px;width:([\d.]+)px/.exec(el.getAttribute("style")).map(Number);
+    return [left,left+width];
+  });
+  return { count:spans.length, left:Math.min(...spans.map(s=>s[0])), right:Math.max(...spans.map(s=>s[1])) };
+};
+root.querySelector("[data-expand]").dispatch("click");
+await settle(4);
+const all = extent(0);
+assert.equal(all.count,issues(0).length);
+root.querySelector("[data-collapse]").dispatch("click");
+await settle(4);
+const ticks = numbers();
+reads.length=0;
+await fold(0);
+assert.equal(section(0).querySelector(".gt-unit"),null);
+assert.deepEqual(numbers(),ticks); // the shared axis still counts the folded part's columns
+assert.ok(section(1).querySelector(".gt-unit") && !bar(1));
+const [,left,width] = /left:([\d.]+)px;width:([\d.]+)px/.exec(bar(0).getAttribute("style")).map(Number);
+assert.deepEqual([left-3,left+width+3],[all.left,all.right]);
+assert.match(bar(0).getAttribute("aria-label"),new RegExp(`^Issue ${issues(0).length}件`));
+assert.match(section(0).querySelector(".gt-issues").textContent,new RegExp(`^${issues(0).length}件`));
+assert.deepEqual(reads,[]);
+// Another range and a new revision are counted while folded.
+root.querySelector("[data-range=\"next\"]").dispatch("click");
+await settle(12);
+const later = docs[names[0]].next.gantt.nodes.filter(n=>n.kind==="issue").length;
+assert.match(section(0).querySelector(later ? ".gt-issues" : ".gt-total-note").textContent,later ? new RegExp(`^${later}件`) : /対象の Issue なし/);
+root.querySelector("[data-range=\"now\"]").dispatch("click");
+await settle(12);
+// Failed, and nothing in the range, are told apart; neither has a bar.
+await fold(3);
+assert.match(section(3).querySelector(".gt-total-note[role=\"alert\"]").textContent,/読めませんでした/);
+assert.equal(bar(3),null);
+const kept = docs[names[2]];
+docs[names[2]] = {...band, structure:{...band.structure,revision:"z"},
+  now:{...empty,revision:"z",gantt:{...empty.gantt,range:"now"}}};
+await fold(2);
+for (const refresh of intervals) refresh?.();
+await settle(12);
+assert.match(section(2).querySelector(".gt-total-note").textContent,/対象の Issue なし/);
+docs[names[2]] = kept;
+await fold(0);
+assert.ok(section(0).querySelector(".gt-unit") && !bar(0));
+await fold(0);
+// Coming back to the tab reads only the revisions, and the press is kept.
 gantt.dispose();
 reads.length=0;
 await draw();
-assert.ok(section(0).querySelector(".gt-unit"));
+assert.ok(bar(0) && section(1).querySelector(".gt-unit"));
 assert.deepEqual(reads.filter(r=>r.startsWith("a")),["a revision"]);
+// "全展開" opens every part, and the page starts with every part open again.
+root.querySelector("[data-expand]").dispatch("click");
+await settle(4);
+assert.ok(section(0).querySelector('.gt-row[data-kind="issue"]'));
+await fold(2);
 gantt.dispose();
-// An address with ?at= opens that repository.
-reset([], { value:"now", folded:true });
+// An address with ?at= opens that repository, folded or not.
+reset("now");
 several.route = parseRoute(`/gantt?at=${encodeURIComponent(names[2])}`);
 await draw();
-assert.ok(section(2).querySelector(".gt-unit"));
-assert.equal(section(0).querySelector(".gt-unit"),null);
+assert.ok([0,1,2].every(i=>section(i).querySelector(".gt-unit")));
 globalThis.fetch = answered;
 gantt.dispose();

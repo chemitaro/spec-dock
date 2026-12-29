@@ -91,18 +91,19 @@ def test_the_range_keeps_now_and_next_and_never_all(tmp_path: Path) -> None:
     }
 
 
-def test_four_or_more_repositories_start_folded(tmp_path: Path) -> None:
+def test_every_part_of_the_schedule_starts_open_and_a_press_is_kept(tmp_path: Path) -> None:
     out = _run(
         """
-        const { isOpen, setOpen } = await load("folds");
-        out.three = isOpen("a", 3);
-        out.four = isOpen("a", 4);
-        setOpen("a", true);
-        out.pressed = [isOpen("a", 15), isOpen("b", 15)];
+        const { isOpen, setOpen, resetFolds } = await load("folds");
+        out.first = isOpen("a");
+        setOpen("a", false);
+        out.pressed = [isOpen("a"), isOpen("b")];
+        resetFolds();
+        out.reset = isOpen("a");
         """,
         tmp_path,
     )
-    assert out == {"three": True, "four": False, "pressed": [True, False]}
+    assert out == {"first": True, "pressed": [False, True], "reset": True}
 
 
 def test_links_of_earlier_versions_open_the_shared_screens(tmp_path: Path) -> None:
@@ -246,3 +247,32 @@ def test_reads_run_three_at_once_are_reused_by_revision_and_end_with_the_screen(
     assert out["most"] == 3
     assert out["same"] == [True, False, True, True, True, True] and out["calls"] == ["h/o/2/structure"]
     assert out["left"] == [True, 3]  # the reads that had not started never start
+
+
+def test_unselected_repositories_release_their_slots_before_the_next_read(tmp_path: Path) -> None:
+    out = _run(
+        """
+        const { watchStructures } = await load("store");
+        const seen = [], started = [], ended = [];
+        globalThis.document = {addEventListener() {}, removeEventListener() {}};
+        globalThis.fetch = async (url, {signal}) => {
+          const key = url.split("/").at(-2);
+          started.push(key);
+          if (key === "d") return Response.json({revision:"v1", scopes:[]});
+          await new Promise((_, reject) => signal.addEventListener("abort", () => {
+            ended.push(key);
+            reject(signal.reason);
+          }));
+        };
+        const reader = watchStructures(key => seen.push(key));
+        reader.follow(["a","b","c","d","e"]);
+        reader.follow(["a","d"]);
+        await new Promise(resolve => setImmediate(resolve));
+        out.kept = {started: [...started], ended: [...ended], seen: [...seen]};
+        reader.stop();
+        out.ended = ended;
+        """,
+        tmp_path,
+    )
+    assert out["kept"] == {"started": list("abcd"), "ended": ["b", "c"], "seen": ["d"]}
+    assert out["ended"] == ["b", "c", "a"]

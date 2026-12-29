@@ -19,7 +19,11 @@ def test_kind_labels_and_label_definitions_are_fixed_values() -> None:
         "issue": "spec-dock:issue",
     }
     assert IN_PROGRESS_LABEL == "spec-dock:in-progress"
-    assert [definition.name for definition in LABEL_DEFINITIONS] == [*KIND_LABELS.values(), IN_PROGRESS_LABEL]
+    assert [definition.name for definition in LABEL_DEFINITIONS] == [
+        *KIND_LABELS.values(),
+        IN_PROGRESS_LABEL,
+        "spec-dock:no-close",
+    ]
     assert all(
         len(definition.color) == 6 and int(definition.color, 16) >= 0 and definition.description
         for definition in LABEL_DEFINITIONS

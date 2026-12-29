@@ -254,7 +254,7 @@ for (const r of request.runs || []) {
   intervals.length = 0;
   skew = 0;
   page.store.clear();
-  reset(run.repos);
+  reset();
   globalThis.document.activeElement = null;
   const touch = run.touch;
   if (touch === "none") delete globalThis.matchMedia;

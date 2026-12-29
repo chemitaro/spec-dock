@@ -319,6 +319,13 @@ def test_canonical_md_separates_the_version_warning_from_asset_failures() -> Non
     assert rows["`STATIC_ASSET_INVALID`"][1].startswith("7")
     check = _section(text, "## 既定のブランチの検査")
     assert "SPEC_DOCK_VERSION_MISMATCH" in check and "終了コード0" in check
+    advisory = rows["`STATIC_ASSET_UPDATE_AVAILABLE`"]
+    assert "終了コード0" in advisory[1] and "installation show" in advisory[2]
+    for phrase in ("STATIC_ASSET_UPDATE_AVAILABLE", "`LICENSE`", "`THIRD_PARTY_NOTICES.md`", "両方"):
+        assert phrase in check
+    inventory = json.loads((ASSETS / "static-inventory.json").read_bytes())
+    (doc,) = [row for row in inventory["files"] if row["path"] == "spec-dock/docs/canonical.md"]
+    assert "878d36fbc5dcb9d8c01fa304a406faaa0f6022204fff76bf4cae3e15f4c9a54a" in doc["known_old_sha256"]
 
 
 def _base_lines_kept(relative: str) -> str:

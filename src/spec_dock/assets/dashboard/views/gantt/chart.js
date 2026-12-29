@@ -5,7 +5,7 @@ import { paintAgents, panelContext } from "./agents.js";
 import { agentName } from "../_shared/agents_logic.js";
 import { agentNameHtml } from "../_shared/parts.js";
 import { indexEdges, paintSelection, traceRoute } from "./selection.js";
-import { prepare, spanStyle, visible, table, sizeFrames } from "./rows.js";
+import { prepare, spanStyle, visible, table, issueTotal, sizeFrames } from "./rows.js";
 import { createScopePanel } from "../_shared/panel.js";
 import { overviewWarnings } from "../_shared/logic.js";
 import { scope } from "../../core/api.js";
@@ -16,7 +16,9 @@ import { accept, available } from "./data.js";
 
 // One repository's part of the schedule: its rows, lines, agents and selection in its own section of the shared table.
 // `slots` are the places outside the section: {scroll (shared), detail, info (its own)}, and `open`, its unfolded rows. hooks: claim() before a selection here (the
-// other parts give theirs up), axis() after the columns changed, shade(column) after the picked column changed.
+// other parts give theirs up), axis() after the columns changed, shade(column) after the picked column changed, steady()
+// before a drawing changes the part's height (it returns what puts the reader's place back). A folded part is read as an
+// open one and shows one bar in its heading.
 export function mountChart(root, ctx, slots, hooks) {
   const part = root.querySelector(".gt-part"), head = root.querySelector(".gt-repo-head");
   const { open } = slots;
@@ -29,7 +31,8 @@ export function mountChart(root, ctx, slots, hooks) {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = null;
-      if (!token || !chart || !current()) return;
+      if (!token || !chart || folded || !current()) return;
+      const back = dirty ? hooks.steady() : null;
       // Keep dependency selection usable even when the optional marks component fails.
       try {
         const small = slots.scroll.clientWidth < 600;
@@ -52,6 +55,7 @@ export function mountChart(root, ctx, slots, hooks) {
         }
         motion.watch(null);
       }
+      back?.();
       sizeFrames(root,layout);
       paintSelection(root, chart, layout, selected, detail, slots.info);
       shade();
@@ -124,7 +128,7 @@ export function mountChart(root, ctx, slots, hooks) {
     }
   }
   const repository = ctx.repository;
-  let range, revision, token, chart, message, places = false;
+  let range, revision, token, chart, message, places = false, folded = false;
   let reads = new AbortController();
   const current = () => {
     const live = ctx.current();
@@ -245,14 +249,16 @@ export function mountChart(root, ctx, slots, hooks) {
     panel?.destroy();
     panel = null;
     const age = chart && (chart.snapshot.stale || chart.notices.some(n => n.code === "SNAPSHOT_STALE"));
-    const {scrollLeft,scrollTop} = slots.scroll;
-    dirty = true;
-    layout = chart && visible(chart, open);
-    // A part read again keeps its height, so the reader's place in the shared table stays.
-    part.style.minHeight = chart || message ? "" : part.clientHeight + "px";
     const state = head.querySelector(".gt-state");
     state.textContent = ctx.error ? "更新できません（前回の表示）" : age ? "古い観測" : "";
     state.title = ctx.error || chart?.snapshot.fetched_at || "";
+    dirty = true;
+    if (folded) return drawTotal();
+    head.querySelector(".gt-issues").textContent = "";
+    const back = hooks.steady();
+    layout = chart && visible(chart, open);
+    // A part read again keeps its height, so the reader's place in the shared table stays.
+    part.style.minHeight = chart || message ? "" : part.clientHeight + "px";
     part.innerHTML = chart ? table(chart, open, layout, places)
       : message ? `<p class="gt-none" role="alert">${esc(message)} <button data-retry>再試行</button></p>`
         : '<p class="gt-none" aria-busy="true">読込中…</p>';
@@ -280,7 +286,27 @@ export function mountChart(root, ctx, slots, hooks) {
       for (const row of root.querySelectorAll(".gt-unit")) resize?.observe(row);
       paint();
     }
-    Object.assign(slots.scroll,{scrollLeft,scrollTop});
+    back();
+  }
+  // Folded: the heading's own line says loading, failed, nothing in this range, or the span of every Issue.
+  function drawTotal() {
+    const back = hooks.steady();
+    pick = selected = layout = placements = null;
+    resetDetail();
+    slots.info.replaceChildren();
+    motion.watch(null);
+    resize?.disconnect();
+    part.style.minHeight = "";
+    part.replaceChildren();
+    head.querySelector(".gt-orca").textContent = "";
+    const total = chart && issueTotal(chart);
+    head.querySelector(".gt-issues").textContent = total?.count ?? "";
+    head.querySelector(".gt-track").innerHTML = total ? total.html
+      : message ? `<span class="gt-total-note" role="alert" title="${esc(message)}">${esc(message)} ${available(ctx) ? "<button data-retry>再試行</button>" : ""}</span>`
+        : '<span class="gt-total-note" aria-busy="true">読込中…</span>';
+    hooks.shade(null);
+    hooks.axis();
+    back();
   }
   async function request() {
     resetDetail(!!selected && detailOpen);
@@ -390,14 +416,15 @@ export function mountChart(root, ctx, slots, hooks) {
     settled: ()=>!!(chart || message),
     // the shared axis: this column is picked in every part (null: none)
     column(col) {
-      if (!chart || !current()) return;
+      if (!chart || folded || !current()) return;
       pick = col && col <= chart.max ? {type:"column",col} : null;
       selected = null;
       resetDetail();
       paint();
     },
-    update(next) {
+    update(next, closed) {
       ctx = next;
+      folded = closed;
       watch.follow(ctx.orca);
       if (!available(ctx)) {
         pick = selected = null;
@@ -408,10 +435,15 @@ export function mountChart(root, ctx, slots, hooks) {
         reads.abort();
         const why = overviewWarnings(ctx.data, ctx.error).map(w=>w.text);
         message = ctx.data || ctx.error ? why.join(" ") || "構造を取得できません。" : null;
+        head.querySelector(".gt-state").textContent = "";
+        if (folded) return drawTotal();
+        head.querySelector(".gt-issues").textContent = "";
+        const back = hooks.steady();
         part.style.minHeight = "";
         part.innerHTML = message ? `<p class="gt-none" role="alert">${esc(message)}</p>` : '<p class="gt-none" aria-busy="true">読込中…</p>';
         head.querySelector(".gt-track").innerHTML = "";
         hooks.axis();
+        back();
       } else if (!token || revision !== ctx.data.revision || range !== shared.value) {
         if (range !== shared.value) pick = selected = null;
         revision = ctx.data.revision;

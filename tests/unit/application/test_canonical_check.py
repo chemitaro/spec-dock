@@ -323,3 +323,58 @@ def test_the_check_uses_the_c3_ignore_lines_of_canonical_link() -> None:
     from spec_dock.runtime.domain.canonical_layout import GITIGNORE_LINES
 
     assert SPEC_DOCK_IGNORE_LINES is GITIGNORE_LINES
+
+
+def test_only_the_design_system_shipped_before_both_notices_can_lack_them() -> None:
+    from dataclasses import replace
+
+    from spec_dock.runtime.application import canonical_check
+    from spec_dock.runtime.infra.static_assets import package_static_assets
+
+    # Use real inventory fingerprints so the test also runs from a shallow clone without the old vendor files.
+    prefix = "spec-dock/design-system/"
+    assets = {a.path: a for a in package_static_assets() if not a.init_only}
+    original = {path: a.sha256 for path, a in assets.items()}
+    notices = (prefix + "LICENSE", prefix + "THIRD_PARTY_NOTICES.md")
+    legacy = {path: digest for path, digest in original.items() if path not in notices}
+    for name, index in (("ds.css", 0), ("vendor/marked.umd.js", 0), ("ds.js", 1), ("code-block.js", 0)):
+        legacy[prefix + name] = assets[prefix + name].known_old_sha256[index]
+
+    def check(digests: dict[str, str], kinds: Mapping[str, TreeEntryKind] | None = None) -> tuple[set[str], list[str]]:
+        entries = {p: TreeEntry(p, (kinds or {}).get(p, "regular"), p) for p in digests}
+        failures, warnings = canonical_check.evaluate_static_assets(
+            tuple(assets.values()), entries, lambda entry: digests[entry.path]
+        )
+        for failure in failures:
+            assert failure.code == "STATIC_ASSET_INVALID"
+        for warning in warnings:
+            assert "installation show" in str(warning.details["next_step"])
+            assert warning.details["paths"] == list(notices)
+        return {str(f.details["path"]) for f in failures}, [w.code for w in warnings]
+
+    assert check(original) == (set(), [])
+    assert check(legacy) == (set(), ["STATIC_ASSET_UPDATE_AVAILABLE"])
+    prior = "spec-dock/docs/README.md"
+    assert check({**legacy, prior: assets[prior].known_old_sha256[0]}) == (set(), ["STATIC_ASSET_UPDATE_AVAILABLE"])
+
+    for missing, present in (notices, notices[::-1]):
+        assert check({**legacy, present: original[present]})[0] == {missing}
+        assert check({**legacy, present: "bad"})[0] == set(notices)
+        assert check({**legacy, present + "/child": "data"})[0] == set(notices)
+        for kind in ("symlink", "gitlink", "other"):
+            assert check({**legacy, present: original[present]}, {present: kind})[0] == set(notices)
+    for path in (prefix + "code-block.js", prefix + "vendor/marked.LICENSE.md", prior):
+        assert path in check({k: v for k, v in legacy.items() if k != path})[0]
+        assert path in check({**legacy, path: "modified"})[0]
+        assert path in check(legacy, {path: "symlink"})[0]
+    for name in ("ds.css", "vendor/marked.umd.js", "ds.js", "code-block.js"):
+        path = prefix + name
+        assert check({**legacy, path: original[path]})[0] == set(notices)
+    renderer = prefix + "ds.js"
+    assert check({**legacy, renderer: assets[renderer].known_old_sha256[0]})[0] == set(notices)
+    # A subsequent inventory may recognize today's bytes as old. They still need both notices.
+    for path, asset in assets.items():
+        if path.startswith(prefix):
+            assets[path] = replace(asset, sha256="f" * 64, known_old_sha256=(*asset.known_old_sha256, asset.sha256))
+    assert check({p: d for p, d in original.items() if p not in notices}) == (set(notices), [])
+    assert check(legacy) == (set(), ["STATIC_ASSET_UPDATE_AVAILABLE"])

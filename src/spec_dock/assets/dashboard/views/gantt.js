@@ -1,11 +1,11 @@
 // The schedule of the chosen repositories (`/gantt`): one axis of the order to start, and one foldable part per
 // repository below it (gantt/chart.js). The columns are an order, not dates, and each repository counts its own; no
-// line crosses repositories. With more than three repositories the parts start folded, and a repository is read only
-// when it is unfolded (core/folds.js, shared with the structure). This shell keeps what the parts share: the tools,
-// the axis, the width of the labels, and that only one part has a selection.
+// line crosses repositories. Every part is read and starts open; a folded one (core/folds.js) shows one bar over all its
+// Issues. This shell keeps what the parts share: the tools, the axis, the width of the labels, the reader's place while
+// parts change their height, and that only one part has a selection.
 import { isOpen, setOpen } from "../core/folds.js";
 import { range } from "../core/range.js";
-import { cardOf, readCard, watchStructures } from "../core/store.js";
+import { cardOf, watchStructures } from "../core/store.js";
 import { createOrcaWatch } from "./_shared/orca_marks.js";
 import { esc, icon } from "./_shared/parts.js";
 import { chosenRows, repositoryContext } from "./_shared/repositories.js";
@@ -31,10 +31,8 @@ function mount(root) {
     </div></div></div>`;
   const stage = root.querySelector(".gt-stage"), scroll = root.querySelector(".gt-scroll");
   const all = root.querySelector(".gt-all"), axis = root.querySelector(".gt-axis");
-  const parts = new Map(); // repository -> {section, detail, info, open, chart (null: folded)}
+  const parts = new Map(); // repository -> {section, detail, info, open: its unfolded rows, chart}
   const shaded = new Map(); // repository -> the column picked in it
-  const asked = new Set(); // folded repositories whose counts were asked for
-  const abort = new AbortController();
   const menu = bindViewMenu(root);
   const orcaWatch = createOrcaWatch(paintOrca);
   const reader = watchStructures((key) => { if (ctx) refresh(key); });
@@ -42,7 +40,6 @@ function mount(root) {
   let placed = null, at, hold = false; // ?at=: this repository's head stays at the top until the reader moves the table
 
   const charts = () => [...parts.values()].map((part) => part.chart).filter(Boolean);
-  const open = (key) => isOpen(key, ctx.repositories.length);
   const contextOf = (row) => ({ ...repositoryContext(ctx, row.repository, (key) => reader.row(key).data), error: row.error });
 
   function paintOrca() {
@@ -82,7 +79,7 @@ function mount(root) {
 
   function paintHead({ repository, name, data }) {
     const head = parts.get(repository).section.querySelector(".gt-repo-head");
-    const unfolded = open(repository);
+    const unfolded = isOpen(repository);
     const n = data?.scopes ? hlCounts(data.scopes) : cardOf(repository)?.marks;
     const fold = head.querySelector("[data-fold]");
     fold.setAttribute("aria-expanded", String(unfolded));
@@ -92,7 +89,7 @@ function mount(root) {
   }
   function addPart(key) {
     const section = element(`<section class="gt-repo" data-repo="${esc(key)}" aria-label="${esc(key)}"><header class="gt-repo-head"><div class="gt-label">
-      <button data-fold title="${esc(key)}"></button><span class="gt-nums"></span><span class="gt-state"></span><span class="gt-orca"></span><button data-only>これだけ表示</button></div>
+      <button data-fold title="${esc(key)}"></button><span class="gt-nums"></span><span class="gt-issues" aria-hidden="true"></span><span class="gt-state"></span><span class="gt-orca"></span><button data-only>これだけ表示</button></div>
       <div class="gt-track"></div></header><div class="gt-part"></div></section>`);
     const part = { section, detail: element('<div class="gt-detail"></div>'), info: element('<div class="gt-info" aria-live="polite"></div>'), open: new Set(), chart: null };
     stage.append(part.detail);
@@ -100,44 +97,48 @@ function mount(root) {
     parts.set(key, part);
     return part;
   }
-  function closeChart(key) {
-    const part = parts.get(key);
-    part.chart?.dispose();
-    part.chart = null;
-    shaded.delete(key);
-    part.section.querySelector(".gt-part").replaceChildren();
-    for (const name of [".gt-track", ".gt-state", ".gt-orca"]) part.section.querySelector(".gt-repo-head " + name).textContent = "";
+  // The reader's place: the first row (or part) below the fixed headings stays where it is while parts above it change
+  // their height. At the very top the table stays at the top.
+  function steady() {
+    if (hold) return bringAt;
+    if (!(scroll.scrollTop > 0)) return () => {};
+    const line = axis.getBoundingClientRect().bottom + 26; // below the axis and the part's own heading
+    const section = [...all.querySelectorAll(".gt-repo")].find((el) => el.getBoundingClientRect().bottom > line);
+    if (!section) return () => {};
+    const row = [...section.querySelectorAll("[data-row]")].find((el) => el.getBoundingClientRect().top >= line - 1);
+    const top = section.getBoundingClientRect().top, rowTop = row?.getBoundingClientRect().top;
+    const { scrollLeft } = scroll;
+    return () => {
+      const same = row && section.querySelector(`[data-row="${CSS.escape(row.dataset.row)}"]`);
+      const moved = same ? same.getBoundingClientRect().top - rowTop : section.isConnected ? section.getBoundingClientRect().top - top : 0;
+      if (moved) scroll.scrollTop += moved;
+      if (scroll.scrollLeft !== scrollLeft) scroll.scrollLeft = scrollLeft;
+    };
   }
   function drop(key) {
     const part = parts.get(key);
-    closeChart(key);
+    part.chart?.dispose();
+    shaded.delete(key);
     for (const el of [part.section, part.detail, part.info]) el.remove();
     parts.delete(key);
   }
 
-  // One repository: its heading, and its part while it is unfolded.
+  // One repository: its heading, and its rows or, folded, its one bar.
   function update(row) {
     const key = row.repository, part = parts.get(key);
     paintHead(row);
-    if (!open(key)) {
-      if (part.chart) closeChart(key);
-      if (!row.data && !cardOf(key) && !asked.has(key)) {
-        asked.add(key);
-        readCard(key, abort.signal).then(() => { if (ctx) refresh(key); }, () => {});
-      }
-      return;
-    }
     const context = contextOf(row);
     part.chart ??= mountChart(part.section, context, { scroll, detail: part.detail, info: part.info, open: part.open }, {
       claim: () => clear(key),
       axis: paintAxis,
+      steady,
       shade: (col) => {
         if (col) shaded.set(key, col);
         else shaded.delete(key);
         paintShade();
       },
     });
-    part.chart.update(context);
+    part.chart.update(context, !isOpen(key));
   }
   function refresh(key) {
     rows = chosenRows(ctx, reader);
@@ -153,6 +154,7 @@ function mount(root) {
       hold = keys.includes(at);
       if (hold) setOpen(at, true);
     }
+    const back = steady();
     for (const key of [...parts.keys()]) if (!keys.includes(key)) drop(key);
     const order = JSON.stringify(keys);
     if (order !== placed) {
@@ -165,7 +167,8 @@ function mount(root) {
     rows = chosenRows(ctx, reader);
     rows.forEach(update);
     paintAxis();
-    reader.follow(keys.filter(open));
+    back();
+    reader.follow(keys);
   }
 
   function clear(except) {
@@ -189,7 +192,13 @@ function mount(root) {
     const button = event.target.closest("button"), b = button?.dataset ?? {};
     if (event.target.closest(".gt-explanation,.gt-detail,.gt-info")) return;
     if ("help" in b) toggleHelp();
-    else if ("expand" in b || "collapse" in b) for (const chart of charts()) chart.expand("expand" in b);
+    else if ("expand" in b || "collapse" in b) {
+      if ("expand" in b && rows.some((row) => !isOpen(row.repository))) {
+        for (const row of rows) setOpen(row.repository, true);
+        render(ctx);
+      }
+      for (const chart of charts()) chart.expand("expand" in b);
+    }
     else if (b.range) {
       if (b.range === range.value) return;
       range.set(b.range);
@@ -197,9 +206,11 @@ function mount(root) {
       render(ctx);
     } else if ("fold" in b) {
       const key = button.closest("[data-repo]").dataset.repo;
-      setOpen(key, !open(key));
+      setOpen(key, !isOpen(key));
       hold = false;
       render(ctx);
+      const { section } = parts.get(key); // a part folded from its middle: its heading stays in view
+      if (section.offsetTop < scroll.scrollTop + axis.offsetHeight) scroll.scrollTop = section.offsetTop - axis.offsetHeight;
       button.focus({ preventScroll: true });
     } else if ("only" in b) ctx.only(button.closest("[data-repo]").dataset.repo);
     else if (b.column && button.closest(".gt-axis")) {
@@ -244,7 +255,6 @@ function mount(root) {
     render,
     dispose() {
       ctx = null;
-      abort.abort(new Error("left"));
       reader.stop();
       orcaWatch.stop();
       menu.dispose();

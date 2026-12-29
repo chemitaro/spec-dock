@@ -1,5 +1,6 @@
 """Repository choices in a disposable Dashboard (iss-00818)."""
 
+from dataclasses import replace
 import http.client
 import json
 import os
@@ -18,14 +19,42 @@ from spec_dock.runtime.infra.github_structure import GithubRepository
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.support import chrome
 from tests.support.canonical_repo import isolate_user_state
-from tests.support.dashboard import NOW
+from tests.support.dashboard import NOW, closed, node, snapshot
 from tests.support.dashboard_site import register, sample, write_snapshot
 from tests.unit.application.test_dashboard_todos import LATER, PAST, put
 
 
-@pytest.mark.parametrize("case", ["settings", "screens", "order", "storage", "tasks", "pages"])
+@pytest.mark.parametrize("case", ["settings", "screens", "order", "storage", "tasks", "pages", "whole"])
 def test_the_screens_in_a_browser(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     run_dashboard(tmp_path, monkeypatch, 14, case)
+
+
+# The case "whole": Epics, Issues of each, and how many of those are done. None: no snapshot.
+SIZES = {
+    "alpha": (3, 4, 1),
+    "bravo": (12, 8, 3),
+    "charlie": (2, 3, 0),
+    "delta": (40, 10, 4),
+    "echo": (5, 5, 2),
+    "foxtrot": None,
+    "golf": (1, 3, 3),
+    "hotel": (8, 6, 1),
+}
+
+
+def world(epics: int, issues: int, done: int) -> list[Any]:
+    out = [node(1, "initiative"), node(2, "initiative")]
+    for index in range(epics):
+        epic = len(out) + 1
+        out.append(node(epic, "epic", parent=1 + index % 2))
+        for place in range(issues):
+            number = len(out) + 1
+            before = (number - 1,) if place % 3 else ()
+            if place < done:
+                out.append(closed(number, "issue", parent=epic))
+            else:
+                out.append(node(number, "issue", parent=epic, in_progress=place == done, blocked_by=before))
+    return out
 
 
 def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, case: str) -> None:
@@ -36,7 +65,12 @@ def run_dashboard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, c
     if not node or not Path(executable).is_file() or chrome.node_version(node) < 22:
         pytest.skip("Requires Node >=22 and Chrome. Verify on the same SHA before release.")
     state = tmp_path / "state"
-    for index in range(count):
+    for name, size in SIZES.items() if case == "whole" else ():
+        key = f"github.com/example/{name}"
+        register(state, key, tmp_path / name / "catalog")
+        if size:
+            write_snapshot(state, replace(snapshot(*world(*size)), repository=key))
+    for index in range(0 if case == "whole" else count):
         name = f"repo-{index:02}" + ("x" * 90 if index in (2, 5, 8) else "")
         key = f"github.com/example/{name}"
         checkout = tmp_path / ("00/child" if index == 7 else str(index).zfill(2))
