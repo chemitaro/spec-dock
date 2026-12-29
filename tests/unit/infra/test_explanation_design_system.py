@@ -7,6 +7,8 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 
 import pytest
 
@@ -36,6 +38,7 @@ UPSTREAM_COPY_SHA256 = {
     "vendor/marked.LICENSE.md": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c",
 }
 KNOWN_OLD = {
+    "code-block.js": ("88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",),
     "ds.css": ("b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",),
     "ds.js": ("62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f",),
     "vendor/marked.umd.js": ("21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62",),
@@ -89,6 +92,13 @@ def test_ds_js_reads_the_vendor_meta_and_its_own_marked() -> None:
     assert "https://unpkg.com/@plantuml/core@${PLANTUML_VERSION}/" in source
     assert "https://unpkg.com/@highlightjs/cdn-assets@${HLJS_VERSION}/" in source
     assert _js_constant(source, "VERSION").startswith("1.0.0+specdock.")
+
+
+def test_design_system_in_node() -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required for the design system tests")
+    subprocess.run([node, REPO_ROOT / "tests/js/design_system.mjs"], check=True, timeout=30)
 
 
 def test_one_code_block_draws_the_pages_and_the_human_tasks() -> None:

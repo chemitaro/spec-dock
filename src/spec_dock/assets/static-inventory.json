@@ -101,10 +101,12 @@
     {
       "path": "spec-dock/design-system/code-block.js",
       "source": "spec_dock/design-system/code-block.js",
-      "sha256": "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",
+      "sha256": "685a5894f0f7ec95908522bda65e30d0c0ee935d07cff7c76bc75c7003b08ea6",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d"
+      ]
     },
     {
       "path": "spec-dock/design-system/ds.css",
