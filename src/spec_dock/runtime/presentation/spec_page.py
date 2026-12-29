@@ -454,6 +454,7 @@ class EmbeddedDesignSystem:
 
     css: str
     scripts: tuple[bytes, ...]
+    notices: str
 
 
 def wrap_page(
@@ -480,6 +481,8 @@ def wrap_page(
     ]
     if vendor_base is not None:
         head.append(f'<meta name="ds-vendor-base" content="{attribute(vendor_base)}">')
+    if embedded is not None:
+        head.append(f'<template id="ds-licenses">{html.escape(embedded.notices, quote=False)}</template>')
     head += [
         f"<title>{html.escape(_one_line(title))}</title>",
         *(

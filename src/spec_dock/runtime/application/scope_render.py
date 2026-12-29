@@ -12,8 +12,8 @@ Entry for hosts such as the dashboard server (epic-00427)::
     )
 
 `embed_design_system=<the spec-dock/design-system directory>` (iss-00489) carries ds.css, ds.js,
-code-block.js and vendor/marked.umd.js inside the page instead of linking them, so the page keeps its style on
-another machine; it stops with DESIGN_SYSTEM_MISSING (exit 3) when one of them cannot be read. The default None keeps the links.
+code-block.js, vendor/marked.umd.js and the matching notices inside the page. An incomplete or unverified
+set stops with DESIGN_SYSTEM_MISSING (exit 3). The default None keeps the links.
 
 The Scope is evaluated once by I-2's check (contract K1; `cue` v0.17.1 or later on PATH, no network), and the
 evaluation is laid out by `presentation.spec_page` in the thin explanation shape. Nothing is written.
@@ -27,15 +27,19 @@ A Scope whose evaluation fails (shape errors, both formats) gives a page of its 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
 from spec_dock.runtime.application.scope_check import SPEC_FINDINGS, check_scope_documents
+from spec_dock.runtime.infra.file_publication import read_regular_file
+from spec_dock.runtime.infra.static_assets import classify_static_digest, package_static_assets
 from spec_dock.runtime.presentation.spec_page import EmbeddedDesignSystem, page_title, spec_markdown, wrap_page
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from spec_dock.runtime.application.scope_check import ScopeCheckReport
     from spec_dock.runtime.presentation.envelope import Diagnostic
 
@@ -43,6 +47,12 @@ SCOPE_NOT_CUE: Final = "SCOPE_NOT_CUE"
 SCOPE_RENDER_INCOMPLETE: Final = "SCOPE_RENDER_INCOMPLETE"
 DESIGN_SYSTEM_MISSING: Final = "DESIGN_SYSTEM_MISSING"
 EMBEDDED_FILES: Final = ("ds.css", "vendor/marked.umd.js", "code-block.js", "ds.js")
+_MARKED_NOTICE: Final = "vendor/marked.LICENSE.md"
+_PREFIX: Final = "spec-dock/design-system/"
+_DESIGN_SOURCE: Final = (
+    "CSS and Marked 18.0.14 from document-design v1.1.1\n"
+    "https://github.com/chemitaro/document-design/tree/53bd2e406f7ef425d24885220c82b28685818c2c"
+)
 _INSTALL_STEP: Final = "Run spec-dock installation update in this checkout."
 _NOT_CUE_STEP: Final = (
     "Read requirement.md, design.md and plan.md directly; scope render draws only CUE Scopes (requirement.cue)."
@@ -130,11 +140,36 @@ def render_scope_html(
 
 
 def read_design_system(directory: Path) -> EmbeddedDesignSystem:
-    """ds.css and the scripts of `directory`, or DESIGN_SYSTEM_MISSING (exit 3) before anything is evaluated."""
+    """Read the assets and their notices, or stop before evaluating the Scope."""
     try:
-        css, *scripts = (Path(directory, name).read_bytes() for name in EMBEDDED_FILES)
+        root = directory.absolute()
+        shipped = {a.path.removeprefix(_PREFIX): a for a in package_static_assets() if a.path.startswith(_PREFIX)}
+        parts = {name: read_regular_file(root / name).payload for name in EMBEDDED_FILES}
+        versions = {
+            name: classify_static_digest(shipped[name], hashlib.sha256(payload).hexdigest())
+            for name, payload in parts.items()
+        }
+        for name, version in versions.items():
+            if version == "unknown":
+                raise ValueError(f"unverified design-system file: {name}")
+        if versions["ds.css"] != versions["vendor/marked.umd.js"]:
+            raise ValueError("mixed versions of ds.css and vendor/marked.umd.js")
+        required: tuple[str, ...]
+        if versions["ds.css"] == "current":
+            notices = [_DESIGN_SOURCE]
+            required = ("LICENSE", "THIRD_PARTY_NOTICES.md", _MARKED_NOTICE)
+        else:
+            # The original CSS and Marked are the only previous pair in the inventory.
+            notices = ["japanese-explanatory-html 1.0.0 / Marked 18.0.14"]
+            required = (_MARKED_NOTICE,)
+        css, *scripts = parts.values()
         text = css.decode("utf-8")
-    except (OSError, UnicodeDecodeError) as error:
+        for name in required:
+            notice = read_regular_file(root / name).payload
+            if notice != shipped[name].payload:
+                raise ValueError(f"unverified design-system notice: {name}")
+            notices.extend((name, notice.decode("utf-8")))
+    except (OSError, ValueError, KeyError) as error:
         raise CanonicalCommandError(
             DESIGN_SYSTEM_MISSING,
             f"the design system cannot be embedded from {directory}: {error}",
@@ -142,7 +177,7 @@ def read_design_system(directory: Path) -> EmbeddedDesignSystem:
             recovery=(_INSTALL_STEP,),
             details={"path": os.fspath(directory), "next_step": _INSTALL_STEP},
         ) from error
-    return EmbeddedDesignSystem(text, tuple(scripts))
+    return EmbeddedDesignSystem(text, tuple(scripts), "\n".join(notices))
 
 
 def _shown(source: ScopeRenderSource) -> str:
