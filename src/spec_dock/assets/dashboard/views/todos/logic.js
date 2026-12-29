@@ -197,10 +197,24 @@ const NOTIFICATION_WORDS = new Map([
   ["launch_error", "起動失敗"],
   ["rejected", "送信失敗"],
   ["timeout", "時間切れ・送達不明"],
+  // The person's own notification command. Its acceptance says nothing about the agent, so it is not `accepted`.
+  ["command_accepted", "通知コマンドが受け付けました（担当への到達は未確認）"],
+  ["command_failed", "通知コマンドが失敗しました"],
+  ["command_timeout", "通知コマンドが時間切れ（結果不明）"],
 ]);
 
 export function notificationWords(notification) {
   const status = notification && typeof notification === "object" ? notification.status : null;
   const text = NOTIFICATION_WORDS.get(status) ?? "通知結果不明";
   return { text, accepted: status === "accepted" };
+}
+
+// Why the server cannot read an agent's address from the task (`reply_target_problem`); null when it named no problem.
+const TARGET_PROBLEMS = new Map([
+  ["no_target", "担当の宛先が登録されていません。"],
+  ["unsupported", "登録された宛先を、担当の宛先として読み取れません。"],
+]);
+
+export function targetProblemWords(problem) {
+  return TARGET_PROBLEMS.get(problem) ?? null;
 }

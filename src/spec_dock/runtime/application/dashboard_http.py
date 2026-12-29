@@ -29,6 +29,7 @@ from spec_dock.runtime.application.dashboard_answer import (
     answer_route,
     publish,
     recorded_notification,
+    with_notification,
 )
 from spec_dock.runtime.application.dashboard_documents import (
     ScopeDocuments,
@@ -654,7 +655,7 @@ class DashboardHttp:
         try:
             view = self.site.todos.one(site, raw_id)
             notification = recorded_notification(self.site.state_root, str(view.get("revision")))
-            return self._json(200, {**view, "notification": notification})
+            return self._json(200, with_notification(view, notification))
         except CatalogUnreadable as error:
             step = str(error.problem.get("next_step") or "spec-dock canonical status")
             return self._error(503, str(error.problem.get("code") or "TODO_REPOSITORY_UNREADABLE"), str(error), step)

@@ -105,6 +105,56 @@ def codes(payload: dict[str, Any]) -> list[str]:
     return [item["code"] for item in payload["warnings"]]
 
 
+def test_reply_target_warnings_are_for_parents_and_do_not_block_saves(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.cli import main
+
+    warning = "TODO_REPLY_TARGET_INVALID"
+    code, created = todo(world, "add", "--title", "確認")
+    assert code == 0 and warning in codes(created)
+    assert created["warnings"][0]["details"]["reason"] == "no_target"
+    key = created["data"]["result"]["todo"]["id"]
+    for target in ("画面で回答してください", "dispatch:example", "bot:One\nTwo", ""):
+        code, updated = todo(world, "update", key, "--reply-to", target)
+        assert code == 0 and warning in codes(updated)
+        view = updated["data"]["result"]
+        assert view["warnings_detail"] == updated["warnings"]
+        assert view["todo"]["reply_to"] == target
+        assert updated["warnings"][0]["details"]["reason"] == ("unsupported" if target else "no_target")
+    child = added(world, "--parent", key, "--title", "子")
+    assert child["warnings_detail"] == []
+    assert warning not in codes(todo(world, "update", key + ".1", "--title", "改")[1])
+    for argv in (["add", "--title", "確認"], ["update", key, "--note", "追記"]):
+        world.capsys.readouterr()
+        assert main(["--project", str(world.main), "todo", *argv, "--by", "human"]) == 0
+        err = world.capsys.readouterr().err
+        assert warning in err and "--reply-to" in err and "本文" in err
+    code, fixed = todo(world, "update", key, "--reply-to", "bot:Example Team")
+    assert code == 0 and warning not in codes(fixed)
+    assert todo(world, "show", key)[1]["data"]["result"]["todo"]["reply_to"] == "bot:Example Team"
+    # Existing agent records require a nonblank value, even if it is not a usable handle.
+    agent = (
+        "add",
+        "--title",
+        "確認",
+        "--kind",
+        "check",
+        "--by",
+        "agent",
+        "--role",
+        "worker",
+        "--body",
+        "確認事項",
+        "--effort",
+        "5m",
+    )
+    code, invalid = todo(world, *agent, "--reply-to", "")
+    assert code == 2 and invalid["error"]["code"] == "TODO_INVALID"
+    code, described = todo(world, *agent, "--reply-to", "画面で回答")
+    assert code == 0 and warning in codes(described)
+    key = described["data"]["result"]["todo"]["id"]
+    assert todo(world, "update", key, "--reply-to", "")[0] == 2
+
+
 def test_a_task_lives_in_the_catalog_and_is_seen_from_another_worktree(world: WriteWorld, clock: Clock) -> None:
     before = len(world.requests())
     result = added(world, "--title", "窓口に電話する")

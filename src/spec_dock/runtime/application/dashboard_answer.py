@@ -12,6 +12,7 @@ from spec_dock.runtime.application.canonical_catalog import require_linked
 from spec_dock.runtime.application.canonical_errors import CanonicalCommandError
 from spec_dock.runtime.application.dashboard_site import DashboardSite
 from spec_dock.runtime.application.project_context import resolve_context
+from spec_dock.runtime.application.todo_notification import notify_if_configured
 from spec_dock.runtime.domain.answer_notification import target_problem
 from spec_dock.runtime.domain.todo_record import ID_PATTERN, TodoError, valid_answer
 from spec_dock.runtime.infra import answer_state, orca_handoff
@@ -144,7 +145,13 @@ def publish(site: DashboardSite, parts: list[str], text: str, revision: str, ori
     if result.status != "succeeded" or not isinstance(result.data, FamilyData):
         raise AnswerFailure(503, "TODO_WRITE_INCOMPLETE")
     saved = result.data.result
-    return {**saved, "notification": notify(site.state_root, saved, origin)}
+    return with_notification(saved, notify(site, saved, origin))
+
+
+def with_notification(view: dict[str, object], notification: dict[str, object]) -> dict[str, object]:
+    task = view["todo"]
+    assert isinstance(task, dict)
+    return {**view, "reply_target_problem": target_problem(task.get("reply_to")), "notification": notification}
 
 
 def _handoff(root: Path, saved: dict[str, object], origin: str) -> str:
@@ -166,14 +173,16 @@ def _handoff(root: Path, saved: dict[str, object], origin: str) -> str:
     return orca_handoff.send(sender, str(target), repository, key, f"{origin}/r/{route}")
 
 
-def notify(root: Path, saved: dict[str, object], origin: str) -> dict[str, object]:
+def notify(site: DashboardSite, saved: dict[str, object], origin: str) -> dict[str, object]:
     # Saving has committed. Neither delivery nor local bookkeeping can undo it.
     try:
-        status = _handoff(root, saved, origin)
+        status = notify_if_configured(saved, site.user_config)
+        if status is None:
+            status = _handoff(site.state_root, saved, origin)
     except Exception:
         status = "unknown"
     try:
-        answer_state.record_notification(root, str(saved["revision"]), status)
+        answer_state.record_notification(site.state_root, str(saved["revision"]), status)
     except Exception:
         return {"status": status, "recorded": False}
     return {"status": status, "recorded": True}

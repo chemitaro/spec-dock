@@ -1,7 +1,7 @@
 import { answer } from "../../core/api.js";
 import { esc } from "../../core/ui.js";
 import { todoPath } from "../../core/route.js";
-import { groupOf, humanGroups, localTime, notificationWords } from "./logic.js";
+import { groupOf, humanGroups, localTime, notificationWords, targetProblemWords } from "./logic.js";
 
 function validRevision(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -286,4 +286,11 @@ export function answerNotification(doc, saved) {
   if (fresh && notification?.recorded === false) lines.push("記録できませんでした");
   if (!accepted) lines.push("担当は回収待ち一覧から確認できます");
   return `<div class="td-notify" role="status"><b>担当への通知</b>${lines.map(line => `<span>${esc(line)}</span>`).join("")}</div>`;
+}
+
+// Told wherever the parent can still be answered, before the first answer too. Saving never depends on it.
+export function answerTargetProblem(doc, ctx) {
+  const reason = targetProblemWords(doc.reply_target_problem);
+  if (!reason || !mode(doc, ctx)) return "";
+  return `<p class="td-unreachable" role="note"><b>担当に直接は届きません</b><span>${esc(reason)}</span><span>回答の保存はできます。</span></p>`;
 }

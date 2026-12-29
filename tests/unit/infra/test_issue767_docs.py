@@ -328,6 +328,7 @@ def _base_lines_kept(relative: str) -> str:
     if relative == ".agents/skills/spec-dock/SKILL.md":
         # iss-00844 requires the agent to identify itself when closing a task.
         expected = expected.replace("todo done <ID> --record", "todo done <ID> --by agent --record")
+        expected = expected.replace("`--reply-to`（答える場所）", "`--reply-to`（回答を知らせる担当の宛先）", 1)
         expected = expected.replace("、`checklist` から選ぶ", " から選ぶ").replace(
             "背景と問い。束にも要る", "背景と問い"
         )
