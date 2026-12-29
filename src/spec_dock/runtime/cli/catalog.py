@@ -151,7 +151,7 @@ HELP_EFFECTS: dict[str, str] = {
     "active clear": "Remove only observed local direct records and point spec-dock/active links at the fallback when none remains; never promote an ancestor.",
     "work start": "Create or reuse a branch, checkout it, select the ready Scope, and point spec-dock/active links at its chain.",
     "work pause": "Remove spec-dock:in-progress and clear the matching selection. active clear only clears local selection. work finish completes the Scope.",
-    "work finish": "Complete the Scope, then clear the captured direct record only if it selects that Scope or a descendant and point spec-dock/active links at the fallback; keep the current branch.",
+    "work finish": "Close the Scope as completed (default) or not-planned, then clear the captured direct record only if it selects that Scope or a descendant and point spec-dock/active links at the fallback; keep the current branch.",
     "branch show": "Observe the explicit or default candidate Git ref; no binding is persisted.",
     "branch create": "Create only a new Git branch at a fixed base; no checkout or binding record.",
     "branch switch": "Checkout an existing Git branch under the clone Start lock; the direct selection record stays unchanged.",
@@ -295,7 +295,7 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("--source", choices=("github",), default="github"),
     ),
     "work pause": (_arg("target"),),
-    "work finish": (_arg("target"),),
+    "work finish": (_arg("target"), _arg("--reason", choices=("completed", "not-planned"), default="completed")),
     "branch show": (_arg("target"), _arg("--name")),
     "branch create": (_arg("target"), _arg("--name"), _arg("--base")),
     "branch switch": (_arg("target"), _arg("--name")),
@@ -1167,7 +1167,7 @@ def _help_spec(leaf: str) -> HelpSpec:
     elif leaf == "work finish":
         reads = "The GitHub structure snapshot and the target and descendant Issues, the catalog's unsaved changes and sync state, and this worktree's captured direct record. Completion is confirmed by a live GET before clearing that record."
         does_not = "Keeps the current branch; no Start lock, automatic parent selection, child completion, commit, push, merge, or rollback. A Scope outside the active chain leaves the direct record unchanged."
-        json_data = "kind=work-finish, scope_id, completed, branch_before, branch_after, selection_token; effects report completion and any captured-record clear separately."
+        json_data = "kind=work-finish, scope_id, reason, completed, branch_before, branch_after, selection_token; effects report completion and any captured-record clear separately."
         confirmation = "Apply requires --yes; --dry-run needs no confirmation."
     elif leaf.startswith("scope create"):
         reads = "The GitHub structure snapshot and live parent Issues, spec-dock/templates/cue/<kind>/, the rules sources and the origin repository."

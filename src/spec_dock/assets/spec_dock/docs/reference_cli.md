@@ -36,7 +36,7 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C14 | `active set` | `TARGET` | 現在の妥当な直接対象と同じなら選択はunchangedで、ずれた閲覧用active linkだけを揃えます。空/別対象はWORK_START_REQUIREDで停止します。 | active linkのみ |
 | C15 | `active clear` | `--from TARGET` または `--all` | 捕捉した直接記録だけを解除し、未選択ならactive linkをfallbackへ揃えます。 | selection、active link |
 | C16 | `work start` | `TARGET [--branch NAME] [--base REF] [--switch-active] [--source github]` | live readiness後、短い排他内で重複再確認・branch作成/checkout・直接対象公開を行い、排他の後でactive linkを揃えます。schema4の既定branch名は`<ID>`で、作業中の印を付け、別のPCの印があれば警告`SCOPE_IN_PROGRESS`を返します。 | Git、worktree局所selection、active link |
-| C17 | `work finish` | `TARGET` | 完了確認後に捕捉selectionだけ解除し、branchに留まります。解除したらactive linkをfallbackへ揃えます。閉じる前に仕様の保存とpushを最大180秒待ち、確かめられなければ`CANONICAL_SAVE_UNCONFIRMED`で閉じずに止まります。 | GitHub完了、selection、active link |
+| C17 | `work finish` | `TARGET [--reason {completed,not-planned}]` | 既定は完了です。指定した理由で閉じた後に捕捉selectionだけ解除し、branchに留まります。解除したらactive linkをfallbackへ揃えます。閉じる前に仕様の保存とpushを最大180秒待ち、確かめられなければ`CANONICAL_SAVE_UNCONFIRMED`で閉じずに止まります。 | GitHubの終了理由、selection、active link |
 | C18 | `branch show` | `TARGET [--name NAME]` | 現在のref/占有を観測します。対応台帳は保存しません。 | 読取りのみ |
 | C19 | `branch create` | `TARGET [--name NAME] --base REF` | 固定baseからbranchを作り、checkoutしません。既存refをresetしません。 | Git ref |
 | C20 | `branch switch` | `TARGET [--name NAME]` | 同cloneのStart lock内でbranchへcheckoutし、selection取得/解除は行いません。lockを--lock-timeout内に取れなければSTART_LOCK_BUSYで止まります。 | Gitのみ |
@@ -112,6 +112,8 @@ SpecDock 0.5.0 は宣言の版4（canonical モード）だけを扱います（
 | C90 | `todo summary list` | `なし` | まとめを一覧にします。 | カタログの`summaries/` |
 | C91 | `todo summary show` | `ID` | 残りと次の項目を示します。 | カタログの`summaries/` |
 | C92 | `todo reask` | `ID --expect-collection UUID --question TEXT [--expect-revision HEX]` | 回収済みで未完了の親を、1行（1〜200文字）の問いを付けて未回答に戻します。最新の回収 ID が必須です。REF・子・主体指定はできません。前の回答と回収は履歴に残り、保存後に新規作成と同じ`created`の通知を1回だけ試みます（下の「回答と回収」）。 | カタログの`todos/` |
+
+着手した Issue を「計画しない」として閉じるには、`spec-dock work finish iss-3 --reason not-planned --yes` を実行します。仕様と子の状態を通常どおり検査し、保存を確認してから閉じ、作業中の印と対象の選択を解除します。`--yes` を `--dry-run --json` に替えると変更せずに予定を確認できます。`data.reason` は指定した理由で、計画しない場合は成功時も `data.completed` が `false` です。途中で止まった場合は状態を確認して同じ理由で再実行します。別の理由で閉じていれば上書きしません。
 
 `active clear` はこの作業ツリーの選択だけを解除し、GitHub に作業中の印を残します。途中で休むときは、開始・終了処理が終わり、他の PC で作業していないことを確かめてから `spec-dock work pause iss-3 --yes` を実行します。選択が空でも使えます。別の Scope を選択中か、同じ clone の他の worktree で対象を選択中なら停止します。再開には `spec-dock work start iss-3 --branch iss-00003` のように既存のブランチを指定します。完了するときは `work finish` で仕様の保存を確認して閉じます。休止に失敗したら自動で再送せず、GitHub、`spec-dock scope show iss-3 --json`、各 worktree の `spec-dock active show --json` を照合します。
 
