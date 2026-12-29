@@ -1,24 +1,23 @@
 // The cross-repository structure (`/graph`, iss-00614; Epic epic-00612 R-04 to R-09): every shown repository's
 // structure graph in one world, each inside a repository frame, the frames nested as the main checkouts' paths
-// contain one another (the list API's parent; no directory name means anything, iss-00635). With more than three
-// repositories chosen the frames start folded, and a repository is read and laid out only when it is unfolded.
+// contain one another (the list API's parent; no directory name means anything, iss-00635). Every chosen repository is
+// read and drawn, however many there are; what the reader looks at keeps its place while the others arrive (keepPlace).
 //
 // Each repository keeps the structure graph's own placement (graph/layout.js, nest), lines (graph/router.js) and parts
 // (graph/draw.js); graph/../allgraph/compose.js only places the frames. The selection, the panel, the dependency lines
 // and orca-web's marks stay inside one repository; the command lines of orca-web's agents run across the frames
 // (iss-00617, allgraph/command.js and graph/command_view.js). This screen never records "seen".
 import * as api from "../core/api.js";
-import { isOpen, setOpen } from "../core/folds.js";
 import { range as shared } from "../core/range.js";
 import { atPath } from "../core/route.js";
 import { shortNames } from "../core/repositories.js";
-import { cardOf, readCard, readStructure } from "../core/store.js";
+import { cardOf, limited, readStructure, structureOf } from "../core/store.js";
 import { graphInput, index, layout, markSpots, nodeMarkRows, routeLayout } from "./graph/layout.js";
 import { audit, svg as edgeSvg, svgMerged } from "./graph/router.js";
 import * as M from "./graph/marks.js";
 import * as D from "./graph/draw.js";
 import { compactNeeds, headsDiffer, tallNeeds } from "./graph/measure.js";
-import { REPO, anchorShift, bodyWidth, compose } from "./allgraph/compose.js";
+import { REPO, bodyWidth, compose } from "./allgraph/compose.js";
 import { planArrange } from "./allgraph/arrange.js";
 import { createRoutePool } from "./allgraph/route_pool.js";
 import { ARRANGE, keepCurrent, keepsPlan, scaleOf, wrapsKey } from "./graph/arrange.js";
@@ -39,6 +38,8 @@ import { overviewWarnings } from "./_shared/logic.js";
 
 const { esc, ic, stateIcon } = M;
 const PHONE = 640;
+const STEP_MS = 50; // the lay-outs of one step end after this long, then the world is drawn once
+const ORDER_MS = 1000; // a visit's graphs appear from the top; one that is slower than this is no longer waited for
 const RESIZE_SETTLE = 200; // ms the window's size must hold before the frames are composed again (as graph.js)
 const ARRANGE_TRIES = 3; // iss-00693 D-08: a press goes on again at most this often; the last routes on the page (F-04)
 const LIGHT_IDLE_MS = 3000; // iss-00696 D-08: a touch device's one routing worker stops after this long with no work
@@ -67,7 +68,12 @@ const A = {
   s: 1,
   tx: 0,
   ty: 0,
-  moved: false, // the reader has moved the graph (pan, zoom, fit, a selection brought into view): no first view again
+  moved: false, // the reader has panned, zoomed, fitted or picked a Scope: no automatic zoom
+  jumped: false, // a graph appeared above whose repository is still read: the view no longer starts at the top
+  shown: null, // the last drawing, {comp, centres: every Scope's centre in the world}, for keepPlace
+  ordered: 0, // the timer of ORDER_MS; 0: the graphs appear as they come
+  flow: [], // the listed repositories from the top down, a parent before its children
+  list: null, // the listed repositories and their parents as drawn (listKey)
   width: 0, // the graph area's width at 100% the frames were composed for
   height: 0,
   comp: null, // the last compose() result
@@ -81,7 +87,6 @@ const A = {
   agentPanel: null, // the band's agent whose chat the panel shows
   wtPanel: null, // iss-00668: the key of the Unscoped row's item whose worktree the panel shows
   shape: null, // the bands' shape the frames are to be composed with (bandShape), or null without a band
-  compShape: null, // the key of the shape A.comp was composed with
   shapeRedo: 0, // the frames composed again for a new shape with the same places' inputs (F-05)
   shapeInput: null, // the key of those inputs
   ctx: null,
@@ -119,13 +124,11 @@ const A = {
   level: null,
   full: false,
   moving: false,
-  abort: null, // ends this visit's reads
-  cards: new Set(), // the folded repositories whose light summary was asked for
-  at: null, // the ?at= already brought into view
-  hold: false, // that frame stays at the top until the reader moves the view
+  at: null, // the address's ?at=
+  want: null, // that repository until its frame was brought into view, or the reader moved the view
 };
 // repository key → {item, status, structure, failure, revision, ix, desc, eg, sig, marks, rowsRedo, warnings, html,
-// measures, routes, inflight}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
+// measures, routes, inflight, abort: ends its reads}; iss-00693 D-02: measures "contentKey|W" → the unrouted size, routes "contentKey|wraps" →
 // a routed result, inflight "contentKey|wraps" → the routing asked for and not back yet
 const R = new Map();
 const MEASURES_MAX = 128; // unrouted sizes kept per repository (the oldest go first)
@@ -137,7 +140,7 @@ const isPhone = () => (A.root?.clientWidth || innerWidth) <= PHONE;
 const seenWidth = () => Math.max(1, (A.el?.view.clientWidth || innerWidth) - 16);
 const seenHeight = () => Math.max(1, (A.el?.view.clientHeight || innerHeight) - 16);
 const items = () => A.ctx?.repositories || [];
-const unfolded = (key) => isOpen(key, items().length);
+const listKey = () => items().map((it) => `${it.repository}>${it.parent ?? ""}`).join(",");
 // The Scope one repository's graph is narrowed to: ?at=<repository>&focus=<Scope>, or null.
 function focusOf(key) {
   const params = A.ctx?.route?.params;
@@ -145,10 +148,13 @@ function focusOf(key) {
 }
 // The laid-out graphs outlive the screen: coming back to the same structure lays out nothing again.
 const LAID = new Map(); // repository -> {structure, measures, routes, marks, heads}
-function keepLayouts() {
-  for (const [key, { structure, measures, routes, marks, heads }] of R) {
-    if (structure) LAID.set(key, { structure, measures, routes, marks, heads });
-  }
+let left = null; // the visit before, {list, view: its camera and drawing {s, tx, ty, moved, jumped, shown}}
+// A repository leaves the screen: its reads end and its layouts are kept.
+function letGo(key) {
+  const { abort, structure, measures, routes, marks, heads } = R.get(key);
+  abort.abort(new Error("left"));
+  if (structure) LAID.set(key, { structure, measures, routes, marks, heads });
+  R.delete(key);
 }
 const count = (key, what) => {
   const c = (stats.repos[key] ||= { layouts: 0, loads: 0, reuses: 0 });
@@ -554,7 +560,10 @@ export function cmdAudit() {
 
 function mount(root) {
   A.range = shared.value;
-  A.abort = new AbortController();
+  A.ordered = setTimeout(() => {
+    A.ordered = 0;
+    if (items().some(({ repository }) => R.get(repository)?.held)) draw();
+  }, ORDER_MS);
   root.innerHTML =
     `<section class="gx" data-screen="allgraph" aria-label="構造">` +
     `<div class="gx-view" tabindex="0" aria-label="構造。ドラッグ・2本指・矢印キーで移動、ホイール・ピンチ・+ と - で拡大・縮小、0 で配置を変えずに全体"><div class="gx-world"></div><p class="gx-none" hidden></p></div>` +
@@ -606,9 +615,8 @@ function mount(root) {
 }
 
 function dispose() {
-  A.abort?.abort(new Error("left"));
-  A.abort = null;
-  keepLayouts();
+  if (A.el && A.shown) left = { list: A.list, view: { s: A.s, tx: A.tx, ty: A.ty, moved: A.moved, jumped: A.jumped, shown: A.shown } };
+  for (const key of [...R.keys()]) letGo(key);
   cancelIntent({ bar: false }); // D-04 step 6, D-08: before the page is let go
   clearTimeout(resizeTimer);
   A.settling = false;
@@ -626,6 +634,8 @@ function dispose() {
   window.removeEventListener("resize", onResize);
   clearInterval(A.timer);
   A.timer = 0;
+  clearTimeout(A.ordered);
+  A.ordered = 0;
   A.ro?.disconnect();
   A.ro = null;
   if (A.rowsRaf) cancelAnimationFrame(A.rowsRaf);
@@ -650,6 +660,9 @@ function dispose() {
   A.el = null;
   A.ctx = null;
   A.moved = false;
+  A.jumped = false;
+  A.shown = null;
+  A.list = null;
   A.sel = null;
   A.detailOpen = false;
   A.path = null;
@@ -666,14 +679,11 @@ function dispose() {
   A.agentPanel = null;
   A.wtPanel = null;
   A.shape = null;
-  A.compShape = null;
   A.shapeRedo = 0;
   A.shapeInput = null;
-  R.clear();
-  A.cards.clear();
   A.at = null;
-  A.hold = false;
-  depths.clear(); // A new selection can change parents without changing the viewport width.
+  A.want = null;
+  depths.clear();
   Object.assign(stats, { layouts: 0, loads: 0, composes: 0, measures: 0, reuses: 0, repos: {} }); // the counts are of one visit of the screen
   if (window.specdockAllGraphStats === stats) delete window.specdockAllGraphStats;
   orcaWatch.stop();
@@ -691,7 +701,7 @@ function stopGesture(event) {
 function stateOf(key) {
   let r = R.get(key);
   if (!r) {
-    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null, measures: new Map(), routes: new Map(), inflight: new Map() };
+    r = { status: "loading", structure: null, failure: null, revision: null, ix: null, desc: null, eg: null, sig: null, marks: {}, heads: {}, rowsRedo: 0, warnings: [], html: null, measures: new Map(), routes: new Map(), inflight: new Map(), abort: new AbortController() };
     R.set(key, r);
   }
   return r;
@@ -704,21 +714,15 @@ async function load(key) {
   count(key, "loads");
   let fresh = false;
   try {
-    const read = await readStructure(key, A.abort?.signal);
+    const read = await readStructure(key, r.abort.signal);
     if (!A.el || R.get(key) !== r) return;
     const scopes = Array.isArray(read?.scopes) ? read.scopes : [];
     const laid = LAID.get(key);
     const structure = laid?.structure.source === read ? laid.structure : { ...read, scopes, source: read };
-    r.structure = structure;
-    r.failure = null;
-    r.revision = structure?.revision ?? null;
-    r.ix = index(scopes);
-    r.desc = D.descendants(r.ix);
-    r.warnings = overviewWarnings(structure, null);
-    r.status = !scopes.length && structure?.snapshot?.status !== "ok" ? "failed" : "ok";
-    if (useWorker(r)) r.eg = r.html = null;
-    forget(r); // D-02: a new structure uses none of the old sizes and routings
+    if (r.structure === structure && !r.failure) return; // the kept drawing is still the latest
+    take(r, structure);
     if (laid?.structure === structure) Object.assign(r, { measures: laid.measures, routes: laid.routes, marks: laid.marks, heads: laid.heads });
+    if (r.eg) preview(key); // a graph on the screen is never taken away: the new one is drawn before its lines are ready
     dropPending(); // D-04 step 6: a press waiting for routings of the old structure draws nothing
     fresh = true;
   } catch (error) {
@@ -736,7 +740,42 @@ async function load(key) {
   queue();
 }
 
-// Lay out the repositories one at a time, handing the page back to the browser between them (R-08).
+function take(r, structure) {
+  r.structure = structure;
+  r.failure = null;
+  r.revision = structure.revision ?? null;
+  r.ix = index(structure.scopes);
+  r.desc = D.descendants(r.ix);
+  r.warnings = overviewWarnings(structure, null);
+  r.status = !structure.scopes.length && structure.snapshot?.status !== "ok" ? "failed" : "ok";
+  forget(r); // D-02: a new structure uses none of the old sizes and routings
+}
+
+// A repository drawn before in this page is drawn at once as it was; load() then asks whether it changed.
+function recall(key) {
+  const { structure, ...laid } = LAID.get(key) ?? {};
+  if (!structure || structure.source !== structureOf(key)) return;
+  const r = stateOf(key);
+  take(r, structure);
+  Object.assign(r, laid);
+  if (r.status !== "ok" || !structure.scopes.length) return;
+  if (r.routes.has(routeKey(key))) layoutRepo(key);
+  else preview(key);
+}
+
+// The graph with its boxes in their places and no lines yet.
+function preview(key) {
+  const r = R.get(key);
+  if (r.status !== "ok" || !r.structure.scopes.length) {
+    r.eg = r.html = null;
+    return;
+  }
+  const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, graphWidthOf(key)), {});
+  r.eg = { layout: L, G: graphInput(L), routes: [], widen: [], iters: 0, unmapped: 0, ms: 0 };
+  r.html = null;
+}
+
+// Yield to the browser between batches of layouts (R-08).
 function queue() {
   if (A.queued) return;
   A.queued = true;
@@ -748,22 +787,31 @@ function stepLayout() {
   const missing = items().map((it) => it.repository).filter(needsLayout);
   // Measure wrapped titles and agent rows before spending a routing pass on
   // geometry that checkRows would immediately discard. Keep the preview busy.
+  // Batch short layouts to avoid rewriting the entire world once per repository.
+  const t0 = performance.now();
+  const late = () => performance.now() - t0 > STEP_MS;
+  let previews = 0;
   for (const key of missing) {
     const r = R.get(key);
     const opts = r.eg?.layout.opts;
     if (!useWorker(r) || (opts?.range === A.range && opts.focus === focusOf(key))) continue;
-    // A finished routing (the screen came back, or a frame was folded in between) is drawn at once.
+    // A finished routing (the screen came back) is drawn at once.
     if (r.routes.size && r.routes.has(routeKey(key))) continue;
-    const L = layout(r.structure.scopes, r.structure.cleanup, routeOptions(key, r, graphWidthOf(key)), {});
-    r.eg = { layout: L, G: graphInput(L), routes: [], widen: [], iters: 0, unmapped: 0, ms: 0 };
-    r.html = null;
+    preview(key);
+    previews++;
+    if (late()) break;
+  }
+  if (previews) {
     draw();
     queue();
     return;
   }
-  const key = missing.find((k) => !waitingForRoute(k));
-  if (missing.length && !key) return; // all outstanding jobs wake the queue on completion
-  if (key) layoutRepo(key);
+  const ready = missing.filter((k) => !waitingForRoute(k));
+  if (missing.length && !ready.length) return; // all outstanding jobs wake the queue on completion
+  for (const key of ready) {
+    layoutRepo(key);
+    if (late()) break;
+  }
   draw();
   if (items().some((it) => needsLayout(it.repository))) {
     queue();
@@ -857,7 +905,7 @@ function waitingForRoute(key) {
 
 function needsLayout(key) {
   const r = R.get(key);
-  return !!r && unfolded(key) && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);
+  return !!r && r.status === "ok" && r.structure.scopes.length > 0 && r.sig !== sigOf(key);
 }
 
 // The width a repository's graph folds at: the one "整えて収める" chose, else the one its depth leaves (D-03).
@@ -895,7 +943,10 @@ function layoutRepo(key) {
 let depths = new Map();
 const depthOf = (key) => depths.get(key) ?? 0;
 function updateDepths() {
-  depths = new Map([...compose(items(), {}, { range: "all", width: A.width }).frames].map(([k, f]) => [k, f.depth]));
+  const { frames, order } = compose(items(), {}, { range: "all", width: A.width });
+  depths = new Map([...frames].map(([k, f]) => [k, f.depth]));
+  const byKey = new Map(items().map((it) => [it.repository, it]));
+  A.flow = order.map((key) => byKey.get(key));
 }
 
 async function tick() {
@@ -903,13 +954,17 @@ async function tick() {
   await Promise.all(
     items().map(async ({ repository: key }) => {
       const r = R.get(key);
-      if (!r || r.status === "loading" || !unfolded(key)) return;
+      if (!r || r.status === "loading" || r.checking) return;
+      r.checking = true;
+      const { signal } = r.abort;
       try {
-        const { revision } = await api.revision(key);
+        const { revision } = await limited(() => api.revision(key, signal), signal);
         if (!A.el || R.get(key) !== r) return;
         if (revision !== r.revision) await load(key);
       } catch {
         // keep the last answer; the next tick tries again
+      } finally {
+        r.checking = false;
       }
     }),
   );
@@ -949,23 +1004,32 @@ function render(root, ctx) {
   A.el.empty.hidden = true;
   A.el.view.hidden = false;
   A.el.bar.hidden = false;
+  const list = listKey();
+  const relisted = list !== A.list;
+  if (relisted) {
+    const keys = new Set(items().map((it) => it.repository));
+    for (const key of [...R.keys()]) if (!keys.has(key)) letGo(key);
+    if (A.cleanup && !keys.has(A.cleanup.repo)) A.cleanup = false;
+    if (A.list !== null && keys.size === 1) A.moved = A.jumped = false; // "only this one" starts at its first view
+    A.list = list;
+  }
   const width = seenWidth();
-  if (width !== A.width || !depths.size) {
+  if (width !== A.width || relisted) {
     A.width = width;
     updateDepths();
   }
   A.height = seenHeight();
+  const at = ctx.route?.params.get("at") ?? null;
+  if (at !== A.at) A.at = A.want = at;
   for (const { repository: key } of items()) {
-    if (unfolded(key)) {
-      if (!R.has(key)) load(key);
-    } else if (!cardOf(key) && !A.cards.has(key)) {
-      A.cards.add(key);
-      readCard(key, A.abort.signal).then(() => {
-        if (!A.el) return;
-        paintHead(key);
-        renderBar();
-      }, () => {}); // the counts on its folded line
-    }
+    if (R.has(key)) continue;
+    recall(key);
+    load(key);
+  }
+  if (left) {
+    // the tab comes back to where the reader was
+    if ((left.list === list || items().length > 1) && [...R.values()].some((r) => r.eg)) Object.assign(A, left.view);
+    left = null;
   }
   if (!A.timer) A.timer = setInterval(tick, REFRESH_MS);
   for (const it of items()) if (needsLayout(it.repository)) queue();
@@ -989,20 +1053,25 @@ function notices() {
   return splitNotices(
     items().map((it) => {
       const r = R.get(it.repository);
-      return { ...it, failed: r?.status === "failed", warnings: !r || r.status === "loading" || !unfolded(it.repository) ? null : r.warnings };
+      return { ...it, failed: r?.status === "failed", warnings: !r || r.status === "loading" ? null : r.warnings };
     }),
   );
 }
 
 function sizes(own) {
   const out = {};
-  for (const it of items()) {
-    if (!unfolded(it.repository)) {
-      out[it.repository] = { status: "folded" };
+  let waiting = false; // an earlier repository has nothing to draw yet
+  for (const it of A.flow) {
+    const r = R.get(it.repository);
+    // a repository waiting for its first layout is still loading
+    if (!r || r.status === "loading" || (r.status === "ok" && r.structure.scopes.length && !r.eg)) {
+      waiting = true;
       continue;
     }
-    const r = R.get(it.repository);
-    if (!r || r.status === "loading") continue;
+    // Before the reader moves the view the first graphs appear in the list's order, so none pushes another away.
+    r.held = r.held !== false && waiting && !!A.ordered && !A.moved;
+    if (r.held) continue;
+    if (waiting) A.jumped = true;
     const kept = own.get(it.repository) || [];
     const warns = kept.length;
     const alerts = kept.filter((w) => w.level !== "info").length;
@@ -1012,8 +1081,6 @@ function sizes(own) {
     }
     const L = r.eg?.layout;
     const shown = L ? L.nodes.length + L.groups.length : 0;
-    // a repository waiting for its first layout is still loading
-    if (r.structure.scopes.length && !L) continue;
     out[it.repository] = { status: "ok", w: L ? L.width : 0, h: L ? L.height : 0, shown, scopes: r.structure.scopes.length, warns, alerts };
   }
   return out;
@@ -1021,48 +1088,30 @@ function sizes(own) {
 
 function headHtml(it) {
   const key = esc(it.repository);
-  const open = unfolded(it.repository);
   const name = esc(shortNames(items()).get(it.repository));
   const r = R.get(it.repository);
   const lanes = r?.structure ? D.hlCounts(r.structure.scopes, Object.fromEntries(D.HL.map(([k]) => [k, 0]))) : cardOf(it.repository)?.marks;
   const count = (st, label, n) => `<span data-st="${st}" title="${label}">${stateIcon(st, false)}${n}</span>`;
   const focus = focusOf(it.repository);
   return (
-    `<header class="ax-head"><button type="button" class="ax-fold" data-fold="${key}" aria-expanded="${open}" title="${key}">${ic(open ? "chevronDown" : "chevronRight")}<span class="ax-name">${name}</span></button>` +
+    `<header class="ax-head"><span class="ax-name" title="${key}">${name}</span>` +
     (lanes ? `<span class="ax-counts">${count("doing", "作業中", lanes.doing)}${count("ready", "着手できる", lanes.ready)}</span>` : "") +
     (focus ? `<button type="button" class="ax-only" data-unfocus="${key}">${esc(focus)} だけ表示中・戻す</button>`
       : items().length > 1 ? `<button type="button" class="ax-only" data-only="${key}" aria-label="${name}だけ表示">これだけ表示</button>` : "") +
     `</header>`
   );
 }
-function paintHead(key) {
-  const head = A.el.world.querySelector(`.ax-repo[data-repo="${CSS.escape(key)}"] > .ax-head`);
-  const it = items().find((item) => item.repository === key);
-  if (head && it) head.outerHTML = headHtml(it);
-}
-
-// Fold or unfold one repository. Unfolding reads it when it was not read in this visit.
-function toggleFold(key) {
-  setOpen(key, !unfolded(key));
-  if (!unfolded(key) && A.sel?.repo === key) select(null);
-  cancelIntent({ bar: false });
-  render(A.root, A.ctx);
-  A.el.world.querySelector(`[data-fold="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-}
-
 // ?at=<repository>: once its frame has its contents, its top left corner comes to the top left of the view.
 function bringAt() {
-  const key = A.ctx.route?.params.get("at");
-  if (!key || (A.at === key && !A.hold)) return;
-  const frame = A.comp.frames.get(key);
+  const key = A.want;
+  const frame = key && A.comp.frames.get(key);
   if (!frame || frame.body.kind === "loading") return;
-  A.at = key;
+  A.want = null;
   if (items().length < 2) return;
   const v = A.el.view;
   markMoved();
   const s = isPhone() ? 0.74 : Math.min(1, (v.clientWidth - 16) / Math.max(1, frame.x2 - frame.x1));
   setCamera({ s, tx: 8 - frame.x1 * s, ty: barBottom() + 8 - frame.y1 * s });
-  A.hold = true;
 }
 
 function warnHtml(warnings) {
@@ -1331,21 +1380,15 @@ function draw() {
   const byKey = new Map(items().map((it) => [it.repository, it]));
   const N = notices();
   const sz = sizes(N.own);
-  const prev = A.comp;
-  const prevShape = A.compShape;
   A.sizes = sz;
   A.plain = compose(items(), sz, { range: A.range, width: A.width, plan: A.plan });
   const S = A.shape;
   A.comp = S ? compose(items(), sz, { range: A.range, width: A.width, bands: S.bands, keep: S.keep, other: S.other, plan: A.plan }) : A.plain;
-  A.compShape = S?.key ?? null;
   stats.composes++;
-  // iss-00617 R-05: a new shape of the bands moves the frames; after the reader moved the graph, the top-most frame
-  // with a graph in view stays where it is on the screen
-  if (prev && A.moved && prevShape !== A.compShape) {
-    const d = anchorShift(prev, A.comp, viewRect());
-    A.tx -= d.dx * A.s;
-    A.ty -= d.dy * A.s;
-  }
+  const centres = scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout);
+  const anchored = A.shown && (A.moved || (A.jumped && A.shown.centres.size > 0));
+  if (anchored) keepPlace(A.shown, { comp: A.comp, centres });
+  A.shown = { comp: A.comp, centres };
   A.cmdKey = null; // the world's HTML is new: the layers are drawn again
   const C = A.comp;
   const w = A.el.world;
@@ -1366,16 +1409,16 @@ function draw() {
   renderBar();
   renderSum(N.summary);
   renderLegend();
-  if (!A.moved && C.order.length) {
+  if (C.order.length && (A.want || (!A.moved && !anchored))) {
     whenStyled(() => {
-      if (A.el && !A.moved) {
+      if (!A.el) return;
+      if (!A.moved && A.comp === C) {
         initialView();
         applyT();
-        bringAt();
       }
+      bringAt();
     });
   }
-  if (A.hold) bringAt();
   applyT();
   paint();
   renderPanel();
@@ -1451,6 +1494,7 @@ function paint() {
 }
 
 async function select(repo, id, open = false) {
+  if (repo && id) markMoved(); // a late graph must not move the Scope just picked
   if (id && A.sel?.repo === repo && A.sel.id === id) {
     if (!A.detailOpen) {
       A.detailOpen = true;
@@ -1518,8 +1562,7 @@ function renderBar() {
   const n = Object.fromEntries(D.HL.map(([key]) => [key, 0]));
   for (const key of A.comp?.order || []) {
     const r = R.get(key);
-    if (r?.structure && unfolded(key)) D.hlCounts(r.structure.scopes, n);
-    else if (!unfolded(key)) for (const [state] of D.HL) n[state] += cardOf(key)?.marks[state] ?? 0;
+    if (r?.structure) D.hlCounts(r.structure.scopes, n);
   }
   A.el.next.innerHTML = D.chipsHtml(n, (key) => !A.sel && A.hl === key);
   // iss-00683 D-07: arranging and fitting, and fitting as it is composed (the 0 key), as the structure graph's;
@@ -1617,8 +1660,6 @@ function onClick(event) {
     pressBandAgent(inPanel.dataset.wtAgent); // iss-00668 D-07: an agent of the worktree's panel opens its chat
     return;
   }
-  const fold = t.closest("[data-fold]");
-  if (fold) return toggleFold(fold.dataset.fold);
   const only = t.closest("[data-only]");
   if (only) return A.ctx.only(only.dataset.only);
   const wide = t.closest("[data-unfocus]");
@@ -1642,6 +1683,7 @@ function onClick(event) {
     } else if (a === "range") {
       shared.set(act.dataset.range);
       A.range = shared.value;
+      A.jumped = false;
       render(A.root, A.ctx);
     }
     return;
@@ -1766,6 +1808,7 @@ function relayout() {
     return;
   }
   if (seenWidth() === A.width) return;
+  if (!A.moved) A.jumped = false; // the first view again, for the new room
   render(A.root, A.ctx);
 }
 
@@ -1862,7 +1905,7 @@ function barBottom() {
 
 const worldSize = () => ({ width: Math.max(1, A.comp?.width || 1), height: Math.max(1, A.comp?.height || 1) });
 
-// The world's rectangle seen in the graph area below the bar (iss-00617 D-03, anchorShift).
+// The world's rectangle seen in the graph area below the bar (iss-00617 D-03, keepPlace).
 function viewRect() {
   return viewRectOf(A);
 }
@@ -1872,20 +1915,13 @@ function viewRectOf({ s, tx, ty }) {
 }
 
 // The first view (iss-00629 D-03): on a PC the world fits the graph area's width from its left (no part past it), read
-// down by panning; on a phone the structure graph's 74% from the left. Every draw places it again with the world of
-// that moment until the reader moves the graph (A.moved), so a world that grows after loading still fits.
+// down by panning; on a phone the structure graph's 74% from the left. Recompute the width as graphs arrive, until
+// the reader takes control. When an earlier graph is late, keepPlace also compensates for the change in height.
+const initialScale = () => isPhone() ? 0.74 : Math.min(1, seenWidth() / worldSize().width);
 function initialView() {
-  const v = A.el.view;
-  const L = worldSize();
-  const top = barBottom() + 8;
-  if (isPhone()) {
-    A.s = 0.74;
-    A.tx = 4;
-  } else {
-    A.s = Math.min(1, (v.clientWidth - 16) / L.width); // fit the width: no part of the world past the view
-    A.tx = 8;
-  }
-  A.ty = top;
+  A.s = initialScale();
+  A.tx = isPhone() ? 4 : 8;
+  A.ty = barBottom() + 8;
 }
 
 const fitScale = (max = 1) => {
@@ -1917,7 +1953,7 @@ function markMoved() {
   A.anim?.finish(); // F-01: a pan starts from the end of the moving
   A.moved = true;
   if (A.plan) A.plan.moved = true;
-  A.hold = false;
+  A.want = null;
 }
 
 // "配置を変えずに収める" (the 0 key): the frames as they are, at most at 100%.
@@ -2054,11 +2090,11 @@ function bindView() {
 // --- "整えて収める" (iss-00683 D-03 to D-05, D-07) ---------------------------------------------------------------
 
 // The context a plan belongs to: the range, and the listed repositories with their parents.
-const planCtx = () => `${A.range}|${A.ctx?.route?.params.get("focus") ?? ""}|${items().map((r) => `${r.repository}>${r.parent ?? ""}>${unfolded(r.repository)}`).join(",")}`;
+const planCtx = () => `${A.range}|${A.ctx?.route?.params.get("focus") ?? ""}|${listKey()}`;
 
 // A listed repository is not read yet, is loading, or waits for its layout: "整えて収める" waits (R-07).
 function busy() {
-  return items().some(({ repository: key }) => unfolded(key) && (!R.has(key) || R.get(key).status === "loading" || needsLayout(key)));
+  return items().some(({ repository: key }) => !R.has(key) || R.get(key).status === "loading" || needsLayout(key));
 }
 
 // The room the whole world is fitted in, as fitCamera measures it.
@@ -2120,6 +2156,42 @@ function widthCamera(anchor) {
   const tx = w <= v.clientWidth - 16 ? (v.clientWidth - w) / 2 : 8;
   const ty = anchor ? A.ty + A.s * anchor.old.y - A.s * anchor.now.y : A.ty;
   return { s: A.s, tx, ty };
+}
+
+// A drawing changes the frames (a repository arrived, was read again, was added or taken away): what the reader looks at
+// stays at the same height, and after a pan or zoom at the same x and zoom too. Use the visible selection or the Scope near the
+// middle; without a common Scope in view, the top-most frame in view.
+function keepPlace(prev, next) {
+  const view = viewRect();
+  const at = (c) => c.x >= view.x1 && c.x <= view.x2 && c.y >= view.y1 && c.y <= view.y2;
+  const seen = new Map([...prev.centres].filter(([, c]) => at(c)));
+  const meetsView = (f, v) => f.x1 < v.x2 && f.x2 > v.x1 && f.y1 < v.y2 && f.y2 > v.y1;
+  const shift = (x, y, nx, ny) => {
+    const s = A.moved ? A.s : initialScale();
+    A.tx = A.moved || isPhone() ? A.tx + (x - nx) * s : 8;
+    A.ty += y * A.s - ny * s;
+    A.s = s;
+  };
+  const scope = anchorOf(seen, next.centres);
+  if (scope) {
+    shift(scope.old.x, scope.old.y, scope.now.x, scope.now.y);
+    return;
+  }
+  let top = null; // the top-most frame in view (the innermost of a nest) that is still shown
+  for (const [key, f] of prev.comp.frames) {
+    if (!next.comp.frames.has(key) || !meetsView(f, view)) continue;
+    if (!top || Math.max(f.y1, view.y1) <= Math.max(top.old.y1, view.y1)) top = { old: f, now: next.comp.frames.get(key) };
+  }
+  if (top) {
+    shift(top.old.x1, top.old.y1, top.now.x1, top.now.y1);
+    if (!meetsView(top.now, viewRect())) A.ty = barBottom() + 8 - top.now.y1 * A.s; // it became shorter than the place read
+  } else if (!A.moved || ![...next.comp.frames.values()].some((f) => meetsView(f, view))) {
+    if (!A.moved) initialView();
+    else {
+      A.tx = 8;
+      A.ty = barBottom() + 8;
+    }
+  }
 }
 
 // The box that had the keyboard focus, and giving it back to the box drawn again for the same Scope (D-04 step 5).
@@ -2398,6 +2470,7 @@ function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
   last.reused = stats.reuses - u0;
   A.moved = true;
   draw(); // R-07: the world is written once, after every repository's routing
+  Object.assign(A, from); // the camera is chosen below from the old one
   refocus(focused);
   const done = (camera) => {
     setCamera(camera);
@@ -2416,6 +2489,7 @@ function drawArranged({ plan, keys, view, keep, resize, t0, last }) {
       if (r.eg) r.sig = sigOf(key);
     }
     draw();
+    Object.assign(A, from);
     refocus(focused);
     last.kept = true;
     done(cameraAfter(keep, anchorOf(oldCentres, scopeCentres(A.comp, (key) => R.get(key)?.eg?.layout))));
@@ -2486,6 +2560,7 @@ function rewrap({ resize = false } = {}) {
   for (const { repository: key } of items()) layoutRepo(key);
   A.moved = true;
   draw();
+  Object.assign(A, from); // the camera is chosen below from the old one
   refocus(focused);
   const layouts = stats.layouts - l0;
   const rect = (f) => [f.x1, f.y1, f.x2, f.y2].join(",");

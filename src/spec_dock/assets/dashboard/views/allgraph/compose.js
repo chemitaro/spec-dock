@@ -57,11 +57,11 @@ function parents(repos) {
 }
 
 // What the contents are (D-03's table): the kind and its height, one for every (range, status, shown, scopes).
-function bodyOf(size, range) {
+// A frame still loading is as wide as its contents may become, so frames read later do not move it across.
+function bodyOf(size, range, limit) {
   const next = range === "next";
   if (size.status === "failed") return { kind: "failed", w: 0, h: 0 };
-  if (size.status === "folded") return { kind: "folded", w: 0, h: 0 }; // its heading only
-  if (size.status !== "ok") return { kind: "loading", w: 0, h: REPO.line };
+  if (size.status !== "ok") return { kind: "loading", w: limit, h: REPO.line };
   if ((size.shown || 0) > 0) return { kind: "graph", w: size.w || 0, h: size.h || 0 };
   const kind = (size.scopes || 0) > 0 ? "quiet" : "empty";
   return { kind, w: 0, h: next ? 0 : REPO.line };
@@ -141,7 +141,7 @@ export function worldBox(top, other) {
 /**
  * The repository frames.
  * @param repos   the list API's repositories in its order: [{repository, parent, …}]
- * @param sizes   key → {status: "loading"|"failed"|"folded"|"ok", w, h, shown, scopes, warns, alerts} (a Map or an object;
+ * @param sizes   key → {status: "loading"|"failed"|"ok", w, h, shown, scopes, warns, alerts} (a Map or an object;
  *                a missing key is loading)
  * @param options {range, width: the graph area's width at 100%, bands: key → the band's height (px, missing is 0) or
  *                {h, w} (iss-00617: w widens the frame to it), keep: the keys shown whatever the range (a frame kept for
@@ -178,10 +178,10 @@ export function compose(repos, sizes = {}, options = {}) {
     const visible =
       range !== "next" || size.status !== "ok" || (size.shown || 0) > 0 || alerts > 0 || shown.length > 0 || keep.has(key);
     if (!visible) return null;
-    const body = { key: "@", ...bodyOf(size, range) };
     const warnH = (size.warns || 0) * REPO.warn;
     const band = bands[key];
     const limit = plan?.limits?.[key] ?? bodyWidth(width, depth);
+    const body = { key: "@", ...bodyOf(size, range, plan ? 0 : limit) };
     // The graph and the children share a shelf. The graph, if present, is its first item.
     const graph = body.kind === "graph";
     const shelf = packContainer(key, graph ? [body, ...shown] : shown, limit);
@@ -213,29 +213,4 @@ export function compose(repos, sizes = {}, options = {}) {
   tops.forEach((b, i) => place(b, REPO.margin + top.at[i].x, REPO.margin + otherH + top.at[i].y));
   if (!other) return { frames, order, width: worldW, height, other: null, rows };
   return { frames, order, width: worldW, height, rows, other };
-}
-
-/**
- * The move that keeps the reader's place when the frames are composed again with another band (iss-00617 D-03, R-05):
- * of prev's frames with a graph whose body meets `view` (the world's rectangle on the screen), the one whose visible top
- * max(body.y, view.y1) is the least (prev's order on a tie); the difference of its body's origin in next.
- * The page moves the world back by it: tx -= dx·s, ty -= dy·s.
- * @returns {dx, dy}, {0, 0} without such a frame or when next has not got it
- */
-export function anchorShift(prev, next, view) {
-  const none = { dx: 0, dy: 0 };
-  if (!prev?.frames || !next?.frames || !view) return none;
-  let best = null;
-  for (const key of prev.order || []) {
-    const f = prev.frames.get(key);
-    const b = f?.body;
-    if (!b || b.kind !== "graph") continue;
-    const meets = b.x < view.x2 && b.x + b.w > view.x1 && b.y < view.y2 && b.y + b.h > view.y1;
-    if (!meets) continue;
-    const top = Math.max(b.y, view.y1);
-    if (!best || top < best.top) best = { key, top, b };
-  }
-  const n = best && next.frames.get(best.key)?.body;
-  if (!n) return none;
-  return { dx: n.x - best.b.x, dy: n.y - best.b.y };
 }

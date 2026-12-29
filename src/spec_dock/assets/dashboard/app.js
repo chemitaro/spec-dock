@@ -199,11 +199,8 @@ function render({ headerOnly = false } = {}) {
     if (all) all.onclick = () => state.choose(true);
     return;
   }
-  const tree = JSON.stringify(state.repositories.map(({ repository, parent }) => [repository, parent]));
-  const reset = state.route.view === "allgraph" && state.tree !== tree;
-  state.tree = tree;
-  if (state.view !== module || reset) {
-    if (state.view && state.view !== module) range.leave(); // "all" ends with its screen
+  if (state.view !== module) {
+    if (state.view) range.leave(); // "all" ends with its screen
     state.view?.dispose?.();
     root.replaceChildren();
     root.dataset.view = module.id;

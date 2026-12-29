@@ -1,7 +1,7 @@
 .main[data-view="gantt"] { display:flex; flex-direction:column; min-height:0; font-size:12px; background:var(--ds-bg-2); }
 .gt-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:6px 10px; color:var(--ds-muted); }
 .gt-tools > button { padding:4px 8px; font:inherit; color:var(--ds-text); background:var(--ds-surface); border:1px solid var(--ds-border); border-radius:6px; cursor:pointer; }
-.gx.gt-scroll { position:relative; inset:auto; overflow:auto; min-height:0; flex:1; isolation:isolate; container:gantt / inline-size; }
+.gx.gt-scroll { overflow-anchor:none; position:relative; inset:auto; overflow:auto; min-height:0; flex:1; isolation:isolate; container:gantt / inline-size; }
 .gt-all { --label:min(max(216px,var(--preferred,min(440px,49cqw))),100cqw - 48px); width:max-content; min-width:100%; }
 .gt-world { position:relative; width:calc(var(--label) + var(--track)); min-width:100%;
   background:radial-gradient(color-mix(in srgb,var(--ds-border-2) 28%,transparent) 1px,transparent 1.2px) 0 0/22px 22px; }
@@ -21,6 +21,12 @@
 .gt-nums b[data-st] { color:var(--st); }
 .gt-state,.gt-repo-head .gt-orca { min-width:0; margin:0; color:var(--ds-warn); font-size:11px; }
 .gt-repo-head [data-only] { flex:none; margin-left:auto; color:var(--ds-accent); font-size:11px; }
+.gt-issues { flex:none; font-size:11px; font-variant-numeric:tabular-nums; }
+.gt-issues:empty { display:none; }
+.gt-total { position:absolute; top:4px; height:16px; box-sizing:border-box; border:1px solid var(--ds-border-2); border-radius:4px; }
+.gt-total .gt-area { top:0; left:0; }
+.gt-total-note { position:absolute; top:0; padding:0 6px; line-height:25px; color:var(--ds-muted); font-size:11px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.gt-total-note[role="alert"] { color:var(--ds-danger); }
 .gt-none { position:sticky; left:0; box-sizing:border-box; width:max-content; max-width:100cqw; margin:0; padding:6px 12px 8px 24px; color:var(--ds-muted); white-space:normal; }
 .gt-none[role="alert"] { color:var(--ds-danger); }
 .gt-world .gt-places { position:sticky; left:0; display:flex; align-items:center; gap:5px; height:24px; padding:0 8px; color:var(--ds-muted); font-size:11.5px; }
