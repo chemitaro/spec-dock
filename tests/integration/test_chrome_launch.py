@@ -89,7 +89,7 @@ def test_node_launch(
     assert args[0] == str(fake)
     assert home == str(account)
     assert Path(profile).parent == root and not Path(profile).exists()
-    assert REQUIRED <= set(args)
+    assert set(args) >= REQUIRED
     if route == "repositories":
         assert {"--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1"} <= set(args)
     else:
@@ -112,7 +112,7 @@ def test_playwright_launch(account: Path, tmp_path: Path, monkeypatch: pytest.Mo
         assert options["env"]["HOME"] == str(account)
         assert options["env"]["XDG_CONFIG_HOME"] == str(isolated / ".config")
         assert "SSH_AUTH_SOCK" not in options["env"]
-        assert REQUIRED <= set(options["args"])
+        assert set(options["args"]) >= REQUIRED
         raise RuntimeError("scenario failed")
     app.new_browser_cdp_session.return_value.send.assert_called_once_with("Browser.close")
     assert os.environ["HOME"] == str(isolated)
