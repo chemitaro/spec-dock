@@ -13,6 +13,8 @@ from spec_dock.runtime.infra.pr_catalog import Catalog, InvalidDocuments
 from spec_dock.runtime.infra.pr_gate import READ_ERRORS, read_pulls, read_structure
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from spec_dock.runtime.domain.canonical_structure import StructureSnapshot
     from spec_dock.runtime.domain.pr_gate import Pull
     from spec_dock.runtime.infra.github_structure import GithubStructureClient
@@ -38,7 +40,7 @@ class Batch:
     structure: StructureSnapshot | None = None
 
 
-def evaluate_batch(client: GithubStructureClient) -> Batch:
+def evaluate_batch(client: GithubStructureClient, *, on_read: Callable[[Observation], None] | None = None) -> Batch:
     previous = None
     results: dict[int, Verdict] = {}
     for attempt in range(4):
@@ -55,6 +57,8 @@ def evaluate_batch(client: GithubStructureClient) -> Batch:
                 },
                 False,
             )
+        if on_read:
+            on_read(current)
         links = assess(current.pulls, client.repository.slug, current.default)
         consistent = all(link.consistent and not link.ambiguous for link in links.values())
         stable = consistent and current == previous
