@@ -46,3 +46,9 @@ Python 3.11.10、`UV_PYTHON=3.11 UV_PROJECT_ENVIRONMENT=.venv-py311`。実機操
 | iss-00736 | requirement.cue | `b13170ccf45a33d0800d1fbeb22a46ca71a7f17b3895ef80db293eea7a2fe918` |
 | iss-00736 | design.cue | `7f8aa572ab1ca450522b0ac182bf30e4d290000ef42ae6025c35b784b51b8805` |
 | iss-00736 | plan.cue | `0bc803484e93a562673ce11add5d7346d82b33f0f302af1ea382790d72c97ff0` |
+
+## 2026-12-29 公開と実機確認
+
+- #887 のマージ先 596387091227fdbb98b99a6ec4d7251b279cf9ed で再利用定義を確認。実行部 396a0d96edd7680b35244b0d4108f83175eb6a32 の Release から再取得した gate.zip の SHA-256 は 10e06ccd0cffdda9b7b9c10c4dc402ff0a86a344778b2a57390a20b86018f290。Provider CI 52536223633 は 6993 件合格、27 件スキップ。
+- 非公開の手動確認先 chemitaro/spec-dock-manual-test-20260212-161415 の main で workflow_dispatch を3回実行。PR #7 は例外ラベル付き、init-00006 の HEAD 1812d830287fa49276a544f8c5c80895c4d922c4 を固定。#6 の依存先 #5 の開・完了・再開の順で 52544701405、52544822839、52544941453。各巡回は成功、spec-dock/pr-gate は各回 pending の後 failure、success、failure。全 target_url が実行 URL と一致。PR API の mergeStateStatus は UNSTABLE、CLEAN、UNSTABLE、mergeable は全回 MERGEABLE。強制的なマージ禁止は確認していない。
+- #5 の spec-dock:in-progress は完了で消え、再開後も戻らず、種別は維持。#5、#6、PR #7 を閉じ、枝と手動呼出定義を保持。利用先への導入、自動イベントでの起動、保護設定の変更はしていない。
