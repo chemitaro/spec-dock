@@ -85,6 +85,7 @@ def test_a_cue_scope_is_drawn_reading_only_the_servers_design_system(env: Env) -
     page = response.body.decode()
     assert '<link rel="stylesheet" href="/ds/ds.css">' in page and '<script src="/ds/ds.js"></script>' in page
     assert '<meta name="ds-vendor-base" content="/vendor/">' in page
+    assert '<meta name="ds-source-format" content="v1">' in page
     assert "<title>iss-00002 A CUE &lt;b&gt;Issue&lt;/b&gt;</title>" in page
     assert not re.search(r"(src|href)=\"https?:", page)  # nothing from the internet (R-01)
     assert "書き出しを作る" in page  # the step of plan.cue, drawn from the CUE files
@@ -122,6 +123,7 @@ def test_markdown_documents_and_adrs_are_wrapped_in_the_thin_page(env: Env) -> N
         _sandboxed(response)
         page = response.body.decode()
         assert '<script src="/ds/ds.js"></script>' in page and '<meta name="ds-vendor-base" content="/vendor/">' in page
+        assert '<meta name="ds-source-format" content="v1">' in page
         assert page.count("</script>") == 2  # the source block and ds.js: the document cannot close it (F-02)
     details = env.details("iss-00003")
     assert details["adrs"] == [

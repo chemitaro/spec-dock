@@ -5,8 +5,8 @@ assurance, requirements, failures, design, plan, other fields) and links every n
 puts the Markdown into the same thin HTML as an explanation (I-4), which `ds.js` draws in the browser.
 
 Escaping: text fields (`#Text`) are Markdown and stay Markdown. Every other value is shown as text: backslash
-escapes in Markdown, entity escapes inside the raw HTML headings. Nothing may end the `<script>` that holds
-the Markdown: `</script` becomes `<\\/script` (ds.js turns it back) and `<!--` becomes `<!\\--`.
+escapes in Markdown, entity escapes inside the raw HTML headings. Only the HTML wrapper protects
+the Markdown for a script element, using the format the target renderer will decode.
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ import html
 import json
 import re
 from typing import TYPE_CHECKING, Final
+
+from spec_dock.runtime.domain.explanation_shape import DESIGN_SYSTEM_JS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -428,11 +430,13 @@ def spec_markdown(
         blocks += _others(evaluation)
     else:
         blocks.append("評価が通らないので、本文は描いていません。上の誤りを直してから、もう一度描いてください。")
-    return script_safe("\n".join(front) + "\n\n" + "\n\n".join(blocks) + "\n")
+    return "\n".join(front) + "\n\n" + "\n\n".join(blocks) + "\n"
 
 
-def script_safe(markdown: str) -> str:
-    """`</script` never appears; `<!--` is broken only when a `<script` open tag could follow it (double escape)."""
+def script_safe(markdown: str, *, legacy: bool = False) -> str:
+    """Match document-design's encodeSource, or preserve the previous renderer's escaping."""
+    if not legacy:
+        return re.sub(r"<(\\*)(?=/script|!--)", r"<\1\\", markdown, flags=re.IGNORECASE | re.ASCII)
     safe = _SCRIPT_END.sub(r"<\\/\1", markdown)
     if "<!--" in safe and _SCRIPT_OPEN.search(safe):
         safe = safe.replace("<!--", "<!\\--")
@@ -455,6 +459,7 @@ class EmbeddedDesignSystem:
     css: str
     scripts: tuple[bytes, ...]
     notices: str
+    legacy_source: bool = False
 
 
 def wrap_page(
@@ -464,6 +469,7 @@ def wrap_page(
     design_system_base: str,
     vendor_base: str | None,
     embedded: EmbeddedDesignSystem | None = None,
+    legacy_source: bool = False,
 ) -> str:
     """The thin explanation shape of contract K5 around `markdown`, made script-safe here (`script_safe`).
 
@@ -479,6 +485,13 @@ def wrap_page(
         '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
         '<meta name="color-scheme" content="light dark">',
     ]
+    # The standalone manuscript checker recognizes the thin pair by its exact relative links.
+    if embedded is not None:
+        legacy_source = embedded.legacy_source
+    elif _join(design_system_base, "ds.js") == DESIGN_SYSTEM_JS:
+        legacy_source = True
+    if not legacy_source:
+        head.append('<meta name="ds-source-format" content="v1">')
     if vendor_base is not None:
         head.append(f'<meta name="ds-vendor-base" content="{attribute(vendor_base)}">')
     if embedded is not None:
@@ -491,7 +504,7 @@ def wrap_page(
             else [f'<link rel="stylesheet" href="{attribute(_join(design_system_base, "ds.css"))}">']
         ),
         '<script type="text/markdown" id="ds-source">',
-        script_safe(markdown).rstrip("\n"),
+        script_safe(markdown, legacy=legacy_source).rstrip("\n"),
         "</script>",
         *(
             [f'<script src="data:text/javascript;base64,{_base64(script)}"></script>' for script in embedded.scripts]

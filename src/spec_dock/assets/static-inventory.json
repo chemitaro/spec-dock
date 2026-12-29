@@ -101,10 +101,12 @@
     {
       "path": "spec-dock/design-system/code-block.js",
       "source": "spec_dock/design-system/code-block.js",
-      "sha256": "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",
+      "sha256": "685a5894f0f7ec95908522bda65e30d0c0ee935d07cff7c76bc75c7003b08ea6",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d"
+      ]
     },
     {
       "path": "spec-dock/design-system/ds.css",
@@ -119,11 +121,12 @@
     {
       "path": "spec-dock/design-system/ds.js",
       "source": "spec_dock/design-system/ds.js",
-      "sha256": "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b",
+      "sha256": "f1cb059340c56867546fd6935c932dd14f98ee39ba3205f89c5d0006482321d9",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
-        "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f"
+        "62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f",
+        "1597eff4314b940c9bac031a02c00f28b11dd6a3b8c581f069722eecdca0dc4b"
       ]
     },
     {
@@ -216,11 +219,12 @@
     {
       "path": "spec-dock/docs/authoring/explanation.md",
       "source": "spec_dock/docs/authoring/explanation.md",
-      "sha256": "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679",
+      "sha256": "3486f28fcb1de066cfc4a69c0b1fa253edbc9b504b49d733baf6747d1b95fb36",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
-        "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2"
+        "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2",
+        "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679"
       ]
     },
     {

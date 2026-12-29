@@ -54,6 +54,7 @@ CUE_GUIDE_0_7_0_SHA256 = "9111026224270819dac9fbfa76425f720cae48f409dfc0d2264352
 # The bytes of cue.md as iss-00487 shipped it (155d144d8); iss-00489 rewrote it again.
 CUE_GUIDE_ISS487_SHA256 = "a4593015a9dc78bff46204436f02ba0ecc49cf3e13de5d9b33cd28e958451d28"
 EXPLANATION_GUIDE_FIRST_SHA256 = "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2"
+EXPLANATION_GUIDE_1_1_1_SHA256 = "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679"
 CUE_MODULES = (canonical_scope_create, scope_check, canonical_scope_check, scope_render, cue_tool)
 
 
@@ -194,13 +195,15 @@ def test_the_explanation_guide_distinguishes_the_manuscript_and_shape_checks() -
     guide = _read(EXPLANATION_GUIDE)
     assert "案内のコメント" in guide and "2つとも消します" in guide
     checks = _section(guide, "## 検査")
-    assert "1回ずつ" in checks and "v1.1.1" in checks
-    assert "pkg='github:chemitaro/document-design#53bd2e406f7ef425d24885220c82b28685818c2c'" in checks
+    assert "1回ずつ" in checks and "v1.2.0" in checks
+    assert "pkg='github:chemitaro/document-design#b6f65956243699567544c2afa69fa801d23f62e9'" in checks
     assert checks.count('npx --offline "$pkg" check explanation.html') == 1
     assert "spec-dock scope check <ID>" in checks and "spec-dock work finish" in checks
     assert "形の検査のためだけに `scope check` を先に行う必要はありません" in checks
     browser = _section(guide, "## ブラウザーでの確かめ")
     assert "共通の部品を変えたときと、新しい拡張を加えたときだけ" in browser
+    libraries = _section(guide, "## 図とコード")
+    assert "ページと同じ配信元" in libraries and "CDN からは読みません" in libraries
 
 
 @pytest.mark.parametrize("name", ["overview.md", "issue-plan.md", "scope-layering.md"])
@@ -292,7 +295,7 @@ def test_the_inventory_ships_the_new_guides_and_accepts_the_previous_bytes() -> 
         known_old = (
             [CUE_GUIDE_ISS487_SHA256, CUE_GUIDE_FIRST_SHA256, CUE_GUIDE_0_4_2_SHA256, CUE_GUIDE_0_7_0_SHA256]
             if name == "cue.md"
-            else [EXPLANATION_GUIDE_FIRST_SHA256]
+            else [EXPLANATION_GUIDE_FIRST_SHA256, EXPLANATION_GUIDE_1_1_1_SHA256]
         )
         assert entry["sha256"] == hashlib.sha256(data).hexdigest() and entry["known_old_sha256"] == known_old
         assert entry["sha256"] not in known_old
