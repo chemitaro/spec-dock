@@ -14,12 +14,14 @@ package spec
 // すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
+	"S-01": {title: "合成試験を先に追加し、終了処理と文書を更新する", realizes: ["R-01"], status: "todo"}
 	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
 }
 
 // テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
 // standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
+	"T-01": {title: "終了理由、選択解除、再試行を確認する", verifies: ["R-01"]}
 	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
 }
 

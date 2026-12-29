@@ -25,6 +25,7 @@ assurance: {
 // 観測できる要件。番号（R-01、R-02、…）をキーにする。
 // title は必須。acceptance（観測できる受け入れの条件）は standard 以上で必須。
 requirements: {
+	"R-01": {title: "着手を解除して計画しない理由で閉じる", text: "既定の完了、証拠と依存の検査を維持する。", acceptance: ["dry-run は無変更", "JSONで理由が分かる", "同じ理由で再試行できる"]}
 	// "R-01": {
 	// 	title: "利用者が〜できる"
 	// 	text:  "詳しい説明"

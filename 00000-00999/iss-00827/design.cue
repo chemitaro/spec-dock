@@ -11,6 +11,7 @@ package spec
 // title と satisfies（満たす要件・失敗の条件の番号）が必須。
 // standard 以上では、すべての要件に、それを満たす設計が要る。
 design: {
+	"D-01": {title: "work finish に --reason を追加", text: "scope close と語彙を揃え、保存と選択解除を再利用する。保存前後とも異なる終了理由は拒否する。", satisfies: ["R-01"]}
 	// "D-01": {
 	// 	title:     "〜の部品"
 	// 	text:      "責務と interface"
