@@ -850,6 +850,7 @@ _VERSION_HELP = {
     ),
     "canonical check": (
         "Check the specified commit with the intended wheel. A known-old version alone warns (exit 0)."
+        " STATIC_ASSET_UPDATE_AVAILABLE warns for the intact design system shipped before both notices."
         " STATIC_ASSET_INVALID fails (exit 7). Inspect failures before rollout."
     ),
 }
@@ -1143,7 +1144,7 @@ def _help_spec(leaf: str) -> HelpSpec:
         target = "One commit of this checkout (--commit, default HEAD); the working tree and index are not read."
         reads = "The commit's tree listing, its workspace declaration, spec-dock/.gitignore, version file and static file blobs, and the installed package inventory."
         does_not = "Does not read the working tree, catalog, state directory, network or GitHub, and writes nothing."
-        json_data = "commit, revision, valid, failures (code, message, details.path, details.next_step), entry_count, package_version, version_file; a version difference is a warning."
+        json_data = "commit, revision, valid, failures (code, message, details.path, details.next_step), entry_count, package_version, version_file; warnings include version differences and the intact pre-notice design system."
         confirmation = "No final confirmation is required for this read-only leaf."
     elif leaf == "work pause":
         target = "An explicit Scope ID, e.g. spec-dock work pause iss-3 --yes."
