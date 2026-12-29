@@ -1323,3 +1323,57 @@ def test_summary(world: WriteWorld, clock: Clock) -> None:
     assert summary("show", parent["id"])["closed"]
     assert len(summary("list")["summaries"]) == 2
     assert todo(world, "check")[0] == 0
+
+
+def test_todo_reask_cli(world: WriteWorld, clock: Clock) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    repo = GithubRepository("example", "repo")
+    first = added(world, "--title", "方法", "--body", "選んでください", *OPTIONS)
+    task = first["todo"]["id"]
+    assert save_answer(world.catalog, repo, task, "初案", first["revision"], recheck=lambda: True).exit_code == 0
+    collected = todo(world, "collect", task)[1]["data"]["result"]
+    receipt = collected["derived"]["collection_id"]
+    question = "もう一度選べますか？"
+    flags = ("--expect-collection", receipt, "--question", question)
+    args = ("reask", task, *flags)
+    before = saved_state(world)
+    code, plan = todo(world, *args, "--dry-run")
+    assert code == 0 and plan["status"] == "planned", plan
+    assert plan["data"]["result"]["derived"]["answer_state"] == "reasked"
+    assert "未保存" in plan["data"]["result"]["next_step"]
+    assert "notification" not in plan["data"]["result"]
+    for bad in [
+        (task + ".1", *flags),
+        (first["ref"], *flags),
+        (task, "--expect-collection", receipt),
+        (task, "--question", question),
+        (task, "--question", " ", "--expect-collection", receipt),
+        (task, "--question", question, "--expect-collection", "x"),
+        (task, *flags, "--expect-revision", "x"),
+        (task, *flags, "--by", "agent"),
+        (task, *flags, "--by", "human"),
+        (task, *flags, "--role", "x"),
+        (task, *flags, "--all-repositories"),
+    ]:
+        assert todo(world, "reask", *bad)[0] == 2
+    stale = todo(world, *args, "--expect-revision", first["revision"])[1]
+    assert stale["error"]["code"] == "TODO_ANSWER_STALE"
+    assert before == saved_state(world)
+    code, saved = todo(world, *args, "--expect-revision", collected["revision"])
+    assert code == 0 and saved["status"] == "succeeded"
+    result = saved["data"]["result"]
+    assert result["todo"]["history"][:-1] == collected["todo"]["history"]
+    assert result["todo"]["history"][-1]["note"] == question
+    assert result["derived"]["collection_id"] is None and result["derived"]["answer_index"] is None
+    assert result["revision"] != collected["revision"]
+    assert todo(world, "show", task)[1]["data"]["result"]["revision"] == result["revision"]
+    assert question in text(world, "show", task)
+    assert "再回答待ち" in text(world, "list")
+    listing = todo(world, "list", "--status", "open")[1]["data"]["result"]
+    assert [row["derived"]["answer_state"] for row in listing["items"]] == ["reasked"]
+    after = saved_state(world)
+    for action in (args, ("collect", task), ("done", task, "--by", "agent", "--expect-collection", receipt)):
+        assert todo(world, *action)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert after == saved_state(world)

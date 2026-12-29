@@ -42,7 +42,7 @@ CHANGES = (
     | _paths("experiment", "create adopt remove request record")
     | _paths("worktree", "create bootstrap remove")
     | _paths("canonical", "link sync accept restore resume remove")
-    | _paths("todo", "add update done snooze cancel reopen collect")
+    | _paths("todo", "add update done snooze cancel reopen collect reask")
     | _paths("todo summary", "create edit")
 )
 DUAL = {"canonical sync", "dashboard summary", "dashboard hide", "dashboard show", "todo list", "todo show"}
@@ -65,13 +65,13 @@ UTILITIES = {"help", "completion"}
 
 
 def test_route_policy_covers_exactly_the_catalog() -> None:
-    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 91
+    assert len(LEAF_PATHS) == len(set(LEAF_PATHS)) == 92
     assert set(LEAF_PATHS) == READS | CHANGES | EARLY | INSTALL | UTILITIES
     assert CHANGES | (INSTALL - {"installation show"}) | {"canonical unregister"} == MUTATING_LEAF_PATHS
     assert set(routes.CANONICAL_HANDLERS) == READS | CHANGES
     assert set(routes.REPOSITORY_INDEPENDENT_HANDLERS) == EARLY
     assert (READS | CHANGES) & EARLY == DUAL
-    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (29, 45, 17, 6)
+    assert (len(READS), len(CHANGES), len(EARLY), len(DUAL)) == (29, 46, 17, 6)
     assert {
         **{("canonical", p): "read" for p in READS},
         **{("canonical", p): "change" for p in CHANGES},

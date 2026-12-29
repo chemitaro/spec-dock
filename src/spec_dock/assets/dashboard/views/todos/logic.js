@@ -25,6 +25,7 @@ export const ACTION_WORDS = {
   answered: "回答",
   answer_edited: "回答の訂正",
   answer_collected: "回答の回収",
+  reasked: "聞き直し",
   updated: "更新",
   done: "完了",
   snoozed: "延期",
@@ -46,13 +47,20 @@ export function groupOf(item) {
   if (view.effective_status === "snoozed") return "snoozed";
   let answer = view.answer_state;
   if (answer === undefined && !item.todo?.history?.some(
-    (entry) => ["answered", "answer_edited", "answer_collected"].includes(entry.action),
+    (entry) => ["answered", "answer_edited", "answer_collected", "reasked"].includes(entry.action),
   )) answer = "none";
   if (status === "answered" && view.effective_status === "answered" && answer === "pending") return "pending";
   if (!["open", "snoozed"].includes(status) || view.effective_status !== "open") return "unknown";
   if (answer === "collected") return "collected";
-  if (answer !== "none") return "unknown";
+  if (!["none", "reasked"].includes(answer)) return "unknown";
   return { "今日まで・仕事が止まっている": "today", 今週: "week" }[view.list_group] ?? "later";
+}
+
+// The question of the round that is still open: asked again after the last collection, until the next one or the close.
+export function askedAgain(todo) {
+  if (!["open", "answered"].includes(todo?.status)) return null;
+  const last = todo.history?.findLast((entry) => ["answer_collected", "reasked"].includes(entry.action));
+  return last?.action === "reasked" ? last : null;
 }
 
 // Items in their groups, keeping the server's order inside each group; empty groups are left out.

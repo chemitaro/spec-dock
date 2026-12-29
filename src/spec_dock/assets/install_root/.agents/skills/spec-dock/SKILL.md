@@ -95,7 +95,7 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 - 人が端末で入力する例は `spec-dock todo add --title "請求先の確認"` です。
 - 人の自動処理では `spec-dock todo add --title "請求先の確認" --by human --json` とします。
 - エージェントが本文を直す例は `spec-dock todo update ID --by agent --body-file request.md --json` です。
-- `todo list`・`todo show` と、agent として回収する `todo collect` に `--by` は付けません。Dashboard の回答と訂正は human として記録されます。
+- `todo list`・`todo show` と、agent として回収する `todo collect`、聞き直す `todo reask` に `--by` は付けません。Dashboard の回答と訂正は human として記録されます。
 
 - 登録しない：会話の中で答えが返るもの（Claude Code や Codex の複数の質問も同じ）。PR のマージ待ち（ダッシュボードの表示を使う。意図して登録するのは妨げない）。作業者から統括への問いは Orca で行う。統括が答えられず人に上げるときだけ、統括が `decide` で登録する。
 - 登録する：答えを待ったままターンを終えるとき、人しかできない操作をすぐにしてもらえないとき、数日かかる確かめ、期限のある行為。`spec-dock todo add --by agent --role <役割> --kind <種類>`（`decide`、`check`、`operate`、`act` から選ぶ。`todo` は人だけ）で、`--body`（背景と問い）、`--reply-to`（回答を知らせる担当の宛先）、`--effort`（所要時間）を書く。`decide` は選択肢と推奨を付ける。止める Scope があれば `--blocks <ID>` を付ける。登録してから、止まらない作業を続ける。
@@ -113,7 +113,7 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 ### 答えてもらう前に
 
 - 届く範囲：Dashboard の回答は、届いた経路で人（`human`）の答えとして保存します。本人の認証はありません。待ち受けが `127.0.0.1` だけか、`--tailscale` なら ACL などで本人の端末だけが届くことを先に確かめます。
-- 版：回答歴のある記録は旧版の CLI では読めません。初めて答えてもらう前に、全部の端末の CLI と Dashboard を対応する版にそろえ、常駐を起動し直します。各作業先の静的文書（`spec-dock/docs/`、`.agents/skills/`）は `spec-dock installation show` で別に照らします。
+- 版：回答歴のある記録は旧版の CLI では読めません。聞き直しの履歴も、対応する前の版では読めません。初めて答えてもらう前と初めて聞き直す前に、全部の端末の CLI と Dashboard を対応する版にそろえ、常駐を起動し直します。各作業先の静的文書（`spec-dock/docs/`、`.agents/skills/`）は `spec-dock installation show` で別に照らします。
 - 保存と公開：保存の成功は、このPCのカタログに書けたという意味です。GitHub には直接投稿しません。既存の canonical の同期で、訂正前の文も同じリポジトリの公開範囲に残り得ます。
 - 秘密：本文にも回答にも秘密の値を書きません。画面で伏せた値は、原文と照らします。
 
@@ -122,6 +122,8 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 - 答えるのは Dashboard の親の単独の詳細画面（`/r/<host>/<owner>/<name>/todos/<親 ID>`）だけです。種類（`decide` 以外も）と登録者（人もエージェントも）を問いません。旧形式の束（`checklist`）は親で答え、サブタスクの画面からは親の詳細へ案内します。
 - 自由文で答えます。選択肢の札は入力の補助です。Enter は改行で、送るのはボタンを押したときだけです。
 - 担当が回収する前は、最新の答えを訂正できます。回収の後は追記になり、前の答えは履歴に残ります。
+- 担当が聞き直すと「あなたの番」に戻り、一覧と詳細の上に今回の問いが出ます。回答欄は空で、選択肢も選ばれていません。もう一度選ぶか、文で答えて送ってください。前と同じ答えも送れます。
+- 書いている途中で聞き直しが入ると、送信は止まります。「履歴と照合して編集を再開」を押すと、下書きは写しとして残り、新しい回答欄には入りません。
 - 埋め込み（`?embed=1` や枠の中）の画面は見るだけで、親の詳細を別のタブで開いて答えます。
 - 送った応答が見えないときは再送せず、画面を読み直して履歴を確かめます。
 
@@ -133,8 +135,23 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 2. 対象の照合：登録済みの作業先では `items` の `repository` と `ref` を確かめ、`spec-dock todo show REF --json` と、対象のチェックアウトの `spec-dock todo show ID --json` を突き合わせます。登録簿にない作業先では `REF` を使わず、対象のリポジトリとチェックアウトを確認し、個別一覧の親 ID・題名・回答履歴を同じ場所の `spec-dock todo show ID --json` と照合します。
 3. 回収：回収待ちなら、`show` の `data.result.revision` で `spec-dock todo collect ID --expect-revision HEX --json` を実行します。回収は親 ID だけで、`REF` とサブタスクでは回収できません。成功した `data.result` の `todo.history[derived.answer_index].note`（受け取った原文）と `derived.collection_id`（回収 ID）を組で保持します。版を省くと処理したときの最新版を受け取ります。`--dry-run` の予定や一覧の値を回収 ID に使いません。回収すると親は `open` に戻ります。
 4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
-5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。
+5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。もう一度答えてもらうときは、下の「聞き直す」を使います。
 6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
+
+### 聞き直す
+
+回収した答えだけでは進められないときは、同じタスクで短い問いを1つ付けて聞き直します。使えるのは、回収済みで未完了の親だけです。
+
+```sh
+spec-dock todo reask t-7k3m --expect-collection UUID \
+  --question "費用の上限が変わりました。案 a のままでよいですか" --json
+```
+
+- 対象のチェックアウトで、親 ID を1件ずつ指定します。`REF` とサブタスクは指定できません。`UUID` は `todo show` の最新の `derived.collection_id` です。`--expect-revision HEX` で読んだ版も指定でき、`--dry-run` で保存せずに確かめられます。
+- 問いは1行、1〜200文字です。空白だけの問いは使えません。書いた文字のまま表示します。本文、選択肢、推奨は変わらないので、変わった条件は問いに書きます。秘密の値は書きません。
+- 成功すると未回答（`derived.answer_state` は `reasked`）に戻ります。前の答え、回収、問いは履歴に残ります。前の回収 ID では閉じられません。
+- 新しい答えは、いつもの手順で回収します。閉じるときは、新しい回収 ID を使います。新しい答えを回収するまで、聞き直しを重ねることも、延期も、取り消しを含めて閉じることもできません。
+- 回収 ID か版が古ければ `TODO_ANSWER_STALE`、聞き直せない状態なら `TODO_ANSWER_STATE`、入力の誤りは `TODO_INVALID` です。応答を確認できなければ、再送せずに `todo show` で今回の回収以降の履歴を確かめます。`reasked` があれば今回の問いは保存済みです。
 
 ### 判断の依頼の例（decide）
 

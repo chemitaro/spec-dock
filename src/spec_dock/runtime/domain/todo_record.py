@@ -28,13 +28,14 @@ EFFORT_PATTERN: Final = re.compile(r"[1-9][0-9]*(?:m|h|d)")
 OPTION_KEY_PATTERN: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 TIMESTAMP_PATTERN: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TITLE_MAX: Final = 200
+QUESTION_MAX: Final = 200
 ID_ATTEMPTS: Final = 20
 KINDS: Final = ("decide", "check", "operate", "act", "todo", "checklist")
 STATUSES: Final = ("open", "answered", "snoozed", "done", "cancelled")
 CLOSED: Final = frozenset({"done", "cancelled"})
 SUBTASK_STATUSES: Final = ("open", "done", "cancelled")
 COLLECTION_ID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
-ANSWER_ACTIONS: Final = ("answered", "answer_edited", "answer_collected")
+ANSWER_ACTIONS: Final = ("answered", "answer_edited", "answer_collected", "reasked")
 ACTIONS: Final = (
     *ANSWER_ACTIONS,
     "added",
@@ -367,13 +368,25 @@ def valid_answer(value: object) -> bool:
     return True
 
 
+def valid_question(value: object) -> bool:
+    return isinstance(value, str) and valid_answer(value) and len(value) <= QUESTION_MAX and value.splitlines() == [value]
+
+
+_NEXT_ANSWER_EVENTS: Final = {
+    "none": ("answered",),
+    "pending": ("answer_edited", "answer_collected"),
+    "collected": ("answered", "reasked"),
+    "reasked": ("answered",),
+}
+
+
 def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> dict[str, object]:
     """Replay only answer events, preserving the position in the full history."""
     history = record.get("history")
     index = None
     receipt = None
     seen: set[str] = set()
-    pending = False
+    state = "none"
     for position, event in enumerate(history if isinstance(history, list) else []):
         if not isinstance(event, dict) or event.get("action") not in ANSWER_ACTIONS:
             continue
@@ -381,10 +394,10 @@ def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> 
         collecting = action == "answer_collected"
         if check is not None:
             path = f"history.{position}"
-            if pending == (action == "answered"):
+            if action not in _NEXT_ANSWER_EVENTS[state]:
                 check.add(f"{path}.action", "unexpected answer event")
             for key, expected in (
-                ("by", "agent" if collecting else "human"),
+                ("by", "agent" if collecting or action == "reasked" else "human"),
                 ("role", None),
                 ("target", None),
                 ("fields", []),
@@ -400,22 +413,31 @@ def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> 
                 else:
                     seen.add(value)
             else:
-                if not valid_answer(event.get("note")):
+                if action == "reasked" and not valid_question(event.get("note")):
+                    check.add(f"{path}.note", f"must be one nonblank line up to {QUESTION_MAX} characters")
+                elif action != "reasked" and not valid_answer(event.get("note")):
                     check.add(f"{path}.note", "must be nonblank UTF-8 text without NUL")
                 if "collection_id" in event:
                     check.add(f"{path}.collection_id", "only for collection")
-        pending = not collecting
         if collecting:
+            state = "collected"
             receipt = event.get("collection_id")
+        elif action == "reasked":
+            state = "reasked"
+            # Only the current round may supply a closing receipt or prefill an answer.
+            index = receipt = None
         else:
+            state = "pending"
             index = position
     if check is not None:
-        if pending != (record.get("status") == "answered"):
+        if (state == "pending") != (record.get("status") == "answered"):
             check.add("status", "must agree with answer history")
-        if index is not None and (record.get("snooze_until") is not None or record.get("status") == "snoozed"):
+        if state == "reasked" and record.get("status") != "open":
+            check.add("status", "must be open while awaiting another answer")
+        if state != "none" and (record.get("snooze_until") is not None or record.get("status") == "snoozed"):
             check.add("snooze_until", "cannot snooze after an answer")
     return {
-        "answer_state": "pending" if pending else "none" if index is None else "collected",
+        "answer_state": state,
         "answer_index": index,
         "collection_id": receipt,
     }
@@ -641,7 +663,7 @@ def transition(
 ) -> dict[str, object]:
     """The record after one change, checked with `validate`; the input is never changed.
 
-    `action` is answer, collect, done, cancel, snooze, reopen, update or subtask_add. `target` names a subtask
+    `action` is answer, collect, reask, done, cancel, snooze, reopen, update or subtask_add. `target` names a subtask
     (`t-xxxx.N`) for done, cancel, reopen and update; None means the task itself.
     """
     result = copy.deepcopy(dict(record))
@@ -661,16 +683,21 @@ def transition(
             next_step=f"spec-dock todo show {todo_id}",
         )
 
+    if action == "reask":
+        if by != "agent" or role is not None or child or expect_collection is None:
+            raise TodoError("TODO_INVALID", "reask requires an agent, a parent ID and --expect-collection", exit_code=2)
+        if not valid_question(note):
+            raise TodoError("TODO_INVALID", f"--question requires one nonblank line up to {QUESTION_MAX} characters", exit_code=2)
     if expect_collection is not None and (
         not COLLECTION_ID.fullmatch(expect_collection)
         or child
-        or action not in ("done", "cancel")
-        or state["answer_state"] == "none"
+        or action not in ("done", "cancel", "reask")
+        or (action != "reask" and state["answer_state"] == "none")
     ):
         raise TodoError(
             "TODO_INVALID", "--expect-collection requires a parent with answers and a lowercase UUIDv4", exit_code=2
         )
-    if action in ("answer", "collect"):
+    if action in ("answer", "collect", "reask"):
         if child:
             raise TodoError("TODO_INVALID", "only a parent can receive an answer", exit_code=2)
         if action == "answer":
@@ -682,6 +709,16 @@ def transition(
                 _history_entry("answer_edited" if pending else "answered", now=now, by="human", role=None, note=note)
             )
             result["status"] = "answered"
+        elif action == "reask":
+            if status != "open" or not collected:
+                raise blocked()
+            if expect_collection != state["collection_id"]:
+                raise TodoError(
+                    "TODO_ANSWER_STALE",
+                    "verify the latest collection before asking again",
+                    next_step=f"spec-dock todo show {todo_id}",
+                )
+            history.append(_history_entry("reasked", now=now, by="agent", role=None, note=note))
         else:
             if not pending:
                 raise blocked()
@@ -692,9 +729,12 @@ def transition(
         result.update(updated_at=now, resolution=None, snooze_until=None)
         require_valid(result)
         return result
-    if pending or (collected and action == "snooze"):
+    reasked = state["answer_state"] == "reasked"
+    if pending or (reasked and action in ("done", "cancel")):
         raise blocked()
-    if collected and not child and action == "update":
+    if (collected or reasked) and action == "snooze":
+        raise blocked()
+    if (collected or reasked) and not child and action == "update":
         for key in ("title", "body", "kind", "options", "recommendation"):
             if changes and key in changes and changes[key] != record.get(key):
                 raise blocked()

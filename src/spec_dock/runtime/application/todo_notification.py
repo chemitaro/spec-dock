@@ -19,9 +19,10 @@ def notify_if_configured(saved: dict[str, object], config: Path | None = None) -
         assert isinstance(task, dict) and isinstance(derived, dict)
         history = task["history"]
         action = history[-1]["action"]
-        # Collection leaves its receipt in the view. A subsequent "answered" starts a new round.
+        # A spontaneous append retains the receipt. An explicit reask retires it.
         event = {
             "added": "created",
+            "reasked": "created",
             "answered": "answer_appended" if derived["collection_id"] else "answered",
             "answer_edited": "answer_edited",
         }[action]

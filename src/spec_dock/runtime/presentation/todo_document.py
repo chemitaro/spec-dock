@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Final
 
 from spec_dock.runtime.domain.todo_model import LIST_GROUPS, derived, format_time, parse_time
+from spec_dock.runtime.domain.todo_record import ANSWER_ACTIONS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -62,6 +63,8 @@ def todo_view(
         result["next_step"] = (
             f"回収内容と反映先を照合し、残りの子を閉じてから spec-dock todo done {task} --by agent --expect-collection {view['collection_id']} --record <原文の参照先>"
         )
+    elif view["answer_state"] == "reasked":
+        result["next_step"] = "再回答を待ち、回答が届いたら新しい版を回収してください。"
     elif view["parent_closable"]:
         result["next_step"] = f"spec-dock todo done {task}"
     return result
@@ -147,6 +150,8 @@ def _marks(view: Mapping[str, object], record: Mapping[str, object]) -> str:
     marks = []
     if view.get("answer_state") == "pending":
         marks.append("回収待ち")
+    elif view.get("answer_state") == "reasked":
+        marks.append("再回答待ち")
     elif view.get("answer_state") == "collected":
         marks.append("回収済み")
     if view.get("overdue"):
@@ -258,11 +263,11 @@ def todo_text(command: str, result: Mapping[str, object]) -> list[str]:
     if subtasks:
         titles = "、".join(str(item.get("title")) for item in remaining)
         lines.append(f"残り {len(remaining)} 件：{titles}" if remaining else "残り 0 件")
-    if command in ("todo show", "todo collect"):
+    if command in ("todo show", "todo collect", "todo reask"):
         lines.append(f"revision={result.get('revision')}")
         for i, event in enumerate(_rows(record.get("history"))):
             action = event.get("action")
-            if action in ("answered", "answer_edited", "answer_collected"):
+            if action in ANSWER_ACTIONS:
                 value = event["collection_id"] if action == "answer_collected" else event["note"]
                 lines.append(f"[{i}] {event['at']} {event['by']} {action} {value}")
     if result.get("next_step"):

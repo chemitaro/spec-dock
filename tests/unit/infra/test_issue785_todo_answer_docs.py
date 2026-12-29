@@ -273,6 +273,15 @@ def test_skill_and_todo_md_share_the_whole_answer_guidance() -> None:
     skill_steps = procedure(SKILL.read_text(encoding="utf-8"))
     assert skill_steps == todo_steps.replace("上の使い方の", "上の「閉じる」の")
 
+    def reask(text: str) -> str:
+        return text.split("### 聞き直す", 1)[1].split("\n##", 1)[0].strip()
+
+    instructions = reask(TODO.read_text(encoding="utf-8"))
+    assert instructions == reask(SKILL.read_text(encoding="utf-8"))
+    for term in ("todo reask", "--expect-collection UUID", "--question", "--expect-revision HEX", "reasked", "--dry-run"):
+        assert term in instructions
+    assert reference_rows()["todo reask"][0] == "`ID --expect-collection UUID --question TEXT [--expect-revision HEX]`"
+
 
 def reference_rows() -> dict[str, tuple[str, str]]:
     rows: dict[str, tuple[str, str]] = {}

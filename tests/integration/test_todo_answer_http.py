@@ -953,3 +953,117 @@ def test_browser_notification(linked: tuple[WriteWorld, DashboardServer], monkey
     view = todo(world, "show", key)[1]["data"]["result"]
     assert todo(world, "collect", key, "--expect-revision", view["revision"])[0] == 0
     browser(server, "notify", [key, "collected", []])
+
+
+def test_reask_and_respond_again(linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.infra import orca_handoff
+
+    world, server = linked
+    handoff = Mock(return_value="accepted")
+    monkeypatch.setattr(orca_handoff, "send", handoff)
+    clock = Clock()
+    monkeypatch.setattr(todo_common, "utc_now", clock)
+    log = capture_events(world)
+    first = added(world, "--title", "方法", "--reply-to", "bot:Example Team", "--option", "a=初案", "--option", "b=別案")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    path = world.catalog / first["path"]
+    expected = []
+
+    def event(saved: dict[str, Any], name: str, index: int) -> None:
+        expected.append({
+            "schema": "specdock.todo-event/v1",
+            "event": name,
+            "repository": "github.com/example/repo",
+            "id": key,
+            "created_at": first["todo"]["created_at"],
+            "occurred_at": saved["todo"]["history"][index]["at"],
+            "history_index": index,
+            "revision": saved["revision"],
+        })
+        assert [json.loads(line) for line in log.read_text().splitlines()] == expected
+
+    event(first, "created", 0)
+    saved = answer(server.port, route, first["revision"])
+    event(saved, "answered", 1)
+    for index, question in ((3, "同じ方法を使いますか？"), (7, "次回はどうしますか？")):
+        clock.advance(minutes=1)
+        collected = todo(world, "collect", key, "--expect-revision", saved["revision"])[1]["data"]["result"]
+        receipt = collected["derived"]["collection_id"]
+        args = ("reask", key, "--expect-collection", receipt, "--question", question)
+        before = path.read_bytes()
+        assert todo(world, *args, "--dry-run")[1]["status"] == "planned"
+        assert todo(world, *args, "--expect-revision", saved["revision"])[0] == 3
+        assert path.read_bytes() == before
+        code, result = todo(world, *args)
+        assert code == 0
+        asked = result["data"]["result"]
+        assert asked["notification"] == {"status": "command_accepted"}
+        assert detail(server, route)["derived"]["answer_state"] == "reasked"
+        assert asked["todo"]["history"][index]["note"] == question
+        assert todo(world, *args)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+        assert todo(world, "update", key, "--note", "補足")[0] == 0
+        current = detail(server, route)
+        for old in (first, saved, collected, asked):
+            body = json.dumps({"text": "古い画面", "revision": old["revision"]}).encode()
+            assert post(server.port, route, body)[0] == 409
+        event(asked, "created", index)
+        saved = answer(server.port, route, current["revision"])
+        assert saved["todo"]["history"][:-1] == current["todo"]["history"]
+        assert saved["todo"]["history"][-1]["note"] == "secret-answer"
+        assert saved["derived"]["answer_index"] == index + 2
+        event(saved, "answered", index + 2)
+    handoff.assert_not_called()
+
+
+@pytest.mark.parametrize("fault", ["conflict", "race", "partial", "notification"])
+def test_reask_failure_never_retries_or_loses_the_old_history(
+    linked: tuple[WriteWorld, DashboardServer], monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from spec_dock.runtime.infra.file_publication import FilePublicationIncomplete
+    from spec_dock.runtime.infra.todo_store import TodoStore
+
+    world, server = linked
+    first = added(world, "--title", "確認")
+    key = first["todo"]["id"]
+    route = ROUTE.replace("t-0001", key)
+    saved = answer(server.port, route, first["revision"])
+    collected = todo(world, "collect", key, "--expect-revision", saved["revision"])[1]["data"]["result"]
+    path = world.catalog / first["path"]
+    before = path.read_bytes()
+    log = world.tmp_path / "attempts"
+    install_command(world, f'import sys\nwith open({str(log)!r}, "a") as out: print(sys.stdin.read(), file=out)\nsys.exit(1)\n')
+    original = TodoStore.write_replace
+
+    def interrupt(store: TodoStore, target: Path, record: dict[str, object], expected: Any) -> None:
+        if fault == "race":
+            target.write_bytes(before + b" ")
+        original(store, target, record, expected)
+        raise FilePublicationIncomplete("test", confirmed=True)
+
+    if fault in ("partial", "race"):
+        monkeypatch.setattr(TodoStore, "write_replace", interrupt)
+    if fault == "conflict":
+        path.with_name(key + ".conflict-other.json").write_bytes(before)
+    args = ("reask", key, "--question", "続けますか？", "--expect-collection", collected["derived"]["collection_id"])
+    code, result = todo(world, *args)
+    if fault in ("conflict", "race"):
+        assert code == 3 and result["status"] == "failed"
+        if fault == "conflict":
+            assert result["error"]["code"] == "TODO_CONFLICT_COPY"
+        assert path.read_bytes() == before + (b" " if fault == "race" else b"")
+    else:
+        if fault == "partial":
+            assert code == 6 and result["status"] == "partial"
+        else:
+            assert code == 0 and result["status"] == "succeeded"
+            assert result["data"]["result"]["notification"] == {"status": "command_failed"}
+            assert "TODO_NOTIFICATION_FAILED" in {warning["code"] for warning in result["warnings"]}
+        assert todo(world, *args)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+        current = json.loads(path.read_bytes())["history"]
+        assert current[:-1] == collected["todo"]["history"] and current[-1]["action"] == "reasked"
+    if fault == "notification":
+        [event] = log.read_text().splitlines()
+        assert json.loads(event)["history_index"] == 3
+    else:
+        assert not log.exists()

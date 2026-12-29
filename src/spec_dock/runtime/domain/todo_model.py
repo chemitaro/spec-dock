@@ -128,8 +128,9 @@ def derived(record: Mapping[str, object], now: datetime, open_scopes: set[str] |
     overdue = status == "open" and due is not None and due < now
     subtasks = record.get("subtasks") if isinstance(record.get("subtasks"), list) else []
     remaining = open_subtasks(record)
+    answer = answer_info(record)
     return {
-        **answer_info(record),
+        **answer,
         "display_group": {"decide": "決める", "check": "確認"}.get(str(record.get("kind")), "作業"),
         "legacy_checklist": record.get("kind") == "checklist",
         "list_group": list_group(record, now, open_scopes),
@@ -137,7 +138,10 @@ def derived(record: Mapping[str, object], now: datetime, open_scopes: set[str] |
         "overdue": overdue,
         "due_soon": status == "open" and not overdue and due is not None and due - now <= DUE_SOON,
         "blocking": is_blocking(record),
-        "parent_closable": status != "answered" and bool(subtasks) and not remaining and not _closed(record),
+        "parent_closable": answer["answer_state"] not in ("pending", "reasked")
+        and bool(subtasks)
+        and not remaining
+        and not _closed(record),
         "open_subtasks": [{"id": item.get("id"), "title": item.get("title")} for item in remaining],
         "subtask_counts": {"open": len(remaining), "total": len(subtasks)},  # type: ignore[arg-type]
     }

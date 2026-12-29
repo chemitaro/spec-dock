@@ -137,6 +137,7 @@ def _arguments(root: Path, tmp_path: Path) -> dict[str, list[str]]:
         "todo cancel": ["t-0000", "--reason", "x", "--by", "human"],
         "todo reopen": ["t-0000", "--by", "human"],
         "todo collect": ["t-0000"],
+        "todo reask": ["t-0000", "--expect-collection", "abcdef01-0000-4000-8000-000000000001", "--question", "確認"],
         "todo summary create": ["--title", "x", "--purpose", "y", "--by", "human"],
         "todo summary edit": ["s-0000", "--title", "x", "--by", "human"],
         "todo summary list": [],

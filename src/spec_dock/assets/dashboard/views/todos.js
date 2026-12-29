@@ -1,7 +1,7 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は選んだリポジトリの一覧、`/r/<repo>/todos/<ID>` は
 // 1件で、戻る先はいつも `/todos`。回答は親の詳細だけ。登録・完了・延期の口も、写せるコマンドも置かない
 // （epic-00427 R-04）。並び・状態・まとめはサーバー（`specdock.todo-list/v1`）を写す。
-import { answerEvent, answerHistory, answerNotice, answerNotification, answerTargetProblem, mountAnswer } from "./todos/answer.js";
+import { answerEvent, answerHistory, answerNotice, answerNotification, answerQuestion, answerTargetProblem, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
@@ -11,6 +11,7 @@ import {
   ACTION_WORDS,
   KIND_WORDS,
   STATUS_WORDS,
+  askedAgain,
   blocks as summaryBlocks,
   displayKind,
   dueWords,
@@ -249,13 +250,14 @@ function card(item, ctx, now) {
   const recommended = todo.options?.find((option) => option.key === todo.recommendation?.key);
   if (recommended) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
   if (titleOnly(todo)) meta.push("<span>本文なし（題だけ）</span>");
-  const actions = ["answered", "answer_edited", "answer_collected"];
-  const event = todo.history?.findLast((entry) => actions.includes(entry.action));
+  const event = todo.history?.findLast(answerEvent);
+  const again = derived.answer_state === "reasked" ? askedAgain(todo) : null;
   meta.push(`<span>${esc(stateOf(item))}</span>`);
   if (event) meta.push(`<span>${esc(ACTION_WORDS[event.action])} ${esc(localTime(event.at))} ${esc(event.by ?? "")}</span>`);
   return (
     `<a class="td-card" data-nav data-overdue="${derived.overdue ? 1 : 0}" data-status="${esc(derived.effective_status)}" data-id="${esc(todo.id)}" href="${esc(ctx.href(todoPath(item.repository, todo.id)))}">` +
     `<span class="td-card__r1">${kindBadge(item)}<span class="td-card__ttl">${esc(todo.title)}</span></span>` +
+    (again ? `<span class="td-card__again">${esc(again.note)}</span>` : "") +
     `<span class="td-card__meta">${meta.join("")}</span>${dueBadge(todo, derived, now)}` +
     `</a>`
   );
@@ -427,7 +429,7 @@ function oneView(ctx) {
     `<p class="td-cover__kicker">${kindBadge(view)}<span class="ds-docid">${esc(todo.id)}</span><span class="sd-muted">${esc(repoName(repo))}</span></p>` +
     `<h1 class="td-cover__title">${esc(todo.title)}</h1>` +
     `<div class="td-cover__tags"><span class="sd-badge" data-tone="${closed ? "" : "accent"}">${esc(state)}</span>${dueBadge(todo, derived)}${derived.blocking ? `<span class="sd-badge" data-tone="blocked">${ic("person")}Scope を止めている</span>` : ""}${derived.parent_closable ? `<span class="sd-badge" data-tone="ok">${ic("check")}サブタスクがすべて終わった</span>` : ""}</div>` +
-    `</header><div class="td-member"></div>` +
+    `</header><div class="td-member"></div>${answerQuestion(view)}` +
     `<div class="td-decision"><div class="td-reading">` +
     (titleOnly(todo) ? "<p>この問いには本文・選択肢・推奨がありません。</p>" : "") +
     (todo.body?.trim() ? `<h2 class="sd-sec">${ic("file")}本文</h2><div class="td-body"></div>` : "") +

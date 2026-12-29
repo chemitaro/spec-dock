@@ -1,7 +1,7 @@
 import { answer } from "../../core/api.js";
 import { esc } from "../../core/ui.js";
 import { todoPath } from "../../core/route.js";
-import { groupOf, humanGroups, localTime, notificationWords, targetProblemWords } from "./logic.js";
+import { askedAgain, groupOf, humanGroups, localTime, notificationWords, targetProblemWords } from "./logic.js";
 
 function validRevision(value) {
   return typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
@@ -19,12 +19,15 @@ function mode(doc, ctx) {
   if (group === "collected" && (last?.action !== "answer_collected" ||
       last.collection_id !== doc.derived.collection_id)) return null;
   if (doc.derived.answer_state === "none" && last) return null;
+  if (doc.derived.answer_state === "reasked" && last?.action !== "reasked") return null;
   if (group === "pending" && ["answered", "answer_edited"].includes(event?.action) &&
       typeof event.note === "string") return "訂正";
   if (group === "collected" && event && doc.derived.collection_id) return "追記";
   if (humanGroups.has(group)) return "回答";
   return null;
 }
+
+const timesAsked = (doc) => doc.todo.history.filter((entry) => entry.action === "reasked").length;
 
 function button(label, className) {
   const el = document.createElement("button");
@@ -156,7 +159,9 @@ export function mountAnswer(page, ctx, doc, hooks) {
     if (mode(latest, ctx)) {
       const resume = button("履歴と照合して編集を再開", "td-resume");
       resume.onclick = () => {
-        const collected = latest.derived.collection_id !== doc.derived.collection_id;
+        // A draft belongs to its round: a collection or a new question keeps it as a copy only.
+        const collected = latest.derived.collection_id !== doc.derived.collection_id ||
+          timesAsked(latest) !== timesAsked(doc);
         const draft = { text: input.value, choiceLine: choices[selected]?.line };
         const previous = collected && input.value ? [...copies, input.value] : copies;
         hooks.replace(latest, collected ? null : draft, null, previous);
@@ -220,7 +225,7 @@ export function mountAnswer(page, ctx, doc, hooks) {
       copies.push(value);
       const copy = document.createElement("div");
       copy.className = "td-copy";
-      copy.append("回収前の下書き（コピー用）", previous);
+      copy.append(askedAgain(doc.todo) ? "聞き直し前の下書き（コピー用）" : "回収前の下書き（コピー用）", previous);
       compare.before(copy);
       dirty = true;
     },
@@ -239,7 +244,7 @@ export function mountAnswer(page, ctx, doc, hooks) {
   };
 }
 
-const actions = new Set(["answered", "answer_edited", "answer_collected"]);
+const actions = new Set(["answered", "answer_edited", "answer_collected", "reasked"]);
 
 export function answerEvent(entry) {
   return actions.has(entry.action);
@@ -253,6 +258,7 @@ export function answerHistory(doc) {
     if (event.action === "answer_collected") {
       return `<li class="td-receipt">${who} が回収・ここまでを反映中</li>`;
     }
+    if (event.action === "reasked") return `<li>${who} が聞き直し<p>${esc(event.note)}</p></li>`;
     const old = events[index + 1]?.action === "answer_edited";
     const target = index === events.length - 1 && doc.derived?.answer_state === "pending";
     const badge = old ? "旧版" : target ? '<b class="td-target">回収の対象</b>' : "";
@@ -260,6 +266,14 @@ export function answerHistory(doc) {
     return `<li>${event.action === "answer_edited" ? "訂正" : "回答"} ${who} ${badge}<p>${old ? "<del>" + note + "</del>" : note}</p></li>`;
   });
   return `<section class="td-answers"><h2 class="sd-sec">回答の履歴</h2><ol>${items.join("")}</ol></section>`;
+}
+
+// The current question of a task asked again, above the body it follows.
+export function answerQuestion(doc) {
+  const event = askedAgain(doc.todo);
+  if (!event) return "";
+  const waiting = doc.derived?.answer_state === "reasked";
+  return `<section class="td-again"><b>${waiting ? "もう一度聞いています" : "今回の問い"}</b><p>${esc(event.note)}</p>${waiting ? "<small>選択肢を選び直すか、文で答えてください。前の回答は「回答の履歴」にあります。</small>" : ""}</section>`;
 }
 
 export function answerNotice(doc) {
