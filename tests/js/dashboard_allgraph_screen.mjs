@@ -8,7 +8,8 @@
 // step: {act, range?} | {hl} | {tap: selector} | {dbl: selector} | {click: selector} | {key: "Escape"} |
 //       {tick: n} (the 5-second refresh n times) | {set: {revisions?, docs?}} (the server's answers change) |
 //       {news: true} (orca-web's news) | {orca: {key: {id: [w]}}} (the reader's worktrees change, then news) |
-//       {remount: true} (leave the screen and open it again) | {release: true} (the held structure answers arrive)
+//       {remount: true} (leave the screen and open it again) | {release: true} (the held structure answers arrive) |
+//       {release: key} (one of them) | {list: [key]} (another choice of repositories) | {sleep: ms}
 // run.styled: the screen's CSS is in effect (.gx is position: absolute) and the animation frames run, as in a browser;
 // run.hold: the structure answers wait for a {release} step, so they arrive after the first draw (iss-00629 T-03).
 // Prints {runs: {name: [snapshot after the first render, after each step]}}.
@@ -21,15 +22,21 @@ const request = JSON.parse(readFileSync(requestPath, "utf8"));
 let run = null;
 const calls = [];
 let held = [];
+let checking = 0, peak = 0;
 const page = install({
   fetch: async (url, init = {}) => {
     calls.push(`${init.method || "GET"} ${url}`);
     const m = /^\/api\/v1\/r\/([^/]+\/[^/]+\/[^/]+)\/(structure|revision|scopes\/([^/?]+))/.exec(url);
     if (!m) return json({ error: { message: "not found" } }, 404);
     const [, key, op, id] = m;
-    if (op === "revision") return json({ revision: run.revisions?.[key] ?? run.docs[key]?.revision ?? null });
+    if (op === "revision") {
+      peak = Math.max(peak, ++checking);
+      await Promise.resolve();
+      checking--;
+      return json({ revision: run.revisions?.[key] ?? run.docs[key]?.revision ?? null });
+    }
     if (op === "structure") {
-      if (run.hold) await new Promise((resolve) => held.push(resolve));
+      if (run.hold) await new Promise((resolve) => held.push({ key, resolve }));
       const doc = run.docs[key];
       if (!doc || doc.status >= 400) return json({ error: { message: doc?.message ?? "not found" } }, doc?.status ?? 404);
       return json(doc);
@@ -80,6 +87,7 @@ function snap(root, orca) {
       warn: warn ? warn.elements.map((li) => ({ level: li.dataset.level, text: li.textContent, title: li.getAttribute("title") })) : [],
       body: body ? { style: body.getAttribute("style"), text: body.querySelector(".ax-line")?.textContent ?? null } : null,
       ids,
+      spots: Object.fromEntries((body ? body.querySelectorAll(".gx-box") : []).map((el) => [el.dataset.id, el.getAttribute("style")])),
       classes,
       marks: body ? body.querySelectorAll(".orca-mark").length : 0,
       edges: body?.querySelector(".gx-edges")?.getAttribute("class") ?? null,
@@ -91,6 +99,7 @@ function snap(root, orca) {
   const stats = globalThis.window.specdockAllGraphStats ?? null;
   return {
     repos,
+    peak,
     worldClass: world.className,
     transform: world.style.transform,
     size: [world.style.width, world.style.height],
@@ -162,9 +171,16 @@ async function step(root, s, ctx, orca) {
     allgraph.dispose();
     root.replaceChildren();
     allgraph.render(root, ctx);
+  } else if (s.list) {
+    ctx.repositories = run.repos.filter((repo) => s.list.includes(repo.repository));
+    allgraph.render(root, ctx);
+  } else if (s.sleep) await new Promise((resolve) => setTimeout(resolve, s.sleep));
+  else if (typeof s.release === "string") {
+    const i = held.findIndex((one) => one.key === s.release);
+    held.splice(i, 1)[0].resolve();
   } else if (s.release) {
     while (held.length) { // the reads after the first three start when those end
-      for (const resolve of held.splice(0)) resolve();
+      for (const { resolve } of held.splice(0)) resolve();
       await settle();
     }
   }
@@ -186,12 +202,13 @@ const out = {};
 for (const r of request.runs) {
   run = structuredClone(r);
   page.store.clear();
+  peak = 0;
   intervals.length = 0;
   calls.length = 0;
   held = [];
   globalThis.getComputedStyle = run.styled ? styledStyle : plainStyle;
   for (const [k, v] of Object.entries(run.saved || {})) page.store.set(k, v);
-  reset(run.repos, { folded: run.folded, value: run.range ?? savedRange(run) });
+  reset(run.range ?? savedRange(run));
   globalThis.innerWidth = run.width ?? 1440;
   // run.view {width, height, bar, sum}: the graph area's size and the bottom of the bar above it (px), for the fit;
   // sum: the bottom of the notices' summary under the chips (iss-00632, default: the bar's)

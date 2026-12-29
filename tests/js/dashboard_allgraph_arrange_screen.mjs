@@ -315,7 +315,7 @@ for (const r of request.runs || []) {
     delete globalThis.cancelIdleCallback;
   }
   page.store.clear();
-  reset(run.repos);
+  reset();
   globalThis.innerWidth = room.width;
   globalThis.document.activeElement = null;
   const root = new Element("main");

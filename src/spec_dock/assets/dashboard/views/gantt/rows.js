@@ -231,6 +231,24 @@ function area(n,axis,left,width) {
   return `<svg class="gt-area" aria-hidden="true" width="${width}" height="14">${paths.join("")}</svg>`;
 }
 
+// A folded repository: one bar over the columns of every Issue in the range, whatever rows are unfolded.
+export function issueTotal(chart) {
+  const issues = chart.nodes.filter(n => n.kind === "issue");
+  if (!issues.length) return { count: "", html: '<span class="gt-total-note">対象の Issue なし</span>' };
+  const distribution = new Map(), all = emptyCounts();
+  for (const n of issues) {
+    if (!distribution.has(n.col)) distribution.set(n.col,emptyCounts());
+    distribution.get(n.col)[states.indexOf(n.state)]++;
+    all[states.indexOf(n.state)]++;
+  }
+  const first = Math.min(...distribution.keys()), col = Math.max(...distribution.keys());
+  const span = chart.axis.interval(first,col), left = span.left+3, width = span.width-6;
+  const place = c => c > chart.max ? "未定" : `${c}列`, unknown = issues.filter(n => n.col > chart.max).length;
+  const text = `${issues.length}件${unknown ? `・未定${unknown}` : ""}`;
+  const label = `Issue ${text}、${first === col ? place(col) : `${place(first)}〜${place(col)}`}（${states.map((st,i) => all[i] ? STATES[st].label+all[i] : "").filter(Boolean).join("、")}）`;
+  return { count: `${issues.length}件`, html: `<div class="gt-total" role="img" aria-label="${esc(label)}" title="${esc(label)}" data-interval="${first}-${col}" style="${spanStyle({left,width})}">${area({distribution,first,col},chart.axis,left+1,width-2)}</div>` };
+}
+
 const short = n => n>999 ? "999+" : n;
 function rowHtml(row, chart, open) {
   if (row.heading) return `<h3 class="gt-heading">${row.heading}</h3>`;

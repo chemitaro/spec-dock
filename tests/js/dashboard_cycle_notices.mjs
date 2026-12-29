@@ -30,7 +30,7 @@ for (const range of ["all", "now", "next"]) {
   for (const embed of [false, true]) {
     const { repository } = cyclic;
     const repositories = [{ repository, parent: null }];
-    reset(repositories, { value: range });
+    reset(range);
     const root = new Element("main");
     const ctx = {
       data: null, repository: null, repositories, embed, orca: null, baseline: null,

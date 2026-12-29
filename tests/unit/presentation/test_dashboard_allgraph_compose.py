@@ -87,12 +87,9 @@ def run(
     tmp_path: Path,
     cases: dict[str, Any],
     body_width: list[list[int]] | None = None,
-    anchor: list[list[Any]] | None = None,
 ) -> dict[str, Any]:
     path = tmp_path / "request.json"
-    path.write_text(
-        json.dumps({"cases": cases, "bodyWidth": body_width or [], "anchor": anchor or []}), encoding="utf-8"
-    )
+    path.write_text(json.dumps({"cases": cases, "bodyWidth": body_width or []}), encoding="utf-8")
     result = subprocess.run(
         [_node(), str(HARNESS), str(ASSETS), str(path)], capture_output=True, text=True, timeout=120, check=False
     )
@@ -481,7 +478,7 @@ def test_a_band_moves_the_graph_the_children_beside_it_and_their_children_down(t
     check_rows(out["band"], 1400, shape)
 
 
-# --- iss-00617 T-02: the band's width, the frames kept, the band above every frame, and the anchor ------------------
+# --- iss-00617 T-02: the band's width, the frames kept and the band above every frame ------------------------------
 
 
 def test_without_the_new_options_the_result_is_todays_with_no_other(tmp_path: Path) -> None:
@@ -564,71 +561,13 @@ def test_other_moves_every_frame_down_and_can_widen_the_world(tmp_path: Path) ->
     assert w["width"] == 3000 + 2 * m and w["other"]["x2"] == m + 3000
 
 
-def _view(f: dict[str, Any], dy: float = 0) -> dict[str, float]:
-    return {"x1": 0, "y1": f["body"]["y"] + dy, "x2": 1400, "y2": f["body"]["y"] + dy + 400}
-
-
-def test_anchor_shift_keeps_the_top_most_visible_graph_frame(tmp_path: Path) -> None:
-    # p's graph with a beside it, z beside p (after it in the list); a band appears in z and above every frame
+def test_a_loading_frame_is_as_wide_as_its_contents_may_become(tmp_path: Path) -> None:
+    """A repository read later takes the width it was given: the frames beside and below it do not move across."""
     shape = {"p": None, "a": "p", "z": None}
-    sizes = {key("p"): ok(500, 600), key("a"): ok(300, 100), key("z"): ok(300, 100)}
-    opts: dict[str, Any] = {"range": "all", "width": 1400}
-    cases = {
-        "prev": {"repos": repos(shape), "sizes": sizes, "options": opts},
-        "next": {
-            "repos": repos(shape),
-            "sizes": sizes,
-            "options": {**opts, "bands": {key("z"): 48}, "other": {"h": 56, "w": 200}},
-        },
-        "aband": {"repos": repos(shape), "sizes": sizes, "options": {**opts, "bands": {key("p"): 48}}},
-    }
-    first = one(tmp_path, cases["prev"])
-    pa = first["frames"][key("a")]
-    pp = first["frames"][key("p")]
-    view_a = {"x1": pa["x1"], "y1": pa["body"]["y"] + 10, "x2": pa["x2"], "y2": pa["body"]["y"] + 50}
-    out = run(
-        tmp_path,
-        cases,
-        anchor=[
-            ["prev", "next", _view(pp, 20)],  # p's body is the top-most visible: it moves by the band above
-            ["prev", "aband", view_a],  # only a's body is in view: a band in p moves it 48 down
-            ["prev", "next", {"x1": -500, "y1": -500, "x2": -400, "y2": -400}],  # nothing in view
-            ["prev", "prev", _view(pp)],  # nothing changed
-        ],
-    )
-    assert out["anchor"][0] == {"dx": 0, "dy": 56}
-    assert out["anchor"][1] == {"dx": 0, "dy": 48}
-    assert out["anchor"][2] == {"dx": 0, "dy": 0}
-    assert out["anchor"][3] == {"dx": 0, "dy": 0}
-    # after the shift the anchored body's origin is where it was on the screen
-    s, tx, ty = 0.5, 30.0, 70.0
-    nxt = out["cases"]["next"]["frames"][key("p")]["body"]
-    d = out["anchor"][0]
-    assert (tx - d["dx"] * s + nxt["x"] * s, ty - d["dy"] * s + nxt["y"] * s) == (
-        tx + pp["body"]["x"] * s,
-        ty + pp["body"]["y"] * s,
-    )
-
-
-def test_anchor_shift_ignores_a_frame_missing_from_the_next_frames(tmp_path: Path) -> None:
-    shape: dict[str, str | None] = {"p": None, "b": None}
-    alone: dict[str, str | None] = {"b": None}
-    cases = {
-        "prev": {
-            "repos": repos(shape),
-            "sizes": {key("p"): ok(300, 100), key("b"): ok(300, 100)},
-            "options": {"range": "all", "width": 1400},
-        },
-        "next": {
-            "repos": repos(alone),
-            "sizes": {key("b"): ok(300, 100)},
-            "options": {"range": "all", "width": 1400},
-        },
-    }
-    first = one(tmp_path, cases["prev"])
-    out = run(tmp_path, cases, anchor=[["prev", "next", _view(first["frames"][key("p")])]])
-    assert key("p") not in out["cases"]["next"]["frames"]
-    assert out["anchor"][0] == {"dx": 0, "dy": 0}
+    f = one(tmp_path, {"repos": repos(shape), "sizes": {}, "options": {"range": "now", "width": 1400}})["frames"]
+    inner = 1400 - 2 * REPO["margin"]
+    assert [f[key(n)]["x2"] - f[key(n)]["x1"] for n in shape] == [inner, inner - 2 * REPO["pad"], inner]
+    assert len({f[key(n)]["y1"] for n in shape}) == 3
 
 
 def test_plan_outer_and_inner_limits_wrap_independently(tmp_path: Path) -> None:

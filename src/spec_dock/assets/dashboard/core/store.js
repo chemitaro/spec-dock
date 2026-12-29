@@ -79,12 +79,16 @@ export function readCard(repository, signal) {
 const REFRESH_MS = 5000;
 export function watchStructures(news) {
   const rows = new Map(); // repository -> {data, error}; no row: not answered yet
-  const reading = new Set();
-  const abort = new AbortController();
+  const reading = new Map(); // repository -> controller, only while this read belongs to the selection
+  function cancel(key) {
+    reading.get(key)?.abort(new Error("left"));
+    reading.delete(key);
+  }
   let keys = [];
   async function read(key) {
     if (reading.has(key)) return;
-    reading.add(key);
+    const abort = new AbortController();
+    reading.set(key, abort);
     const before = rows.get(key);
     let row;
     try {
@@ -92,8 +96,8 @@ export function watchStructures(news) {
     } catch (error) {
       row = { data: before?.data ?? structureOf(key), error: error.message };
     }
-    reading.delete(key);
     if (abort.signal.aborted) return;
+    reading.delete(key);
     rows.set(key, row);
     if (!before || row.data !== before.data || row.error !== before.error) news(key);
   }
@@ -104,6 +108,7 @@ export function watchStructures(news) {
   document.addEventListener("visibilitychange", tick);
   return {
     follow(next) {
+      for (const key of reading.keys()) if (!next.includes(key)) cancel(key);
       const fresh = next.filter((key) => !keys.includes(key));
       keys = next;
       fresh.forEach(read);
@@ -111,7 +116,7 @@ export function watchStructures(news) {
     row: (key) => rows.get(key) ?? { data: structureOf(key), error: null },
     answered: (key) => rows.has(key),
     stop() {
-      abort.abort(new Error("left"));
+      for (const key of reading.keys()) cancel(key);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     },
