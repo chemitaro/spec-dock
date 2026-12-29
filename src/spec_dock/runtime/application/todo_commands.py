@@ -324,6 +324,8 @@ def _publish(
     if dry_run:
         if command == "todo collect":
             view["next_step"] = "予定の回収 ID は未保存です。実際に回収してから反映してください。"
+        elif command == "todo reask":
+            view["next_step"] = "この問いは未保存です。通知も送っていません。"
         return OperationResult(
             command,
             "planned",
@@ -369,12 +371,12 @@ _RECORD_ARGUMENTS: Final = (
 )
 
 
-def _parent_result(result: OperationResult[object], *, created: bool = False) -> OperationResult[object]:
+def _parent_result(result: OperationResult[object], *, notify: bool = False) -> OperationResult[object]:
     if result.status == "partial" or not isinstance(result.data, FamilyData):
         return result
     view = result.data.result.copy()
     warnings = list(result.warnings)
-    if created and result.status == "succeeded":
+    if notify and result.status == "succeeded":
         status = notify_if_configured(view)
         if status is not None:
             view["notification"] = {"status": status}
@@ -482,7 +484,7 @@ def add_todo(namespace: argparse.Namespace, context: ProjectContext) -> Operatio
             *_limit_warnings(repository, todo_id),
         ],
     )
-    return _parent_result(result, created=True)
+    return _parent_result(result, notify=True)
 
 
 def _target(todo_id: str) -> str | None:
@@ -521,8 +523,14 @@ def _transition_command(
     )
 
 
-@todo_handler
-def collect_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+def _answer_command(
+    namespace: argparse.Namespace,
+    context: ProjectContext,
+    action: str,
+    *,
+    receipt: str | None = None,
+    question: str | None = None,
+) -> OperationResult[object]:
     todo_id = normalize_id(namespace.id)
     if _target(todo_id):
         raise _invalid("id", "must name a parent")
@@ -533,10 +541,25 @@ def collect_todo(namespace: argparse.Namespace, context: ProjectContext) -> Oper
 
     def build() -> tuple[Path, dict[str, object], FileSnapshot, bool]:
         loaded = load_version(repository.store, repository.repository, todo_id, revision)
-        record = transition(loaded.record, "collect", now=_now()[1], by="agent", role=None)
+        record = transition(
+            loaded.record, action, now=_now()[1], by="agent", role=None, expect_collection=receipt, note=question
+        )
         return loaded.path, record, loaded.snapshot, True
 
     return _write(namespace, repository, build)
+
+
+@todo_handler
+def collect_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    return _answer_command(namespace, context, "collect")
+
+
+@todo_handler
+def reask_todo(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
+    result = _answer_command(
+        namespace, context, "reask", receipt=namespace.expect_collection, question=namespace.question
+    )
+    return _parent_result(result, notify=True)
 
 
 @todo_handler

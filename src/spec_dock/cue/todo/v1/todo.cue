@@ -64,7 +64,11 @@ import (
 	target!: string | null
 	note!:   string | null
 	fields!: [...string]
-	if action == "answered" || action == "answer_edited" || action == "answer_collected" {
+	reasked?: true
+	if reasked != _|_ {
+		action!: "updated"
+	}
+	if action == "answered" || action == "answer_edited" || action == "answer_collected" || reasked != _|_ {
 		at!:     !~"^0000-"
 		role!:   null
 		target!: null
@@ -75,7 +79,13 @@ import (
 			collection_id!: string & =~"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 		}
 		if action != "answer_collected" {
-			by!:            "human"
+			if action == "updated" {
+				by!:   "agent"
+				note!: strings.MaxRunes(200) & !~"[\u000a-\u000d\u001c-\u001e\u0085\u2028\u2029]"
+			}
+			if action != "updated" {
+				by!: "human"
+			}
 			note!:          string & !~"\u0000" & =~"[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
 			collection_id?: string & !~"(?s)^"
 		}
@@ -118,12 +128,15 @@ import (
 	resolution!: null | #Resolution
 	history!: [...#History]
 
-	_codes: {answered: "A", answer_edited: "E", answer_collected: "C"}
-	_events: strings.Join([for h in history if list.Contains(["answered", "answer_edited", "answer_collected"], h.action) {_codes[h.action]}], "") & =~"^(AE*C)*(AE*)?$"
+	_codes: {answered: "A", answer_edited: "E", answer_collected: "C", updated: "R"}
+	_events: strings.Join([for h in history if list.Contains(["answered", "answer_edited", "answer_collected"], h.action) || h.reasked != _|_ {_codes[h.action]}], "") & =~"^(AE*CR?)*(AE*)?$"
 	_receipts: [for h in history if h.action == "answer_collected" {h.collection_id}] & list.UniqueItems()
 	if _events != "" {
 		snooze_until!: null
 		status:        !="snoozed"
+	}
+	if _events =~ "R$" {
+		status: "open"
 	}
 	if status == "answered" {
 		resolution!: null

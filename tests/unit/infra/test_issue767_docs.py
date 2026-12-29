@@ -253,7 +253,7 @@ def test_the_quick_table_classifies_all_86_leaves_like_the_runtime() -> None:
         ]
         expected.setdefault(kind, set()).add(path)
     assert documented == expected
-    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 91
+    assert set().union(*documented.values()) == set(LEAF_PATHS) and len(LEAF_PATHS) == 92
 
 
 def test_the_reference_explains_the_diagnostic_fields_and_points_to_the_guide() -> None:

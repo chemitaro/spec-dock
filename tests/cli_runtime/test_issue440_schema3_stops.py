@@ -137,6 +137,7 @@ def _arguments(root: Path, tmp_path: Path) -> dict[str, list[str]]:
         "todo cancel": ["t-0000", "--reason", "x", "--by", "human"],
         "todo reopen": ["t-0000", "--by", "human"],
         "todo collect": ["t-0000"],
+        "todo reask": ["t-0000", "--expect-collection", "abcdef01-0000-4000-8000-000000000001", "--question", "確認"],
         "todo summary create": ["--title", "x", "--purpose", "y", "--by", "human"],
         "todo summary edit": ["s-0000", "--title", "x", "--by", "human"],
         "todo summary list": [],
@@ -168,7 +169,7 @@ def test_every_business_command_but_canonical_check_stops_on_a_schema_three_decl
     root = unmigrated_repository(tmp_path / "consumer")
     arguments = _arguments(root, tmp_path)
     assert set(arguments) == set(LEAF_PATHS) - UTILITIES - {"canonical check", "canonical unregister"}
-    assert len(arguments) == 87
+    assert len(arguments) == 88
     before = tree_digest(root)
     for leaf, extra in arguments.items():
         code, result = _run(capsys, root, leaf, extra)

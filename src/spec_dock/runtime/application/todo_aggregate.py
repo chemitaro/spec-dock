@@ -308,7 +308,7 @@ def collect(
             )
             continue
         classified = reading.classified
-        records = [item.record for item in classified.valid]
+        records = [item.record for item in classified.visible]
         rows.append(
             repository_row(
                 repository=key,
@@ -325,7 +325,7 @@ def collect(
         warnings.extend(_with_repository(item, repository) for item in classified.warnings)
         warnings.extend(item for item in settings_warnings(reading.settings.layers) if item.details["layer"] != "user")
         open_scopes = todo_common.open_scope_ids(repository, state_root)
-        for stored in classified.valid:
+        for stored in classified.visible:
             if matches(stored.record, filters, now):
                 item = list_item(
                     stored.record,
@@ -391,7 +391,7 @@ def summary_todos(catalog: Path, main_checkout: str, *, now: datetime) -> dict[s
     read = read_catalog(catalog, main_checkout, user_layer=None)
     if read.problem is not None or read.classified is None:
         return _unavailable(read.problem or {})
-    counts = tally([item.record for item in read.classified.valid], now)
+    counts = tally([item.record for item in read.classified.visible], now)
     return {
         "status": "ok",
         "open": counts["open"],

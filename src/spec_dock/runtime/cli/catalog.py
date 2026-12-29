@@ -117,6 +117,7 @@ LEAF_PATHS: tuple[str, ...] = (
     "todo cancel",
     "todo reopen",
     "todo collect",
+    "todo reask",
     "todo summary create",
     "todo summary edit",
     "todo summary list",
@@ -207,6 +208,7 @@ HELP_EFFECTS: dict[str, str] = {
     "todo show": "Read one human task (by ID here, or by REF owner/name/t-xxxx from the registry) with its subtasks, remaining items and derived states; no changes.",
     "todo update": "Change fields of one human task or a subtask's title in its file, recording the changed field names in history.",
     "todo collect": "Collect the latest pending answer as agent and return the parent to open. A dry run only previews the receipt.",
+    "todo reask": "Ask the same person again as agent. Append the question, retire the receipt and request one created notification after saving. A dry run neither saves nor notifies.",
     "todo done": "Close one human task or subtask as done, writing its resolution and history; the file stays in place.",
     "todo snooze": "Hide one open human task from the default list until a time; its file stays in place.",
     "todo cancel": "Close one human task or subtask as cancelled with a reason; the file stays in place.",
@@ -427,6 +429,12 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("--role"),
     ),
     "todo collect": (_arg("id", metavar="ID"), _arg("--expect-revision", metavar="HEX")),
+    "todo reask": (
+        _arg("id", metavar="ID"),
+        _arg("--expect-collection", metavar="UUID", required=True),
+        _arg("--question", metavar="TEXT", required=True),
+        _arg("--expect-revision", metavar="HEX"),
+    ),
     "todo done": (
         _arg("id"),
         _arg("--choice", metavar="KEY"),
@@ -541,6 +549,7 @@ MUTATING_LEAF_PATHS = frozenset({
     "todo cancel",
     "todo reopen",
     "todo collect",
+    "todo reask",
 })
 
 
@@ -658,6 +667,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "todo list": "A schema-4 checkout whose catalog is linked, except with --all-repositories or --repository REPOSITORY (repeatable; implies --all-repositories), which read every catalog of this PC's registry without a checkout: a catalog that cannot be read is a row with status unreadable (TODO_REPOSITORY_UNREADABLE), a second clone a row with status duplicate (TODO_REPOSITORY_DUPLICATE), an unregistered --repository warns TODO_REPOSITORY_UNKNOWN, an unreadable registry stops with TODO_REGISTRY_UNREADABLE (exit 3) and a malformed REPOSITORY with TODO_REPOSITORY_INVALID (exit 2). --status open (the default) hides pending answers and snoozed tasks until their time; --status answered finds answers awaiting collection; --scope ID matches related or blocking Scopes. Broken records and conflict copies are warnings (TODO_RECORD_INVALID, TODO_CONFLICT_COPY) and never stop the list.",
     "todo show": "A schema-4 checkout whose catalog is linked; ID is t-xxxx or a subtask t-xxxx.N (its task is shown). REF (owner/name/t-xxxx or github.com/owner/name/t-xxxx) needs no checkout and reads the registry's catalog of that repository: TODO_REPOSITORY_UNKNOWN, TODO_REPOSITORY_UNREADABLE and TODO_REGISTRY_UNREADABLE exit 3, TODO_REPOSITORY_INVALID exits 2. TODO_NOT_FOUND, TODO_ID_AMBIGUOUS and TODO_RECORD_INVALID exit 3.",
     "todo update": "A schema-4 checkout whose catalog is linked and a valid record (TODO_RECORD_INVALID, TODO_SCHEMA_UNSUPPORTED exit 3). A subtask ID takes only --title and --note. Supplying --kind, --body, --body-file, --option, --recommend or --reason, even unchanged, checks the resulting decide task for a non-blank body, at least two distinct options and a listed recommendation with a non-blank reason (TODO_INVALID, exit 2). Use --option to replace all options. Give --recommend and --reason together. Omitted fields are kept. Changing --kind alone keeps both options and recommendation. --clear-options removes both options and recommendation. --clear-recommendation removes only the recommendation and its reason. Neither can leave a decide task or invalidate a recorded choice. A pending answer blocks updates. After an answer is collected, options and recommendation cannot change. Example: spec-dock todo update ID --kind check --clear-options --by agent. Title or due changes alone do not trigger this check. For a task or subtask, --note alone adds one history entry. A missing or unsupported parent reply target warns TODO_REPLY_TARGET_INVALID. An update without --note or field changes returns unchanged. --dry-run previews the update without saving.",
+    "todo reask": "A linked schema-4 checkout and an open, collected parent ID only. Supply the latest --expect-collection UUID and a nonblank one-line question of up to 200 characters. Optional --expect-revision is the lowercase SHA-256 from todo show. TODO_ANSWER_STALE or TODO_ANSWER_STATE stops the change. Check todo show before retrying. Do not resend automatically.",
     "todo collect": "A linked schema-4 checkout and a pending parent ID only. --expect-revision requires the 64 lowercase hex digits from todo show. A stale revision or invalid state stops with TODO_ANSWER_STALE or TODO_ANSWER_STATE. Check show, check and canonical status before recovery. Do not resend automatically.",
     "todo done": "A schema-4 checkout whose catalog is linked; after collection verify application and give --by agent --expect-collection UUID --record PATH_OR_URL; the task must be open or snoozed (TODO_STATE_INVALID). Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks; --choice must be one of the options.",
     "todo snooze": "A schema-4 checkout whose catalog is linked; only an open or snoozed task, never a subtask. --until takes the same forms as --due and must be in the future.",
@@ -745,6 +755,8 @@ _JSON_DATA_BY_ROOT = {
 
 
 def _example(leaf: str) -> str:
+    if leaf == "todo reask":
+        return "spec-dock todo reask t-7k3m --expect-collection <UUID> --question '同じ方法を使いますか？' --json"
     if leaf == "todo add":
         return (
             "spec-dock todo add --by agent --role worker --kind check --title '請求先の確認' "

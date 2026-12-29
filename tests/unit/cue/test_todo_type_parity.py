@@ -60,6 +60,7 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
     def row(*events: dict[str, Any], status: str = "answered") -> dict[str, Any]:
         return dict(base, history=[*base["history"], *events], status=status)
 
+    question = dict(a, action="updated", reasked=True, by="agent", note="🙂" * 200)
     valid = [
         base,
         row(a),
@@ -78,11 +79,34 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
         view = derived(record, parse_time(a["at"]))
         assert (view["answer_state"], view["answer_index"], view["collection_id"]) == (state, index, receipt)
     valid.extend([row(a, c, status="open"), row(a, c, a, e), row(a, dict(base["history"][0], note="old"), e)])
+    valid.extend([
+        row(a, c, question, status="open"),
+        row(a, c, dict(a, action="updated", by="agent"), status="open"),
+        row(a, c, question, a),
+        row(a, c, question, a, e, dict(c, collection_id=second), question, status="open"),
+    ])
     for name in ("cancelled", "done-with-choice"):
         closed: dict[str, Any] = deepcopy(_fixtures()[f"valid/{name}.json"])
         closed["history"][1:1] = [a, c]
         valid.extend([closed, row(a, c, dict(a, action="reopened", note=None), status="open")])
     invalid = [
+        row(question, status="open"),
+        row(a, c, dict(question, reasked=1), status="open"),
+        row(a, c, dict(question, reasked=False), status="open"),
+        row(a, c, dict(question, action="added"), status="open"),
+        row(a, c, dict(a, action="reasked", by="agent"), status="open"),
+        row(a, question, status="open"),
+        row(a, c, question, question, status="open"),
+        row(a, c, question, e),
+        row(a, c, question, dict(c, collection_id=second), status="open"),
+        row(a, c, question, a, c, status="open"),
+        row(a, c, question, status="done") | {"resolution": closed["resolution"]},
+        row(a, c, question, status="open") | {"snooze_until": a["at"]},
+        row(a, c, dict(question, collection_id=first), status="open"),
+        row(a, c, dict(question, by="human"), status="open"),
+        row(a, c, dict(question, role="role"), status="open"),
+        row(a, c, dict(question, fields=["title"]), status="open"),
+        row(a, c, dict(question, target="t-7k3m.1"), status="open"),
         row(e),
         row(c, status="open"),
         row(a, a),
@@ -113,6 +137,8 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
             invalid.append(
                 row(a, broken, status="open") if event == c else row(a, broken) if event == e else row(broken)
             )
+    for bad_question in (None, " ", "　", "\0", "x\n", "x\r", "x\x1d", "a\x85b", "x\u2029", "🙂" * 201):
+        invalid.append(row(a, c, dict(question, note=bad_question), status="open"))
     note: object
     value: object
     for note in (None, 1, [], "", "\u3000\u00a0\x1c\x1f\u0085", "x\0"):

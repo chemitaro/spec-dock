@@ -274,3 +274,104 @@ def test_answer_handoff() -> None:
     reject(second, "done", "TODO_INVALID", by="human", expect_collection=latest)
     reject(second, "done", "TODO_INVALID", choice="invalid", expect_collection=latest)
     reject(second, "cancel", "TODO_INVALID", expect_collection=latest)
+
+
+def test_reask_preserves_each_round_and_retires_the_receipt() -> None:
+    from typing import Any
+
+    from spec_dock.runtime.domain.todo_model import derived, parse_time
+
+    def change(action: str, **kwargs: Any) -> dict[str, Any]:
+        return transition(record, action, by="human" if action == "answer" else "agent", role=None, now=NOW, **kwargs)
+
+    record: dict[str, Any] = agent_decide()
+    record = change("subtask_add", title="確認")
+    record = change("done", target="t-abcd.1")
+    record = change("answer", note="A")
+    record = change("collect")
+    old_ids = set()
+    for question in ("同じ方法を使いますか？", "次回はどうしますか？"):
+        receipt = record["history"][-1]["collection_id"]
+        assert receipt not in old_ids
+        old_ids.add(receipt)
+        previous = copy.deepcopy(record)
+        record = change("reask", expect_collection=receipt, note=question)
+        assert record["history"] == [
+            *previous["history"],
+            {
+                "at": NOW,
+                "action": "updated",
+                "reasked": True,
+                "by": "agent",
+                "role": None,
+                "target": None,
+                "fields": [],
+                "note": question,
+            },
+        ]
+        assert dict(record, history=previous["history"]) == previous
+        assert todo_record.answer_info(record) == {
+            "answer_state": "reasked",
+            "answer_index": None,
+            "collection_id": None,
+        }
+        view = derived(record, parse_time(NOW))
+        assert view["effective_status"] == "open" and view["parent_closable"] is False
+        record = change("answer", note="A")
+        assert record["history"][-1]["action"] == "answered" and record["history"][-1]["by"] == "human"
+        assert todo_record.answer_info(record) == {
+            "answer_state": "pending",
+            "answer_index": len(record["history"]) - 1,
+            "collection_id": None,
+        }
+        record = change("answer", note="B")
+        assert record["history"][-1]["action"] == "answer_edited"
+        record = change("collect")
+        for old in old_ids:
+            for action in ("done", "cancel", "reask"):
+                with pytest.raises(TodoError) as stale:
+                    change(action, note="確認", expect_collection=old)
+                assert stale.value.code == "TODO_ANSWER_STALE"
+    assert change("done", expect_collection=record["history"][-1]["collection_id"], choice="b")["status"] == "done"
+
+
+def test_only_an_agent_can_reask_an_open_collected_parent_once() -> None:
+    from typing import Any
+
+    def change(record: dict[str, Any], action: str, by: str = "agent", **kwargs: Any) -> dict[str, Any]:
+        return transition(record, action, by=by, role=None, now=NOW, **kwargs)
+
+    seed = change(human(), "subtask_add", title="確認")
+    answer = change(seed, "answer", by="human", note="はい")
+    collected = change(answer, "collect")
+    receipt = collected["history"][-1]["collection_id"]
+    args = {"expect_collection": receipt, "note": "確認できますか？"}
+    invalid: list[dict[str, Any]] = [
+        {"by": "human"},
+        {"target": "t-7k3m.1"},
+        {"expect_collection": None},
+        {"expect_collection": receipt.upper().replace("-", "_")},
+        *({"note": note} for note in (None, "", "　", "x\0", "x\n", "x\r", "a\u2028b", "\ud800", "🙂" * 201)),
+    ]
+    for values in invalid:
+        with pytest.raises(TodoError) as error:
+            change(collected, "reask", **(args | values))
+        assert error.value.code == "TODO_INVALID"
+    closed = change(collected, "done", expect_collection=receipt, include_subtasks=True)
+    waiting = change(collected, "reask", **(args | {"note": "🙂" * 200}))
+    for record in (seed, answer, closed, waiting):
+        with pytest.raises(TodoError) as error:
+            change(record, "reask", **args)
+        assert error.value.code == "TODO_ANSWER_STATE"
+    for action in ("done", "cancel"):
+        for values in ({}, {"expect_collection": receipt}, {"target": "t-7k3m.1"}):
+            with pytest.raises(TodoError) as error:
+                change(waiting, action, note="確認", **values)
+            assert error.value.code == "TODO_ANSWER_STATE"
+    for action, values in (("snooze", {"until": LATER}), ("update", {"changes": {"title": "変更"}}), ("collect", {})):
+        with pytest.raises(TodoError) as error:
+            change(waiting, action, **values)
+        assert error.value.code == "TODO_ANSWER_STATE"
+    for record, state in ((collected, "collected"), (waiting, "reasked")):
+        updated = change(record, "update", note="補足", changes={"tags": ["参考"]})
+        assert todo_record.answer_info(updated)["answer_state"] == state
