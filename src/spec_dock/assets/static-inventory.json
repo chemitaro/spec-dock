@@ -530,10 +530,11 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "fe3b31edd55c9fb449c1904f1b9e9fce102b7f090ef15f7454cbdfa63c0784f2",
+      "sha256": "36a56d9a102b0ebc2d5758d5be703fe4a1774d5dee500875683132cab31111a2",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
+        "fe3b31edd55c9fb449c1904f1b9e9fce102b7f090ef15f7454cbdfa63c0784f2",
         "b6a9733bea40e37422a875e58d41dd96446dd9d0589266ff44ee841b8b97ab39",
         "8ccbf5cbab7045684b9963a16f7e2f5d677e226fe16c72f32ceaac467033c0fd",
         "eddb0f0b931d1bd723d0eced7ba8408bedf191994849e43eeca717cca442eb5c",

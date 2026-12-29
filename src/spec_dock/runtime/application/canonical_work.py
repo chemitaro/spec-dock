@@ -749,6 +749,7 @@ class FinishData:
     branch_before: str | None
     branch_after: str | None
     selection_token: str | None
+    reason: str
     kind: str = "work-finish"
 
 
@@ -758,6 +759,11 @@ class _SaveStopped(Exception):
     def __init__(self, error: CanonicalCommandError) -> None:
         super().__init__(error.message)
         self.error = error
+
+
+def _retry_finish(scope_id: str, reason: str) -> str:
+    option = " --reason not-planned" if reason == "not-planned" else ""
+    return f"spec-dock work finish {scope_id}{option} --yes"
 
 
 def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> OperationResult[object]:
@@ -773,8 +779,10 @@ def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         raise ValueError(f"direct selection is {captured.status}: {captured.reason or 'cannot be safely observed'}")
     target = session.resolve(namespace.target, captured)
     check_write_expectations(session, namespace, captured, target)
-    observed_state, descendants = _finish_rules(session, target.id)
-    check_warnings, refusal = _check_before_finish(context, session, target, observed_state, timeout=namespace.timeout)
+    observed_state, descendants = _finish_rules(session, target.id, namespace.reason)
+    check_warnings, refusal = _check_before_finish(
+        context, session, target, observed_state, namespace.reason, timeout=namespace.timeout
+    )
     clear_handle = (
         captured.handle
         if captured.status == "selected"
@@ -787,13 +795,17 @@ def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> Opera
     _require_saveable(_read_sync_state(state_root, catalog), places)
     reference = target.github_ref
     if namespace.dry_run:
-        planned = [Effect("github.issue.close", "planned" if observed_state != "completed" else "unchanged", reference)]
+        planned = [
+            Effect("github.issue.close", "planned" if observed_state != namespace.reason else "unchanged", reference)
+        ]
         if clear_handle is not None:
             planned.append(Effect("selection.clear", "planned", clear_handle.token))
         return OperationResult(
             "work finish",
             "planned",
-            FinishData(target.id, observed_state == "completed", context.branch, context.branch, None),
+            FinishData(
+                target.id, observed_state == "completed", context.branch, context.branch, None, namespace.reason
+            ),
             0,
             effects=tuple(planned),
             warnings=(*session.warnings, *check_warnings),
@@ -820,8 +832,8 @@ def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> Opera
         )
         # Confirm again on what GitHub reports now: another PC may have closed it or reopened a child meanwhile.
         session = open_write_session(context, namespace, link=True)
-        observed_state, descendants = _finish_rules(session, target.id)
-        if refusal is not None and observed_state != "completed":
+        observed_state, descendants = _finish_rules(session, target.id, namespace.reason)
+        if refusal is not None and observed_state != namespace.reason:
             raise refusal  # completed at the first read, reopened since: the check's errors stop it again
     except (
         _SaveStopped,
@@ -844,11 +856,11 @@ def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> Opera
             getattr(stopped, "recovery", ())
             if isinstance(stopped, CanonicalCommandError) and code != "SCOPE_KIND_CHANGED"
             else ()
-        ) or (f"Run spec-dock work finish {target.id} --yes again once the reason is fixed.",)
+        ) or (f"Run {_retry_finish(target.id, namespace.reason)} again once the reason is fixed.",)
         return OperationResult(
             "work finish",
             "partial",
-            FinishData(target.id, False, context.branch, context.branch, None),
+            FinishData(target.id, False, context.branch, context.branch, None, namespace.reason),
             6,
             effects=tuple(effects),
             warnings=tuple(warnings),
@@ -859,27 +871,33 @@ def finish_work(namespace: argparse.Namespace, context: ProjectContext) -> Opera
 
 
 def _check_before_finish(
-    context: ProjectContext, session: WriteSession, target: ScopeView, observed_state: str, *, timeout: float
+    context: ProjectContext,
+    session: WriteSession,
+    target: ScopeView,
+    observed_state: str,
+    reason: str,
+    *,
+    timeout: float,
 ) -> tuple[tuple[Diagnostic, ...], CanonicalCommandError | None]:
     """The `scope check` of the Scope being closed, before anything is written (R-B7, iss-00473).
 
     Returns the warnings to show and the refusal that applies while the Scope is open. A Markdown Scope or one
     without a directory is not checked. Errors or an unusable `cue` stop an open Scope here; a Scope GitHub
-    already completed only has its selection released, so they become warnings: a type change after closing
+    already closed only has its selection released, so they become warnings: a type change after closing
     must not keep the selection from being released. The caller applies the refusal again if a later read
     finds the Scope open (another PC reopened it while finish waited for the save).
     """
     directory = session.scopes.directory(target.id)
     if directory is None or scope_format(directory.path) == "markdown":
         return (), None
-    completed = observed_state == "completed"
+    closed = observed_state == reason
     shown = target.path.relative_to(context.root).as_posix()
     try:
         report = check_scope_documents(
             directory.path, kind=target.kind, shown=shown, repository_root=context.root, timeout=timeout
         )
     except CanonicalCommandError as error:
-        if not completed:
+        if not closed:
             raise
         return (Diagnostic(error.code, error.message, {"scope_id": target.id, **error.details}),), error
     if not report.errors:
@@ -892,18 +910,18 @@ def _check_before_finish(
         message,
         recovery=(
             f"Fix the errors (each names its file and a hint), confirm with spec-dock scope check {target.id}, "
-            f"then run spec-dock work finish {target.id} --yes again.",
+            f"then run {_retry_finish(target.id, reason)} again.",
         ),
         details={"scope_id": target.id, "errors": errors},
     )
-    if not completed:
+    if not closed:
         raise refusal
     return (Diagnostic(SCOPE_CHECK_FAILED, message, {"scope_id": target.id, "errors": errors}), *report.warnings), (
         refusal
     )
 
 
-def _finish_rules(session: WriteSession, scope_id: str) -> tuple[str, tuple[str, ...]]:
+def _finish_rules(session: WriteSession, scope_id: str, reason: str) -> tuple[str, tuple[str, ...]]:
     """The legacy finish rules on GitHub's state after a reread; descendants come from the GitHub parents."""
     from spec_dock.runtime.application.canonical_scope_change import require_known_descendants
 
@@ -916,7 +934,7 @@ def _finish_rules(session: WriteSession, scope_id: str) -> tuple[str, tuple[str,
     observed = session.scopes.view(scope_id).status.state
     if observed == "unknown":
         raise ValueError("SCOPE_STATUS_UNKNOWN")
-    if observed == "not-planned":
+    if observed in {"completed", "not-planned"} and observed != reason:
         raise ValueError("TERMINAL_REASON_CONFLICT: reopen is required")
     require_descendants_settled(session.scopes.view(child).status.state for child in descendants)
     return observed, descendants
@@ -1043,20 +1061,21 @@ def _close_and_release(
 ) -> OperationResult[object]:
     node = session.node(scope_id)
     reference = session.scopes.view(scope_id).github_ref
-    completed = observed_state == "completed"
+    already_closed = observed_state == namespace.reason
     try:
-        if completed:
+        if already_closed:
             effects.append(Effect("github.issue.close", "unchanged", reference))
         else:
             closed = session.write(
                 "github.issue.close",
                 reference,
-                lambda: session.client.update_issue(node.number, state="closed", state_reason="completed"),
+                lambda: session.client.update_issue(
+                    node.number, state="closed", state_reason=namespace.reason.replace("-", "_")
+                ),
                 lambda facts: [UpsertIssue(facts)],
             )
             session.facts[node.number] = closed  # later reflections (the label removal) build on the closed Issue
             effects.append(session.effects[-1])
-            completed = True
     except WriteFailed as error:
         effects.append(session.effects[-1])
         if clear_handle is not None:
@@ -1066,13 +1085,13 @@ def _close_and_release(
         return OperationResult(
             "work finish",
             "partial" if applied else "failed",
-            FinishData(scope_id, False, context.branch, context.branch, None),
+            FinishData(scope_id, False, context.branch, context.branch, None, namespace.reason),
             6 if applied else 5,
             effects=tuple(effects),
             warnings=tuple(warnings),
             error=diagnostic,
             recovery=RecoveryInstructions((
-                f"Inspect {reference} on GitHub, then run spec-dock work finish {scope_id} --yes again.",
+                f"Inspect {reference} on GitHub, then run {_retry_finish(scope_id, namespace.reason)} again.",
             )),
         )
     _unmark_in_progress(session, scope_id, effects, warnings)
@@ -1088,13 +1107,15 @@ def _close_and_release(
             return OperationResult(
                 "work finish",
                 "partial",
-                FinishData(scope_id, True, context.branch, context.branch, None),
+                FinishData(
+                    scope_id, namespace.reason == "completed", context.branch, context.branch, None, namespace.reason
+                ),
                 6,
                 effects=tuple(effects),
                 warnings=tuple(warnings),
                 error=Diagnostic("WORK_FINISH_INCOMPLETE", str(error), {}),
                 recovery=RecoveryInstructions((
-                    "The Scope is completed; check spec-dock active show and clear the selection with "
+                    "The Scope is closed; check spec-dock active show and clear the selection with "
                     "spec-dock active clear if it remains.",
                 )),
             )
@@ -1103,7 +1124,14 @@ def _close_and_release(
             return OperationResult(
                 "work finish",
                 "partial",
-                FinishData(scope_id, True, context.branch, context.branch, clear_handle.token),
+                FinishData(
+                    scope_id,
+                    namespace.reason == "completed",
+                    context.branch,
+                    context.branch,
+                    clear_handle.token,
+                    namespace.reason,
+                ),
                 6,
                 effects=tuple(effects),
                 warnings=tuple(warnings),
@@ -1124,7 +1152,7 @@ def _close_and_release(
     return OperationResult(
         "work finish",
         "succeeded" if any(effect.status == "succeeded" for effect in effects) else "unchanged",
-        FinishData(scope_id, completed, context.branch, context.branch, token),
+        FinishData(scope_id, namespace.reason == "completed", context.branch, context.branch, token, namespace.reason),
         0,
         effects=tuple(effects),
         warnings=tuple(warnings),
