@@ -53,6 +53,7 @@ CUE_GUIDE_0_4_2_SHA256 = "7260427edba1ece13a97f9d726f841df04b18c8582e8f6319ef164
 CUE_GUIDE_0_7_0_SHA256 = "9111026224270819dac9fbfa76425f720cae48f409dfc0d2264352beb9c4d3d3"
 # The bytes of cue.md as iss-00487 shipped it (155d144d8); iss-00489 rewrote it again.
 CUE_GUIDE_ISS487_SHA256 = "a4593015a9dc78bff46204436f02ba0ecc49cf3e13de5d9b33cd28e958451d28"
+EXPLANATION_GUIDE_FIRST_SHA256 = "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2"
 CUE_MODULES = (canonical_scope_create, scope_check, canonical_scope_check, scope_render, cue_tool)
 
 
@@ -189,6 +190,19 @@ def test_the_explanation_guide_states_the_shape_the_check_reads() -> None:
     assert rows["EXPLANATION_INVALID"][1:] == ["誤り", "誤り"]
 
 
+def test_the_explanation_guide_distinguishes_the_manuscript_and_shape_checks() -> None:
+    guide = _read(EXPLANATION_GUIDE)
+    assert "案内のコメント" in guide and "2つとも消します" in guide
+    checks = _section(guide, "## 検査")
+    assert "1回ずつ" in checks and "v1.1.1" in checks
+    assert "pkg='github:chemitaro/document-design#53bd2e406f7ef425d24885220c82b28685818c2c'" in checks
+    assert checks.count('npx --offline "$pkg" check explanation.html') == 1
+    assert "spec-dock scope check <ID>" in checks and "spec-dock work finish" in checks
+    assert "形の検査のためだけに `scope check` を先に行う必要はありません" in checks
+    browser = _section(guide, "## ブラウザーでの確かめ")
+    assert "共通の部品を変えたときと、新しい拡張を加えたときだけ" in browser
+
+
 @pytest.mark.parametrize("name", ["overview.md", "issue-plan.md", "scope-layering.md"])
 def test_the_existing_guides_point_cue_scopes_to_the_assurance_level(name: str) -> None:
     text = _read(AUTHORING / name)
@@ -278,9 +292,10 @@ def test_the_inventory_ships_the_new_guides_and_accepts_the_previous_bytes() -> 
         known_old = (
             [CUE_GUIDE_ISS487_SHA256, CUE_GUIDE_FIRST_SHA256, CUE_GUIDE_0_4_2_SHA256, CUE_GUIDE_0_7_0_SHA256]
             if name == "cue.md"
-            else []
+            else [EXPLANATION_GUIDE_FIRST_SHA256]
         )
         assert entry["sha256"] == hashlib.sha256(data).hexdigest() and entry["known_old_sha256"] == known_old
+        assert entry["sha256"] not in known_old
         assert (ROOT / "spec-dock/docs/authoring" / name).read_bytes() == data
     for path, previous in PREVIOUS_SHA256.items():
         entry = entries[path]

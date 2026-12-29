@@ -83,6 +83,22 @@
       ]
     },
     {
+      "path": "spec-dock/design-system/LICENSE",
+      "source": "spec_dock/design-system/LICENSE",
+      "sha256": "ab83c43e6abe9389118fc86c34298e08283b7d7d3c2452fa619ebe6fd43e9bdd",
+      "mode": 420,
+      "init_only": false,
+      "known_old_sha256": []
+    },
+    {
+      "path": "spec-dock/design-system/THIRD_PARTY_NOTICES.md",
+      "source": "spec_dock/design-system/THIRD_PARTY_NOTICES.md",
+      "sha256": "762be237fa8babd562291ad562faa449e4c0b8c3f87da082ef216274ed2f23f4",
+      "mode": 420,
+      "init_only": false,
+      "known_old_sha256": []
+    },
+    {
       "path": "spec-dock/design-system/code-block.js",
       "source": "spec_dock/design-system/code-block.js",
       "sha256": "88edeaf298fea07318fb01720ff6e113dd3d2be77faf2333965cb76e396a099d",
@@ -93,10 +109,12 @@
     {
       "path": "spec-dock/design-system/ds.css",
       "source": "spec_dock/design-system/ds.css",
-      "sha256": "b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",
+      "sha256": "102652645d3ad98420a52ec20fccf69ec1e9e26a6518c82b0512d5f5e46ce792",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24"
+      ]
     },
     {
       "path": "spec-dock/design-system/ds.js",
@@ -127,10 +145,12 @@
     {
       "path": "spec-dock/design-system/vendor/marked.umd.js",
       "source": "spec_dock/design-system/vendor/marked.umd.js",
-      "sha256": "21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62",
+      "sha256": "c9bfda1cfc29c9823208540eebda1480d68f842a97c07e408fd0974f907972f8",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62"
+      ]
     },
     {
       "path": "spec-dock/docs/README.md",
@@ -196,10 +216,12 @@
     {
       "path": "spec-dock/docs/authoring/explanation.md",
       "source": "spec_dock/docs/authoring/explanation.md",
-      "sha256": "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2",
+      "sha256": "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679",
       "mode": 420,
       "init_only": false,
-      "known_old_sha256": []
+      "known_old_sha256": [
+        "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2"
+      ]
     },
     {
       "path": "spec-dock/docs/authoring/historical.md",

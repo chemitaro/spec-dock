@@ -9,14 +9,14 @@
 
 ## 薄い形
 
-説明資料は、デザインシステムを内蔵せず、共有のファイルを読む薄い HTML です。検査は、次の3つを確かめます。
+説明資料は、デザインシステムを内蔵せず、共有のファイルを読む薄い HTML です。形の検査は、次の3つを確かめます。
 
 1. `<script type="text/markdown" id="ds-source">` がちょうど1つあり、中の Markdown の先頭の前付け（`---` で囲む）に `title` がある。
 2. `<link rel="stylesheet" href="../../../design-system/ds.css">` と `<script src="../../../design-system/ds.js"></script>` の2つの読み込みがある。
 3. 書き換えた後は、雛形の印 `<!-- spec-dock:explanation-skeleton -->` が残っていない。
 
 - 書き換えるのは `ds-source` の中の Markdown だけです。ほかの行は雛形のままにします。`<head>` の `<title>説明資料</title>` も残してかまいません。描くときに、前付けの `title` がページの題名になります。
-- 印の行の次にある案内のコメント（「雛形から書き換えたら…」）は、印と一緒に消してかまいません。
+- 書き終えたら、印の行と、その次にある案内のコメント（`<!-- 雛形から書き換えたら…` の行）を、2つとも消します。片方でも残ると、下の「原稿と図の検査」で誤りになります。
 - 相対の道筋 `../../../design-system/` は、`spec-dock/initiatives/<区切り>/<ID>/` からも、カタログ（`spec-dock/.canonical/<区切り>/<ID>/`）からも、`spec-dock/design-system/` に届きます。Scope のファイルにデザインシステムを写しません。
 - 前付けには、`title` のほか、`lead`（1〜2文の要約）、`category`、`audience`、`status` を書けます。
 
@@ -34,7 +34,34 @@
 
 ## 検査
 
-`spec-dock scope check <ID>` と、CUE の Scope の `spec-dock work finish` が、CUE と一緒に説明資料の形を検査します。既定のブランチの CI では検査しません。
+資料を書き終えたら、見るところの違う次の2つの検査を、1回ずつ行います。
+
+### 原稿と図の検査
+
+[document-design](https://github.com/chemitaro/document-design/tree/v1.1.1) の `check` に、書き終えた `explanation.html` をそのまま渡します。中の Markdown と PlantUML の図を、まとめて調べます。その Scope のディレクトリで実行します。
+
+```sh
+# 道具の準備（最初だけ。資料は検査しません）
+pkg='github:chemitaro/document-design#53bd2e406f7ef425d24885220c82b28685818c2c'
+npm_config_ignore_scripts=true npx --package="$pkg" -c 'command -v document-design'
+
+# 資料の検査
+npx --offline "$pkg" check explanation.html
+```
+
+`pkg` は v1.1.1 を指します。準備が済めば、検査は通信せずに、npm のキャッシュにある同じ版を使います。シェルを変えたら、`pkg` の行をもう一度実行します。キャッシュがなくて npm のエラーが出たときは、資料の検査は始まっていないので、準備からやり直します。
+
+| 終了値 | 意味 | 次にすること |
+|---|---|---|
+| 0 | 誤りがない。`OK` と出る | この検査は終わりです |
+| 1 | 原稿か HTML に誤りがある。行、原因、直し方が出る | 示された行を直して、もう一度検査します。`原稿` の行番号は、雛形の書式なら、`ds-source` の開始タグの次の行（前付けの最初の `---`）が1行目です |
+| 2 | 使い方の誤り、ファイルを読めない、実行環境の異常。合否は出ていない | メッセージに従って、指定や環境を直します |
+
+Node.js 24.2 以上、npm の npx、Git が要ります。準備のときだけ、GitHub と npm につなぎます。
+
+### 形の検査
+
+`spec-dock scope check <ID>` と、CUE の Scope の `spec-dock work finish` が、CUE と一緒に説明資料の形を検査します。`work finish` で作業を終えるなら、形の検査のためだけに `scope check` を先に行う必要はありません。既定のブランチの CI では検査しません。
 
 | コード | Epic | Initiative、Issue |
 |---|---|---|
@@ -51,7 +78,7 @@
 
 ## ブラウザーでの確かめ
 
-- ブラウザーでの描画の確かめは、手元で任意に行います。ファイルを開き、本文、図、スマートフォンの幅（390px）で横にはみ出さないことを見ます。
+- ブラウザーでの描画の確かめは、デザインシステムの共通の部品を変えたときと、新しい拡張を加えたときだけ行います。本文、図、スマートフォンの幅（390px）で横にはみ出さないことを見ます。
 - SpecDock の提供側のリポジトリには、ネットワークを止めて確かめる道具（`tests/browser/explanation-check.mjs`）があります。
 
 ## scope render との違い

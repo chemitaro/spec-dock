@@ -18,6 +18,8 @@ DOGFOOD_ROOT = REPO_ROOT / "spec-dock/design-system"
 VENDOR_MANIFEST = REPO_ROOT / "src/spec_dock/assets/vendor/manifest.json"
 
 DESIGN_SYSTEM_FILES = (
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "code-block.js",
     "ds.css",
     "ds.js",
@@ -25,12 +27,18 @@ DESIGN_SYSTEM_FILES = (
     "vendor/marked.LICENSE.md",
     "vendor/marked.umd.js",
 )
-# SHA-256 of japanese-explanatory-html design system 1.0.0 when it was copied (2026-10-31).
-# SpecDock's copy is authoritative; the user's skill is never read by tests (hermetic).
+# Raw Git blobs from chemitaro/document-design v1.1.1, independent of the installation inventory.
 UPSTREAM_COPY_SHA256 = {
-    "ds.css": "b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",
-    "vendor/marked.umd.js": "21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62",
+    "LICENSE": "ab83c43e6abe9389118fc86c34298e08283b7d7d3c2452fa619ebe6fd43e9bdd",
+    "THIRD_PARTY_NOTICES.md": "762be237fa8babd562291ad562faa449e4c0b8c3f87da082ef216274ed2f23f4",
+    "ds.css": "102652645d3ad98420a52ec20fccf69ec1e9e26a6518c82b0512d5f5e46ce792",
+    "vendor/marked.umd.js": "c9bfda1cfc29c9823208540eebda1480d68f842a97c07e408fd0974f907972f8",
     "vendor/marked.LICENSE.md": "8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c",
+}
+KNOWN_OLD = {
+    "ds.css": ("b6fb9e3ea931e3593ad93d61b0ace454287e93a4502680cb0755811302ff2d24",),
+    "ds.js": ("62fdbae5e67ed6b033c09c5dcb2fc8dea7cadad4c024cb4a0b9f16e93dc3698f",),
+    "vendor/marked.umd.js": ("21568877a938d2c4e7d74e27f18e60da96bb73a68809610ca39216e1efebae62",),
 }
 SKELETON_MARKER = "<!-- spec-dock:explanation-skeleton -->"
 
@@ -46,6 +54,7 @@ def test_design_system_files_are_static_assets_in_the_package() -> None:
         asset = shipped[f"spec-dock/design-system/{name}"]
         assert asset.payload == (PROVIDER_ROOT / name).read_bytes()
         assert asset.mode == 0o644 and not asset.init_only
+        assert asset.known_old_sha256 == KNOWN_OLD.get(name, ())
 
 
 @pytest.mark.parametrize("name", DESIGN_SYSTEM_FILES)
