@@ -219,11 +219,12 @@
     {
       "path": "spec-dock/docs/authoring/explanation.md",
       "source": "spec_dock/docs/authoring/explanation.md",
-      "sha256": "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679",
+      "sha256": "3486f28fcb1de066cfc4a69c0b1fa253edbc9b504b49d733baf6747d1b95fb36",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
-        "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2"
+        "bcf6aaa393a04e2748a11235c0bf6b9c0112728ddbd8702f02c8da69c55d86e2",
+        "3539656bce4eedfcf33bb8a4e4a9fa0c57ffe1f7269e4bba29f2e26e241d0679"
       ]
     },
     {

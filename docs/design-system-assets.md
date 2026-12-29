@@ -1,68 +1,75 @@
-# 説明資料の CSS と Marked を照合する
+# 説明資料のデザインシステムを照合・更新する
 
-[document-design v1.1.1](https://github.com/chemitaro/document-design/tree/v1.1.1) の
-`assets/design-system/` から `ds.css`、`vendor/marked.umd.js`（Marked 18.0.14）、
-`vendor/marked.LICENSE.md` を、リポジトリ直下から `LICENSE` と `THIRD_PARTY_NOTICES.md` を
-そのまま取り込む。配信版の JavaScript は照合にだけ使う。描画には引き続き SpecDock の
-`ds.js`（1.0.0+specdock.2）、`code-block.js` と既存のひな形を使う。
+説明資料の描画と原稿の検査には、[document-design v1.2.0](https://github.com/chemitaro/document-design/tree/v1.2.0) を使う。
+SpecDock が加えるのは、起動と接続の処理だけにする。配布するファイルは
+`src/spec_dock/assets/spec_dock/design-system/` にある。
 
-## 固定した Git オブジェクトから再現する
+| ファイル | 由来 |
+|---|---|
+| `ds.css`、`vendor/marked.umd.js`（Marked 18.0.14）、`vendor/marked.LICENSE.md` | 公開タグの `assets/design-system/` にある同名のファイルを、そのまま使う |
+| `LICENSE`、`THIRD_PARTY_NOTICES.md` | 公開タグの直下のファイルを、そのまま使う |
+| `ds.js` | 公開タグの本体の後ろに、`scripts/design-system-host.js` をつなげて生成する |
+| `code-block.js`、`explanation-skeleton.html` | SpecDock で管理する |
 
-SpecDock のルートで、`upstream` にタグを取得済みのローカルリポジトリを指定する。
-次の手順はタグの行き先、配信物の SHA-256、生成元の5件と配布台帳を確認し、
-新しい一時ディレクトリに5件を取り出す。作業中のファイルや導入先には書き込まない。
+`ds.js` の本体は、公開タグの `assembleRuntime(source, { manual: true })` の出力で、内容は変えない。
+生成した `ds.js` は直接編集せず、SpecDock 側の処理は `scripts/design-system-host.js` で直す。
+
+## 照合して再現する
+
+Node.js 24.2 以上と、タグ `v1.2.0` を取得済みの document-design のローカルリポジトリを用意する。
+SpecDock のルートで実行する。
 
 ```sh
-upstream=/path/to/document-design
-python3 - "$upstream" <<'PY'
-import hashlib, json, os, pathlib, subprocess, sys, tempfile
+# 配布中のファイルが、公開タグと接続の処理から作ったものと一致するかを確かめる
+node scripts/build-design-system.mjs /path/to/document-design
 
-def git(*args):
-    return subprocess.check_output(
-        ["git", "--no-replace-objects", "-C", sys.argv[1], *args],
-        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
-    )
-
-commit = "53bd2e406f7ef425d24885220c82b28685818c2c"
-if git("rev-parse", "refs/tags/v1.1.1^{commit}").decode().strip() != commit:
-    raise SystemExit("unexpected v1.1.1 commit")
-bundle = git("cat-file", "blob", commit + ":docs/v1.1.1/document-design.js")
-if hashlib.sha256(bundle).hexdigest() != "dfc98512be4b356c44b5c4dc12bf581c38d760f011ec4673ee2a6b2bd9db6666":
-    raise SystemExit("unexpected distribution")
-
-assets = pathlib.Path("src/spec_dock/assets")
-inventory = json.loads((assets / "static-inventory.json").read_bytes())
-pins = {row["source"]: row["sha256"] for row in inventory["files"]}
-files = {}
-for name in ("LICENSE", "THIRD_PARTY_NOTICES.md", "ds.css", "vendor/marked.umd.js", "vendor/marked.LICENSE.md"):
-    source = name if name in ("LICENSE", "THIRD_PARTY_NOTICES.md") else "assets/design-system/" + name
-    raw = git("cat-file", "blob", commit + ":" + source)
-    key = "spec_dock/design-system/" + name
-    if hashlib.sha256(raw).hexdigest() != pins[key] or (assets / key).read_bytes() != raw:
-        raise SystemExit("different bytes: " + name)
-    files[name] = raw
-
-out = pathlib.Path(tempfile.mkdtemp(prefix="design-system-"))
-(out / "vendor").mkdir()
-for name, raw in files.items():
-    with (out / name).open("xb") as f:
-        f.write(raw)
-    (out / name).chmod(0o644)
-print(out)
-PY
+# 公開タグの本体と5件を照合してから、まだないファイルに ds.js を生成する（配布中の ds.js とは比べない）
+node scripts/build-design-system.mjs /path/to/document-design --output /path/to/new/ds.js
 ```
+
+公開タグの参照先は `b6f65956243699567544c2afa69fa801d23f62e9`、`ds.js` の本体の SHA-256 は
+`4faf1e664076ff34f426adee7f07b2318f416164325b7fc704199ec35aa9ad33` に固定している。
+一致しないときは、固定値のほうを合わせず、指定したリポジトリとタグを確かめる。
+
+## SpecDock 側の接続
+
+`scripts/design-system-host.js` は、次の処理だけを受け持つ。描画、原稿の検査、図の検査は加えない。
+
+- `ds.js` と同じ場所、またはページに埋め込まれた Marked と `code-block.js` を使い、準備ができたら1度だけ起動する。
+- 原稿の保護の形式を選ぶ。従来の薄い HTML は `specdock`、`<meta name="ds-source-format" content="v1">` のある
+  HTML は `v1` として読む。現在の部品を使う `scope render` とダッシュボードの生成文書には、この `meta` が付く。
+  旧版の部品を使う出力と、雛形と同じ相対パスの組は従来の形式を保つ。
+- コードの表示とコピーを `code-block.js` に任せる。
+- 図と色分けの部品の取得元を決める。ダッシュボードは `/vendor/` だけを使う。ほかの HTTP(S) のページは、
+  `ds-vendor-base` が同じ配信元を指すときだけそこを先に試し、使えなければ CDN から読む。`file:` のページは、
+  `--design-system inline` で作ったものも含めて CDN から読む。
+- 起動できないときに、理由と原稿を表示する。
 
 ## 版を更新するとき
 
-1. 新しい数値タグ、コミット、配信物と5件の SHA-256 を独立に確認する。差分と許諾を確認してから
-   `src/spec_dock/assets/spec_dock/design-system/` の該当ファイルを更新する。
-2. `static-inventory.json` の変更行では直前の配布値だけを `known_old_sha256` に追加する。
-   新規は旧値なし、0644、`init_only: false` とする。個別の手修正を登録しない。
-3. `scope_render.py` の出所と、CSS・Marked の組ごとの許諾を照合する。現在は旧版が1組だけで、
-   旧版には Marked の許諾、新版には3文書が要る。さらに版を増やす前に、複数の旧版同士を
-   混ぜられないよう組ごとの判定を追加する。`--design-system inline` は出所と許諾を
-   非実行の `template#ds-licenses` に入れ、不明な版や許諾の不一致では出力を止める。
-4. `tests/unit/infra/test_explanation_design_system.py` の固定値を更新し、隔離した wheel から
-   新規導入と旧版からの更新を試す。自家利用分はその wheel の CLI で対象を明示し、
-   `installation update --dry-run` の全件を確認してから外部に退避して更新する。
-   再度の dry-run で差分が消え、配布元と一致することを確認する。
+1. 新しい数値タグの参照先、本体と5件の SHA-256、許諾の差分を確かめる。可変の `v1` は固定に使わない。
+2. `scripts/build-design-system.mjs` の固定値と、変わったファイルを更新する。`--output` で生成した
+   `ds.js` を確かめてから配布用の `ds.js` に置き換える。
+3. `static-inventory.json` の変更した行で、直前の配布値だけを `known_old_sha256` に加える。
+   個別に手直しされたファイルの値は加えない。新しい SHA-256 を記録したら、
+   `--output` を付けない照合で配布用の `ds.js` と台帳を確かめる。
+4. `scope_render.py` の出所と許諾を合わせる。`--design-system inline` は、出所と許諾を実行されない
+   `template#ds-licenses` に収める。版が分からないファイルや
+   許諾の不一致があると出力を止める。旧版の組が増えるときは、違う版どうしが混ざらないように判定も直す。
+5. `tests/unit/infra/test_explanation_design_system.py` の固定値を直し、隔離した wheel で新規導入と
+   旧版からの更新を試す。更新先では `installation update --dry-run` の全件を確かめ、
+   `--backup-dir` で退避してから更新する。もう一度 `--dry-run` を行い、差分がないことを確かめる。
+
+共通の部品を変えたときは、ブラウザーでの描画も確かめる
+（[Explanation Guide](../src/spec_dock/assets/spec_dock/docs/authoring/explanation.md#ブラウザーでの確かめ)）。
+
+## 前の版に戻すとき
+
+- このリポジトリでは、更新したコミットを取り消すコミットを作る。`ds.js`、台帳、許諾の表示、試験を一緒に戻し、
+  一部のファイルだけを戻さない。
+- 更新先では、戻す前に、更新したファイルが配布した内容のままかを確かめる。更新の後に手直しされたファイルは
+  上書きせず、先に差分を残す。
+- 更新で書き換えたファイルは、退避したものを元の場所に戻す。更新で新しく作られたファイルは退避に含まれないので、
+  配布した内容のままだと確かめたものだけを取り除く。
+- 最後に、前の版の SpecDock で `installation update --dry-run` を行い、差分がないことを確かめる。
+  新しいファイルが残ったままでは、前の版の SpecDock で上書きして戻すことはできない。

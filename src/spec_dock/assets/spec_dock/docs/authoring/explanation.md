@@ -38,18 +38,18 @@
 
 ### 原稿と図の検査
 
-[document-design](https://github.com/chemitaro/document-design/tree/v1.1.1) の `check` に、書き終えた `explanation.html` をそのまま渡します。中の Markdown と PlantUML の図を、まとめて調べます。その Scope のディレクトリで実行します。
+[document-design](https://github.com/chemitaro/document-design/tree/v1.2.0) の `check` に、書き終えた `explanation.html` をそのまま渡します。中の Markdown と PlantUML の図を、まとめて調べます。その Scope のディレクトリで実行します。
 
 ```sh
 # 道具の準備（最初だけ。資料は検査しません）
-pkg='github:chemitaro/document-design#53bd2e406f7ef425d24885220c82b28685818c2c'
+pkg='github:chemitaro/document-design#b6f65956243699567544c2afa69fa801d23f62e9'
 npm_config_ignore_scripts=true npx --package="$pkg" -c 'command -v document-design'
 
 # 資料の検査
 npx --offline "$pkg" check explanation.html
 ```
 
-`pkg` は v1.1.1 を指します。準備が済めば、検査は通信せずに、npm のキャッシュにある同じ版を使います。シェルを変えたら、`pkg` の行をもう一度実行します。キャッシュがなくて npm のエラーが出たときは、資料の検査は始まっていないので、準備からやり直します。
+`pkg` は v1.2.0 を指します。準備が済めば、検査は通信せずに、npm のキャッシュにある同じ版を使います。シェルを変えたら、`pkg` の行をもう一度実行します。キャッシュがなくて npm のエラーが出たときは、資料の検査は始まっていないので、準備からやり直します。
 
 | 終了値 | 意味 | 次にすること |
 |---|---|---|
@@ -74,7 +74,7 @@ Node.js 24.2 以上、npm の npx、Git が要ります。準備のときだけ�
 ## 図とコード
 
 - 図は、コードの囲み ```` ```plantuml ```` に PlantUML を書きます。コードの囲みには言語の名前を書くと、色が付きます。
-- 図の部品（`@plantuml/core`、highlight.js）は、ページの `<meta name="ds-vendor-base" content="<URL>">` が示す手元の場所を先に試し、なければ CDN から読みます。ファイルを単独で開いたときは CDN から読むので、インターネットがないと、本文は描けても図は描けません（図の位置に理由が出ます）。ダッシュボードのサーバーは、同梱の部品を手元から配ります。
+- 図の部品（`@plantuml/core`、highlight.js）は、ページの `<meta name="ds-vendor-base" content="<URL>">` が示す手元の場所を先に試し、なければ CDN から読みます。手元の場所は、ページと同じ配信元の URL だけを使います。ファイルを単独で開いたときは CDN から読むので、インターネットがないと、本文は描けても図は描けません（図の位置に理由が出ます）。ダッシュボードでは、サーバーが手元から配る同梱の部品だけを使い、CDN からは読みません。
 
 ## ブラウザーでの確かめ
 
