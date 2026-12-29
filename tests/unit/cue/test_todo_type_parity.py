@@ -60,7 +60,7 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
     def row(*events: dict[str, Any], status: str = "answered") -> dict[str, Any]:
         return dict(base, history=[*base["history"], *events], status=status)
 
-    question = dict(a, action="reasked", by="agent", note="🙂" * 200)
+    question = dict(a, action="updated", reasked=True, by="agent", note="🙂" * 200)
     valid = [
         base,
         row(a),
@@ -81,6 +81,7 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
     valid.extend([row(a, c, status="open"), row(a, c, a, e), row(a, dict(base["history"][0], note="old"), e)])
     valid.extend([
         row(a, c, question, status="open"),
+        row(a, c, dict(a, action="updated", by="agent"), status="open"),
         row(a, c, question, a),
         row(a, c, question, a, e, dict(c, collection_id=second), question, status="open"),
     ])
@@ -90,6 +91,10 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
         valid.extend([closed, row(a, c, dict(a, action="reopened", note=None), status="open")])
     invalid = [
         row(question, status="open"),
+        row(a, c, dict(question, reasked=1), status="open"),
+        row(a, c, dict(question, reasked=False), status="open"),
+        row(a, c, dict(question, action="added"), status="open"),
+        row(a, c, dict(a, action="reasked", by="agent"), status="open"),
         row(a, question, status="open"),
         row(a, c, question, question, status="open"),
         row(a, c, question, e),

@@ -73,6 +73,10 @@ class Problem:
     message: str
 
 
+REASK_CLOSED_CODE: Final = "TODO_REASK_CLOSED"
+REASK_CLOSED: Final = Problem("status", "marked done before the reasked question was answered")
+
+
 class TodoError(Exception):
     """A human-task command stops before writing; the application layer renders it with its next step."""
 
@@ -349,8 +353,10 @@ def _history(check: _Checker, value: object) -> None:
         _time(check, f"{path}.at", item.get("at"))
         if item.get("by") not in ("agent", "human"):
             check.add(f"{path}.by", "must be agent or human")
-        if item.get("action") not in ACTIONS:
-            check.add(f"{path}.action", "must be a known action")
+        if item.get("action") not in ACTIONS or item.get("action") == "reasked":
+            check.add(f"{path}.action", "must be a known stored action")
+        if "reasked" in item and (item["reasked"] is not True or item.get("action") != "updated"):
+            check.add(f"{path}.reasked", "only true on a question stored as an update")
         for name in ("role", "target", "note"):
             _optional_text(check, f"{path}.{name}", item.get(name))
         fields_value = item.get("fields")
@@ -380,6 +386,28 @@ _NEXT_ANSWER_EVENTS: Final = {
 }
 
 
+def history_action(event: Mapping[str, object]) -> object:
+    """Older v1 readers understand updates. Only the explicit flag starts another round."""
+    if event.get("action") == "updated" and event.get("reasked") is True:
+        return "reasked"
+    return event.get("action")
+
+
+def _legacy_close(record: Mapping[str, object]) -> bool:
+    """Only the matching completion and resolution of an otherwise valid, unanswered reask."""
+    resolution, history = record.get("resolution"), record.get("history")
+    if record.get("status") != "done" or not isinstance(resolution, dict) or not isinstance(history, list):
+        return False
+    return (
+        resolution["by"] == "agent"
+        and resolution["at"] == record.get("updated_at")
+        and not open_subtasks(record)
+        and history[-1] == _history_entry(
+            "done", now=resolution["at"], by="agent", role=resolution["role"], note=resolution["note"]
+        )
+    )
+
+
 def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> dict[str, object]:
     """Replay only answer events, preserving the position in the full history."""
     history = record.get("history")
@@ -388,9 +416,11 @@ def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> 
     seen: set[str] = set()
     state = "none"
     for position, event in enumerate(history if isinstance(history, list) else []):
-        if not isinstance(event, dict) or event.get("action") not in ANSWER_ACTIONS:
+        if not isinstance(event, dict):
             continue
-        action = event["action"]
+        action = history_action(event)
+        if action not in ANSWER_ACTIONS:
+            continue
         collecting = action == "answer_collected"
         if check is not None:
             path = f"history.{position}"
@@ -433,7 +463,10 @@ def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> 
         if (state == "pending") != (record.get("status") == "answered"):
             check.add("status", "must agree with answer history")
         if state == "reasked" and record.get("status") != "open":
-            check.add("status", "must be open while awaiting another answer")
+            if not check.problems and _legacy_close(record):
+                check.problems.append(REASK_CLOSED)
+            else:
+                check.add("status", "must be open while awaiting another answer")
         if state != "none" and (record.get("snooze_until") is not None or record.get("status") == "snoozed"):
             check.add("snooze_until", "cannot snooze after an answer")
     return {
@@ -718,7 +751,9 @@ def transition(
                     "verify the latest collection before asking again",
                     next_step=f"spec-dock todo show {todo_id}",
                 )
-            history.append(_history_entry("reasked", now=now, by="agent", role=None, note=note))
+            entry = _history_entry("updated", now=now, by="agent", role=None, note=note)
+            entry["reasked"] = True
+            history.append(entry)
         else:
             if not pending:
                 raise blocked()

@@ -278,8 +278,19 @@ def test_skill_and_todo_md_share_the_whole_answer_guidance() -> None:
 
     instructions = reask(TODO.read_text(encoding="utf-8"))
     assert instructions == reask(SKILL.read_text(encoding="utf-8"))
-    for term in ("todo reask", "--expect-collection UUID", "--question", "--expect-revision HEX", "reasked", "--dry-run"):
+    for term in (
+        "todo reask",
+        "--expect-collection UUID",
+        "--question",
+        "--expect-revision HEX",
+        "reasked",
+        "--dry-run",
+        "旧版での書き込みは再開せず",
+        "記録に異常",
+    ):
         assert term in instructions
+    reference = REFERENCE.read_text(encoding="utf-8")
+    assert "`reasked: true`" in reference and "`TODO_REASK_CLOSED`" in reference
     assert reference_rows()["todo reask"][0] == "`ID --expect-collection UUID --question TEXT [--expect-revision HEX]`"
 
 

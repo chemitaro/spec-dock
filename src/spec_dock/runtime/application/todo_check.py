@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING, Final
 
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
-from spec_dock.runtime.domain.todo_record import SCHEMA, content_missing, validate
+from spec_dock.runtime.domain.todo_record import REASK_CLOSED, SCHEMA, content_missing, validate
 from spec_dock.runtime.infra.cue_schemas import todo_schema_path
 from spec_dock.runtime.infra.cue_tool import (
     CUE_INSTALL_STEP,
@@ -117,7 +117,8 @@ def check_todos(namespace: argparse.Namespace, context: ProjectContext) -> Opera
             continue
         documents[relative] = record
         for problem in validate(record):
-            errors.append(_error("TODO_RECORD_INVALID", relative, problem.field, problem.message, "python"))
+            message = f"{item.path.stem}: {problem.message}" if problem == REASK_CLOSED else problem.message
+            errors.append(_error("TODO_RECORD_INVALID", relative, problem.field, message, "python"))
         created = record.get("created_at")
         if record.get("id") != item.path.stem or not isinstance(created, str) or created[:7] != item.path.parent.name:
             errors.append(

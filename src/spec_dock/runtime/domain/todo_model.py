@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 import re
 from typing import TYPE_CHECKING, Final
 
-from spec_dock.runtime.domain.todo_record import CLOSED, TodoError, answer_info, open_subtasks
+from spec_dock.runtime.domain.todo_record import CLOSED, REASK_CLOSED_CODE, TodoError, answer_info, open_subtasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -78,11 +78,15 @@ def parse_when(text: str, *, now: datetime, tz: tzinfo | None, field: str = "due
 
 
 def _closed(record: Mapping[str, object]) -> bool:
-    return record.get("status") in CLOSED
+    # Readers admit just one invalid shape, an early completion by an older writer.
+    status = record.get("status")
+    return status in CLOSED and not (status == "done" and answer_info(record)["answer_state"] == "reasked")
 
 
 def effective_status(record: Mapping[str, object], now: datetime) -> str:
     status = str(record.get("status"))
+    if status == "done" and not _closed(record):
+        return "open"
     until = record.get("snooze_until")
     if status == "snoozed" and isinstance(until, str):
         try:
@@ -129,6 +133,8 @@ def derived(record: Mapping[str, object], now: datetime, open_scopes: set[str] |
     subtasks = record.get("subtasks") if isinstance(record.get("subtasks"), list) else []
     remaining = open_subtasks(record)
     answer = answer_info(record)
+    if status == "open" and record.get("status") == "done":
+        answer["record_error"] = REASK_CLOSED_CODE
     return {
         **answer,
         "display_group": {"decide": "決める", "check": "確認"}.get(str(record.get("kind")), "作業"),
@@ -236,8 +242,7 @@ class Filters:
 def matches(record: Mapping[str, object], filters: Filters, now: datetime) -> bool:
     view = derived(record, now)
     if filters.status != "all":
-        current = view["effective_status"] if filters.status in ("open", "snoozed") else record.get("status")
-        if current != filters.status:
+        if view["effective_status"] != filters.status:
             return False
     scopes = record.get("scopes")
     if filters.scope is not None:

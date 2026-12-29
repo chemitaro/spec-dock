@@ -8,7 +8,7 @@ function validRevision(value) {
 }
 
 function mode(doc, ctx) {
-  if (!doc?.todo || doc.repository !== ctx.repository || doc.todo.id !== ctx.route.todo.toLowerCase() ||
+  if (!doc?.todo || doc.derived?.record_error || doc.repository !== ctx.repository || doc.todo.id !== ctx.route.todo.toLowerCase() ||
       !/^t-[0-9a-hjkmnp-tv-z]{4}$/.test(doc.todo.id) || !validRevision(doc.revision) ||
       !Array.isArray(doc.todo.history) || !doc.derived || !doc.derived.answer_state) return null;
   if (doc.warnings_detail?.some(w => w.code === "TODO_CONFLICT_COPY")) return null;
@@ -58,6 +58,7 @@ function confirmed(doc, ctx, previous, text) {
 export function mountAnswer(page, ctx, doc, hooks) {
   const panel = page.querySelector(".td-panel");
   const slot = panel.querySelector(".td-answer");
+  if (doc.derived?.record_error) return null;
   if (window.top !== window.self || ctx.route.params.has("embed") || ctx.route.todo.includes(".")) {
     const path = todoPath(ctx.repository, ctx.route.todo.split(".")[0]);
     slot.innerHTML = `<a href="${esc(path)}" target="_blank" rel="noopener">親の詳細を別タブで開いて答える</a>`;
@@ -273,10 +274,15 @@ export function answerQuestion(doc) {
   const event = askedAgain(doc.todo);
   if (!event) return "";
   const waiting = doc.derived?.answer_state === "reasked";
-  return `<section class="td-again"><b>${waiting ? "もう一度聞いています" : "今回の問い"}</b><p>${esc(event.note)}</p>${waiting ? "<small>選択肢を選び直すか、文で答えてください。前の回答は「回答の履歴」にあります。</small>" : ""}</section>`;
+  const how = doc.todo.options?.length ? "選択肢を選び直すか、文で答えてください。" : "文で答えてください。";
+  const help = waiting ? `<small>${how}前の回答は「回答の履歴」にあります。</small>` : "";
+  return `<section class="td-again"><b>${waiting ? "もう一度聞いています" : "今回の問い"}</b><p>${esc(event.note)}</p>${help}</section>`;
 }
 
 export function answerNotice(doc) {
+  if (doc.derived?.record_error === "TODO_REASK_CLOSED") {
+    return '<p class="td-notice"><b>記録に異常</b><br>聞き直しへの回答が届く前に完了と記録されています。担当が確認するまで、このタスクには回答できません。</p>';
+  }
   const group = groupOf(doc);
   if (group === "pending") {
     const event = doc.todo.history?.[doc.derived.answer_index];

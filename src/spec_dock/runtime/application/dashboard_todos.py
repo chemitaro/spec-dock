@@ -24,7 +24,7 @@ from spec_dock.runtime.application.todo_aggregate import (
 from spec_dock.runtime.application.todo_list import show_from_store
 from spec_dock.runtime.application.todo_summary import Summaries
 from spec_dock.runtime.domain.canonical_sync_state import SyncRegistry
-from spec_dock.runtime.domain.todo_model import Filters, derived, order, scope_marks, tally
+from spec_dock.runtime.domain.todo_model import Filters, derived, effective_status, order, scope_marks, tally
 from spec_dock.runtime.domain.todo_record import CLOSED, STATUSES, normalize_id
 from spec_dock.runtime.infra.todo_store import TodoStore
 from spec_dock.runtime.infra.user_config import read_user_todo_settings, user_config_path
@@ -121,7 +121,7 @@ class Annotations:
         related: list[dict[str, object]] = []
         descendants: list[dict[str, object]] = []
         for record in self.records:
-            if record.get("status") in CLOSED:
+            if effective_status(record, now) in CLOSED:
                 continue
             blocks, links = _scopes(record, "blocks"), _scopes(record, "related")
             if scope_id in blocks:
@@ -317,7 +317,7 @@ class DashboardTodos:
             )
         if problem is not None or read is None or read.classified is None:
             return Annotations(unavailable(problem), {}, (), site.key, ref_of)
-        records = tuple(item.record for item in read.classified.valid)
+        records = tuple(item.record for item in read.classified.visible)
         counts = tally(records, self.now())
         summary: dict[str, object] = {
             "status": "ok",
@@ -345,7 +345,7 @@ class DashboardTodos:
                         for key in ("effective_status", "overdue", "due_soon", "list_group")
                     ),
                 )
-                for item in (read.classified.valid if read.classified is not None else ())
+                for item in (read.classified.visible if read.classified is not None else ())
             )
             parts: tuple[object, ...] = (
                 str(selected.catalog),

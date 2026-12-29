@@ -147,7 +147,7 @@ async function refreshNext(force = false) {
     if (request !== S.nextRequest) return;
     const partial = doc.repositories?.some((row) =>
       row.status === "unreadable" || row.invalid_files?.length || row.conflict_copies?.length);
-    S.queue = partial ? [] : turns(doc, S.origin, groupKeys(ctx)).unanswered;
+    S.queue = partial ? [] : turns(doc, S.origin, groupKeys(ctx)).unanswered.filter(item => !item.derived?.record_error);
     S.summaries = doc.summaries || [];
   } catch {
     if (request !== S.nextRequest) return;
@@ -231,6 +231,7 @@ function titleOnly(todo) {
 }
 
 function stateOf(item) {
+  if (item.derived?.record_error) return "記録に異常";
   const key = groupOf(item);
   if (key === "closed") return STATUS_WORDS[item.todo.status];
   return { pending: "回答済み・回収待ち", collected: "回収済み・対応中", snoozed: "延期中", unknown: "状態不明" }[key] ?? "未回答";
@@ -248,7 +249,7 @@ function card(item, ctx, now) {
   if (counts.total) meta.push(`<span>${ic("check")}残り ${esc(counts.open)}／${esc(counts.total)}</span>`);
   for (const tag of todo.tags || []) meta.push(`<span class="td-tag">#${esc(tag)}</span>`);
   const recommended = todo.options?.find((option) => option.key === todo.recommendation?.key);
-  if (recommended) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
+  if (recommended && !derived.record_error) meta.push(`<span class="td-rec">${ic("sparkle")}推奨 ${esc(recommended.key)}（${esc(recommended.text)}）</span>`);
   if (titleOnly(todo)) meta.push("<span>本文なし（題だけ）</span>");
   const event = todo.history?.findLast(answerEvent);
   const again = derived.answer_state === "reasked" ? askedAgain(todo) : null;
@@ -402,8 +403,8 @@ function oneView(ctx) {
   const origin = todo.origin || {};
   const options = (todo.options || [])
     .map((option) => {
-      const recommended = todo.recommendation?.key === option.key;
-      const chosen = todo.resolution?.choice === option.key;
+      const recommended = !derived.record_error && todo.recommendation?.key === option.key;
+      const chosen = !derived.record_error && todo.resolution?.choice === option.key;
       const reason = recommended && todo.recommendation.reason
         ? `<span class="td-reason"><b>理由</b> ${esc(todo.recommendation.reason)}</span>`
         : "";
@@ -452,7 +453,7 @@ function oneView(ctx) {
     ]) +
     (subtasks ? `<h2 class="sd-sec">${ic("check")}サブタスク<span class="sd-sec__aside">残り ${esc(derived.subtask_counts?.open ?? 0)}／${esc(derived.subtask_counts?.total ?? 0)}</span></h2><ul class="td-subtasks">${subtasks}</ul>` : "") +
     (resolution
-      ? `<h2 class="sd-sec">${ic("checkCircle")}答え</h2>${kv([
+      ? `<h2 class="sd-sec">${ic("checkCircle")}${derived.record_error ? "完了の記録（要確認）" : "答え"}</h2>${kv([
           ["閉じた", esc(localTime(resolution.at))],
           resolution.choice ? ["選んだもの", `<span class="ds-docid">${esc(resolution.choice)}</span>`] : null,
           resolution.note ? ["メモ", esc(resolution.note)] : null,

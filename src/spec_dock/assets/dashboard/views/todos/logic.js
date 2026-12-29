@@ -41,8 +41,8 @@ export const ACTION_WORDS = {
 
 // The group of one list item, from the server's derived states.
 export function groupOf(item) {
-  const status = item?.todo?.status;
   const view = item?.derived || {};
+  const status = view.record_error === "TODO_REASK_CLOSED" ? view.effective_status : item?.todo?.status;
   if (status === "done" || status === "cancelled") return "closed";
   if (view.effective_status === "snoozed") return "snoozed";
   let answer = view.answer_state;

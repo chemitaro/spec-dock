@@ -298,7 +298,7 @@ def test_reask_preserves_each_round_and_retires_the_receipt() -> None:
         record = change("reask", expect_collection=receipt, note=question)
         assert record["history"] == [
             *previous["history"],
-            dict(at=NOW, action="reasked", by="agent", role=None, target=None, fields=[], note=question),
+            dict(at=NOW, action="updated", reasked=True, by="agent", role=None, target=None, fields=[], note=question),
         ]
         assert dict(record, history=previous["history"]) == previous
         assert todo_record.answer_info(record) == {"answer_state": "reasked", "answer_index": None, "collection_id": None}

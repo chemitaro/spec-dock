@@ -87,6 +87,7 @@ function drawn(root) {
   const text = (selector) => root.querySelector(selector)?.textContent.trim() ?? null;
   return {
     again: text(".td-again p"),
+    guidance: text(".td-again small"),
     order: root.querySelector(".td-page").elements.map((el) => el.className),
     badge: text(".td-cover__tags .sd-badge"),
     notice: text(".td-notice b"),
@@ -170,6 +171,17 @@ await again(root);
 root.querySelector(".td-resume")?.onclick();
 await settle();
 out.crossed = drawn(root);
+// A plain question does not ask the person to choose an option that does not exist.
+served = record(ASKED, AGAIN);
+served.todo.options = [];
+out.plain = drawn(await open(ID));
+
+// A receipt reused by a legacy writer left an unanswered question marked done.
+served = record([...ASKED, event("done", 4)], { ...AGAIN, record_error: "TODO_REASK_CLOSED" }, "done");
+served.todo.resolution = { at: time(4), by: "agent", record: "answer.md" };
+listed = [served];
+out.listAnomaly = list(await open(null));
+out.anomaly = drawn(await open(ID));
 out.total = posts.length;
 view.dispose();
 console.log(JSON.stringify(out));

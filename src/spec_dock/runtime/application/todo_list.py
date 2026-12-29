@@ -16,7 +16,15 @@ from spec_dock.runtime.application.dashboard_site import read_visibility
 from spec_dock.runtime.application.todo_check import conflict_warning
 from spec_dock.runtime.application.todo_common import open_repository, todo_handler
 from spec_dock.runtime.domain.todo_model import Filters, count_limits, matches, order, tally
-from spec_dock.runtime.domain.todo_record import SCHEMA, TodoError, normalize_id, parent_id, validate
+from spec_dock.runtime.domain.todo_record import (
+    REASK_CLOSED,
+    REASK_CLOSED_CODE,
+    SCHEMA,
+    TodoError,
+    normalize_id,
+    parent_id,
+    validate,
+)
 from spec_dock.runtime.infra.file_publication import read_regular_file
 from spec_dock.runtime.infra.todo_store import decode
 from spec_dock.runtime.presentation.command_data import FamilyData
@@ -44,6 +52,15 @@ class Classified:
     invalid_files: tuple[str, ...]
     conflict_copies: tuple[str, ...]
     warnings: tuple[Diagnostic, ...]
+    read_only: tuple[StoredRecord, ...] = ()
+
+    @property
+    def visible(self) -> tuple[StoredRecord, ...]:
+        return self.valid + self.read_only
+
+
+def _close_warning(path: str) -> Diagnostic:
+    return Diagnostic(REASK_CLOSED_CODE, f"{path}: {REASK_CLOSED.message}", {"path": path, "next_step": CHECK_STEP})
 
 
 def _placed(path: Path, record: dict[str, object]) -> bool:
@@ -53,10 +70,12 @@ def _placed(path: Path, record: dict[str, object]) -> bool:
 def classify(store: TodoStore, read: ReadAll) -> Classified:
     """Valid v1 records, and the files that are not (each reported once, pointing to `todo check`)."""
     valid: list[StoredRecord] = []
+    read_only: list[StoredRecord] = []
     invalid: list[str] = [store.relative(path) for path, _reason in read.invalid]
     for item in read.records:
-        if item.record.get("schema") == SCHEMA and not validate(item.record) and _placed(item.path, item.record):
-            valid.append(item)
+        problems = validate(item.record)
+        if (not problems or problems == (REASK_CLOSED,)) and _placed(item.path, item.record):
+            (read_only if problems else valid).append(item)
         else:
             invalid.append(store.relative(item.path))
     warnings = [
@@ -69,7 +88,8 @@ def classify(store: TodoStore, read: ReadAll) -> Classified:
     ]
     copies = tuple(store.relative(path) for path in read.scan.conflict_copies)
     warnings += [conflict_warning(path) for path in copies]
-    return Classified(tuple(valid), tuple(sorted(invalid)), copies, tuple(warnings))
+    warnings += [_close_warning(store.relative(item.path)) for item in read_only]
+    return Classified(tuple(valid), tuple(sorted(invalid)), copies, tuple(warnings), tuple(read_only))
 
 
 _SCOPE_INPUT = re.compile(r"(init|epic|iss)-0*([1-9][0-9]*)")
@@ -101,8 +121,8 @@ def list_todos(namespace: argparse.Namespace, context: ProjectContext) -> Operat
         blocking=namespace.blocking,
         overdue=namespace.overdue,
     )
-    by_record = {id(item.record): item for item in classified.valid}
-    records = [item.record for item in classified.valid]
+    by_record = {id(item.record): item for item in classified.visible}
+    records = [item.record for item in classified.visible]
     shown = [record for record in order(records, now) if matches(record, filters, now)]
     store = repository.store
     open_scopes = todo_common.open_scope_ids(repository.repository, repository.state_root)
@@ -165,6 +185,7 @@ class LoadedRecord:
     path: Path
     snapshot: FileSnapshot
     record: dict[str, object]
+    read_only: bool = False
 
 
 def todo_revision(store: TodoStore, repository: GithubRepository | None, path: Path, payload: bytes) -> str:
@@ -172,8 +193,8 @@ def todo_revision(store: TodoStore, repository: GithubRepository | None, path: P
     return sha256(b"\0".join([*(part.encode() for part in parts), payload])).hexdigest()
 
 
-def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
-    """The valid v1 record of a task or of a subtask's parent; anything else stops before a write."""
+def load_record(store: TodoStore, todo_id: str, *, for_display: bool = False) -> LoadedRecord:
+    """Writers require a valid record. Only the detail view may expose an early close."""
     path = store.find(todo_id)
     relative = store.relative(path)
     try:
@@ -191,13 +212,13 @@ def load_record(store: TodoStore, todo_id: str) -> LoadedRecord:
             next_step="Update SpecDock to a version that reads this record.",
         )
     problems = validate(record)
-    if problems:
+    if problems and not (for_display and problems == (REASK_CLOSED,)):
         raise _record_invalid(relative, "; ".join(f"{item.field} {item.message}" for item in problems))
     if not _placed(path, record):
         raise TodoError(
             "TODO_RECORD_MISPLACED", "task ID or creation month differs from its path", next_step=CHECK_STEP
         )
-    return LoadedRecord(path, snapshot, record)
+    return LoadedRecord(path, snapshot, record, read_only=bool(problems))
 
 
 def _record_invalid(relative: str, reason: str) -> TodoError:
@@ -238,7 +259,7 @@ def show_from_store(
     warnings: tuple[Diagnostic, ...] = (),
 ) -> tuple[dict[str, object], tuple[Diagnostic, ...]]:
     """One task's result, shared by the checkout's `todo show ID` and `todo show REF` (iss-00550 D-05)."""
-    loaded = load_record(store, todo_id)
+    loaded = load_record(store, todo_id, for_display=True)
     subtasks = loaded.record.get("subtasks")
     if todo_id != parent_id(todo_id) and not any(
         isinstance(item, dict) and item.get("id") == todo_id
@@ -251,6 +272,8 @@ def show_from_store(
             next_step=f"spec-dock todo show {parent_id(todo_id)}",
         )
     warnings = (*warnings, *record_conflicts(store, todo_id))
+    if loaded.read_only:
+        warnings = (*warnings, _close_warning(store.relative(loaded.path)))
     view = todo_view(
         loaded.record,
         open_scopes=todo_common.open_scope_ids(repository),

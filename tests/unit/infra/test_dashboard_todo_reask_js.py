@@ -49,6 +49,19 @@ def test_the_question_is_above_the_body_as_plain_text(screens: dict) -> None:
     asked = screens["asked"]
     assert asked["again"] == QUESTION and asked["injected"] == 0
     assert asked["order"].index("td-again") < asked["order"].index("td-decision")
+    assert "選択肢" in asked["guidance"]
+    assert "文で答えてください" in screens["plain"]["guidance"]
+    assert "選択肢" not in screens["plain"]["guidance"]
+
+
+def test_an_early_close_is_flagged_on_the_persons_turn_without_offering_an_answer(screens: dict) -> None:
+    listing = screens["listAnomaly"]
+    assert listing["groups"] == ["later"] and listing["counts"][0] == "1" and listing["counts"][3] == "0"
+    assert "記録に異常" in listing["card"]
+    detail = screens["anomaly"]
+    assert detail["badge"] == detail["notice"] == "記録に異常"
+    assert detail["label"] is detail["send"] is detail["value"] is detail["guidance"] is None
+    assert detail["pressed"] == [] and "前の回答" in detail["answers"][0] and QUESTION in detail["answers"][2]
 
 
 def test_the_previous_answer_is_not_taken_as_submitted(screens: dict) -> None:

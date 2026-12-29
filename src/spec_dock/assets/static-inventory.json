@@ -37,7 +37,7 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "e0b4be018d09236d2a2b5345e261d550728b38f57fc6dc4f39556d987eb0cfc9",
+      "sha256": "555be0d49dc1f827b8e021cc32b623eef4d89a731cb7a7b4fb13e82eb482ae4a",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -533,7 +533,7 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "692bdf42b3bc05ec9f05930e8d3bcda9f4e71d729521bfb83d49e970a6e52c9f",
+      "sha256": "2676b7fc8ec9450611e81fad6babfdccf77f015933bc76d80a0b0225341c70a1",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
@@ -749,7 +749,7 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "614cef6ed2407ae9b6575ee4171ac2e8f5476d189efeb71018d81764012c685b",
+      "sha256": "9fd79dde6076d818a0a697e8fa7eb5384c315e132acca042b6579c3ea760117e",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
