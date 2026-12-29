@@ -90,3 +90,12 @@ print(json.dumps(data))
     )
     subprocess.run(["bash", "-c", launch], cwd=tmp_path, env=env, check=True)
     assert not (directory / "cue").exists()
+
+
+def test_reusable_workflow_pins_published_bundle():
+    root = Path(__file__).resolve().parents[2]
+    template = (root / "tests/fixtures/pr-workflow/reusable.yml.in").read_text()
+    workflow = (root / ".github/workflows/spec-dock-pr-gate-reusable.yml").read_text()
+    assert workflow == template.replace("@SOURCE@", "396a0d96edd7680b35244b0d4108f83175eb6a32").replace(
+        "@DIGEST@", "10e06ccd0cffdda9b7b9c10c4dc402ff0a86a344778b2a57390a20b86018f290"
+    )

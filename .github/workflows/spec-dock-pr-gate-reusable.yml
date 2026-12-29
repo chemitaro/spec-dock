@@ -1,0 +1,39 @@
+name: SpecDock PR gate
+on:
+  workflow_call:
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+  statuses: write
+concurrency:
+  group: spec-dock-pr-gate-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  patrol:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify and install the pinned distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d "$RUNNER_TEMP/gate.XXXXXXXX")"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 25 -o gate.zip https://github.com/chemitaro/spec-dock/releases/download/pr-gate-396a0d96edd7680b35244b0d4108f83175eb6a32/gate.zip
+          echo '10e06ccd0cffdda9b7b9c10c4dc402ff0a86a344778b2a57390a20b86018f290  gate.zip' | shasum -a 256 -c -
+          unzip -q gate.zip 'spec_dock-*.whl' gh
+          chmod 755 gh
+          python3 -I -m venv runtime
+          runtime/bin/python -I -m pip --isolated install --disable-pip-version-check --no-index --no-deps --no-cache-dir spec_dock-*.whl
+          echo "PATROL_ROOT=$PWD" >> "$GITHUB_ENV"
+      - name: Inspect current repository
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PATROL_ACTION: ${{ github.event.action }}
+          PATROL_SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          cd "$PATROL_ROOT"
+          export PATH="$PWD:/usr/bin:/bin"
+          runtime/bin/python -I -m spec_dock.runtime.application.pr_workflow
