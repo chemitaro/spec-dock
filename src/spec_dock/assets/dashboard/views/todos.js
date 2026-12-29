@@ -1,7 +1,7 @@
 // 人のタスクの画面（iss-00554 D-05；Epic D-16、R-12）。`/todos` は選んだリポジトリの一覧、`/r/<repo>/todos/<ID>` は
 // 1件で、戻る先はいつも `/todos`。回答は親の詳細だけ。登録・完了・延期の口も、写せるコマンドも置かない
 // （epic-00427 R-04）。並び・状態・まとめはサーバー（`specdock.todo-list/v1`）を写す。
-import { answerEvent, answerHistory, answerNotice, answerNotification, mountAnswer } from "./todos/answer.js";
+import { answerEvent, answerHistory, answerNotice, answerNotification, answerTargetProblem, mountAnswer } from "./todos/answer.js";
 import * as api from "../core/api.js";
 import { esc, ic } from "../core/ui.js";
 import { scopePath, todoPath, todosPath } from "../core/route.js";
@@ -434,6 +434,7 @@ function oneView(ctx) {
     `</div><aside class="td-panel"><div class="td-saved" role="status"></div>${answerNotice(view)}` +
     (ctx.route.todo.includes(".") ? "" : answerNotification(view, S.saved)) +
     (options ? `<h2 class="sd-sec">${ic("question")}選択肢</h2><ul class="td-options">${options}</ul>` : "") +
+    answerTargetProblem(view, ctx) +
     `<div class="td-answer"></div>${answerHistory(view)}</aside><!-- todo-answer --></div>` +
     kv([
       ["種類", KIND_WORDS[displayKind(view)]],

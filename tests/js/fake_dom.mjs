@@ -109,6 +109,12 @@ export class Element {
   get className() {
     return this.getAttribute("class") || "";
   }
+  set className(v) {
+    this.setAttribute("class", v);
+  }
+  get childNodes() {
+    return this.children;
+  }
   get hidden() {
     return this.hasAttribute("hidden");
   }
@@ -186,7 +192,8 @@ export class Element {
     return false;
   }
   append(...nodes) {
-    for (const n of nodes) {
+    for (const node of nodes) {
+      const n = typeof node === "string" ? new Text(encode(node)) : node;
       if (n.parent) n.parent.children = n.parent.children.filter((c) => c !== n);
       n.parent = this;
       this.children.push(n);
