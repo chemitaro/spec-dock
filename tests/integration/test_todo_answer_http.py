@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http.client import HTTPResponse
 import json
+import os
 import socket
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
@@ -19,6 +20,7 @@ from spec_dock.runtime.infra.dashboard_server import DashboardServer
 from spec_dock.runtime.infra.orca_handoff import send as real_send
 from tests.cli_runtime.test_issue529_dashboard_server import Probe
 from tests.cli_runtime.test_issue549_todo import Clock, added, legacy_checklist, todo
+from tests.integration.test_dashboard_todo_body import browser_dashboard
 from tests.support.canonical_writes import WriteWorld
 from tests.support.dashboard_site import sample, write_snapshot
 
@@ -111,13 +113,14 @@ def test_payload(listener: int) -> None:
 def linked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> Iterator[tuple[WriteWorld, DashboardServer]]:
+    home = os.environ["HOME"]
     world = WriteWorld.create(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(todo_common, "utc_now", Clock())
     state = tmp_path / "dashboard"
     entry = RegistryEntry(str(world.catalog), str(world.main), "github.com/example/repo", "git", "2026-11-01T00:00:00Z")
     write_registry_locked(state, SyncRegistry(None, (entry,)))
     write_snapshot(state, sample("github.com/example/repo"))
-    server = DashboardServer(state, port=0, probe=Probe(None))
+    server = browser_dashboard(state, home, monkeypatch)
     monkeypatch.setattr(server.site, "orca_web", lambda: OrcaWebSettings(enabled=False))
     server.start()
     try:
