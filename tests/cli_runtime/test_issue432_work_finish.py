@@ -282,3 +282,31 @@ def test_after_finish_the_snapshot_shows_the_scope_closed_without_a_refetch(worl
     code, shown = world.run("scope", "show", "iss-00003")
     assert code == 0 and shown["data"]["result"]["scope"]["status"]["state"] == "completed", shown
     assert len(world.fake().graphql_requests()) == graphql
+
+
+def test_finish_not_planned_preview_and_retry(world: WriteWorld, monkeypatch: pytest.MonkeyPatch) -> None:
+    from spec_dock.runtime.infra.work_target_store import WorkTargetStore
+
+    world.select("iss-00003", 3)
+    args = ("work", "finish", "iss-3", "--reason", "not-planned")
+    code, preview = world.write(*args, "--dry-run")
+    assert code == 0 and preview["data"]["reason"] == "not-planned", preview
+    assert world.fake().issue(3).state == "open"
+    assert "spec-dock:in-progress" in world.fake().issue(3).labels
+    _run_cycle_on_kick(world)
+
+    def fail(self, handle):
+        raise OSError("lost")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(WorkTargetStore, "remove_observed", fail)
+        code, partial = world.write(*args)
+    assert (code, partial["status"]) == (6, "partial"), partial
+    issue = world.fake().issue(3)
+    assert (issue.state, issue.state_reason) == ("closed", "not_planned")
+    assert "spec-dock:in-progress" not in issue.labels
+    assert world.write("work", "finish", "iss-3")[0] != 0
+    code, result = world.write(*args)
+    assert code == 0 and result["data"]["completed"] is False, result
+    assert result["data"]["reason"] == "not-planned"
+    assert world.run("active", "show")[1]["data"]["selection"]["status"] == "empty"
