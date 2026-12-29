@@ -169,7 +169,7 @@ def test_every_business_command_but_canonical_check_stops_on_a_schema_three_decl
     root = unmigrated_repository(tmp_path / "consumer")
     arguments = _arguments(root, tmp_path)
     assert set(arguments) == set(LEAF_PATHS) - UTILITIES - {"canonical check", "canonical unregister"}
-    assert len(arguments) == 87
+    assert len(arguments) == 88
     before = tree_digest(root)
     for leaf, extra in arguments.items():
         code, result = _run(capsys, root, leaf, extra)

@@ -38,7 +38,7 @@
 - 人が端末で入力する例は `spec-dock todo add --title "請求先の確認"` です。
 - 人の自動処理では `spec-dock todo add --title "請求先の確認" --by human --json` とします。
 - エージェントが本文を直す例は `spec-dock todo update ID --by agent --body-file request.md --json` です。
-- `todo list`・`todo show` と、agent として回収する `todo collect` に `--by` は付けません。Dashboard の回答と訂正は human として記録されます。
+- `todo list`・`todo show` と、agent として回収する `todo collect`、聞き直す `todo reask` に `--by` は付けません。Dashboard の回答と訂正は human として記録されます。
 
 ```sh
 # 人が種類を省いて登録する（題名だけでよい。期限を付けなければ、登録の4時間後）
@@ -264,7 +264,7 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 ### 答えてもらう前に
 
 - 届く範囲：Dashboard の回答は、届いた経路で人（`human`）の答えとして保存します。本人の認証はありません。待ち受けが `127.0.0.1` だけか、`--tailscale` なら ACL などで本人の端末だけが届くことを先に確かめます。
-- 版：回答歴のある記録は旧版の CLI では読めません。初めて答えてもらう前に、全部の端末の CLI と Dashboard を対応する版にそろえ、常駐を起動し直します。各作業先の静的文書（`spec-dock/docs/`、`.agents/skills/`）は `spec-dock installation show` で別に照らします。
+- 版：回答歴のある記録は、回答機能がない旧版の CLI では読めません。回答に対応していても、聞き直しに対応していない版は、今回の問いを通常の更新とみなし、前の回収 ID で完了できてしまいます。初めて答えてもらう前と初めて聞き直す前に、全部の端末の CLI と Dashboard を対応する版にそろえ、常駐を起動し直します。各作業先の静的文書（`spec-dock/docs/`、`.agents/skills/`）は `spec-dock installation show` で別に照らします。
 - 保存と公開：保存の成功は、このPCのカタログに書けたという意味です。GitHub には直接投稿しません。既存の canonical の同期で、訂正前の文も同じリポジトリの公開範囲に残り得ます。
 - 秘密：本文にも回答にも秘密の値を書きません。画面で伏せた値は、原文と照らします。
 
@@ -273,6 +273,8 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 - 答えるのは Dashboard の親の単独の詳細画面（`/r/<host>/<owner>/<name>/todos/<親 ID>`）だけです。種類（`decide` 以外も）と登録者（人もエージェントも）を問いません。旧形式の束（`checklist`）は親で答え、サブタスクの画面からは親の詳細へ案内します。
 - 自由文で答えます。選択肢の札は入力の補助です。Enter は改行で、送るのはボタンを押したときだけです。
 - 担当が回収する前は、最新の答えを訂正できます。回収の後は追記になり、前の答えは履歴に残ります。
+- 担当が聞き直すと「あなたの番」に戻り、一覧と詳細の上に今回の問いが出ます。回答欄は空で、選択肢も選ばれていません。もう一度選ぶか、文で答えて送ってください。前と同じ答えも送れます。
+- 書いている途中で聞き直しが入ると、送信は止まります。「履歴と照合して編集を再開」を押すと、下書きは写しとして残り、新しい回答欄には入りません。
 - 埋め込み（`?embed=1` や枠の中）の画面は見るだけで、親の詳細を別のタブで開いて答えます。
 - 送った応答が見えないときは再送せず、画面を読み直して履歴を確かめます。
 
@@ -284,8 +286,25 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 2. 対象の照合：登録済みの作業先では `items` の `repository` と `ref` を確かめ、`spec-dock todo show REF --json` と、対象のチェックアウトの `spec-dock todo show ID --json` を突き合わせます。登録簿にない作業先では `REF` を使わず、対象のリポジトリとチェックアウトを確認し、個別一覧の親 ID・題名・回答履歴を同じ場所の `spec-dock todo show ID --json` と照合します。
 3. 回収：回収待ちなら、`show` の `data.result.revision` で `spec-dock todo collect ID --expect-revision HEX --json` を実行します。回収は親 ID だけで、`REF` とサブタスクでは回収できません。成功した `data.result` の `todo.history[derived.answer_index].note`（受け取った原文）と `derived.collection_id`（回収 ID）を組で保持します。版を省くと処理したときの最新版を受け取ります。`--dry-run` の予定や一覧の値を回収 ID に使いません。回収すると親は `open` に戻ります。
 4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
-5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。
+5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。もう一度答えてもらうときは、下の「聞き直す」を使います。
 6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
+
+### 聞き直す
+
+回収した答えだけでは進められないときは、同じタスクで短い問いを1つ付けて聞き直します。使えるのは、回収済みで未完了の親だけです。
+
+```sh
+spec-dock todo reask t-7k3m --expect-collection UUID \
+  --question "費用の上限が変わりました。案 a のままでよいですか" --json
+```
+
+- 対象のチェックアウトで、親 ID を1件ずつ指定します。`REF` とサブタスクは指定できません。`UUID` は `todo show` の最新の `derived.collection_id` です。`--expect-revision HEX` で読んだ版も指定でき、`--dry-run` で保存せずに確かめられます。
+- 問いは1行、1〜200文字です。空白だけの問いは使えません。書いた文字のまま表示します。本文、選択肢、推奨は変わらないので、変わった条件は問いに書きます。秘密の値は書きません。
+- 成功すると未回答（`derived.answer_state` は `reasked`）に戻ります。前の答え、回収、問いは履歴に残ります。対応版では前の回収 ID で閉じられません。
+- 聞き直しは全端末の更新と動作確認を終えてから使います。古い版は読み取り専用として扱います。復旧時に聞き直しへの未回答が1件でもあれば、旧版での書き込みは再開せず、対応版で問題を直します。
+- 再回答の前に古い版で完了すると、対応版は「記録に異常」と表示し、本人の番と未回答件数に残します。そのタスクへの回答と更新は止まります。担当は `todo check` に出る ID と理由を確認し、元の答えと完了の履歴を保全してください。自動修復はしません。
+- 新しい答えは、いつもの手順で回収します。閉じるときは、新しい回収 ID を使います。新しい答えを回収するまで、聞き直しを重ねることも、延期も、取り消しを含めて閉じることもできません。
+- 回収 ID か版が古ければ `TODO_ANSWER_STALE`、聞き直せない状態なら `TODO_ANSWER_STATE`、入力の誤りは `TODO_INVALID` です。応答を確認できなければ、再送せずに `todo show` で今回の回収以降の履歴を確かめます。`reasked` があれば今回の問いは保存済みです。
 
 ## 保存後の通知
 
@@ -297,7 +316,7 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 {"schema":"specdock.config/v1","todo_notification":{"command":"/absolute/path/to/notify"}}
 ```
 
-親の新規作成と Dashboard の初回答・訂正・回収後の追記を保存した後、ロックを解いてから1回だけ起動します。引数はありません。標準入力で識別子を受け取ります。題名・本文・回答は含みません。子、まとめ、更新、予行、再表示、保存失敗では起動しません。
+親の新規作成、聞き直し、Dashboard の初回答・訂正・回収後の追記・聞き直しへの回答を保存した後、ロックを解いてから1回だけ起動します。引数はありません。標準入力で識別子を受け取ります。題名・本文・問い・回答は含みません。登録と聞き直しはどちらも `created` です。`history_index` は登録時は 0、聞き直しでは今回の `reasked` の位置です。失敗しても自動では送り直しません。子、まとめ、更新、予行、再表示、保存失敗では起動しません。
 
 `command_accepted` はプログラムが受け付けたことだけを示します。担当への到達と回収は別に確かめてください。`command_failed` は失敗、`command_timeout` は時間切れで結果不明です。どちらも保存済みです。再登録せず、担当は回収待ちを確認します。
 
@@ -306,7 +325,7 @@ spec-dock todo add --by agent --role coordinator --kind decide \
 ## 記録の形
 
 - 場所：カタログの `todos/<作った年月（UTC）>/t-xxxx.json` に1件1つ（例 `todos/2026-11/t-7k3m.json`）。閉じても動かさず、消しません。サブタスクは親の記録の中に入ります。
-- 契約：`specdock.todo/v1`。主な欄は `id`、`title`、`kind`、`status`（`open`、`snoozed`、`done`、`cancelled`）、`created_at`、`updated_at`、`origin {by, role}`、`body`、`options`、`recommendation`、`reply_to`、`effort`、`due`、`snooze_until`、`scopes {related, blocks}`、`links`、`tags`、`subtasks`、`resolution`、`history` です。全部の欄と型は[CLI参照](reference_cli.md)の「人のタスクの契約」にあります。
+- 契約：`specdock.todo/v1`。主な欄は `id`、`title`、`kind`、`status`（`open`、`answered`、`snoozed`、`done`、`cancelled`）、`created_at`、`updated_at`、`origin {by, role}`、`body`、`options`、`recommendation`、`reply_to`、`effort`、`due`、`snooze_until`、`scopes {related, blocks}`、`links`、`tags`、`subtasks`、`resolution`、`history` です。全部の欄と型は[CLI参照](reference_cli.md)の「人のタスクの契約」にあります。
 - 時刻は UTC の `YYYY-MM-DDTHH:MM:SSZ` です。知らない欄は誤りにせず、書き換えるときに残します。
 - 手で編集しません。`spec-dock todo check` が、全部のファイルを Python の検査と（`cue` v0.17.1 以上があれば）`cue vet` で確かめます。2台で同じ記録を変えたときは `*.conflict-*` の写しが残るので、中身を元のファイルに統合してから写しを消します（`TODO_CONFLICT_COPY`）。
 
