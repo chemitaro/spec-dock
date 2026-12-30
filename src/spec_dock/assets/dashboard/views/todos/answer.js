@@ -259,7 +259,11 @@ export function answerHistory(doc) {
     if (event.action === "answer_collected") {
       return `<li class="td-receipt">${who} が回収・ここまでを反映中</li>`;
     }
-    if (event.action === "reasked") return `<li>${who} が聞き直し<p>${esc(event.note)}</p></li>`;
+    if (event.action === "reasked") {
+      const previous = event.previous;
+      const oldText = previous ? `<details><summary>変更前の依頼</summary><b>${esc(previous.title)}</b><p>${esc(previous.body ?? "")}</p></details>` : "";
+      return `<li>${who} が聞き直し<p>${esc(event.note)}</p>${oldText}</li>`;
+    }
     const old = events[index + 1]?.action === "answer_edited";
     const target = index === events.length - 1 && doc.derived?.answer_state === "pending";
     const badge = old ? "旧版" : target ? '<b class="td-target">回収の対象</b>' : "";
@@ -273,10 +277,10 @@ export function answerHistory(doc) {
 export function answerQuestion(doc) {
   const event = askedAgain(doc.todo);
   if (!event) return "";
-  const waiting = doc.derived?.answer_state === "reasked";
+  const waiting = doc.todo.status === "open" && doc.derived?.answer_state === "reasked";
   const how = doc.todo.options?.length ? "選択肢を選び直すか、文で答えてください。" : "文で答えてください。";
   const help = waiting ? `<small>${how}前の回答は「回答の履歴」にあります。</small>` : "";
-  return `<section class="td-again"><b>${waiting ? "もう一度聞いています" : "今回の問い"}</b><p>${esc(event.note)}</p>${help}</section>`;
+  return `<section class="td-again"><b>${waiting ? "もう一度聞いています" : "今回の問い"}</b><p>${esc(event.note)}</p>${event.previous && event.previous.body !== doc.todo.body ? "<small>本文を更新しました。</small>" : ""}${help}</section>`;
 }
 
 export function answerNotice(doc) {

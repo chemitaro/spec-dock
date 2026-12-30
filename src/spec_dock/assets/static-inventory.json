@@ -37,10 +37,11 @@
     {
       "path": ".agents/skills/spec-dock/SKILL.md",
       "source": "install_root/.agents/skills/spec-dock/SKILL.md",
-      "sha256": "555be0d49dc1f827b8e021cc32b623eef4d89a731cb7a7b4fb13e82eb482ae4a",
+      "sha256": "2a83a94d7fa9f426b9bf05cb48a675ff2debb5a43e0e175966e0cd41c6687fe3",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
+        "555be0d49dc1f827b8e021cc32b623eef4d89a731cb7a7b4fb13e82eb482ae4a",
         "965e25292fc69eff96ee06932f3a4026b6318ce13bd72bc4e82a266d835076e3",
         "8909153bfdeaabd405b8bf04b5fb62da020a55256a92692ec9f5ffd4e6294538",
         "a11a46ce36d11be6290cea4cb30d02863d65e5a313fb205a637b6a4bc2ebb96c",
@@ -534,10 +535,11 @@
     {
       "path": "spec-dock/docs/reference_cli.md",
       "source": "spec_dock/docs/reference_cli.md",
-      "sha256": "551b7e12a9183594c721f01191afa52886ba711015ddbfc3f618823be39a32d8",
+      "sha256": "850070b65f24e480a59703daec424a5b156e8aed30aab5dcb579203cac6f1bfb",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
+        "551b7e12a9183594c721f01191afa52886ba711015ddbfc3f618823be39a32d8",
         "b6a9733bea40e37422a875e58d41dd96446dd9d0589266ff44ee841b8b97ab39",
         "8ccbf5cbab7045684b9963a16f7e2f5d677e226fe16c72f32ceaac467033c0fd",
         "eddb0f0b931d1bd723d0eced7ba8408bedf191994849e43eeca717cca442eb5c",
@@ -754,10 +756,11 @@
     {
       "path": "spec-dock/docs/todo.md",
       "source": "spec_dock/docs/todo.md",
-      "sha256": "9fd79dde6076d818a0a697e8fa7eb5384c315e132acca042b6579c3ea760117e",
+      "sha256": "1745aae34fd9eab514e5774c82e76c3a8f9b8be65536bfea21f3519deb6c20a4",
       "mode": 420,
       "init_only": false,
       "known_old_sha256": [
+        "9fd79dde6076d818a0a697e8fa7eb5384c315e132acca042b6579c3ea760117e",
         "fce675f168ced68ec44a9c517509e7d400141e7bd6ea16f0c13d08b34f995169",
         "4b299f36915c57d0f223a0b0a33eaee004a1e24c5bf80ab6c867f4baa47d9122",
         "4f890b4997cd10612095573858debae7e197efc0a5eaa89e9e22e7e6bbb3571b",

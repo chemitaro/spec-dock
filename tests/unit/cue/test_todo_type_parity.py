@@ -89,7 +89,16 @@ def test_todo_answer_sequences(tmp_path: Path) -> None:
         closed: dict[str, Any] = deepcopy(_fixtures()[f"valid/{name}.json"])
         closed["history"][1:1] = [a, c]
         valid.extend([closed, row(a, c, dict(a, action="reopened", note=None), status="open")])
+    replaced: dict[str, Any] = deepcopy(_fixtures()["valid/cancelled.json"])
+    replaced["history"][1:1] = [a, c, question]
+    missing_destination = deepcopy(replaced)
+    replaced["history"][-1]["superseded_by"] = "t-zzzz"
+    valid.append(replaced)
+    same_destination = deepcopy(replaced)
+    same_destination["history"][-1]["superseded_by"] = replaced["id"]
     invalid = [
+        missing_destination,
+        same_destination,
         row(question, status="open"),
         row(a, c, dict(question, reasked=1), status="open"),
         row(a, c, dict(question, reasked=False), status="open"),

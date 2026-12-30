@@ -504,6 +504,12 @@ def _transition_command(
     by, role = _actor(namespace)
     todo_id = normalize_id(namespace.id)
     values = options(now)
+    replacement = None
+    if action == "cancel" and namespace.superseded_by is not None:
+        replacement = normalize_id(namespace.superseded_by)
+        if replacement == todo_id or _target(replacement) or _target(todo_id):
+            raise _invalid("--superseded-by", "requires two distinct parent IDs")
+        values["superseded_by"] = replacement
     if action in ("done", "cancel"):
         receipt = namespace.expect_collection
         if receipt is not None and (not COLLECTION_ID.fullmatch(receipt) or _target(todo_id)):
@@ -512,6 +518,8 @@ def _transition_command(
 
     def build() -> tuple[Path, dict[str, object], FileSnapshot | None, bool]:
         loaded = _load_for_change(repository.store, todo_id)
+        if replacement is not None:
+            _load_for_change(repository.store, replacement, answering=True)
         record = transition(loaded.record, action, now=stamp, by=by, role=role, target=_target(todo_id), **values)  # type: ignore[arg-type]
         return loaded.path, record, loaded.snapshot, record != loaded.record
 
@@ -534,6 +542,18 @@ def _answer_command(
     todo_id = normalize_id(namespace.id)
     if _target(todo_id):
         raise _invalid("id", "must name a parent")
+    changes: dict[str, object] = {}
+    if action == "reask":
+        changes = {
+            key: value
+            for key, value in (
+                ("title", namespace.title),
+                ("body", _body(namespace)),
+                ("options", _options(namespace.option)),
+                ("recommendation", _recommendation(namespace)),
+            )
+            if value is not None
+        }
     revision = namespace.expect_revision
     if revision is not None and not re.fullmatch(r"[0-9a-f]{64}", revision):
         raise _invalid("--expect-revision", "requires a lowercase SHA-256")
@@ -542,7 +562,14 @@ def _answer_command(
     def build() -> tuple[Path, dict[str, object], FileSnapshot, bool]:
         loaded = load_version(repository.store, repository.repository, todo_id, revision)
         record = transition(
-            loaded.record, action, now=_now()[1], by="agent", role=None, expect_collection=receipt, note=question
+            loaded.record,
+            action,
+            now=_now()[1],
+            by="agent",
+            role=None,
+            expect_collection=receipt,
+            note=question,
+            changes=changes,
         )
         return loaded.path, record, loaded.snapshot, True
 
