@@ -433,6 +433,11 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
         _arg("id", metavar="ID"),
         _arg("--expect-collection", metavar="UUID", required=True),
         _arg("--question", metavar="TEXT", required=True),
+        _arg("--title", metavar="TEXT"),
+        _arg("--body-file", metavar="PATH"),
+        _arg("--option", action="append", metavar="KEY=TEXT"),
+        _arg("--recommend", metavar="KEY"),
+        _arg("--reason"),
         _arg("--expect-revision", metavar="HEX"),
     ),
     "todo done": (
@@ -456,6 +461,7 @@ LEAF_ARGUMENTS: dict[str, tuple[ArgumentSpec, ...]] = {
     "todo cancel": (
         _arg("id"),
         _required("--reason"),
+        _arg("--superseded-by", metavar="ID"),
         _flag("--include-subtasks"),
         _arg("--expect-collection", metavar="UUID"),
         _arg("--by", choices=("agent", "human")),
@@ -671,7 +677,7 @@ HELP_PRECONDITIONS: dict[str, str] = {
     "todo collect": "A linked schema-4 checkout and a pending parent ID only. --expect-revision requires the 64 lowercase hex digits from todo show. A stale revision or invalid state stops with TODO_ANSWER_STALE or TODO_ANSWER_STATE. Check show, check and canonical status before recovery. Do not resend automatically.",
     "todo done": "A schema-4 checkout whose catalog is linked; after collection verify application and give --by agent --expect-collection UUID --record PATH_OR_URL; the task must be open or snoozed (TODO_STATE_INVALID). Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks; --choice must be one of the options.",
     "todo snooze": "A schema-4 checkout whose catalog is linked; only an open or snoozed task, never a subtask. --until takes the same forms as --due and must be in the future.",
-    "todo cancel": "A schema-4 checkout whose catalog is linked; --reason is required. After collection give the latest --expect-collection UUID. Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks.",
+    "todo cancel": "A schema-4 checkout whose catalog is linked; --reason is required. For a reasked parent use --superseded-by with another existing parent ID. After collection give the latest --expect-collection UUID. Open subtasks stop it with TODO_SUBTASKS_OPEN unless --include-subtasks.",
     "todo reopen": "A schema-4 checkout whose catalog is linked; only a done or cancelled task or subtask. A subtask of a closed task stops with TODO_PARENT_CLOSED.",
     "todo summary create": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",
     "todo summary edit": "Linked catalog. Agents writing summaries must supply --role. One parent per reference and one level of nesting. Unknown references stay unfinished.",

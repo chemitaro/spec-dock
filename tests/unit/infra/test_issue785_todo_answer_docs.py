@@ -291,7 +291,10 @@ def test_skill_and_todo_md_share_the_whole_answer_guidance() -> None:
         assert term in instructions
     reference = REFERENCE.read_text(encoding="utf-8")
     assert "`reasked: true`" in reference and "`TODO_REASK_CLOSED`" in reference
-    assert reference_rows()["todo reask"][0] == "`ID --expect-collection UUID --question TEXT [--expect-revision HEX]`"
+    assert (
+        reference_rows()["todo reask"][0]
+        == "`ID --expect-collection UUID --question TEXT [--title TEXT] [--body-file PATH] [--option KEY=TEXT] [--recommend KEY --reason TEXT] [--expect-revision HEX]`"
+    )
 
 
 def reference_rows() -> dict[str, tuple[str, str]]:

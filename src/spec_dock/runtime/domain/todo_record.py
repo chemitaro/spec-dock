@@ -463,7 +463,19 @@ def answer_info(record: Mapping[str, object], check: _Checker | None = None) -> 
     if check is not None:
         if (state == "pending") != (record.get("status") == "answered"):
             check.add("status", "must agree with answer history")
-        if state == "reasked" and record.get("status") != "open":
+        if state == "reasked" and record.get("status") == "cancelled":
+            last = history[-1] if isinstance(history, list) and history else None
+            destination = last.get("superseded_by") if isinstance(last, dict) else None
+            if not (
+                isinstance(last, dict)
+                and isinstance(destination, str)
+                and ID_PATTERN.fullmatch(destination)
+                and destination != record.get("id")
+                and last.get("action") == "cancelled"
+                and _text(last.get("note"))
+            ):
+                check.add("history", "a cancelled reask needs a reason and a different replacement task")
+        elif state == "reasked" and record.get("status") != "open":
             if not check.problems and _legacy_close(record):
                 check.problems.append(REASK_CLOSED)
             else:
@@ -692,6 +704,7 @@ def transition(
     include_subtasks: bool = False,
     expect_collection: str | None = None,
     title: str | None = None,
+    superseded_by: str | None = None,
     changes: Mapping[str, object] | None = None,
     check_decision: bool = False,
 ) -> dict[str, object]:
@@ -756,6 +769,13 @@ def transition(
                 )
             entry = _history_entry("updated", now=now, by="agent", role=None, note=note)
             entry["reasked"] = True
+            if changes:
+                keys = ("title", "body", "options", "recommendation")
+                if changes.keys() - set(keys):
+                    raise TodoError("TODO_INVALID", "unsupported question field", exit_code=2)
+                if any(record.get(key) != value for key, value in changes.items()):
+                    entry["previous"] = {key: copy.deepcopy(record.get(key)) for key in keys}
+                    result.update(copy.deepcopy(changes))
             history.append(entry)
         else:
             if not pending:
@@ -765,10 +785,12 @@ def transition(
             history.append(entry)
             result["status"] = "open"
         result.update(updated_at=now, resolution=None, snooze_until=None)
-        require_valid(result)
+        require_valid(result, check_decision=action == "reask" and bool(changes))
         return result
     reasked = state["answer_state"] == "reasked"
-    if pending or (reasked and action in ("done", "cancel")):
+    if superseded_by is not None and (action != "cancel" or not reasked or child or expect_collection is not None):
+        raise blocked()
+    if pending or (reasked and action in ("done", "cancel") and superseded_by is None):
         raise blocked()
     if (collected or reasked) and action == "snooze":
         raise blocked()
@@ -842,7 +864,10 @@ def transition(
         result["status"] = closing
         result["snooze_until"] = None
         result["resolution"] = _resolution_value(now, by, role, choice=choice, note=note, record_ref=record_ref)
-        history.append(_history_entry(closing, now=now, by=by, role=role, note=note))
+        entry = _history_entry(closing, now=now, by=by, role=role, note=note)
+        if superseded_by is not None:
+            entry["superseded_by"] = superseded_by
+        history.append(entry)
     elif action == "snooze":
         if status in CLOSED:
             raise _state_error(todo_id, status, "snoozed")

@@ -176,6 +176,10 @@ served = record(ASKED, AGAIN);
 served.todo.options = [];
 out.plain = drawn(await open(ID));
 
+served = record([...ROUND, event("reasked", 3, question, { previous: { title: "旧題", body: "旧文" } })], AGAIN);
+served.todo.body = "新文";
+out.revised = drawn(await open(ID));
+
 // A receipt reused by a legacy writer left an unanswered question marked done.
 served = record([...ASKED, event("done", 4)], { ...AGAIN, record_error: "TODO_REASK_CLOSED" }, "done");
 served.todo.resolution = { at: time(4), by: "agent", record: "answer.md" };

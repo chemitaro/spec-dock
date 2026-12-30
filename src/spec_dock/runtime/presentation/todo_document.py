@@ -79,7 +79,7 @@ def todo_view(
         result["next_step"] = (
             f"回収内容と反映先を照合し、残りの子を閉じてから spec-dock todo done {task} --by agent --expect-collection {view['collection_id']} --record <原文の参照先>"
         )
-    elif view["answer_state"] == "reasked":
+    elif view["answer_state"] == "reasked" and record["status"] == "open":
         result["next_step"] = "再回答を待ち、回答が届いたら新しい版を回収してください。"
     elif view["parent_closable"]:
         result["next_step"] = f"spec-dock todo done {task}"

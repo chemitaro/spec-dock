@@ -136,7 +136,18 @@ import (
 		status:        !="snoozed"
 	}
 	if _events =~ "R$" {
-		status: "open"
+		status: "open" | "cancelled"
+		if status == "cancelled" {
+			if history[len(history)-1].superseded_by == _|_ {
+				status: "open"
+			}
+			_last: history[len(history)-1] & {
+				action: "cancelled"
+				note: #Text
+				superseded_by!: string & =~"^t-[0-9a-hjkmnp-tv-z]{4}$"
+			}
+			_last: {superseded_by: !=id}
+		}
 	}
 	if status == "answered" {
 		resolution!: null

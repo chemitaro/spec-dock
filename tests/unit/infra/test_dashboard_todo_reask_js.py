@@ -100,3 +100,10 @@ def test_a_draft_for_the_earlier_question_is_only_kept_as_a_copy(screens: dict) 
         assert drawn["again"] == QUESTION and drawn["label"] == "回答", step
         assert len(drawn["copies"]) == 1 and draft in drawn["copies"][0], step
     assert screens["total"] == 1
+
+
+def test_revised_body_is_marked_and_previous_answer_remains(screens: dict) -> None:
+    revised = screens["revised"]
+    assert "本文を更新" in revised["guidance"]
+    assert "前の回答" in revised["answers"][0]
+    assert "旧文" in revised["answers"][2]

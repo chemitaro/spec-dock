@@ -1377,3 +1377,64 @@ def test_todo_reask_cli(world: WriteWorld, clock: Clock) -> None:
     for action in (args, ("collect", task), ("done", task, "--by", "agent", "--expect-collection", receipt)):
         assert todo(world, *action)[1]["error"]["code"] == "TODO_ANSWER_STATE"
     assert after == saved_state(world)
+
+
+def test_reask_revision_and_replacement(world: WriteWorld, clock: Clock, tmp_path: Path) -> None:
+    from spec_dock.runtime.application.todo_commands import save_answer
+    from spec_dock.runtime.infra.github_structure import GithubRepository
+
+    repo = GithubRepository("example", "repo")
+    first = added(
+        world, "--title", "旧題", "--body", "旧文", "--kind", "decide", *OPTIONS, "--recommend", "a", "--reason", "短い"
+    )
+    task = first["todo"]["id"]
+    other = added(world, "--title", "別件")["todo"]["id"]
+
+    def answer(revision: str) -> None:
+        assert save_answer(world.catalog, repo, task, "保留", revision, recheck=lambda: True).exit_code == 0
+
+    def ask() -> tuple[str, ...]:
+        receipt = todo(world, "collect", task)[1]["data"]["result"]["derived"]["collection_id"]
+        return ("reask", task, "--expect-collection", receipt, "--question", "選べますか？")
+
+    answer(first["revision"])
+    body = tmp_path / "body.md"
+    args = (
+        *ask(),
+        "--title",
+        "新題",
+        "--body-file",
+        str(body),
+        "--option",
+        "c=短期",
+        "--option",
+        "d=長期",
+        "--recommend",
+        "c",
+        "--reason",
+        "早い",
+    )
+    before = saved_state(world)
+    body.write_text("   ")
+    assert todo(world, *args)[0] != 0
+    body.write_text("新文")
+    assert todo(world, *args, "--dry-run")[0] == 0
+    assert before == saved_state(world)
+    result = todo(world, *args)[1]["data"]["result"]
+    current = result["todo"]
+    assert (current["title"], current["body"], current["recommendation"]["key"]) == ("新題", "新文", "c")
+    assert current["history"][-1]["previous"] == {
+        k: first["todo"][k] for k in ("title", "body", "options", "recommendation")
+    }
+    assert result["derived"]["answer_state"] == "reasked"
+    cancel = ("cancel", task, "--by", "agent", "--reason", "統合", "--superseded-by")
+    for invalid in (task, other + ".1", "t-zzzz"):
+        assert todo(world, *cancel, invalid)[0] != 0
+    answer(result["revision"])
+    assert todo(world, *cancel, other)[1]["error"]["code"] == "TODO_ANSWER_STATE"
+    assert todo(world, *ask())[0] == 0
+    assert todo(world, *cancel, other)[0] == 0
+    closed = todo(world, "show", task)[1]["data"]["result"]["todo"]
+    assert closed["status"] == "cancelled"
+    assert closed["history"][-1]["superseded_by"] == other
+    assert closed["history"][-1]["note"] == "統合"
