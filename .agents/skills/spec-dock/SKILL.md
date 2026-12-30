@@ -135,7 +135,7 @@ Read help, inspect the necessary preconditions, execute the in-scope command and
 2. 対象の照合：登録済みの作業先では `items` の `repository` と `ref` を確かめ、`spec-dock todo show REF --json` と、対象のチェックアウトの `spec-dock todo show ID --json` を突き合わせます。登録簿にない作業先では `REF` を使わず、対象のリポジトリとチェックアウトを確認し、個別一覧の親 ID・題名・回答履歴を同じ場所の `spec-dock todo show ID --json` と照合します。
 3. 回収：回収待ちなら、`show` の `data.result.revision` で `spec-dock todo collect ID --expect-revision HEX --json` を実行します。回収は親 ID だけで、`REF` とサブタスクでは回収できません。成功した `data.result` の `todo.history[derived.answer_index].note`（受け取った原文）と `derived.collection_id`（回収 ID）を組で保持します。版を省くと処理したときの最新版を受け取ります。`--dry-run` の予定や一覧の値を回収 ID に使いません。回収すると親は `open` に戻ります。
 4. 再開：回収済みなら、`show` の全部の回収の区切りと、実際の反映先から続けます。追記があれば、前の回収 ID が残っていても回収待ちを先にします。別の担当が回収し直していたら、回収 ID だけを差し替えず、反映していない分を照らします。
-5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と問いの差し替えはできません。もう一度答えてもらうときは、下の「聞き直す」を使います。
+5. 完了：反映した後、サブタスクを処理してから `spec-dock todo done ID --by agent --expect-collection UUID --record PATH --json` で閉じます。`--record` には答えの原文の参照を必ず渡します。反映の事実は別に確かめ、自由文から `--choice` を推し量りません。回収待ちの間は親もサブタスクも閉じません。回収後の取り消しも `spec-dock todo cancel ID --reason TEXT --expect-collection UUID --by agent` です。初めの答えの後は、延期と `update` による問いの差し替えはできません。もう一度答えてもらうときは、下の「聞き直す」を使います。
 6. 止まったとき：`TODO_ANSWER_STALE`（古い版か回収 ID）、`TODO_ANSWER_STATE`（状態の違い）、終了6（partial）、応答が分からないときは再送しません。`todo show`、`todo check`、`canonical status`、ファイルの実体と `effects` を確かめます。`TODO_CONFLICT_COPY` では、写しにしか答えがなくても完了が通る場合があります。両方の原文を保全して統合し、検査が通るまで反映と完了を止めます。
 
 ### 聞き直す
@@ -148,11 +148,12 @@ spec-dock todo reask t-7k3m --expect-collection UUID \
 ```
 
 - 対象のチェックアウトで、親 ID を1件ずつ指定します。`REF` とサブタスクは指定できません。`UUID` は `todo show` の最新の `derived.collection_id` です。`--expect-revision HEX` で読んだ版も指定でき、`--dry-run` で保存せずに確かめられます。
-- 問いは1行、1〜200文字です。空白だけの問いは使えません。書いた文字のまま表示します。本文、選択肢、推奨は変わらないので、変わった条件は問いに書きます。秘密の値は書きません。
+- 問いは1行、1〜200文字です。空白だけの問いは使えません。書いた文字のまま表示します。題と本文は `--title TEXT` と `--body-file PATH` で同時に差し替えられます。選択肢は `--option KEY=TEXT` を必要な数だけ、推奨は `--recommend KEY --reason TEXT` を指定します。省いた項目は維持します。変更前の題、本文、選択肢、推奨は `todo show ID --json` の聞き直しの履歴（`previous`）で、直前の回答と照合できます。秘密の値は書きません。
 - 成功すると未回答（`derived.answer_state` は `reasked`）に戻ります。前の答え、回収、問いは履歴に残ります。対応版では前の回収 ID で閉じられません。
 - 聞き直しは全端末の更新と動作確認を終えてから使います。古い版は読み取り専用として扱います。復旧時に聞き直しへの未回答が1件でもあれば、旧版での書き込みは再開せず、対応版で問題を直します。
 - 再回答の前に古い版で完了すると、対応版は「記録に異常」と表示し、本人の番と未回答件数に残します。そのタスクへの回答と更新は止まります。担当は `todo check` に出る ID と理由を確認し、元の答えと完了の履歴を保全してください。自動修復はしません。
-- 新しい答えは、いつもの手順で回収します。閉じるときは、新しい回収 ID を使います。新しい答えを回収するまで、聞き直しを重ねることも、延期も、取り消しを含めて閉じることもできません。
+- 新しい答えは、いつもの手順で回収します。閉じるときは、新しい回収 ID を使います。再回答待ちの間は再度の聞き直し、延期、完了はできません。
+- 別のタスクに置き換えた場合だけ、再回答が届く前に `spec-dock todo cancel ID --by agent --reason TEXT --superseded-by NEW_ID` で取り消せます。同じリポジトリの別の親 ID を指定します。履歴に理由と移行先（`superseded_by`）が残ります。新しい回答が届いていたら先に回収します。
 - 回収 ID か版が古ければ `TODO_ANSWER_STALE`、聞き直せない状態なら `TODO_ANSWER_STATE`、入力の誤りは `TODO_INVALID` です。応答を確認できなければ、再送せずに `todo show` で今回の回収以降の履歴を確かめます。`reasked` があれば今回の問いは保存済みです。
 
 ### 判断の依頼の例（decide）
