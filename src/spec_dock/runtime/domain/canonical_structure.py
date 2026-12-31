@@ -1100,24 +1100,75 @@ def _set_parent(
     return touched
 
 
-def merge_refresh(current: StructureSnapshot | None, fresh: StructureSnapshot) -> StructureSnapshot:
-    """Overlay writes reflected at or after the refetch started, so a refresh never erases them."""
+def _merge_node(base: ScopeNode, local: ScopeNode, fetched: ScopeNode) -> ScopeNode:
+    """Replay only changed facts and individual edges. Reverse dependencies are rebuilt by _finish."""
+    facts = replace(
+        local, parent=base.parent, sub_issues=base.sub_issues, blocked_by=base.blocked_by, blocking=base.blocking
+    )
+    added = set(local.blocked_by) - set(base.blocked_by)
+    removed = set(base.blocked_by) - set(local.blocked_by)
+    return replace(
+        fetched if facts == base else local,
+        parent=fetched.parent,
+        sub_issues=fetched.sub_issues,
+        blocked_by=tuple(sorted((set(fetched.blocked_by) - removed) | added)),
+    )
+
+
+def merge_refresh(
+    current: StructureSnapshot | None, fresh: StructureSnapshot, *, before: StructureSnapshot | None = None
+) -> StructureSnapshot:
+    """Merge changes since the pre-fetch read while keeping unrelated GitHub edits."""
     if current is None or current.repository != fresh.repository:
         return fresh  # a refetch carries no pull requests; the periodic sync adds them (iss-00537)
     started = parse_timestamp(fresh.fetch_started_at)
-    recent = tuple(item for item in current.local_writes if parse_timestamp(item.at) >= started)
+    newer: set[int] = set()
+    if before is None:
+        # Standalone callers without a baseline can only use the write timestamps.
+        recent = tuple(item for item in current.local_writes if parse_timestamp(item.at) >= started)
+        changed = {n for item in recent for n in item.numbers}
+    else:
+        # The directory lock serializes appends, even when clocks tie or go backwards.
+        # Another refresh may have compacted the log, so compare the actual nodes too.
+        count = len(before.local_writes)
+        recent = current.local_writes
+        if recent[:count] == before.local_writes:
+            # Preserve the existing clock-skew safeguard for future-dated writes.
+            later = tuple(item for item in before.local_writes if parse_timestamp(item.at) > started)
+            newer = {n for item in later for n in item.numbers}
+            recent = later + recent[count:]
+        changed = {
+            n for n in before.issues.keys() | current.issues.keys() if before.issues.get(n) != current.issues.get(n)
+        }
+    if not changed and not recent and (before is None or before.external == current.external):
+        return _keep_pull_requests(current, fresh)
     issues = dict(fresh.issues)
     external = dict(fresh.external)
+    if before is not None:
+        external.update({n: item for n, item in current.external.items() if before.external.get(n) != item})
     element = {number: element_anomalies(fresh, number) for number in issues}
-    for number in {number for item in recent for number in item.numbers}:
-        if number in current.issues:
-            issues[number] = current.issues[number]
+    moves: list[SetParent] = []
+    for number in sorted(changed | newer):
+        base = before.issues.get(number) if before is not None and number not in newer else None
+        local = current.issues.get(number)
+        if base is not None and local is not None and number in issues:
+            issues[number] = _merge_node(base, local, issues[number])
+            if before is not None and element_anomalies(before, number) != element_anomalies(current, number):
+                element[number] = element_anomalies(current, number)
+        elif local is not None:
+            issues[number] = local
             element[number] = element_anomalies(current, number)
         else:
             issues.pop(number, None)
             element.pop(number, None)
-        if number in current.external:
+        if before is None and number in current.external:
             external[number] = current.external[number]
+        if before is not None and local is not None and local.parent != (base.parent if base else None):
+            moves.append(SetParent(number, local.parent))
+    # Resolve moves after all new parents and children exist, including a child
+    # fetched under a third parent. _set_parent updates both ends of the relation.
+    for move in moves:
+        _set_parent(issues, element, move)
     finished = _finish(fresh.repository, fresh.fetched_at, fresh.fetch_started_at, issues, external, element, recent)
     return _keep_pull_requests(current, finished)
 
