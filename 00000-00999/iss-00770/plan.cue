@@ -15,7 +15,7 @@ package spec
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
 	"S-01": {title: "偽の GitHub と一時領域で競合を再現し、保存と循環判断を修正する", realizes: ["R-01", "F-01"], status: "done"}
-	"S-02": {title: "通常同期の前後計測、関連試験、lint、PR の CI を確認する", realizes: ["R-01", "F-01"], status: "doing", after: ["S-01"]}
+	"S-02": {title: "通常同期の前後計測、関連試験、lint、PR の CI を確認する", realizes: ["R-01", "F-01"], status: "done", after: ["S-01"]}
 }
 
 // テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
@@ -26,7 +26,7 @@ tests: {
 }
 
 // 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
-// verification: "..."
+verification: "関連236件と make lint が成功。合成100件・偽の GitHub・31回の中央値は全取得6.68→5.59ms、変更なしの周期同期1.93→1.84ms。PR #891 の 6ccfddc94 で Provider CI、Commit identity、SpecDock check が成功。"
 // rollback:     "..."
 // exit:         "..."
 
