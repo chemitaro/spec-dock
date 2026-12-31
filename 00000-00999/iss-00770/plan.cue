@@ -14,13 +14,15 @@ package spec
 // すべての要件に、それを満たす手順が要る（dropped の手順は数えない）。
 // strict 以上では、dropped でない手順のすべてが、いずれかの番号に結び付く。
 steps: {
-	// "S-01": {title: "〜を作る", realizes: ["R-01"], status: "todo", after: ["..."], session: "impl"}
+	"S-01": {title: "偽の GitHub と一時領域で競合を再現し、保存と循環判断を修正する", realizes: ["R-01", "F-01"], status: "done"}
+	"S-02": {title: "通常同期の前後計測、関連試験、lint、PR の CI を確認する", realizes: ["R-01", "F-01"], status: "doing", after: ["S-01"]}
 }
 
 // テスト。番号（T-01、…）をキーにする。title と verifies（確かめる要件・失敗の条件の番号）が必須。
 // standard 以上では、すべての要件に、strict 以上では、すべての失敗の条件に、確かめるテストが要る。
 tests: {
-	// "T-01": {title: "〜を確かめる", verifies: ["R-01"]}
+	"T-01": {title: "取得と依存追加・解除・親移動・新規作成・別の取得を重ね、再読と次の全取得を確認する", verifies: ["R-01"]}
+	"T-02": {title: "循環の検出と競合時の CLI の書き込み停止を確認する", verifies: ["F-01"]}
 }
 
 // 検証のしかた、戻し方、終わりの条件（任意）。critical では、手順があれば rollback が要る。
