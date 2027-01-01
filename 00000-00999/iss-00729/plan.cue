@@ -26,5 +26,5 @@ gates: {
 }
 execution: sessions: {
 	spec: {task: "仕様化", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "統括の起動指定と方針 §2"}
-	impl: {task: "S-01", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "依頼書により同じ担当が実装する。Phase C は統括が別途起動し、Gemini は使わない。"}
+	impl: {task: "S-01", provider: "codex", model: "gpt-6.3-astra", effort: "medium", rationale: "依頼書により同じ担当が実装する。Phase C は統括が別途起動する。仕様レビュー・コードレビュー・最終品質ゲートでは毎回Geminiを使う（review-execution.md）。"}
 }

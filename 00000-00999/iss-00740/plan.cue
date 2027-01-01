@@ -11,7 +11,7 @@ tests: {
 	"T-03": {title: "4件の新旧ハッシュと隔離 consumer の更新・退避結果を照合し旧版試験も通す", verifies: ["R-03"]}
 	"T-04": {title: "D-04 のタグ、導入版、常駐と配信内容の照合", verifies: ["R-04"]}
 }
-verification: "light。仕様は自己点検。区切りのレビューなし。統括が S-01 後に別起動する最終品質ゲートは b8f279b0b7acc7112f5917fcb161ddcc7af7d277..S-01 の先端。requirements-closure、test-adequacy、release-rollback を確認し同一 SHA の試験成功後に PR。Gemini は使用しない。"
+verification: "light。仕様は自己点検。区切りのレビューなし。統括が S-01 後に別起動する最終品質ゲートは b8f279b0b7acc7112f5917fcb161ddcc7af7d277..S-01 の先端。requirements-closure、test-adequacy、release-rollback を確認し同一 SHA の試験成功後に PR。仕様レビュー・コードレビュー・最終品質ゲートでは毎回Geminiを使う（review-execution.md）。"
 test_commands: ["make lint", "uv lock --check", "uv run --python 3.12 pytest tests/integration -k release", "uv run --python 3.12 pytest"]
 record_paths: []
 second_opinion:   "none"
